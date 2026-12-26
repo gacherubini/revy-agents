@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { celulas, ehNumero, lerTabela, extrairMedia, nomeNoPainel, partesDaFonte, pedacosInline, separarFontes } from './markdown.mjs';
+import { celulas, codeLanguage, ehNumero, lerTabela, extrairMedia, nomeNoPainel, partesDaFonte, pedacosInline, separarFontes } from './markdown.mjs';
 
 test('partesDaFonte: .md path becomes link, tool stays text', () => {
   assert.deepEqual(partesDaFonte('Fonte: Spaces/acme/MEMORY.md · github (repos.lista)'), [
@@ -147,4 +147,9 @@ test('pedacosInline: underscore _italic_ becomes italic; inside word (snake_case
   assert.deepEqual(pedacosInline('veja arquivo_de_teste.md e snake_case'), [{ tipo: 'texto', texto: 'veja arquivo_de_teste.md e snake_case' }]);
   assert.deepEqual(pedacosInline('um _dois_ três'), [{ tipo: 'texto', texto: 'um ' }, { tipo: 'italico', filhos: [{ tipo: 'texto', texto: 'dois' }] }, { tipo: 'texto', texto: ' três' }]);
   assert.deepEqual(pedacosInline('ação_ruim_ e __init__'), [{ tipo: 'texto', texto: 'ação_ruim_ e __init__' }]);
+});
+
+test('codeLanguage: the word after the opening fence, and nothing else', () => {
+  for (const [info, language] of [['js', 'js'], [' c++ ', 'c++'], ['objective-c\r', 'objective-c'], ['', ''], [undefined, ''], ['js title="a.js"', ''], ['code```', ''], ['x'.repeat(21), '']])
+    assert.equal(codeLanguage(info), language, String(info));
 });
