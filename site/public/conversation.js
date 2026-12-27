@@ -1,6 +1,6 @@
 import { comNotas, locale, tx, txDado, txHtml, txData, txPergunta, txMotivo } from './language.mjs';
 import { tecnicoLigado, definirTecnico, detalheVisivel, escolhaLembrada, fontesVisiveis, semCaminhoDoServidor } from './preferences.mjs';
-import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, readList, RULE, separarFontes } from './markdown.mjs';
+import { codeLanguage, lerTabela, extrairMedia, nomeNoPainel, pedacosInline, readList, RULE, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, duracao, falhou as passoFalhou, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './steps.mjs';
 import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './card.mjs';
 import { miolo } from './projects-common.mjs';
@@ -53,6 +53,7 @@ import { linhasDoEnvio } from './review-findings.mjs';
 import { calarQuando, jaVisto, tocar } from './sounds.mjs';
 import { resumoCurto } from './bell-dismiss.mjs';
 import { usarClique } from './decide-approval.mjs';
+import { chatFileName, chatToMarkdown } from './export-chat.mjs';
 
 const $ = id => document.getElementById(id);
 // The conversation list box lives in the sidebar, and rail.js moves it. Kept here, Conversation
@@ -513,8 +514,15 @@ function pintarHist() {
       renomear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4"/></svg>';
       renomear.addEventListener('click', () => comecarRenomear(e.id));
       renomear.hidden = emCurso.has(e.id) || cartoes.has(e.id) || bolinhas.has(e.id);
+      const exportar = elemento('button', undefined, 'hist-export');
+      exportar.type = 'button';
+      exportar.title = tx('Exportar conversa');
+      exportar.setAttribute('aria-label', tx`Exportar a conversa ${e.titulo}`);
+      exportar.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>';
+      exportar.addEventListener('click', () => exportChat(e.id));
+      exportar.hidden = emCurso.has(e.id);
       if (renomeando?.id === e.id) { li.classList.add('renomeando'); li.append(campoDeRenomear(e)); }
-      else li.append(abrir, renomear, apagar);
+      else li.append(abrir, renomear, exportar, apagar);
       if (bola) { const b = elemento('span', undefined, 'hist-bola'); b.dataset.bola = bola; b.title = BOLINHA[bola]; b.setAttribute('aria-hidden', 'true'); li.append(b); }
       lista.append(li);
     }
@@ -998,12 +1006,34 @@ function drawList(list, open) {
   }
   return el;
 }
+// A code block, with its language and a Copy button above it. A block still arriving gets the button when it closes. The button reads
+// the code from the screen: while a reply is written the nodes stay and only their text grows (writing.mjs).
+function codeBlock(code, language, open) {
+  const box = elemento('div', undefined, 'cv-codigo'), bar = elemento('div', undefined, 'cv-codigo-topo'), pre = elemento('pre');
+  bar.append(elemento('span', language, 'cv-codigo-lingua'));
+  if (!open) {
+    const b = elemento('button', undefined, 'cv-tabela-copiar cv-codigo-copiar'), label = elemento('span', tx('Copiar'));
+    b.type = 'button'; b.setAttribute('aria-label', tx('Copiar código'));
+    b.insertAdjacentHTML('beforeend', ICONE_COPIAR); b.append(label); // fixed markup, without third-party text
+    let timer;
+    b.addEventListener('click', async () => {
+      let said = tx('Copiado');
+      try { await navigator.clipboard.writeText(b.closest('.cv-codigo').querySelector('code').textContent); } catch { said = tx('Não foi possível copiar'); }
+      label.textContent = said; b.setAttribute('aria-label', said);
+      clearTimeout(timer); timer = setTimeout(() => { label.textContent = tx('Copiar'); b.setAttribute('aria-label', tx('Copiar código')); }, 1600);
+    });
+    bar.append(b);
+  }
+  pre.append(elemento('code', code)); box.append(bar, pre);
+  return box;
+}
 // `aberto`: reply still arriving (an unpaired mark does not appear loose).
 function renderTexto(alvo, texto, { aberto = false } = {}) {
   const { corpo, fontes: todas } = separarFontes(texto), fontes = fontesVisiveis(todas, tecnicoLigado());
-  const blocos = corpo.split(/```[^\n]*\n?/);
+  // The capture keeps what follows each ```: text, fence, code, fence, text...
+  const partes = corpo.split(/```([^\n]*)\n?/), blocos = partes.filter((_, k) => k % 2 === 0);
   blocos.forEach((bloco, k) => {
-    if (k % 2) { const pre = elemento('pre'); pre.append(elemento('code', bloco.replace(/\n$/, ''))); alvo.append(pre); return; }
+    if (k % 2) { alvo.append(codeBlock(bloco.replace(/\n$/, ''), codeLanguage(partes[2 * k - 1]), aberto && k === blocos.length - 1)); return; }
     const linhas = bloco.split('\n');
     for (let i = 0; i < linhas.length; i++) {
       const linha = linhas[i];
@@ -4897,6 +4927,15 @@ function apagarConversa(id) {
   hist.itens = hist.itens.filter(e => e.id !== id);
   gravarHist(); renderHist();
   apagarComDesfazer(tx('Conversa apagada'), [id], antes, pos);
+}
+// Export: the chat as a Markdown file, made here from what the list already has; nothing goes to the server.
+function exportChat(id) {
+  const e = hist.itens.find(x => x.id === id);
+  if (!e) return;
+  const text = chatToMarkdown({ title: e.titulo, messages: e.mensagens, agent: agenteApagado ? tx('Agente') : agenteFixo?.nome ?? tx('Revy'), max: MAX_MSGS });
+  const link = elemento('a'), url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  link.href = url; link.download = chatFileName(e.titulo); link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // the browser may still be reading it
 }
 // Rename in place: the title becomes a field. Enter saves, Esc cancels; leaving the field also saves (as in other chats).
 // Empty or equal to before: only closes. The name appears at once; refused, the previous returns and the notice says why.

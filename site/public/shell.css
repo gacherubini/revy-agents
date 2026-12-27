@@ -44,6 +44,7 @@
 .sb-topo b{font:650 1.12em/1 Sora,Manrope,sans-serif;letter-spacing:-.02em;white-space:nowrap}
 .sb .sb-ico{display:grid;place-items:center;width:var(--sb-cel);height:var(--sb-cel);margin-left:auto;border-radius:.65em;color:var(--muted)}
 .sb .sb-ico:hover{background:var(--hover);color:var(--ink)}
+.sb .sb-go~.sb-ico{margin-left:0}
 .sb .sb-fechar{display:none}
 .sb .sb-nova{display:flex;align-items:center;width:100%;min-height:2.93em;padding:0 .6em 0 0;border:1px solid var(--line);border-radius:.65em;background:var(--bg);font-weight:650}
 .sb .sb-nova:hover{border-color:var(--line-forte);background:var(--bg)}
@@ -136,7 +137,7 @@
   .sb-fechada .sb{width:var(--sb-trilho)}
   .sb-fechada .sb-topo{flex-direction:column;align-items:flex-start;gap:.3em}
   .sb-fechada .sb-topo b,.sb-fechada .sb-eu-nome,.sb-fechada .sb-eu>svg,.sb-fechada .sb-rotulo,.sb-fechada .sb-convs-caixa,.sb-fechada .sb-ag-link::after{display:none}
-  .sb-fechada .sb .sb-recolher{margin-left:0}
+  .sb-fechada .sb :is(.sb-go,.sb-recolher){margin-left:0}
   .sb-fechada .sb-cartao{display:grid;gap:.3em}
   .sb-fechada .sb-cartao .sb-tema{position:static;transform:none;width:var(--sb-cel);height:var(--sb-cel)}
   .sb-fechada .sb :is(.sb-nova,.sb-secoes a,.sb-ag-link,.sb-eu){width:var(--sb-cel);padding:0;gap:0;overflow:hidden;white-space:nowrap}
@@ -374,6 +375,26 @@ button[aria-busy=true]>.anel .anel-ponto{fill:currentColor}
 @keyframes ic-toca{10%{transform:rotate(-24deg)}26%{transform:rotate(20deg)}42%{transform:rotate(-14deg)}58%{transform:rotate(9deg)}74%{transform:rotate(-4deg)}88%{transform:rotate(1.5deg)}}
 @keyframes ic-badalo{14%{transform:translateX(2.5px)}30%{transform:translateX(-2.5px)}46%{transform:translateX(1.8px)}62%{transform:translateX(-1px)}}
 @keyframes ic-roda{0%{rotate:0deg}14%{rotate:-20deg}62%{rotate:375deg}82%{rotate:355deg}100%{rotate:360deg}}
+
+/* Go to an agent or a screen (command-palette.mjs, Ctrl .): the field on top, the places below, the marked one lit. */
+.pal{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-height:min(520px,calc(100dvh - 24px));margin-top:min(14vh,120px);padding:0;border:1px solid var(--line-forte);border-radius:18px;background:var(--surface);color:var(--ink);font:500 15px/1.35 Manrope,system-ui,sans-serif;overflow:hidden}
+.pal[open]{display:flex;flex-direction:column}
+.pal::backdrop{background:rgb(0 0 0/.6)}
+.pal *{box-sizing:border-box;min-width:0}
+.pal .pal-field{flex:none;width:100%;min-height:56px;margin:0;padding:0 18px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;color:inherit;font:inherit;font-size:16px;outline:0;box-shadow:none}
+.pal-field::placeholder{color:var(--muted);opacity:1}
+.pal-list{flex:1;margin:0;padding:8px;list-style:none;overflow-y:auto;overscroll-behavior:contain}
+.pal-list[hidden]{display:none}
+.pal-list li{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;padding:4px 10px;border-radius:10px;cursor:pointer}
+.pal-list li:hover{background:color-mix(in srgb,var(--hover) 50%,transparent)}
+.pal-list li[aria-selected=true]{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line-forte)}
+.pal-icon{flex:none;display:grid;place-items:center;width:28px;height:28px;color:var(--muted)}
+.pal-icon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.pal-icon img{width:28px;height:28px;border-radius:50%;object-fit:cover}
+.pal-name{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pal-kind{flex:none;font-size:13px;color:var(--muted)}
+.pal-none{margin:0;padding:18px;color:var(--muted)}
+.pal-none:empty{display:none}
 
 /* Keyboard shortcuts (shortcuts.mjs, `?`): two columns of groups, one on a narrow window. */
 .at{box-sizing:border-box;width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:22px 24px 24px;border:1px solid var(--line-forte);border-radius:24px;background:var(--surface);color:var(--ink);font:500 14px/1.45 Manrope,system-ui,sans-serif;overflow:auto;overscroll-behavior:contain}

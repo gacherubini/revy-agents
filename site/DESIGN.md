@@ -66,17 +66,17 @@ components:
 
 ## Overview
 
-**Creative North Star: "Galáxia do escritório"**
+**Creative North Star: "Office galaxy"**
 
-Um atlas noturno em tela cheia organiza o agente, as pessoas, o repertório e as fontes locais. O mapa é a página; o resto do painel abre por cima dele, uma seção de cada vez, a partir de um trilho lateral. A direção dark e galáctica foi escolhida pelo usuário. O formato atual (mapa em tela cheia, quatro vistas, movimento) veio da análise de um vídeo de referência em 10 out 2026 e substitui o painel em colunas.
+A full-screen nighttime atlas organizes the agent, the people, the skills and the local sources. The map is the page; the rest of the dashboard opens over it, one section at a time, from a sidebar. The dark, galactic direction was chosen by the user. The current format (full-screen map, four views, movement) came from an analysis of a reference video on 10 out 2026 and replaces the column-based dashboard.
 
-A profundidade vem de painéis de vidro sobre uma malha de hexágonos, brilhos radiais discretos e ligações de baixa opacidade. Ícones, marcas e iniciais distinguem entidades sem fotografias. A câmera responde ao gesto e mantém o contexto durante novas leituras.
+Depth comes from glass panels over a hexagonal grid, subtle radial glows and low-opacity connections. Icons, marks and initials distinguish entities without photographs. The camera responds to gestures and maintains context as new readings arrive.
 
 **Key Characteristics:**
-- Mapa em tela cheia sobre malha de hexágonos.
-- Trilho de seções; uma seção aberta por vez, em painel de vidro.
-- Os mesmos nós em quatro vistas, com troca animada.
-- Cor acompanhada por nome, forma ou estado textual.
+- Full-screen map over a hexagonal grid.
+- Section sidebar; one section open at a time, in a glass panel.
+- The same nodes in four views, with animated transitions.
+- Color accompanied by a name, shape or textual status.
 
 ## Colors
 
@@ -130,7 +130,7 @@ A marca é o símbolo da Revy: o "r" (haste e arco, traço 120, pontas redondas)
 
 ### Navigation
 
-A barra lateral é um arquivo só (`rail.html`), encaixado pelo servidor em toda página, que acende o item da página pedida. Colada na borda esquerda, de cima a baixo, sem vidro, fundo `--surface` e linha à direita; largura `--sb-l` (≈ 223px no tamanho padrão), medida sobre `--fs` × .84 para crescer com o A− / A+. De cima para baixo: marca e recolher; Nova conversa (Ctrl K); as seções (Equipe, Conexões, Mapa, Rotinas, com as regras de quem vê); o grupo Agentes; e o pé parado com os limites das assinaturas e a pessoa, que abre o menu (Meu perfil, Pessoas, Projetos, Memória, Ajustes, Configurações, Tela, Propostas e, por último, Monitor). Recolher fica guardado no navegador (`revy-barra`) e o `theme.js` aplica antes da pintura. O sino não mora na barra: flutua no canto de cima, à direita. Cada seção tem ícone de traço e nome. Na home os itens de seção abrem o painel sem sair da página; nas outras páginas são links para a home com a seção no endereço (`/#skills`). Saúde mostra um ponto na cor do estado geral e Erros a contagem da semana.
+A barra lateral é um arquivo só (`rail.html`), encaixado pelo servidor em toda página, que acende o item da página pedida. Colada na borda esquerda, de cima a baixo, sem vidro, fundo `--surface` e linha à direita; largura `--sb-l` (≈ 223px no tamanho padrão), medida sobre `--fs` × .84 para crescer com o A− / A+. De cima para baixo: marca, ir para (a lupa, Ctrl .) e recolher; Nova conversa (Ctrl K); as seções (Equipe, Conexões, Mapa, Rotinas, com as regras de quem vê); o grupo Agentes; e o pé parado com os limites das assinaturas e a pessoa, que abre o menu (Meu perfil, Pessoas, Projetos, Memória, Ajustes, Configurações, Tela, Propostas e, por último, Monitor). Recolher fica guardado no navegador (`revy-barra`) e o `theme.js` aplica antes da pintura. O sino não mora na barra: flutua no canto de cima, à direita. Cada seção tem ícone de traço e nome. Ir para abre uma janela com os agentes e as telas que a pessoa já pode abrir: digitar filtra, as setas escolhem, Enter abre (`command-palette.mjs`). Na home os itens de seção abrem o painel sem sair da página; nas outras páginas são links para a home com a seção no endereço (`/#skills`). Saúde mostra um ponto na cor do estado geral e Erros a contagem da semana.
 
 ### Buttons
 
@@ -174,7 +174,7 @@ Listas com separadores finos, descrição secundária e etiqueta de estado. Clic
 
 ### Conversation History, Typing and Proposals
 
-Na página Conversa, o histórico mora na barra, embaixo do agente aberto, por dia (Hoje, Ontem, Antes): título da primeira mensagem, hora, conversa ativa destacada, renomear e apagar por item e limpar o resto. Renomear (o lápis, ao lado da lixeira, nas mesmas condições dela) troca o título por um campo no lugar: Enter salva, Esc cancela, sair do campo salva; o nome aparece na hora e o servidor o guarda como próprio (o salvar não volta ao começo da pergunta). Vale para todo agente; a conversa de um card não tem o lápis, porque o título é o do card. Enquanto o agente responde, uma bolha com três pontos claros em cascata ocupa o lugar da resposta; movimento reduzido mostra os pontos parados. Propostas pendentes abrem num popover de vidro a partir do botão no cabeçalho do chat, com a contagem na cor de atenção.
+Na página Conversa, o histórico mora na barra, embaixo do agente aberto, por dia (Hoje, Ontem, Antes): título da primeira mensagem, hora, conversa ativa destacada, renomear e apagar por item e limpar o resto. Renomear (o lápis, ao lado da lixeira, nas mesmas condições dela) troca o título por um campo no lugar: Enter salva, Esc cancela, sair do campo salva; o nome aparece na hora e o servidor o guarda como próprio (o salvar não volta ao começo da pergunta). Vale para todo agente; a conversa de um card não tem o lápis, porque o título é o do card. Exportar (a seta para baixo, entre o lápis e a lixeira) baixa a conversa em Markdown, feita no navegador: só as mensagens e as respostas. Enquanto o agente responde, uma bolha com três pontos claros em cascata ocupa o lugar da resposta; movimento reduzido mostra os pontos parados. Propostas pendentes abrem num popover de vidro a partir do botão no cabeçalho do chat, com a contagem na cor de atenção.
 
 Tamanho do texto: tudo do chat (mensagens, passos, caixa de escrever, botões, coluna) é medido sobre `--fs` (`--u` em `conversation.css`), em passos de 15 a 22px, padrão 17. O controle `A− | 100% | A+` fica na ponta direita do topo do chat, no lugar do antigo gasto do mês: o do meio volta ao padrão, os extremos se desligam nos limites e a troca é anunciada ao leitor de tela. A escolha fica no navegador (`revy-tamanho`) e o `theme.js` a aplica no `<head>`, antes da primeira pintura.
 

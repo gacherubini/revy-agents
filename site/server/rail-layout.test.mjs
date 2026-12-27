@@ -195,6 +195,43 @@ test('profile menu: opened by mouse, Esc closes and focus returns; with focus ou
   assert.equal(await p.evaluate(() => document.activeElement?.id), 'eu-botao');
 });
 
+test('Ctrl . opens the window that goes to an agent or a screen: typing filters, arrows and Enter choose, Esc gives focus back', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const [dark, width, height] of [[false, 1280, 900], [true, 390, 844]]) {
+    const p = await subir(t, { width, height }), dialog = p.locator('dialog.pal'), field = dialog.locator('input'), marked = dialog.locator('li[aria-selected=true] .pal-name');
+    const mistakes = [];
+    // "Transition was aborted/skipped…": Chrome gave up the animation between screens; the screen opened, it is not our error.
+    p.on('pageerror', (e) => { if (!/^Transition was /.test(e.message)) mistakes.push(e.message); });
+    await p.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, dark ? 'dark' : 'light');
+    await p.locator('#sb-lista .sb-ag').first().waitFor({ state: 'attached' });
+    // On a phone, the magnifier in the drawer; with a keyboard, the shortcut.
+    const opener = width > 760 ? 'sb-nova' : 'sb-go';
+    const open = async () => { if (width > 760) { await p.focus('#sb-nova'); await p.keyboard.press('Control+.'); } else await p.click('#sb-go'); await dialog.waitFor(); };
+    if (width <= 760) { await p.click('#sb-abrir'); await p.waitForTimeout(350); }
+    await open();
+    assert.deepEqual(await dialog.locator('.pal-name').allTextContents(), ['Revy', 'Equipe', 'Conexões', 'Mapa', 'Meu perfil', 'Pessoas', 'Projetos', 'Memória', 'Ajustes', 'Configuração', 'Tela', 'Monitor']);
+    const box = await dialog.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height, 'the window fits the screen');
+    assert.equal(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth), true, 'nothing scrolls sideways');
+    if (process.env.PALETTE_PHOTOS) await p.screenshot({ path: join(process.env.PALETTE_PHOTOS, `palette-${width}.png`) });
+    assert.equal(await marked.textContent(), 'Revy');
+    await p.keyboard.press('ArrowUp');
+    assert.equal(await marked.textContent(), 'Monitor');
+    assert.equal(await field.getAttribute('aria-activedescendant'), await dialog.locator('li[aria-selected=true]').getAttribute('id'));
+    await p.keyboard.type('nada disso');
+    assert.equal(await dialog.locator('[role=status]').textContent(), 'Nenhum agente ou tela com esse nome.');
+    await p.keyboard.press('Enter');
+    assert.equal(await dialog.count(), 1, 'Enter with nothing found stays');
+    await p.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await p.evaluate(() => document.activeElement.id), opener);
+    await open();
+    await p.keyboard.type('memoria');
+    assert.deepEqual(await dialog.locator('.pal-name').allTextContents(), ['Memória']);
+    await Promise.all([p.waitForURL('**/memoria'), p.keyboard.press('Enter')]);
+    assert.deepEqual(mistakes, []);
+  }
+});
+
 test('? opens the shortcuts, Esc closes and focus returns; typed in a field it is only a character', { skip: !CHROME, timeout: 60000 }, async t => {
   for (const [dark, width, height] of [[false, 1280, 900], [true, 1280, 900], [true, 390, 844]]) {
     const p = await subir(t, { width, height }), dialog = p.locator('dialog.at');

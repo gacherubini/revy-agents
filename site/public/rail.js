@@ -88,6 +88,14 @@ if (newChat && isMac()) {
   newChat.title = tx('Nova conversa (⌘ K)'); newChat.setAttribute('aria-keyshortcuts', 'Meta+K');
   newChat.querySelector('kbd').textContent = shortcut('K');
 }
+// The window that jumps to an agent or a screen, only read when asked for.
+const goTo = document.getElementById('sb-go'), JUMP_KEY = '.'; // with Ctrl or ⌘; also in shortcuts.mjs
+const jump = () => import('/command-palette.mjs').then((m) => m.openPalette()).catch(() => {});
+if (goTo) {
+  goTo.title = `${tx('Ir para um agente ou uma tela')} (${shortcut(JUMP_KEY)})`;
+  goTo.setAttribute('aria-keyshortcuts', `${isMac() ? 'Meta' : 'Control'}+${JUMP_KEY}`);
+  goTo.addEventListener('click', jump);
+}
 if (abrirBarra && recolherBarra) {
   abrirBarra.setAttribute('aria-expanded', 'false');
   pintarRecolher();
@@ -98,6 +106,7 @@ if (abrirBarra && recolherBarra) {
   document.getElementById('sb-nova').addEventListener('click', novaConversa);
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); novaConversa(); }
+    else if (e.key === JUMP_KEY && (e.ctrlKey || e.metaKey) && !e.altKey && !e.isComposing && !document.querySelector('dialog[open]')) { e.preventDefault(); jump(); }
     else if (e.key === 'Escape' && menu?.hidden !== false) gaveta(false);
     // Only read when asked for: the list of shortcuts is not worth a file on every page. `?` outside a field; the module checks the rest.
     else if (e.key === '?') import('/shortcuts.mjs').then((m) => { if (m.opensShortcuts(e, Boolean(document.querySelector('dialog[open]')))) m.openShortcuts(); }).catch(() => {});

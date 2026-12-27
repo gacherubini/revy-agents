@@ -12,7 +12,7 @@ const pt = {
   feitos: [["08:00", "revy", "Resumiu 14 emails"], ["09:10", "prospeccao", "Escreveu para 3 cafeterias"], ["10:25", "trabalho", "Abriu a PR 43"], ["12:00", "atendimento", "Respondeu 6 clientes"]],
   semana: [["S", "Segunda"], ["T", "Terça"], ["Q", "Quarta"], ["Q", "Quinta"], ["S", "Sexta"], ["S", "Sábado"], ["D", "Domingo"]],
   naoAparece: "Não aparece", escolha: (n) => `Escolha o ${n} se`, escolhaO: (n) => `Escolha o ${n} se`, conferido: "Conferido em 23 de dezembro de 2026:",
-  baixarWindows: "Baixar para Windows", baixarMac: "Baixar para Mac", copiado: "Copiado", selecionado: "Selecionado, copie com Ctrl C", copiar: "Copiar o comando",
+  copiado: "Copiado", selecionado: "Selecionado, copie com Ctrl C", copiar: "Copiar o comando",
 };
 const en = {
   telas: { conversa: "Chat", equipe: "Team", rotinas: "Routines" },
@@ -26,6 +26,6 @@ const en = {
   feitos: [["8:00", "revy", "Summed up 14 emails"], ["9:10", "prospeccao", "Wrote to 3 coffee shops"], ["10:25", "trabalho", "Opened PR 43"], ["12:00", "atendimento", "Replied to 6 customers"]],
   semana: [["M", "Monday"], ["T", "Tuesday"], ["W", "Wednesday"], ["T", "Thursday"], ["F", "Friday"], ["S", "Saturday"], ["S", "Sunday"]],
   naoAparece: "Hidden", escolha: (n) => `Choose ${n} if`, escolhaO: (n) => `Choose ${n} if`, conferido: "Checked on December 23, 2026:",
-  baixarWindows: "Download for Windows", baixarMac: "Download for Mac", copiado: "Copied", selecionado: "Selected, press Ctrl C to copy", copiar: "Copy the command",
+  copiado: "Copied", selecionado: "Selected, press Ctrl C to copy", copiar: "Copy the command",
 };
 export const T = EN ? en : pt;

@@ -241,8 +241,10 @@ test('lixeira de um item, só no teclado: Enter leva o foco ao Desfazer; Enter d
   assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
   assert.equal(await focado(r.p), 'hist-abrir Conversa antiga', 'o foco volta para a conversa que voltou');
   // Without undo: the deadline runs with focus on Undo, the POST goes out and focus goes to the conversation that stayed.
-  await r.p.keyboard.press('Tab'); // the Rename pencil comes before the trash
+  await r.p.keyboard.press('Tab'); // the Rename pencil and Export come before the trash
   assert.equal(await focado(r.p), 'hist-renomear Conversa antiga');
+  await r.p.keyboard.press('Tab');
+  assert.equal(await focado(r.p), 'hist-export Conversa antiga');
   await r.p.keyboard.press('Tab');
   assert.equal(await r.p.evaluate(lixeiraDa('Conversa antiga')), true);
   await r.p.keyboard.press('Enter');
@@ -1423,6 +1425,22 @@ test('esteira: o texto da mudança não passa de um card para outro, e voltar ao
   await r.p.locator('#cancelar').waitFor({ state: 'visible' });
   await r.p.waitForTimeout(300);
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar' || x.url === '/api/esteira/parar'), false);
+});
+
+// ---- Export a conversation: the file is made in the browser from what the list already has ----
+test('exportar: baixa a conversa em Markdown, sem abri-la nem pedi-la de novo ao servidor', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas');
+  const item = r.p.locator('.hist-item', { hasText: 'Fechar o mês' });
+  await item.hover();
+  await foto(r.p, 'exportar.png');
+  assert.equal(await item.locator('.hist-titulo').evaluate((e) => e.scrollWidth <= e.clientWidth), true, 'o título cabe ao lado dos três botões');
+  const conversas = () => [...r.gets, ...r.posts.map((x) => x.url)].filter((u) => u.startsWith('/api/conversas')), antes = conversas();
+  const [baixado] = await Promise.all([r.p.waitForEvent('download'), item.getByRole('button', { name: 'Exportar a conversa Fechar o mês' }).click()]);
+  assert.equal(baixado.suggestedFilename(), 'Fechar o mês.md');
+  assert.equal(await readFile(await baixado.path(), 'utf8'), '# Fechar o mês\n\n## Você\n\nmês\n\n## Finanças\n\nre: mês\n');
+  assert.deepEqual(conversas(), antes);
+  assert.equal(await r.p.locator('.hist-item.atual', { hasText: 'Fechar o mês' }).count(), 0, 'a conversa não abre');
+  assert.deepEqual(r.erros, []);
 });
 
 // ---- Rename conversation (equal agents): in the sidebar history, in every agent, with inline editing ----
@@ -5957,6 +5975,32 @@ test('lists: an indented item sits inside the one above, and a task shows a box 
     assert.doesNotMatch(await body.innerText(), /\[[ x]\]/);
     assert.deepEqual(await body.locator('.cv-caixa').evaluateAll((all) => all.map((x) => Boolean(x.querySelector('svg')))), [true, false], 'only a done task has the tick');
     await foto(r.p, `lists-${dark ? 'dark' : 'light'}-${largura}.png`);
+    assert.deepEqual(r.erros, []);
+  }
+});
+
+test('code block: shows its language and copies only the code, by mouse and by keyboard', sem, async (t) => {
+  const code = 'const total = [1, 2];\nconsole.log(total);', plain = 'npm run teste';
+  const conversation = { id: ID(61), titulo: 'Script', agente: undefined, mensagens: [
+    { role: 'user', texto: 'Me passa um script?' },
+    { role: 'assistant', texto: ['Aqui está:', '```js', code, '```', 'E para rodar:', '```', plain, '```'].join('\n') },
+  ] };
+  for (const [dark, largura, altura] of [[false, 1280, 800], [true, 1280, 800], [false, 390, 844], [true, 390, 844]]) {
+    const r = await abrir(t, `/conversa?abrir=${ID(61)}`, { largura, altura, extras: [conversation], preparar: comTema(dark) });
+    await r.p.evaluate(() => { window.copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copied.push(text); } } }); });
+    const blocks = r.p.locator('#conversa .cv-codigo'), copy = blocks.locator('button');
+    await blocks.first().waitFor();
+    assert.deepEqual(await blocks.locator('.cv-codigo-lingua').allTextContents(), ['js', '']);
+    assert.deepEqual(await blocks.locator('code').allTextContents(), [code, plain]);
+    await foto(r.p, `code-block-${dark ? 'dark' : 'light'}-${largura}.png`);
+    await copy.first().click();
+    assert.equal(await copy.first().innerText(), 'Copiado');
+    await copy.last().focus(); await r.p.keyboard.press('Enter');
+    assert.deepEqual(await r.p.evaluate(() => window.copied), [code, plain]);
+    await r.p.waitForFunction(() => [...document.querySelectorAll('.cv-codigo button')].every((b) => b.innerText === 'Copiar'));
+    assert.equal(await copy.first().getAttribute('aria-label'), 'Copiar código');
+    const outside = await blocks.first().evaluate((e) => e.querySelector('button').getBoundingClientRect().right > e.getBoundingClientRect().right + 1);
+    assert.equal(outside, false, 'the button stays inside the block');
     assert.deepEqual(r.erros, []);
   }
 });

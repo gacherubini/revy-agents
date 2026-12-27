@@ -156,6 +156,15 @@ test('drawer uses single scroller and fills usable area on desktop and phone', {
   assert.ok(celular.topo <= 57 && celular.fundo <= 13, JSON.stringify(celular));
 });
 
+test('on the home page the day label lines up with the group title', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await pagina(t, { contexto: 'painel' });
+  await p.evaluate(() => document.body.classList.add('casa')); // the home page's own class, whose `p` rule has no margin
+  await p.click('#notif-botao');
+  await p.locator('.notif-dia').first().waitFor();
+  const left = (selector) => p.locator(selector).first().evaluate((e) => e.getBoundingClientRect().left);
+  assert.equal(await left('.saber .notif-dia'), await left('.saber .notif-grupo-titulo'));
+});
+
 test('Tab leaves close button and reaches See harvest when nothing waits', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t);
   await p.click('#notif-botao');

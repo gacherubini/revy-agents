@@ -6,6 +6,7 @@ import { tx } from './language.mjs';
 export const SHORTCUTS = [
   { where: tx('Telas com a barra lateral'), items: [
     { keys: [['Mod', 'K']], what: tx('Nova conversa') },
+    { keys: [['Mod', '.']], what: tx('Ir para um agente ou uma tela') },
     { keys: [['?']], what: tx('Ver os atalhos') },
   ] },
   { where: tx('Mapa'), items: [
@@ -24,7 +25,7 @@ export const SHORTCUTS = [
 
 export const isMac = (nav = globalThis.navigator) => /mac|iphone|ipad/i.test(nav?.userAgentData?.platform || nav?.platform || '');
 export const keyName = (key, mac) => (key === 'Mod' ? (mac ? '⌘' : 'Ctrl') : key);
-const READ_AS = { '⌘': 'Command', '←': tx('seta para a esquerda'), '→': tx('seta para a direita'), '/': tx('barra'), '?': tx('interrogação') };
+const READ_AS = { '⌘': 'Command', '←': tx('seta para a esquerda'), '→': tx('seta para a direita'), '/': tx('barra'), '?': tx('interrogação'), '.': tx('tecla ponto') };
 
 // `?` typed on the page: not in a field, not with Ctrl, ⌘ or Alt, and not over another window.
 export function opensShortcuts(e, windowOpen = false) {

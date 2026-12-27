@@ -30,15 +30,18 @@
 .hist-apagar svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .hist-item:is(:hover,:focus-within) .hist-apagar,.sb .hist-apagar:focus-visible{opacity:1}
 /* Hidden ones (conversation in progress, card): the display:grid above overrode [hidden], and the trash showed over the time. */
-.sb :is(.hist-apagar,.hist-renomear)[hidden]{display:none}
-.hist-item:is(:hover,:focus-within):has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){visibility:hidden}
+.sb :is(.hist-apagar,.hist-renomear,.hist-export)[hidden]{display:none}
+/* Out of the row, not only invisible: the title takes the room of the time. */
+.hist-item:is(:hover,:focus-within):has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){display:none}
 .sb .hist-apagar:hover{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
-/* Rename: the pencil beside the trash, with it; the title makes room for both. Editing is in place of the title. */
-.sb .hist-renomear{position:absolute;top:50%;right:2.05em;translate:0 -50%;display:grid;place-items:center;width:1.9em;height:1.9em;border-radius:.45em;color:var(--muted);opacity:0;transition:opacity .15s}
-.hist-renomear svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.hist-item:is(:hover,:focus-within) .hist-renomear,.sb .hist-renomear:focus-visible{opacity:1}
-.sb .hist-renomear:hover{color:var(--ink);background:var(--hover)}
-.hist-item:is(:hover,:focus-within):has(.hist-renomear:not([hidden])) .hist-abrir{padding-right:4.1em}
+/* Export and rename: beside the trash, with it; the title makes room for all. Editing is in place of the title. */
+.sb :is(.hist-export,.hist-renomear){position:absolute;top:50%;right:2.05em;translate:0 -50%;display:grid;place-items:center;width:1.9em;height:1.9em;border-radius:.45em;color:var(--muted);opacity:0;transition:opacity .15s}
+.sb .hist-renomear{right:3.95em}
+:is(.hist-export,.hist-renomear) svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.hist-item:is(:hover,:focus-within) :is(.hist-export,.hist-renomear),.sb :is(.hist-export,.hist-renomear):focus-visible{opacity:1}
+.sb :is(.hist-export,.hist-renomear):hover{color:var(--ink);background:var(--hover)}
+.hist-item:is(:hover,:focus-within):has(.hist-export:not([hidden])) .hist-abrir{padding-right:4.1em}
+.hist-item:is(:hover,:focus-within):has(.hist-renomear:not([hidden])) .hist-abrir{padding-right:6em}
 .sb .hist-renomear-campo{flex:1;min-width:0;min-height:2.15em;margin:0;padding:.25em .4em;border:1px solid var(--line-forte);border-radius:.55em;background:var(--bg);color:var(--ink);font:inherit;font-weight:600}
 /* A single focus, like the conversation fields: the border lights and the soft ring; without the global --ring, which doubled the border. */
 .sb .hist-renomear-campo:is(:focus,:focus-visible){outline:0;border-color:var(--claro);box-shadow:0 0 0 3px color-mix(in srgb,var(--claro) 14%,transparent)}
@@ -191,6 +194,15 @@
 .cv-corpo hr{border:0;border-top:1px solid var(--line);margin:1.6em 0}
 .cv-corpo code{overflow-wrap:anywhere;word-break:break-word;font:calc(13*var(--u)) var(--mono);background:var(--raised);padding:.1em .4em;border-radius:calc(6*var(--u))}
 .cv-corpo pre{margin:0 0 .8em;padding:calc(12*var(--u)) calc(14*var(--u));background:var(--poco);border:1px solid var(--line);border-radius:calc(10*var(--u));overflow:auto}
+/* code block: language on the left and Copy on the right, above the box; both stay put when a long line scrolls */
+.cv-codigo{margin:0 0 .8em;min-width:0;max-width:100%}
+.cv-corpo .cv-codigo pre{margin:0}
+.cv-codigo-topo{display:flex;align-items:center;justify-content:space-between;gap:calc(8*var(--u));min-height:calc(28*var(--u))}
+.cv-codigo-lingua{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:calc(12*var(--u)) var(--mono);color:var(--muted)}
+.cv-codigo-copiar{flex:none}
+/* while the reply is still being written on screen, a click would copy half of the code (writing.mjs) */
+[aria-busy=true] .cv-codigo-copiar{visibility:hidden}
+@media(pointer:coarse){.editor-page .cv-codigo-copiar{min-height:calc(40*var(--u));padding:0 calc(10*var(--u))}}
 .cv-corpo pre code{overflow-wrap:normal;word-break:normal;background:none;padding:0;font-size:calc(12.5*var(--u));line-height:1.6}
 .cv-corpo h3{margin:1.5em 0 .5em;font:650 1.24em/1.3 Sora,Manrope,sans-serif;letter-spacing:-.025em;color:var(--ink)}
 .cv-corpo h4{margin:1.3em 0 .4em;font:650 1.06em/1.35 Sora,Manrope,sans-serif;letter-spacing:-.015em;color:var(--ink)}
@@ -309,9 +321,10 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
   .cv-msg{font-size:calc(16*var(--u))}
   .cv-acoes{opacity:1}
   .sb .hist-apagar{opacity:1}
-  .sb .hist-renomear{opacity:1}
-  .hist-item:has(.hist-renomear:not([hidden])) .hist-abrir{padding-right:4.1em}
-  .hist-item:has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){visibility:hidden}
+  .sb :is(.hist-export,.hist-renomear){opacity:1}
+  .hist-item:has(.hist-export:not([hidden])) .hist-abrir{padding-right:4.1em}
+  .hist-item:has(.hist-renomear:not([hidden])) .hist-abrir{padding-right:6em}
+  .hist-item:has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){display:none}
   .cv-composer textarea{font-size:calc(16*var(--u))}
   .cv-rodape{padding:0 calc(10*var(--u)) calc(10*var(--u))}
   .cv-seletores{margin:0 2px calc(6*var(--u))}

@@ -4,6 +4,7 @@ Página de apresentação do Revy Agents, em português (`/`) e inglês (`/en/`)
 
 - `public/index.html` e `public/en/index.html`: a página em cada língua.
 - `public/js/conversations.js` e `conversations.en.js`: a demo, a comparação, o bloco de empresas e a fábrica de software.
+- `public/js/threads.js`: o fundo da primeira tela. Fios de luz saem de cada agente, na cor `--luz` dele, e desenham o "r" da marca.
 - `public/js/texts.js`: os textos curtos que o `site.js` usa.
 
 Rodar aqui: `npx serve public -l 5174`.
