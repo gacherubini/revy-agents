@@ -16,7 +16,7 @@ import { configuracaoRestrita } from "../claude-code/permissions.mjs";
 import { lerContas, prepararPasta, prepararPastaDoOpencode } from "../claude-code/accounts.mjs";
 import { urlDoBanco } from "../common/database.mjs";
 import { lerCliente, moduloLigado } from "../common/client.mjs";
-import { criarTurnoDoClaude } from "../observability/claude-turns.mjs";
+import { createClaudeTurn } from "../observability/claude-turns.mjs";
 import { lerPessoas } from "../people/person.mjs";
 import { CONTA_DA_PROSPECCAO, pastaDaProspeccao } from "./config.mjs";
 import { configMcp } from "./mcp.mjs";
@@ -71,7 +71,7 @@ export function criarExecutor({
   function turnoDaRodada(agente, sessao) {
     let pessoa = null, modelo = null;
     try { pessoa = Object.entries(lerPessoas(raiz)).find(([, p]) => p?.dono === true)?.[0]; modelo = lerAgentes(raiz)[agente]?.prospeccao?.modelo; } catch { /* without owner, no row */ }
-    const turno = criarTurnoDoClaude({ raiz, base: { pessoa, agente, canal: "sistema", modelo, sessao } });
+    const turno = createClaudeTurn({ raiz, base: { pessoa, agente, canal: "sistema", modelo, sessao } });
     turno.abrir();
     return turno;
   }

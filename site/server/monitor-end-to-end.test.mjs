@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { encontrarChrome } from '../../ops/files/files.mjs';
 import { criarFluxo } from '../../ops/claude-code/stream.mjs';
-import { turnosNoBanco, usarTurnos } from '../../ops/observability/turns.mjs';
+import { databaseTurns, useTurns } from '../../ops/observability/turns.mjs';
 import { S, comBanco } from '../../ops/tests/pipeline-fixture.mjs';
 import { painelDoChat } from '../../ops/tests/chat-dashboard.mjs';
 
@@ -24,7 +24,7 @@ const ate = async (fn) => { for (let i = 0; i < 100; i++) { if (await fn()) retu
 
 comBanco('good and failed chat answers show in Monitor, with each one\'s steps', async (t, banco) => {
   const p = await painelDoChat(t, banco), quantas = async () => (await banco.consultar('select count(*)::int as n from turnos')).rows[0].n;
-  usarTurnos(p.raiz, turnosNoBanco(async () => banco));
+  useTurns(p.raiz, databaseTurns(async () => banco));
 
   await p.dizer('roda os testes da loja', S(1), falas(BOA));
   await ate(async () => (await quantas()) === 1);

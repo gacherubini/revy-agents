@@ -16,7 +16,7 @@ import { segredosPadrao } from "../common/mask.mjs";
 import { raizDoMotor } from "../common/roots.mjs";
 import { noIdiomaDe } from "../common/text.mjs";
 import { erro } from "../common/util.mjs";
-import { criarTurnoDoClaude } from "../observability/claude-turns.mjs";
+import { createClaudeTurn } from "../observability/claude-turns.mjs";
 import { lerPessoas } from "../people/person.mjs";
 import { tokenDoServidor } from "../routines/github.mjs";
 import { MODULE } from "./config.mjs";
@@ -240,7 +240,7 @@ export function createRunner({
 
   async function execute(a, round) {
     const control = new AbortController(), session = randomUUID();
-    const turn = criarTurnoDoClaude({ raiz, base: { pessoa: owner(), agente: a.agent, canal: "sistema", modelo: `${CLAUDE_CODE.ref}:${a.model}`, sessao: session } });
+    const turn = createClaudeTurn({ raiz, base: { pessoa: owner(), agente: a.agent, canal: "sistema", modelo: `${CLAUDE_CODE.ref}:${a.model}`, sessao: session } });
     const live = { agent: round.agent, repo: round.repo, control, gh: null };
     rounds.set(round.id, live);
     let state = "failed", reason = null, about = null;

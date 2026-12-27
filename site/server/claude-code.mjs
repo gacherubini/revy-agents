@@ -8,7 +8,7 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agent/steps.mjs';
-import { criarTurnoDoClaude, custoDoGasto, refDoPreco } from '../../ops/observability/claude-turns.mjs';
+import { createClaudeTurn, usageCost, priceRef } from '../../ops/observability/claude-turns.mjs';
 import { mascarar, segredosPadrao } from '../../ops/common/mask.mjs';
 import { lerCliente, moduloLigado } from '../../ops/common/client.mjs';
 import { estadoDoClaude, executarSimples, BINARIO, DICA_LOGIN_APP } from '../../ops/claude-code/login.mjs';
@@ -304,14 +304,14 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   function gastoDoTurno({ pessoa, conversa, modelo, turno = null }) {
     let custo = 0;
     return {
-      contar(r) { custo += custoDoGasto(modelo, r?.gasto) ?? 0; turno?.gastou(r); return r; },
-      async gravar() { if (custo > 0 && aoGastar) { try { await aoGastar({ pessoa, conversa, modelo: refDoPreco(modelo), custo }); } catch { /* without database: the turn already went */ } } },
+      contar(r) { custo += usageCost(modelo, r?.gasto) ?? 0; turno?.gastou(r); return r; },
+      async gravar() { if (custo > 0 && aoGastar) { try { await aoGastar({ pessoa, conversa, modelo: priceRef(modelo), custo }); } catch { /* without database: the turn already went */ } } },
     };
   }
   // One row per reply in the `turnos` table, for the Monitor screen (ops/observability/claude-turns.mjs): `fn` runs the turn and
   // keeps telling it what happened; the row is written when `fn` returns, without anyone waiting for it.
   async function comTurno(base, fn) {
-    const turno = criarTurnoDoClaude({ raiz, agora, base: { ...base, agente: base.agente || REVY } });
+    const turno = createClaudeTurn({ raiz, agora, base: { ...base, agente: base.agente || REVY } });
     try { const r = await fn(turno); turno.acabou(r); return r; }
     catch (e) { turno.falhou(e); throw e; }
     finally { turno.gravar(); }

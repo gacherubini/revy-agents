@@ -97,7 +97,7 @@ import { avisarNoTelegram } from '../../ops/prospecting/telegram-notice.mjs';
 import { recuperarExecucoes } from '../../ops/prospecting/runs.mjs';
 import { criarExecutor as criarExecutorDeRespostas } from '../../ops/prospecting/executor.mjs';
 import { rodar as rodarDoClaude } from '../../ops/claude-code/execution.mjs';
-import { importarPassos } from '../../ops/observability/import-steps.mjs';
+import { importSteps } from '../../ops/observability/import-steps.mjs';
 import { BINARIO } from '../../ops/claude-code/login.mjs';
 import { criarConversas } from '../../ops/company/conversations.mjs';
 import { criarPush } from '../../ops/operations/push.mjs';
@@ -2443,7 +2443,7 @@ function iniciar() {
         });
       }
       // Replies from before the Monitor screen existed go in once, slowly, after the dashboard settles.
-      const importar = setTimeout(() => { importarPassos({ raiz: raizDoPainel, consultar: async (...a) => (await banco()).consultar(...a) }).catch((e) => console.error(`Painel: as respostas antigas não entraram no Monitor: ${e?.message ?? e}`)); }, 20_000);
+      const importar = setTimeout(() => { importSteps({ raiz: raizDoPainel, consultar: async (...a) => (await banco()).consultar(...a) }).catch((e) => console.error(`Painel: as respostas antigas não entraram no Monitor: ${e?.message ?? e}`)); }, 20_000);
       importar.unref();
       servidor.on('close', () => clearTimeout(importar));
       // Event routines with the claude-code executor: only with the module on at start; off, nothing is created. recuperar

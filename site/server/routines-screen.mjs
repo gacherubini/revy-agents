@@ -6,7 +6,7 @@ import { descreverHorario, HORARIO_PERSONALIZADO, eDeUmaVez, execucoesDoDia, ler
 import { ligarRotina, mudarHorarioDaRotina } from '../../ops/approval/routines.mjs';
 import { moduloLigado } from '../../ops/common/client.mjs';
 import { arquivoCronsLog, relativo } from '../../ops/common/paths.mjs';
-import { linhasDesde } from '../../ops/observability/log-tail.mjs';
+import { linesSince } from '../../ops/observability/log-tail.mjs';
 import { erro, ehObjeto as objeto } from '../../ops/common/util.mjs';
 import { lerAgentes, tipoDoAgente, REVY } from '../../ops/agent/agents.mjs';
 import { lerPessoas } from '../../ops/people/person.mjs';
@@ -252,7 +252,7 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
 export function rotinasEExecucoes(raiz, desde) {
   let existentes = [];
   try { existentes = lerLista(raiz).filter(valida).filter((c) => !ehDeEvento(c) || moduloLigado('rotinasEvento', raiz)); } catch { /* the routines screen is what shows the broken file */ }
-  const execucoes = new Map([...gruposDoLog(raiz, linhasDesde(arquivoCronsLog(raiz), desde))].map(([id, grupos]) => [id, grupos.filter((g) => g.linhas.some((l) => Object.hasOwn(l, 'erro') || typeof l.entregue === 'boolean')).map((g) => ({
+  const execucoes = new Map([...gruposDoLog(raiz, linesSince(arquivoCronsLog(raiz), desde))].map(([id, grupos]) => [id, grupos.filter((g) => g.linhas.some((l) => Object.hasOwn(l, 'erro') || typeof l.entregue === 'boolean')).map((g) => ({
     instante: g.instante, fim: Math.max(...g.linhas.map((l) => Date.parse(l.quando))), linhas: g.linhas, conversa: conversaDe(g).conversa ?? null, ...resultadoDaExecucao(g.linhas),
   }))]));
   return { rotinas: rotinasLigado(raiz) ? existentes.map((c) => ({ id: c.id, nome: nomeDaRotina(c), agente: agenteDe(c) ?? REVY, ligada: rotinaLigada(c), deUmaVez: !ehDeEvento(c) && eDeUmaVez(c) })) : [], execucoes };

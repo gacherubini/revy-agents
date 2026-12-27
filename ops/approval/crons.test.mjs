@@ -11,7 +11,7 @@ import { PREAMBULO, casa, descreverHorario, devidos, eDeUmaVez, execucoesDoDia, 
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../common/paths.mjs";
 import { lerAvisos } from "../operations/notices.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
-import { turnosEmMemoria, usarTurnos } from "../observability/turns.mjs";
+import { memoryTurns, useTurns } from "../observability/turns.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "crons.mjs");
 const ERRO = /horário inválido: use os 5 campos do cron, por exemplo "0 8 \* \* 1-5"/;
@@ -186,8 +186,8 @@ test("rodarDevidos: without enviar records not delivered and log lacks text", as
 });
 
 test("rodarDevidos: throwing cron does not block others and goes to log", async () => {
-  const r = repo(), turnos = turnosEmMemoria();
-  usarTurnos(r, turnos);
+  const r = repo(), turnos = memoryTurns();
+  useTurns(r, turnos);
   gravar(r, [cron({ id: "ruim" }), cron({ id: "bom", pessoa: "bia" })]);
   await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
   const envios = [];

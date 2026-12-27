@@ -566,7 +566,7 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
 }
 
 // The routine the gateway never managed to open also has a row on the Monitor screen. Loaded only here: that module imports the one importing this.
-export const rotinaSemGateway = (dados) => import("../observability/gateway-turns.mjs").then((m) => m.registrarSemGateway(dados)).catch(() => false);
+export const rotinaSemGateway = (dados) => import("../observability/gateway-turns.mjs").then((m) => m.recordWithoutGateway(dados)).catch(() => false);
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);

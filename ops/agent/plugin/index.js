@@ -151,7 +151,7 @@ export default {
     // nothing of it throws: without the module or without the database, there is just no line.
     let turnos = null;
     import(pathToFileURL(join(MOTOR, "ops", "observability", "gateway-turns.mjs")).href)
-      .then((m) => { turnos = m.criarTurnosDoGateway({ raiz: WORKSPACE, vinculoDaSessao: async (sess) => (await aprovacao).vinculos.daSessao(sess) }); })
+      .then((m) => { turnos = m.createGatewayTurns({ raiz: WORKSPACE, vinculoDaSessao: async (sess) => (await aprovacao).vinculos.daSessao(sess) }); })
       .catch((erro) => api.logger?.warn?.(`brain-tetos: registro de respostas desligado, ops/observability/gateway-turns.mjs não carregou: ${erro?.message}`));
     // Only the message time: it is what says whether the person cut the running turn on Telegram or WhatsApp.
     api.on("message_received", (_ev, ctx) => { turnos?.chegou(ctx?.sessionKey); });

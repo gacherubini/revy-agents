@@ -12,7 +12,7 @@ import { VALIDADE_ATRASADOS_MS } from "./constants.mjs";
 import { SO_LE_NO_PAINEL } from "../approval/crons.mjs";
 import { PREAMBULO_EVENTO, consultarFontes, mensagemDoItem, rodarItensDoAgente, rotinasEventoDoTimer, perguntarAtrasados } from "./run.mjs";
 import { copiarModelo } from "../operations/install-workspace.mjs";
-import { turnosEmMemoria, usarTurnos } from "../observability/turns.mjs";
+import { memoryTurns, useTurns } from "../observability/turns.mjs";
 
 const GATILHO = { tipo: "github", alvo: "prs", consulta: "is:open" };
 const cron = (extra = {}) => ({ id: "r1", pessoa: "ana", nome: "Revisar PRs", pedido: "revisar", enviaPara: [], gatilho: GATILHO, ...extra });
@@ -311,8 +311,8 @@ test("only items of routine with agente executor, enabled and event", async () =
 
 test("gateway failure: item failed, log line, round goes on", async () => {
   const { raiz, fila } = await comItens([cron()], { r1: [item(1), item(2)] });
-  const eventos = [], turnos = turnosEmMemoria();
-  usarTurnos(raiz, turnos);
+  const eventos = [], turnos = memoryTurns();
+  useTurns(raiz, turnos);
   const rotinas = { async marcar() {}, async encerrar() { eventos.push("encerrar"); } };
   let n = 0;
   const perguntar = async () => { if (++n === 1) throw new Error("gateway caiu"); return "ok"; };

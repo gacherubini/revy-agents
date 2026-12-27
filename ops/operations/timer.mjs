@@ -58,7 +58,7 @@ import { expirar, temFila } from "../company/brain.mjs";
 import { DESTINOS_DE_TOPICO, agenteDaRotina, exigirSemTelefone, lerCrons, marcarLenta, rodarDevidos, validarDestino } from "../approval/crons.mjs";
 import { registrarErro } from "../common/errors.mjs";
 import { usoNoBanco } from "./usage-log.mjs";
-import { turnosNoBanco } from "../observability/turns.mjs";
+import { databaseTurns } from "../observability/turns.mjs";
 import { sync } from "../company/git-sync.mjs";
 import { chamarComposio } from "../connections/composio.mjs";
 import { rotinasEventoDoTimer } from "../routines/run.mjs";
@@ -490,7 +490,7 @@ function reviewsDoTimer(raiz, enviar, acao) {
 const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agent", "gateway.sh"));
 // The usage log (90 days) and the response log (400 days), each with its retention: one failing does not hold the other.
 export async function limparRegistros(abrirBanco) {
-  const falha = (await Promise.allSettled([usoNoBanco(abrirBanco), turnosNoBanco(abrirBanco)].map((r) => r.limparAntigos()))).find((r) => r.status === "rejected");
+  const falha = (await Promise.allSettled([usoNoBanco(abrirBanco), databaseTurns(abrirBanco)].map((r) => r.limparAntigos()))).find((r) => r.status === "rejected");
   if (falha) throw falha.reason;
 }
 
