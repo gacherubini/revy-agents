@@ -80,7 +80,7 @@ test('forgotten password and English page', sem, async (t) => {
     const { p, url } = await abrir(t, { largura, altura, idioma: 'en' });
     await p.goto(`${url}/entrar`); await p.getByRole('heading', { name: 'Sign in to Revy Agents' }).waitFor(); await foto(p, `entrar-${largura}-en`);
     await p.getByRole('link', { name: 'Forgot my password' }).click();
-    await p.getByRole('heading', { name: 'Change the password on your server' }).waitFor();
+    await p.getByRole('heading', { name: 'Change the password on your server' }).waitFor(); await p.waitForLoadState(); // before its CSS arrives, the picture is 1200 px wide
     assert.ok((await medir(p, [])).fora <= 0); await foto(p, `esqueci-${largura}-en`);
     await p.getByRole('link', { name: 'Back' }).click(); await p.waitForURL(`${url}/entrar`);
   }

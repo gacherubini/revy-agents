@@ -58,6 +58,7 @@ test('Continue with Google on first open: goes, returns with account created and
   assert.equal(lerGoogle(p.raiz).contas.ana.email, 'ana@gmail.com'); assert.ok(!pedidos.some((r) => /id_token=/.test(r)), 'o token não aparece em endereço nem em Referer'); assert.ok(pedidos.some((r) => /^GET http:\/\/127\.0\.0\.1:\d+\/google\?volta=/.test(r)));
   // Browser back shows no token and breaks nothing.
   await pg.goBack().catch(() => {}); await pg.waitForLoadState(); assert.ok(!pg.url().includes('id_token'));
+  await pg.waitForURL(`${url}/`); // Settings leads home a moment later: without waiting, it would interrupt the next address.
   // Logged out: door has button, and it enters.
   await pg.context().clearCookies({ name: 'painel_sessao' }); await pg.goto(`${url}/entrar`); await pg.getByRole('link', { name: 'Continuar com Google' }).click(); await pg.waitForURL(`${url}/`); assert.match(await pg.title(), /Equipe|Painel/);
 });
