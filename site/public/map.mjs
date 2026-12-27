@@ -6,7 +6,7 @@ import { LIGHTS, PERSONAGENS } from './characters.mjs';
 
 const T = { MORPH: 950, ESCADA: 300, CAM: 5.5, FADE: 9, GIRO: .11, DERIVA: 2.4, PULSOS: 12, APAGADO: .09, ZOOM_VOO: 1.6, ONDA: 1600 };
 // Canvas colors: Revy's roles read from CSS (revy-tokens.css), reread when the theme switches (revy-tema event).
-// The node type is said by shape. Color is the agent's light: it paints the agent's face ring, its routines and its threads.
+// The node type is said by shape. Color is the agent's light: it paints the agent's face ring, its routines and its links.
 const COR = {}, P = {};
 function lerCores() {
   const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
@@ -220,9 +220,8 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     if (guia.esfera > .01) { g.strokeStyle = P.muted; for (const [rx, ry, a] of [[440, 150, .12], [400, 400, .07], [150, 430, .06]]) { g.globalAlpha = guia.esfera * a * 1.6; g.beginPath(); g.ellipse(cx, cy, rx * k, ry * k, -.12, 0, TAU); g.stroke(); } }
     g.globalAlpha = 1;
   }
-  function caminho(e, p0 = 0, p1 = 1, bend = 0) { // quadratic with control pulled to the center when curve < 1; bend opens the bundle sideways
-    const long = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y) || 1;
-    const mx = (e.a.x + e.b.x) / 2 * curva - (e.b.y - e.a.y) / long * bend, my = (e.a.y + e.b.y) / 2 * curva + (e.b.x - e.a.x) / long * bend;
+  function caminho(e, p0 = 0, p1 = 1) { // quadratic with control pulled to the center when curve < 1
+    const mx = (e.a.x + e.b.x) / 2 * curva, my = (e.a.y + e.b.y) / 2 * curva;
     const pt = t => { const u = 1 - t; return tela(u * u * e.a.x + 2 * u * t * mx + t * t * e.b.x, u * u * e.a.y + 2 * u * t * my + t * t * e.b.y); };
     if (p0 === 0 && p1 === 1) { const [ax, ay] = tela(e.a.x, e.a.y), [bx, by] = tela(e.b.x, e.b.y), [qx, qy] = tela(mx, my); g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(qx, qy, bx, by); return; }
     const [ax, ay] = pt(p0), [bx, by] = pt(p1); g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); return [bx, by];
@@ -272,11 +271,10 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     g.lineCap = 'round';
     for (const e of elos) {
       const forte = foco && (e.a === foco || e.b === foco), fraco = ausente(e.a) || ausente(e.b), a = Math.min(e.a.a, e.b.a) * Math.min(e.a.d, e.b.d) * (fraco ? .45 : 1);
-      // A link of an agent is a bundle of threads in its light; the others are one thin gray line.
+      // One line for each link: in the agent's light when it has one, gray otherwise.
       const owner = lightOf(e), color = owner ? colorOf(owner) : forte ? COR[foco.tipo] : P.muted;
-      g.strokeStyle = color; g.lineWidth = forte ? 1.4 : owner ? 1 : .8; if (fraco) g.setLineDash([3, 6]);
-      for (const bend of owner && !fraco ? [-9, -3, 4, 10] : [0]) { g.globalAlpha = forte ? .75 * a : a * (foco ? .04 : owner ? .42 : .14); caminho(e, 0, 1, bend + (owner && vivo ? Math.sin(ms / 1400 + bend) * 3 : 0)); g.stroke(); }
-      g.setLineDash([]);
+      g.strokeStyle = color; g.lineWidth = forte ? 1.6 : owner ? 1 : .8; if (fraco) g.setLineDash([3, 6]);
+      g.globalAlpha = forte ? .85 * a : a * (foco ? .04 : owner ? .42 : .14); caminho(e); g.stroke(); g.setLineDash([]);
     }
     if (vivo) {   // dashes: only run on configured links
       const vivos = elos.filter(e => !ausente(e.a) && !ausente(e.b)), fonte = foco ? vivos.filter(e => e.a === foco || e.b === foco) : vivos;
