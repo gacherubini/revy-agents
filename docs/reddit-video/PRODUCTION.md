@@ -1,12 +1,23 @@
 # How it was made
 
-Notes taken while the work happened. The videos are animations, not screen recordings.
+The owner's own Revy agents made these videos. This record was written while the work happened. The videos are animations, not screen
+recordings: they illustrate the product, as [SCRIPT.md](SCRIPT.md#what-is-illustration) explains.
+
+## Who did what
+
+| Who | What |
+|---|---|
+| Owner | Asked for the videos and set the format, the scenes and the rules. Chose animation over real screens. Agreed to the characters and colors, free music, English text, the CRM as the example, the link at the end, and to having everything in this public repository. |
+| Planning agent | Asked the owner the open questions and wrote the plan, with the script second by second. |
+| Dev agent | Checked OpenFilm, picked the music, wrote the scenes, rendered and checked both videos, fixed what the checks found, and wrote this record. |
+| Security agent | Looked for security and privacy problems in the new files. |
+| Reviewer agent | Reviewed the scenes, the texts and this record, twice. |
+| QA agent | Checked the videos and the files against the plan, twice. |
 
 ## Before production
 
-- The owner asked for the video, chose animation over real screens, and settled the characters and colors, free music, English text, the CRM as
-  the example and the link at the end. The owner also asked to see the script before production.
-- The planning agents turned that into the plan, with the script in [SCRIPT.md](SCRIPT.md).
+The owner asked to see the script first. The plan carried the script and said that approving one was approving the other. Production started
+after the plan was ready.
 
 ## December 26, 2026: scenes and music (Dev agent)
 
@@ -16,11 +27,75 @@ Notes taken while the work happened. The videos are animations, not screen recor
 3. Looked for music. FreePD had closed, and two searches of the Internet Archive failed. On OpenGameArt, four CC0 tracks were compared by
    length, loudness and description. "A Day In, Night Out" won: 100 beats per minute, even loudness and a natural ending. The agent measured
    the tracks; it can't listen to them.
-4. Wrote the scenes as web pages. Most scene changes fall on the music's bars, and each video plays the end of the track, so the song
-   finishes with it.
+4. Wrote the scenes as web pages. Most scene changes fall on the music's bars. Each video uses a later stretch of the 88 s track (19.2 s to
+   79.2 s in the main one, 60 s to 78 s in the cut) and fades it out at its own end, before the track is over.
 5. Drew the first sheet of frames. Fixes after it: larger text in the map and on the phone, better line breaks, and less empty space on the board.
 6. A second sheet showed the task touching a column's name. It was moved down.
 7. Rendered low resolution previews of both videos (640x360, 15 frames a second, 2 workers): 49 s for the main one, 18 s for the cut. Checked
-   length, sound and one frame per second against the script.
+   length and sound, and compared frames with the script: one per second of the main video, 12 moments of the cut.
 
-Nothing was published or sent to another service.
+## December 26 and 27, 2026: final videos (Dev agent)
+
+1. A 5 second test at full size had suggested about 14 MB for the main video, over the 10 MB limit. The full render came out at 6.9 MB, so
+   the estimate was wrong. No extra compression was needed.
+2. Rendered both with OpenFilm 0.5.8 at 1920x1080, 30 frames a second, one at a time: the cut in 56 s (`--workers 2`), then the main one in
+   137 s (`--workers 3`). The files are what OpenFilm wrote, unchanged.
+3. Checked with ffprobe: H.264 and AAC, 60 s and 18 s. No silence was found. The music fades out over the last 1.2 s; the picture doesn't
+   fade, and the last scene stays still for 4.8 s.
+4. Played both to the end in Chrome, at four times the speed, and compared frames with the script. This was before the main video was
+   rendered again, below. The link at the end opens this repository.
+5. Left copies and sheets of frames for the owner to watch before any post.
+
+## December 27, 2026: last checks (Dev agent)
+
+1. Compared this record with the commits, the plan and the files.
+2. Compared the names and numbers in the videos with the English demo, and searched the new files and the videos' metadata for private data.
+   None was found.
+3. Followed [README.md](README.md) in a clean copy, with nothing installed before except Node and ffmpeg, and rendered 2 seconds of each video.
+
+## December 27, 2026: first round of checks (Security, Reviewer and QA agents)
+
+1. The Security agent found that the commands in the README left OpenFilm's anonymous statistics on.
+2. The Reviewer agent found that this record wrongly said both videos end where the track ends. It also noted that, in the map scene, the
+   answer's bubble doesn't point to who is answering. It suggested leaving that as it is, because the color and the envelope show it, and
+   it was left.
+3. The QA agent found that the task, hopping from one column to the next, covered the column names "Dev" and "QA" for about half a second
+   at a time. It also found the same mistake about the track, and another one: this record said the picture fades out with the music.
+
+## December 27, 2026: fixes (Dev agent)
+
+1. Checked every frame position of the factory scene, lowered the hop from 46 to 20 pixels, and checked again: the task no longer crosses
+   any name.
+2. Rendered the main video again (`--workers 2`, 161 s): 60 s, 6.9 MB. The team cut doesn't use that scene and didn't change.
+3. Corrected the two sentences about how the music ends, and added to the README the setting that turns the statistics off.
+
+## December 27, 2026: second round of checks (Reviewer, QA and Dev agents)
+
+1. The Reviewer agent found nothing new, and no security problem.
+2. The QA agent confirmed the fix in the video. It found that this record left out the review and the security check, and that the branch
+   held two versions of the main video.
+3. The Dev agent added those steps here and combined the branch's last commits before anything was pushed, so the history keeps only the
+   final version of each video. No video was rendered again.
+
+When this was written, the owner hadn't confirmed watching the final videos. Nothing had been posted, and the videos hadn't been uploaded to
+any other service.
+
+## Commands
+
+The Dev agent installed OpenFilm in a folder outside this repository:
+
+```sh
+npm install openfilm@0.5.8 --ignore-scripts
+node node_modules/playwright-core/cli.js install chromium-headless-shell
+```
+
+Then, with `openfilm` standing for `node node_modules/openfilm/bin/openfilm.mjs` in that folder and `OPENFILM_NO_STATS=1` set:
+
+```sh
+openfilm film look 2 5 8.5 12                              # frames at those seconds, to check (the moments varied)
+openfilm film render --scale 0.3334 --fps 15 --workers 2   # preview
+openfilm film render --workers 3                           # final main video
+openfilm film render --workers 2                           # final cut, from timelines/team
+```
+
+[README.md](README.md) has a shorter way to do the same.

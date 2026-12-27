@@ -51,7 +51,7 @@
         if (i && t >= at - 0.15) {
           const k = clamp((t - at + 0.15) / 0.5), s = k * k * (3 - 2 * k);
           x = lerp(LEFT(STEPS[i - 1][1]) + 12, LEFT(col) + 12, s);
-          y = 522 - Math.sin(Math.PI * k) * 46; now = col; since = at;
+          y = 522 - Math.sin(Math.PI * k) * 20; now = col; since = at; // a higher hop covers the column names
         }
       });
       cols.forEach((el, i) => {
