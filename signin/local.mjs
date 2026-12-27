@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { criarEntrar } from './signin.mjs';
 import { ARQUIVOS, DO_PAINEL } from './build.mjs';
 
-const TIPOS = { css: 'text/css; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', ttf: 'font/ttf', txt: 'text/plain' };
+export const TIPOS = { css: 'text/css; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', ttf: 'font/ttf', txt: 'text/plain' };
 
 // `opcoes`: those of criarEntrar. `servidor`: to start with https in tests.
 export function servirEntrar({ servidor = createServer, esquema = 'http', ...opcoes }) {
