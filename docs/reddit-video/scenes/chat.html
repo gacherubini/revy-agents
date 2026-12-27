@@ -28,13 +28,13 @@
 </div>
 <script src="shared.js"></script>
 <script>
-  const ASK = $('#mine').textContent, SENT = 5.9, REPLY = 6.6;
-  const caption = captions([['Ask for it in the chat.', 0, 9.35]]);
+  const ASK = $('#mine').textContent, TYPE = 3.5 * BEAT, SENT = 7 * BEAT, REPLY = 9 * BEAT, END = 14 * BEAT;
+  const caption = captions([['Ask for it in the chat.', 0, END - 0.2]]);
   window.film = {
-    duration: 9.6, ready,
+    duration: END, ready,
     frame(t) {
       caption(t);
-      const typing = clamp((t - 3.6) / 1.8), sent = t >= SENT;
+      const typing = clamp((t - TYPE) / 1.3), sent = t >= SENT;
       $('#text').textContent = sent ? '' : ASK.slice(0, Math.round(typing * ASK.length));
       $('#caret').style.opacity = (typing > 0 && typing < 1) || t % 1 < 0.55 ? 1 : 0;
       $('#send').style.scale = 1 - 0.16 * Math.sin(Math.PI * clamp((t - SENT + 0.15) / 0.3));
@@ -44,9 +44,9 @@
       show($('#mine'), t, SENT);
       show($('#face'), t, REPLY);
       show($('#reply'), t, REPLY);
-      const out = ease(t, 9.35, 0.25), w = $('#window').style;
+      const out = ease(t, END - 0.2, 0.2), w = $('#window').style;
       w.opacity = 1 - out;
-      w.scale = lerp(lerp(0.97, 1, ease(t, 0, 0.8)), 0.9, out);
+      w.scale = lerp(lerp(0.97, 1, ease(t, 0, 0.5)), 0.9, out);
     },
   };
 </script>

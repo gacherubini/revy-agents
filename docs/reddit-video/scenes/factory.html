@@ -37,16 +37,16 @@
 </script>
 <script src="shared.js"></script>
 <script>
-  // When the task lands in each column: [second, column, caption].
-  const STEPS = [[3.6, 0, 'PM writes the plan'], [5.3, 1, 'Designer draws the screens'], [7, 5, 'You approve it'], [9, 2, 'Dev writes the code'], [10.8, 3, 'Reviewer checks it'], [12.3, 4, 'QA tests it'], [13.8, 5, 'Pull request ready']];
-  const CLICK = 8.3, PR = 13.8, END = 19.2;
-  const caption = captions([['Back to that CRM. This is the software factory.', 0, 3.45], ...STEPS.map(([at, , text], i) => [text, at, (STEPS[i + 1]?.[0] ?? END) - (STEPS[i + 1] ? 0.15 : 0.25)])]);
+  // When the task lands in each column: [beat, column, caption], turned into seconds.
+  const STEPS = [[6, 0, 'PM writes the plan'], [9, 1, 'Designer draws the screens'], [12, 5, 'You approve it'], [16, 2, 'Dev writes the code'], [19, 3, 'Reviewer checks it'], [22, 4, 'QA tests it'], [25, 5, 'Pull request ready']].map(([beat, ...rest]) => [beat * BEAT, ...rest]);
+  const PLAN = STEPS[0][0], YOU = STEPS[2][0], DEV = STEPS[3][0], PR = STEPS[6][0], CLICK = YOU + 1.15, END = 32 * BEAT;
+  const caption = captions([['Back to that CRM. This is the software factory.', 0, PLAN - 0.15], ...STEPS.map(([at, , text], i) => [text, at, (STEPS[i + 1]?.[0] ?? END) - (STEPS[i + 1] ? 0.15 : 0.25)])]);
   const cols = [...document.querySelectorAll('.col')];
   window.film = {
     duration: END, ready,
     frame(t) {
       caption(t);
-      let x = LEFT(0) + 12, y = lerp(1130, 522, ease(t, 1.1, 0.7)), now = 0, since = 1.1;
+      let x = LEFT(0) + 12, y = lerp(630, 522, ease(t, 0.8, 0.5)), now = 0, since = 0.8;
       STEPS.forEach(([at, col], i) => {
         if (i && t >= at - 0.15) {
           const k = clamp((t - at + 0.15) / 0.5), s = k * k * (3 - 2 * k);
@@ -55,25 +55,25 @@
         }
       });
       cols.forEach((el, i) => {
-        const on = t > 1.6 && i === now;
+        const on = t > 1.2 && i === now;
         el.style.borderColor = on ? COLS[i][2] : '#e5e5e5';
-        const inn = pop(t, 0.1 + i * 0.09, 0.5);
+        const inn = pop(t, 0.05 + i * 0.07, 0.4);
         el.style.opacity = clamp(inn); el.style.translate = `0 ${lerp(60, 0, inn)}px`;
         const who = el.firstElementChild.style;
-        who.opacity = t < 3.6 || on ? 1 : 0.38;
-        who.translate = `0 ${on && i < 5 ? -Math.abs(Math.sin((t - since) * 5)) * 14 : 0}px`;
+        who.opacity = t < PLAN || on ? 1 : 0.38;
+        who.translate = `0 ${on && i < 5 ? -Math.abs(Math.sin((t - since) * Math.PI / BEAT)) * 14 : 0}px`;
       });
-      const task = $('#task').style, wait = t >= 7 && t < 8.85;
-      task.left = `${x}px`; task.top = `${y}px`; task.borderLeftColor = COLS[now][2];
-      $('#bar i').style.transform = `scaleX(${clamp((t - 3.6) / 10)})`;
+      const task = $('#task').style, wait = t >= YOU && t < DEV - 0.15;
+      task.left = `${x}px`; task.top = `${y}px`; task.opacity = ease(t, 0.8, 0.3); task.borderLeftColor = COLS[now][2];
+      $('#bar i').style.transform = `scaleX(${clamp((t - PLAN) / (PR - PLAN))})`;
       const b = $('#approve').style;
-      b.opacity = wait ? ease(t, 7.25, 0.25) * (1 - ease(t, 8.65, 0.2)) : 0;
+      b.opacity = wait ? ease(t, YOU + 0.2, 0.25) * (1 - ease(t, DEV - 0.35, 0.2)) : 0;
       b.background = t >= CLICK ? '#15803d' : '#0a0a0a';
       b.scale = 1 - 0.1 * Math.sin(Math.PI * clamp((t - CLICK + 0.1) / 0.25));
-      const h = $('#hand').style, reach = ease(t, 7.4, 0.8);
-      h.opacity = ease(t, 7.4, 0.2) * (1 - ease(t, 8.7, 0.2));
+      const h = $('#hand').style, reach = ease(t, YOU + 0.35, 0.7);
+      h.opacity = ease(t, YOU + 0.35, 0.2) * (1 - ease(t, DEV - 0.35, 0.2));
       h.left = `${lerp(1500, 1710, reach)}px`; h.top = `${lerp(960, 742, reach)}px`;
-      const open = ease(t, PR + 0.35, 0.5), out = ease(t, END - 0.25, 0.25);
+      const open = ease(t, PR + 0.3, 0.4), out = ease(t, END - 0.25, 0.25);
       $('#board').style.opacity = lerp(1, 0.16, open) * (1 - out);
       const pr = $('#pr').style;
       pr.opacity = open * (1 - out);

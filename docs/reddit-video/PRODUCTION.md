@@ -7,7 +7,7 @@ recordings: they illustrate the product, as [SCRIPT.md](SCRIPT.md#what-is-illust
 
 | Who | What |
 |---|---|
-| Owner | Asked for the videos and set the format, the scenes and the rules. Chose animation over real screens. Agreed to the characters and colors, free music, English text, the CRM as the example, the link at the end, and to having everything in this public repository. |
+| Owner | Asked for the videos and set the format, the scenes and the rules. Chose animation over real screens. Agreed to the characters and colors, free music, English text, the CRM as the example, the link at the end, and to having everything in this public repository. After seeing the finished result, asked for a livelier song and a shorter, faster main video. |
 | Planning agent | Asked the owner the open questions and wrote the plan, with the script second by second. |
 | Dev agent | Checked OpenFilm, picked the music, wrote the scenes, rendered and checked both videos, fixed what the checks found, and wrote this record. |
 | Security agent | Looked for security and privacy problems in the new files. |
@@ -77,8 +77,25 @@ after the plan was ready.
 3. The Dev agent added those steps here and combined the branch's last commits before anything was pushed, so the history keeps only the
    final version of each video. No video was rendered again.
 
-When this was written, the owner hadn't confirmed watching the final videos. Nothing had been posted, and the videos hadn't been uploaded to
-any other service.
+## December 27, 2026: a shorter, faster main video (Dev agent)
+
+The owner saw the result and asked for a livelier song in the main video, less than the 60 seconds it had, and a faster pace. The words, the
+order of the scenes and the team cut didn't change.
+
+1. Compared ten more CC0 tracks from OpenGameArt by tempo, loudness and description. "Funky House" won: 128 beats per minute (the first song
+   has 100), described by its author as beach party music. The agent measured it; it can't listen to it.
+2. Cut the video to 45 s, which is 24 bars of the song, and moved the scenes to its beats. The stretch used, 22.5 s to 67.5 s, finishes where
+   the song's last bar does. Its calm part starts with "It asks you before sending.", and the beat comes back with "Pull request ready".
+3. Tried to give the map page a setting for the faster times. OpenFilm refused the page's address with a setting in it, so the main video plays
+   the same page in four stretches, each at its own speed.
+4. Rendered a preview (640x360, 122 s). In it, the task crossed the "Revy Agents" in the corner as it entered the board. It now appears inside
+   its column.
+5. Rendered the final video at 1920x1080 and 30 frames a second (`--workers 3`, 118 s): 45 s, 5.9 MB. Checked the format, a frame per second,
+   the frames around the scene changes and the sound: no silence, and the music fades out over the last 0.6 s. Played it to the end in Chrome, muted, at
+   four times the speed.
+
+The 60 second version stays in the branch's history. When this was written, the owner hadn't confirmed watching this new version. Nothing had
+been posted, and the videos hadn't been uploaded to any other service besides this public repository.
 
 ## Commands
 

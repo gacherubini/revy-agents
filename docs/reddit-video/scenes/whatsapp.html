@@ -26,17 +26,17 @@
 <div id="revy" class="who"><img src="../assets/characters/revy.png"><br>Revy</div>
 <script src="shared.js"></script>
 <script>
-  const REPLY = 5.4, END = 9;
+  const REPLY = 7 * BEAT, END = 13 * BEAT;
   const caption = captions([['Your team can ask on WhatsApp.', 0, END - 0.25]]);
   window.film = {
     duration: END, ready,
     frame(t) {
       caption(t);
-      const out = 1 - ease(t, END - 0.25, 0.25), inn = ease(t, 0, 0.7);
+      const out = 1 - ease(t, END - 0.25, 0.25), inn = ease(t, 0, 0.45);
       $('#phone').style.translate = `0 ${lerp(500, 0, inn)}px`;
       $('#phone').style.opacity = inn * out;
-      show($('#bia'), t, 0.4, END - 0.25);
-      show($('#question'), t, 0.9);
+      show($('#bia'), t, 0.2, END - 0.25);
+      show($('#question'), t, BEAT);
       show($('#revy'), t, REPLY - 0.3, END - 0.25);
       show($('#reply'), t, REPLY);
     },

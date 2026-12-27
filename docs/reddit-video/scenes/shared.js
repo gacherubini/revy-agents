@@ -1,6 +1,7 @@
 // What every scene shares. A scene draws any moment from `t` alone, so nothing here keeps state between frames.
 const $ = (s) => document.querySelector(s);
 const clamp = (x) => Math.min(1, Math.max(0, x));
+const BEAT = 60 / 128; // the main video's song, in seconds
 const lerp = (a, b, k) => a + (b - a) * k;
 // 0 before `start`, 1 after `start + d`, eased.
 const ease = (t, start, d = 0.45) => 1 - (1 - clamp((t - start) / d)) ** 3;
