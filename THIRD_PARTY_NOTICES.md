@@ -21,6 +21,7 @@ keeps its own license. Checked on December 22, 2026, against the license files o
 | [Matt Pocock's skills](https://github.com/mattpocock/skills) | `vendor/pipeline/skills` | MIT, `LICENSE` in each folder |
 | [Ponytail](https://github.com/DietrichGebert/ponytail) | `vendor/pipeline/skills/ponytail`, `ponytail-review` | MIT, `LICENSE` in each folder |
 | [frontend-design](https://github.com/anthropics/claude-plugins-official) | `vendor/pipeline/skills/frontend-design` | Apache 2.0, `LICENSE.txt` in the folder |
+| ["A Day In, Night Out"](https://opengameart.org/content/a-day-in-night-out), music by Tsorthan Grove | `docs/reddit-video/assets/music.ogg` | CC0 1.0 |
 
 The versions and commits copied are in `vendor/superpowers/ORIGIN.md` and `vendor/pipeline/ORIGIN.md`.
 

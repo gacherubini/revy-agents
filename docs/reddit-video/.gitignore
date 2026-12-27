@@ -1,0 +1,4 @@
+# OpenFilm's own state, and what is copied from site/public before a render (see README.md)
+.openfilm
+assets/characters
+assets/fonts
