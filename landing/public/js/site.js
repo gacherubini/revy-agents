@@ -158,31 +158,44 @@ $("pessoas").append(...PESSOAS.map((p) => { const b = el("button", "", `<b>${p.n
   $("colunas").innerHTML = QUADRO.map((q) => `<div><p><img src="${ASSETS}team/${q.quem}-face.webp" alt="" loading="lazy" width="160" height="160"><b>${q.papel}</b></p><div><b>${q.tarefa}</b><span>${q.onde}</span>${q.botao ? `<u>${q.botao}</u>` : `<i style="--feito:${q.feito}"></i>`}</div></div>`).join("");
 }
 /* ---- The factory recording: plays by itself when it appears, like an animation ---- */
-function animacao(v, barra) {
+function animacao(v, barra, botao) {
   const caps = [...barra.children], ini = caps.map((b) => Number(b.dataset.t));
   const marcar = () => { const n = ini.findLastIndex((s) => v.currentTime >= s - .05); caps.forEach((b, i) => b.setAttribute("aria-pressed", String(i === n))); };
   marcar(); v.addEventListener("timeupdate", marcar); v.addEventListener("seeked", marcar);
-  let carregado, parado = calmo;
+  let carregado, parado = calmo, esperando = false, pedido = 0;
   // Downloads whole before playing: so one can jump between stages on any server.
   const carregar = () => carregado ??= fetch(v.getAttribute("src")).then((r) => { if (!r.ok) throw r.status; return r.blob(); }).then((b) => new Promise((ok) => { const onde = v.currentTime; v.addEventListener("loadedmetadata", () => { v.currentTime = onde; ok(); }, { once: true }); v.src = URL.createObjectURL(b); v.load(); })).catch(() => {});
   // If the browser does not allow playing with sound, plays muted.
   const tocarFilme = () => v.play().catch(() => { if (v.muted) return; v.muted = true; v.play().catch(() => {}); });
-  caps.forEach((b, i) => b.addEventListener("click", async () => { await carregar(); v.currentTime = ini[i]; marcar(); if (!calmo) { parado = false; tocarFilme(); } }));
-  v.addEventListener("click", async () => { await carregar(); parado = !v.paused; if (parado) v.pause(); else tocarFilme(); });
-  let aparece; new IntersectionObserver(async (e) => { aparece = e.at(-1).isIntersecting; if (!aparece) return v.pause(); if (parado) return; await carregar(); if (aparece && !parado) tocarFilme(); }, { threshold: .3 }).observe(v);
-  return (doComeco) => { if (doComeco) v.currentTime = 0; parado = false; tocarFilme(); };
+  const alternar = () => {
+    const id = ++pedido;
+    if (!v.paused || esperando) { parado = true; esperando = false; v.pause(); return; }
+    parado = false; esperando = true;
+    carregar().then(() => { if (id === pedido && !parado) { esperando = false; tocarFilme(); } });
+  };
+  const pintarBotao = () => {
+    const pausado = v.paused;
+    if (botao.dataset.pausado === String(pausado)) return;
+    botao.dataset.pausado = String(pausado);
+    botao.innerHTML = `${pausado ? ICONES.tocar : ICONES.pausar}<span>${pausado ? T.verVideo : T.pausarVideo}</span>`;
+  };
+  for (const ev of ["play", "pause"]) v.addEventListener(ev, pintarBotao);
+  botao.addEventListener("click", alternar);
+  botao.hidden = false; pintarBotao();
+  caps.forEach((b, i) => b.addEventListener("click", async () => { const id = ++pedido; esperando = false; await carregar(); if (id !== pedido) return; v.currentTime = ini[i]; marcar(); if (!calmo) { parado = false; tocarFilme(); } }));
+  v.addEventListener("click", alternar);
+  let aparece; new IntersectionObserver(async (e) => { aparece = e.at(-1).isIntersecting; if (!aparece) { esperando = false; pedido++; return v.pause(); } if (parado) return; await carregar(); if (aparece && !parado) tocarFilme(); }, { threshold: .3 }).observe(v);
+  return (doComeco) => { if (doComeco) v.currentTime = 0; parado = false; esperando = false; pedido++; tocarFilme(); };
 }
-animacao($("filme"), $("capitulos"));
+animacao($("filme"), $("capitulos"), $("filme-ver"));
 // The CRM case has a vertical cut for phones, with the screen at a readable size.
 {
   const v = $("caso");
   if (matchMedia("(max-width: 760px)").matches) Object.assign(v, { poster: `${v.dataset.cel}.webp`, src: `${v.dataset.cel}.mp4`, width: 880, height: 1100 });
-  const rodar = animacao(v, $("caso-capitulos")), somBotao = $("caso-som"), ver = $("caso-ver");
-  const pintar = () => { somBotao.innerHTML = `${v.muted ? ICONES.somNao : ICONES.somSim}<span>${v.muted ? T.somDoVideo : T.semSomDoVideo}</span>`; somBotao.setAttribute("aria-pressed", String(!v.muted)); ver.hidden = !(calmo && v.paused); };
-  ver.innerHTML = ICONES.tocar; ver.setAttribute("aria-label", T.verVideo);
+  const rodar = animacao(v, $("caso-capitulos"), $("caso-ver")), somBotao = $("caso-som");
+  const pintar = () => { somBotao.innerHTML = `${v.muted ? ICONES.somNao : ICONES.somSim}<span>${v.muted ? T.somDoVideo : T.semSomDoVideo}</span>`; somBotao.setAttribute("aria-pressed", String(!v.muted)); };
   for (const ev of ["volumechange", "play", "pause"]) v.addEventListener(ev, pintar);
   somBotao.addEventListener("click", () => { v.muted = !v.muted; if (!v.muted) rodar(true); pintar(); });
-  ver.addEventListener("click", () => rodar(false));
   somBotao.hidden = false; pintar();
 }
 // One video with sound at a time.
