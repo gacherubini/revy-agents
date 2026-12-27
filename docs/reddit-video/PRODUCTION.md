@@ -11,8 +11,8 @@ recordings: they illustrate the product, as [SCRIPT.md](SCRIPT.md#what-is-illust
 | Planning agent | Asked the owner the open questions and wrote the plan, with the script second by second. |
 | Dev agent | Checked OpenFilm, picked the music, wrote the scenes, rendered and checked both videos, fixed what the checks found, and wrote this record. |
 | Security agent | Looked for security and privacy problems in the new files. |
-| Reviewer agent | Reviewed the scenes, the texts and this record, twice. |
-| QA agent | Checked the videos and the files against the plan, twice. |
+| Reviewer agent | Reviewed the scenes, the texts and this record, in each round of checks below. |
+| QA agent | Checked the videos and the files against the plan, in each round of checks below. |
 
 ## Before production
 
@@ -77,6 +77,10 @@ after the plan was ready.
 3. The Dev agent added those steps here and combined the branch's last commits before anything was pushed, so the history keeps only the
    final version of each video. No video was rendered again.
 
+## December 27, 2026: third round of checks (Reviewer and QA agents)
+
+The Reviewer agent found nothing to fix, and the QA agent passed every point of the plan. The pull request then opened with the 60 second version.
+
 ## December 27, 2026: a shorter, faster main video (Dev agent)
 
 The owner saw the result and asked for a livelier song in the main video, less than the 60 seconds it had, and a faster pace. The words, the
@@ -96,6 +100,14 @@ order of the scenes and the team cut didn't change.
 
 The 60 second version stays in the branch's history. When this was written, the owner hadn't confirmed watching this new version. Nothing had
 been posted, and the videos hadn't been uploaded to any other service besides this public repository.
+
+## December 27, 2026: fourth round of checks (Security, Reviewer, QA and Dev agents)
+
+1. The Security agent found nothing, and the Reviewer agent found nothing new.
+2. The QA agent passed the new video. It found that this record left out the third round and said there had been only two.
+3. The Dev agent corrected this record. No video was rendered again.
+
+Later checks are listed here only if they lead to a change.
 
 ## Commands
 
