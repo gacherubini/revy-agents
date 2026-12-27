@@ -841,7 +841,7 @@ test('faces: finished task and what was decided in it bring who did; on main, on
   await m.ir(); await p.waitForSelector('.ch-main'); assert.deepEqual(await linhaDoTempo(p), ordemDele);
   // Without PR, and one ended without merge: situation returns to its card, with face.
   m.dados.avisos.pop(); m.dados.tarefas[1] = { ...m.dados.tarefas[1], estado: 'cancelado', papeis: [], entregou: null, etapa: 'design' }; await reler(p);
-  assert.deepEqual(await p.locator('.ch-ct b').allTextContents(), ['Pronto', 'Cancelada']); assert.deepEqual(await rostos('.ch-ct'), ['vendas-face.png', 'ideias-face.png']);
+  assert.deepEqual(await p.locator('.ch-ct b').allTextContents(), ['Pronto', 'Cancelada']); assert.deepEqual(await rostos('.ch-ct'), ['vendas-face.png', 'designer-face.png']);
   assert.deepEqual(m.erros, []);
 });
 

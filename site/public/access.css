@@ -11,8 +11,8 @@
 
 /* the team in tiles: whoever is inside stands in their color */
 .elenco{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:172px;gap:12px;padding-bottom:4px}
-.acesso .ag{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:10px 8px 12px;border:0;border-radius:20px;background:var(--tom);color:#0a0a0a;font-family:Sora,sans-serif;overflow:hidden;text-align:center;transition:background .25s,color .25s}
-.ag.tom-revy{--tom:#ffe28c}
+.acesso .ag{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:10px 8px 12px;border:0;border-radius:20px;background:var(--tom);color:var(--sobre);font-family:Sora,sans-serif;overflow:hidden;text-align:center;transition:background .25s,color .25s}
+
 .ag img.b{display:block;flex:1 1 0;width:100%;height:0;min-height:0;object-fit:contain;transform-origin:50% 100%;transition:filter .25s,opacity .25s,transform .25s}.ag b{max-width:100%;margin-top:4px;font-size:16px;font-weight:650;line-height:1.3;letter-spacing:-.03em;overflow-wrap:anywhere}
 .ag .marca{position:absolute;top:10px;right:10px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#0a0a0a;color:#fff}.ag .marca svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .ag .canal{position:absolute;top:10px;left:10px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#fff}.cf-dlg.acesso .brand-chip{flex:none;display:grid;place-items:center;width:18px;height:18px;border:0;background:none;font-size:12px;font-weight:700}.cf-dlg.acesso .brand-chip.light{background:#fff;border-radius:5px}.cf-dlg.acesso .brand-chip :is(img,svg){display:block;width:100%;height:100%}.cf-dlg.acesso .ag .canal .brand-chip{width:16px;height:16px}

@@ -78,8 +78,8 @@
 :root:not([data-theme=light]) .sb-av{background:color-mix(in srgb,var(--c,#2B2B2B) 58%,var(--surface))}
 :root:not([data-theme=light]) .sb .cor-revy .sb-av{background:#3A3A3A}
 .sb-av img{display:block;width:100%;height:100%;object-fit:cover}
-.sb .cor-revy{--c:#2B2B2B}.sb .cor-trabalho{--c:#B44A12}.sb .cor-divulgacao{--c:#5A2CA0}.sb .cor-financas{--c:#1B6A3F}.sb .cor-agenda{--c:#A05208}
-.sb .cor-vendas{--c:#2F7034}.sb .cor-atendimento{--c:#1F4FA8}.sb .cor-carreira{--c:#2A3F86}.sb .cor-prospeccao{--c:#7C2C8C}.sb .cor-ideias{--c:#7D5A00}
+.sb .cor-revy{--c:#2B2B2B}.sb .cor-trabalho{--c:#B44A12}.sb .cor-divulgacao{--c:#7C2C8C}.sb .cor-financas{--c:#1B6A3F}.sb .cor-agenda{--c:#0B6F74}
+.sb .cor-vendas{--c:#2F7034}.sb .cor-atendimento{--c:#1F4FA8}.sb .cor-carreira{--c:#2A3F86}.sb .cor-prospeccao{--c:#662A98}.sb .cor-ideias{--c:#3B3632}
 .sb .cor-saude{--c:#3F6212}.sb .cor-professor{--c:#8F1D1D}.sb .cor-advogado{--c:#4A0F20}.sb .cor-medico{--c:#2B7A9B}.sb .cor-chef{--c:#8A5A2B}.sb .cor-viagem{--c:#0E6E73}.sb .cor-designer{--c:#A3285F}.sb .cor-dados{--c:#8F6400}.sb .cor-economias{--c:#1D3FB8}
 /* Acts on its own: a small triangle, the only alert color of the bar. */
 .sb-so{flex:none;width:1.2em;height:1.2em;margin-right:.6em;color:var(--perigo-txt)}
@@ -107,11 +107,14 @@
 .sb .sb-tema:hover{border-color:var(--revy-cinza);background:var(--hover)}
 .sb .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 [data-theme=light] .sb-tema .so-escuro,:root:not([data-theme=light]) .sb-tema .so-claro{display:none}
-/* The person's color: the tone of the character they chose in My profile, the same as the People cards and the profile itself.
-   They are light tones, so what goes on top is always near-black text. */
-[class*=tom-]{--tom:#d9d9d9}.tom-revy{--tom:#ffd451}.tom-financas{--tom:#8fdba9}.tom-agenda{--tom:#ffb566}.tom-trabalho{--tom:#ff9d7c}.tom-prospeccao{--tom:#cdaaf8}
-.tom-atendimento{--tom:#9ebfff}.tom-carreira{--tom:#93d9ee}.tom-divulgacao{--tom:#f3b0e0}.tom-vendas{--tom:#b9e27f}.tom-ideias{--tom:#ffe28c}.tom-saude{--tom:#c5e388}.tom-professor{--tom:#ff9c9c}.tom-advogado{--tom:#e5a3b4}.tom-medico{--tom:#9fd8ee}.tom-chef{--tom:#e3bd94}.tom-viagem{--tom:#8fded9}.tom-designer{--tom:#ffadd0}.tom-dados{--tom:#f7cf6a}.tom-economias{--tom:#a9b8ff}
-.eu-av[class*=tom-]{background:var(--tom);color:#0a0a0a;padding:2px;box-sizing:border-box}
+/* The person's and the agents' tile: the tone of the character, the same as the website's (landing/public/css/site.css). In the dark theme the
+   tones are deep and take white text; Revy and Ideias are dark characters, so their tile is light. In the light theme all are pastel, with
+   near-black text. What goes on top uses --sobre. */
+:root{--sobre:#fff}[data-theme=light]{--sobre:#0a0a0a}
+[class*=tom-]{--tom:#3a3a3a}[data-theme=light] [class*=tom-]{--tom:#d9d9d9}
+:is(.tom-revy,.de-revy){--tom:#ececec;--sobre:#0a0a0a}:is(.tom-financas,.de-financas){--tom:#1b6a3f}:is(.tom-agenda,.de-agenda){--tom:#0b6f74}:is(.tom-trabalho,.de-trabalho){--tom:#b44a12}:is(.tom-prospeccao,.de-prospeccao){--tom:#662a98}:is(.tom-atendimento,.de-atendimento){--tom:#1f4fa8}:is(.tom-carreira,.de-carreira){--tom:#2a3f86}:is(.tom-divulgacao,.de-divulgacao){--tom:#7c2c8c}:is(.tom-vendas,.de-vendas){--tom:#2f7034}:is(.tom-ideias,.de-ideias){--tom:#d8cfc4;--sobre:#0a0a0a}:is(.tom-saude,.de-saude){--tom:#4d6619}:is(.tom-professor,.de-professor){--tom:#a63d35}:is(.tom-advogado,.de-advogado){--tom:#7a2d42}:is(.tom-medico,.de-medico){--tom:#1f6580}:is(.tom-chef,.de-chef){--tom:#7d5f2c}:is(.tom-viagem,.de-viagem){--tom:#136a6d}:is(.tom-designer,.de-designer){--tom:#a3285f}:is(.tom-dados,.de-dados){--tom:#825a0b}:is(.tom-economias,.de-economias){--tom:#3d4cae}
+[data-theme=light] :is(.tom-revy,.de-revy){--tom:#e4e4e4}[data-theme=light] :is(.tom-financas,.de-financas){--tom:#8fdba9}[data-theme=light] :is(.tom-agenda,.de-agenda){--tom:#8fded9}[data-theme=light] :is(.tom-trabalho,.de-trabalho){--tom:#ff9d7c}[data-theme=light] :is(.tom-prospeccao,.de-prospeccao){--tom:#cdaaf8}[data-theme=light] :is(.tom-atendimento,.de-atendimento){--tom:#9ebfff}[data-theme=light] :is(.tom-carreira,.de-carreira){--tom:#93d9ee}[data-theme=light] :is(.tom-divulgacao,.de-divulgacao){--tom:#f3b0e0}[data-theme=light] :is(.tom-vendas,.de-vendas){--tom:#b9e27f}[data-theme=light] :is(.tom-ideias,.de-ideias){--tom:#ddd3c8}[data-theme=light] :is(.tom-saude,.de-saude){--tom:#c5e388}[data-theme=light] :is(.tom-professor,.de-professor){--tom:#ff9c9c}[data-theme=light] :is(.tom-advogado,.de-advogado){--tom:#e5a3b4}[data-theme=light] :is(.tom-medico,.de-medico){--tom:#9fd8ee}[data-theme=light] :is(.tom-chef,.de-chef){--tom:#e3bd94}[data-theme=light] :is(.tom-viagem,.de-viagem){--tom:#9be0c8}[data-theme=light] :is(.tom-designer,.de-designer){--tom:#ffadd0}[data-theme=light] :is(.tom-dados,.de-dados){--tom:#f7cf6a}[data-theme=light] :is(.tom-economias,.de-economias){--tom:#a9b8ff}
+.eu-av[class*=tom-]{background:var(--tom);color:var(--sobre);padding:2px;box-sizing:border-box}
 .eu-av[class*=tom-] img{border-radius:50%}
 /* Update pill, on top of the foot (update-pill.mjs): app ready to restart or new dashboard to reload.
    Discreet blue, the same color as the pipeline agent; the sentence says what it is, and the light button says what to do. */

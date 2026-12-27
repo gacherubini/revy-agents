@@ -82,14 +82,14 @@
 .quieto .espera{display:flex;flex-direction:column;justify-content:center;padding:0;overflow:hidden}
 .espera .osso-tela{display:flex;align-items:center;gap:12px;padding:0 20px;line-height:1.4}
 .espera .osso.redondo{flex:none;width:28px;height:28px;border-radius:50%}
-/* All caught up: the drawing has its own colors in both themes. The sun or moon sits on the light of Revy's hand, which in
-   team-all-caught-up.webp is at 39.17% of the width and 48.16% of the height. */
+/* All caught up: night on the dark theme, with the light changing color through the day; the light theme keeps a day sky. The sun or moon sits
+   on the light of Revy's hand, which in team-all-caught-up.webp is at 39.17% of the width and 48.16% of the height. */
 .sky{position:relative;flex:1;isolation:isolate;overflow:hidden;background:var(--sky);--orb-size:152px;--halo:28px;--halo-far:66px}
-.sky[data-part=morning]{--sky:#ffd3b0;--orb:#fff3c4;--hill-back:#f79a5b;--hill-front:#e96f3c;--word:#0a0a0a}
-.sky[data-part=afternoon]{--sky:#7fc4ff;--orb:#ffe27a;--hill-back:#43b673;--hill-front:#2a9a5c;--word:#0a0a0a}
-.sky[data-part=night]{--sky:#1d2a6b;--orb:#f4f1e4;--hill-back:#3f55b8;--hill-front:#5b74e0;--word:#fff}
+.sky{--sky:#000;--word:#fff;--hill-back:color-mix(in srgb,var(--glow) 34%,#000);--hill-front:color-mix(in srgb,var(--glow) 20%,#0a0a0a);--orb:color-mix(in srgb,var(--glow) 26%,#fff)}
+.sky[data-part=morning]{--glow:#ff8426}.sky[data-part=afternoon]{--glow:#2fdcd8}.sky[data-part=night]{--glow:#5790ff}
+[data-theme=light] .sky{--word:#0a0a0a;--sky:color-mix(in srgb,var(--glow) 24%,#fff);--hill-back:color-mix(in srgb,var(--glow) 62%,#fff);--hill-front:color-mix(in srgb,var(--glow) 82%,#fff);--orb:#fff}
 .sky-stars{position:absolute;inset:0;z-index:-3;opacity:0;background:radial-gradient(circle,#fff 0 1.6px,transparent 2.2px) 12px 22px/92px 78px,radial-gradient(circle,#fff 0 1.1px,transparent 1.7px) 50px 60px/118px 96px}
-.sky[data-part=night] .sky-stars{opacity:.8}
+:root:not([data-theme=light]) .sky-stars{opacity:.7}
 .sky-hill{position:absolute;z-index:-1;border-radius:50%}
 .sky-hill.back{left:-30%;bottom:-108px;width:110%;height:230px;background:var(--hill-back)}
 .sky-hill.front{right:-34%;bottom:-120px;width:140%;height:236px;background:var(--hill-front)}

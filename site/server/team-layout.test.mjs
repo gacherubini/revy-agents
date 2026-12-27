@@ -719,10 +719,12 @@ test('all caught up: follows the clock of the device and changes by itself at th
   const sky = p.locator('#espera .sky');
   await sky.waitFor();
   assert.equal(await sky.getAttribute('data-part'), 'morning');
-  const morning = await sky.evaluate(e => getComputedStyle(e).backgroundColor);
+  // The background stays black on the dark theme; the sun carries the light of the hour.
+  const light = () => sky.locator('.sky-orb').evaluate(e => getComputedStyle(e).backgroundColor);
+  const morning = await light();
   await p.clock.fastForward('02:00');
   assert.equal(await sky.getAttribute('data-part'), 'afternoon');
-  assert.notEqual(await sky.evaluate(e => getComputedStyle(e).backgroundColor), morning);
+  assert.notEqual(await light(), morning);
 });
 
 const oneRequest = (asked, extra) => async ctx => {

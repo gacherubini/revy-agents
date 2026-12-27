@@ -254,7 +254,7 @@ function criarJanela() {
     title: "Revy Agents",
     icon: icone(),
     autoHideMenuBar: true,
-    backgroundColor: "#111111",
+    backgroundColor: "#000000",
     webPreferences: {
       preload: join(aqui, "preload.cjs"),
       contextIsolation: true,

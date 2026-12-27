@@ -35,3 +35,7 @@ export function avatarHtml({ nome, personagem }, tamanho, classe = '') {
 export function ajustarAvatares(raiz = document) {
   for (const e of raiz.querySelectorAll('.ag-av[data-t]')) e.style.setProperty('--t', `${e.dataset.t}px`);
 }
+
+// The light of each character: the color of its threads, the same as the website's --luz (landing/public/css/site.css).
+export const LIGHTS = { revy: '#fff5e8', financas: '#4be38c', agenda: '#2fdcd8', trabalho: '#ff8426', prospeccao: '#b277ff', atendimento: '#5790ff', carreira: '#7d9bff', divulgacao: '#e07bff', vendas: '#7ddc6a', ideias: '#ffe9c4',
+  saude: '#b6e04a', professor: '#ff7d72', advogado: '#e56b8c', medico: '#6fd0f5', chef: '#e8bd78', viagem: '#3fd9c2', designer: '#ff6fae', dados: '#ffc247', economias: '#8c9bff' };

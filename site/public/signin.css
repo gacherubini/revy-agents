@@ -1,23 +1,23 @@
-/* The dashboard door: the yellow scene with the character on one side, the form on the other. Always dark on the form side:
-   whoever has not signed in has no chosen theme, and the yellow asks black beside it. */
+/* The dashboard door: the team and its threads of light on one side (entrance.webp, the website's first screen), the form on the other.
+   Always dark: whoever has not signed in has no chosen theme. */
 @import url(/revy-tokens.css);
 @font-face{font-family:Manrope;src:url(/fonts/manrope.ttf);font-weight:200 800;font-display:swap}
 @font-face{font-family:Sora;src:url(/fonts/sora.ttf);font-weight:100 800;font-display:swap}
 @font-face{font-family:"JetBrains Mono";src:url(/fonts/jetbrains-mono.ttf);font-weight:100 800;font-display:swap}
-:root{color-scheme:dark;--sol:#ffe28c;--sol-forte:#ffd451;--tinta:#17130a;font-synthesis:none}
+:root{color-scheme:dark;font-synthesis:none}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);background:var(--bg);color:var(--text);font:500 16px/1.5 Manrope,system-ui,sans-serif}
 :focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 
-.cena{position:relative;overflow:hidden;padding:clamp(24px,3vw,44px);background:var(--sol);color:var(--tinta)}
+.cena{position:relative;overflow:hidden;padding:clamp(24px,3vw,44px);background:#000;color:var(--text)}
 .marca{display:flex;align-items:baseline;gap:9px}
 .marca .logotipo{display:block;width:auto;height:42px}
 /* The drawing aligns by the foot, where the "y" leg is; raising this puts both words on the same line. */
 .marca b{position:relative;top:-11.8px;font:650 33px/1 Sora,Manrope,sans-serif;letter-spacing:-.045em}
 .frase{position:relative;z-index:1;max-width:11ch;margin:clamp(36px,9vh,92px) 0 0;font:700 clamp(36px,4.3vw,62px)/1.04 Sora,Manrope,sans-serif;letter-spacing:-.045em}
-.cena img{position:absolute;right:-1%;bottom:-3.5%;width:min(66%,62vh);height:auto}
-.sol{position:absolute;right:-12%;bottom:-34%;width:92%;aspect-ratio:1;border-radius:50%;background:var(--sol-forte)}
+.marca{position:relative;z-index:1}
+.cena img{position:absolute;inset:auto 0 0;width:100%;height:auto;mask-image:linear-gradient(transparent,#000 42%)}
 
 .lado{display:grid;grid-template-rows:1fr auto;justify-items:center;gap:20px;padding:32px 24px 20px;background:var(--bg) url(/background.svg)}
 .passo{align-self:center;width:min(400px,100%);display:flex;flex-direction:column}
@@ -73,8 +73,7 @@ input:-webkit-autofill{-webkit-box-shadow:0 0 0 100px var(--surface) inset;-webk
   .cena{min-height:200px;padding:max(20px,env(safe-area-inset-top)) 20px 20px}
   .marca{gap:6px}.marca .logotipo{height:30px}.marca b{top:-8.4px;font-size:23px}
   .frase{max-width:9ch;margin-top:34px;font-size:30px}
-  .cena img{right:-6px;bottom:-14px;width:min(180px,46vw)}
-  .sol{right:-40px;bottom:-110px;width:240px}
+  .cena img{inset:auto -6px -4px auto;width:min(172px,43vw)}
   .lado{padding:28px 20px max(12px,env(safe-area-inset-bottom))}
   .passo{align-self:start}
   h1{margin-bottom:22px;font-size:28px}

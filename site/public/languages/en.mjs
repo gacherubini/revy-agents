@@ -405,7 +405,7 @@ export default {
   "Roxo com o binóculo": "Purple with the binoculars",
   "Preto com a lâmpada": "Black with the light bulb",
   "Azul com o balão de conversa": "Blue with the speech bubble",
-  "Laranja com o calendário": "Orange with the calendar",
+  "Turquesa com o calendário": "Teal with the calendar",
   "Verde com o gráfico": "Green with the chart",
   "Roxo com o megafone": "Purple with the megaphone",
   "Verde-limão com a maçã": "Lime green with the apple",

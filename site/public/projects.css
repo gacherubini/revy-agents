@@ -20,7 +20,7 @@ body.projetos-pagina{margin:0;display:flex;flex-direction:column;height:100dvh;o
 .projetos-pagina .cf-dlg button.chave[aria-checked=true]{background:var(--ink)}.chave[aria-checked=true]::before{transform:translateX(20px)}
 
 /* face, face stack, file sheet */
-.rosto{flex:none;display:block;width:var(--t,28px);height:var(--t,28px);border-radius:50%;background:var(--tom);overflow:hidden}.rosto img{display:block;width:100%;height:100%;object-fit:cover}.rosto.tom-revy{--tom:#ffe28c}
+.rosto{flex:none;display:block;width:var(--t,28px);height:var(--t,28px);border-radius:50%;background:var(--tom);overflow:hidden}.rosto img{display:block;width:100%;height:100%;object-fit:cover}
 .pilha{display:flex;flex:none;align-items:center}.pilha>*+*{margin-left:-8px}.pilha .rosto,.pilha b{box-shadow:0 0 0 2.5px var(--fundo,var(--raised))}.pilha b{display:grid;place-items:center;height:var(--t,28px);min-width:var(--t,28px);padding:0 6px;border-radius:99px;background:var(--hover);font-size:13px;font-weight:700}
 .projetos-pagina .folha{flex:none;width:30px;height:36px;stroke:none}.folha .p{fill:var(--f,#6b6b6b)}.folha .d{fill:rgb(255 255 255/.45)}.folha text{fill:#fff;font:800 8.5px Manrope,sans-serif;letter-spacing:-.02em}
 .f-pdf{--f:#d93a32}.f-docx{--f:#2b6cd4}.f-xlsx,.f-csv{--f:#1e8a4c}.f-pptx{--f:#d2571e}.f-png,.f-jpg{--f:#8b4fd8}
@@ -50,8 +50,8 @@ body.projetos-pagina{margin:0;display:flex;flex-direction:column;height:100dvh;o
 .proj .pe{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;height:28px;margin-top:12px}
 .abertas{position:absolute;top:20px;right:20px;display:flex;align-items:center;gap:7px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}.abertas i{font-style:normal;font-weight:600;margin-left:-3px}.abertas::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--warn)}
 .proj.nasceu{animation:nasce .5s var(--mola)}@keyframes nasce{0%{transform:scale(.86)}}
-.primeiro{flex:1;display:grid;grid-template-columns:1fr 1fr;align-items:center;max-height:660px;border-radius:32px;background:#ffe28c;color:#0a0a0a;overflow:hidden}
-.primeiro div{padding-left:64px}.projetos-pagina .primeiro h2{font-size:48px;font-weight:700;line-height:1.06;letter-spacing:-.05em;text-wrap:balance}.projetos-pagina .primeiro .cf-bt{margin-top:28px;min-height:52px;padding:0 24px;background:#0a0a0a;color:#fff}
+.primeiro{flex:1;display:grid;grid-template-columns:1fr 1fr;align-items:center;max-height:660px;border-radius:32px;background:var(--raised);color:var(--ink);overflow:hidden}
+.primeiro div{padding-left:64px}.projetos-pagina .primeiro h2{font-size:48px;font-weight:700;line-height:1.06;letter-spacing:-.05em;text-wrap:balance}.projetos-pagina .primeiro .cf-bt{margin-top:28px;min-height:52px;padding:0 24px;background:var(--accent);color:var(--on-accent)}
 .primeiro img{justify-self:center;align-self:end;width:min(100%,520px);height:auto;margin-bottom:-14px}
 
 /* the open project: the scene on the left and four equal frames, all on one screen */
@@ -109,7 +109,7 @@ body.projetos-pagina{margin:0;display:flex;flex-direction:column;height:100dvh;o
 .imagem-acoes{display:flex;flex-wrap:wrap;gap:10px}
 .linhas{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}.projetos-pagina .lin{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:0 18px;border-radius:16px;background:var(--raised);font-weight:650}.projetos-pagina .lin:hover{background:var(--hover)}.lin>span{flex:1}.lin small{color:var(--muted);font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.projetos-pagina .lin>svg{width:18px;color:var(--muted)}.lin .brand-chip{display:grid;width:22px;height:22px}.lin .brand-chip svg{width:100%;height:100%;stroke:none}
 .lin.escolhe{position:relative}.projetos-pagina .lin.escolhe select{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}.lin.escolhe:focus-within{outline:2px solid var(--ink);outline-offset:3px}option{background:var(--raised);color:var(--ink)}
-.projetos-pagina .elenco a.ag{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:10px 8px 12px;border-radius:20px;background:var(--tom);color:#0a0a0a;font-family:Sora,sans-serif;text-align:center;text-decoration:none;overflow:hidden}a.ag:hover img.b{transform:translateY(-4px)}a.ag .anel{position:absolute;top:10px;right:10px}a.ag .anel-arco{stroke:#0a0a0a}a.ag .anel-ponto{fill:#0a0a0a}
+.projetos-pagina .elenco a.ag{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:10px 8px 12px;border-radius:20px;background:var(--tom);color:var(--sobre);font-family:Sora,sans-serif;text-align:center;text-decoration:none;overflow:hidden}a.ag:hover img.b{transform:translateY(-4px)}a.ag .anel{position:absolute;top:10px;right:10px}a.ag .anel-arco{stroke:#0a0a0a}a.ag .anel-ponto{fill:#0a0a0a}
 
 /* wait: the skeleton has the size of what comes, and only appears after 150 ms */
 .esqueleto{animation:aparece 0s .15s both}.esqueleto .proj,.esqueleto .quadro,.esqueleto .cena{background:var(--raised);box-shadow:none}

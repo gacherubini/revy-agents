@@ -2,11 +2,11 @@
 // Everything changing the feel is in T.
 import { tx } from './language.mjs';
 import { iconeFonte, marcaFonte } from './galaxy.mjs';
-import { PERSONAGENS } from './characters.mjs';
+import { LIGHTS, PERSONAGENS } from './characters.mjs';
 
 const T = { MORPH: 950, ESCADA: 300, CAM: 5.5, FADE: 9, GIRO: .11, DERIVA: 2.4, PULSOS: 12, APAGADO: .09, ZOOM_VOO: 1.6, ONDA: 1600 };
 // Canvas colors: Revy's roles read from CSS (revy-tokens.css), reread when the theme switches (revy-tema event).
-// Monochrome: the node type is said by shape; real color only for failure.
+// The node type is said by shape. Color is the agent's light: it paints the agent's face ring, its routines and its threads.
 const COR = {}, P = {};
 function lerCores() {
   const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
@@ -90,9 +90,9 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
   const g = cv.getContext('2d'), RM = matchMedia('(prefers-reduced-motion:reduce)').matches;
   let nos = [], elos = [], rotuloAnel = tx('PESSOAS'), pessoas = [], crons = [], skills = [], fontes = [], ordem = [], porChave = new Map();
   let gravarLi = false, tLi = -1e9;   // the accessible list's data-* renew every 200 ms, not every frame
-  let W = 1, H = 1, base = 1, dens = 1, hex = null, vista = 'orbitas', giro = 0, vGiro = 0, curva = 1, agora = 0, luz = RM ? 1 : 0;
+  let W = 1, H = 1, base = 1, dens = 1, sky = null, vista = 'orbitas', giro = 0, vGiro = 0, curva = 1, agora = 0, luz = RM ? 1 : 0;
   let mov = !RM, nomes = null, filtro = null, sel = null, hov = null, foc = null, seguir = false, aberto = false, ox = 0, oy = 0, arr = null, primeira = true;
-  lerCores(); addEventListener('revy-tema', () => { lerCores(); hex = null; });
+  lerCores(); addEventListener('revy-tema', () => { lerCores(); sky = null; });
   const cam = { x: 0, y: 0, z: RM ? 1 : 2.6 }, alvo = { x: 0, y: 0, z: 1 }, guia = { orbitas: 0, constelacoes: 0, roda: 0, esfera: 0 }, pulsos = [];
   const aprox = (v, al, k, dt) => v + (al - v) * (RM ? 1 : 1 - Math.exp(-k * dt));
   const tela = (x, y) => [W / 2 + ox + (x - cam.x) * cam.z * base, H / 2 + oy + (y - cam.y) * cam.z * base];
@@ -160,6 +160,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     let ac = 0, ant = null; for (const n of ordem) { if (ant && ant !== n.tipo) ac += 3; ac += PESO[n.tipo] / 2; n.fatia = ac; ac += PESO[n.tipo] / 2; ant = n.tipo; }
     ordem.forEach((n, i) => { n.o = i; n.fatia = n.fatia / (ac + 3) * TAU - Math.PI / 2; });
     elos = ligacoes(estado).map(([a, b]) => ({ a: novo.get(a), b: novo.get(b) })).filter(e => e.a && e.b);
+    for (const n of pessoas) n.light = LIGHTS[n.item.personagem]; for (const n of crons) n.light = n.dono?.light;
     for (const e of elos) { e.a.viz.add(e.b); e.b.viz.add(e.a); }
     dens = clamp(Math.sqrt(46 / nos.length), .9, 1.5); if (nomes === null) nomes = nos.length <= 44;
     if (mudou) largar(primeira);
@@ -178,19 +179,22 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     else if (n.tipo === 'fonte' || n.tipo === 'agente') { for (let i = 0; i < 6; i++) { const a = i * TAU / 6 - Math.PI / 2; g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); }
     else g.arc(x, y, r, 0, TAU);
   }
+  // On the light theme Revy's white light would vanish: its place is taken by the text color.
+  const colorOf = (n) => n.light && !(document.documentElement.dataset.theme === 'light' && n.light === LIGHTS.revy) ? n.light : COR[n.tipo];
+  const lightOf = (e) => e.a.light ? e.a : e.b.light ? e.b : null;
   function brilho(wx, wy, raio, cor, forca, a) {
     const [x, y] = tela(wx, wy), r = raio * cam.z * base, gr = g.createRadialGradient(x, y, 0, x, y, r);
     gr.addColorStop(0, cor + forca); gr.addColorStop(1, cor + '00'); g.globalAlpha = a * luz; g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
   }
   function fundo() {
-    if (!hex) { const o = document.createElement('canvas'), s = 26; o.width = s * 3; o.height = Math.round(s * 1.732); const c = o.getContext('2d'); c.strokeStyle = P.cinza + '17'; c.lineWidth = 1;
-      for (const [hx, hy] of [[0, 0], [s * 1.5, s * .866], [s * 1.5, -s * .866], [-s * 1.5, s * .866], [s * 3, 0], [0, s * 1.732]]) { c.beginPath(); for (let i = 0; i < 6; i++) { const a = i * TAU / 6; c[i ? 'lineTo' : 'moveTo'](hx + s / 2 + Math.cos(a) * s, hy + Math.sin(a) * s + o.height / 2); } c.closePath(); c.stroke(); }
-      hex = g.createPattern(o, 'repeat'); }
+    if (!sky) { const o = document.createElement('canvas'), c = o.getContext('2d'); o.width = o.height = 512; c.fillStyle = P.text; // stars, always the same
+      for (let i = 0, x = 71, y = 193; i < 34; i++) { x = (x * 131 + 47) % 509; y = (y * 173 + 91) % 503; c.globalAlpha = .1 + (x % 7) * .045; c.beginPath(); c.arc(x, y, .5 + (y % 5) * .16, 0, TAU); c.fill(); }
+      sky = g.createPattern(o, 'repeat'); }
     g.fillStyle = P.bg; g.fillRect(0, 0, W, H);
-    g.save(); g.translate(ox * .25 - cam.x * cam.z * base * .25, oy * .25 - cam.y * cam.z * base * .25); g.fillStyle = hex; g.fillRect(-2000, -2000, W + 4000, H + 4000); g.restore();
+    g.save(); g.translate(ox * .25 - cam.x * cam.z * base * .25, oy * .25 - cam.y * cam.z * base * .25); g.fillStyle = sky; g.fillRect(-2000, -2000, W + 4000, H + 4000); g.restore();
     g.globalCompositeOperation = 'lighter';
     brilho(0, 0, 300, COR.agente, '16', 1);
-    for (const n of nos) if (n.tipo === 'pessoa' || n.tipo === 'fonte') brilho(n.x, n.y, n.tipo === 'pessoa' ? 190 : 120, COR[n.tipo], n.tipo === 'pessoa' ? '16' : '10', (.35 + n.a * .65) * (ausente(n) ? .3 : 1) * (n.rosto ? Math.min(1, 5 / pessoas.length) : 1));
+    for (const n of nos) if (n.tipo === 'pessoa' || n.tipo === 'fonte') brilho(n.x, n.y, n.tipo === 'pessoa' ? 150 : 120, colorOf(n), n.tipo === 'pessoa' ? (n.light ? '3c' : '16') : '10', (.35 + n.a * .65) * (ausente(n) ? .3 : 1) * (n.rosto ? Math.min(1, 5 / pessoas.length) : 1));
     if (skills.length) { let sx = 0, sy = 0; for (const s of skills) { sx += s.x; sy += s.y; } brilho(sx / skills.length, sy / skills.length, 230, COR.skill, '12', guia.constelacoes * (.35 + skills[0].a * .65)); }
     g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
   }
@@ -216,8 +220,9 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     if (guia.esfera > .01) { g.strokeStyle = P.muted; for (const [rx, ry, a] of [[440, 150, .12], [400, 400, .07], [150, 430, .06]]) { g.globalAlpha = guia.esfera * a * 1.6; g.beginPath(); g.ellipse(cx, cy, rx * k, ry * k, -.12, 0, TAU); g.stroke(); } }
     g.globalAlpha = 1;
   }
-  function caminho(e, p0 = 0, p1 = 1) { // quadratic with control pulled to the center when curve < 1
-    const mx = (e.a.x + e.b.x) / 2 * curva, my = (e.a.y + e.b.y) / 2 * curva;
+  function caminho(e, p0 = 0, p1 = 1, bend = 0) { // quadratic with control pulled to the center when curve < 1; bend opens the bundle sideways
+    const long = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y) || 1;
+    const mx = (e.a.x + e.b.x) / 2 * curva - (e.b.y - e.a.y) / long * bend, my = (e.a.y + e.b.y) / 2 * curva + (e.b.x - e.a.x) / long * bend;
     const pt = t => { const u = 1 - t; return tela(u * u * e.a.x + 2 * u * t * mx + t * t * e.b.x, u * u * e.a.y + 2 * u * t * my + t * t * e.b.y); };
     if (p0 === 0 && p1 === 1) { const [ax, ay] = tela(e.a.x, e.a.y), [bx, by] = tela(e.b.x, e.b.y), [qx, qy] = tela(mx, my); g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(qx, qy, bx, by); return; }
     const [ax, ay] = pt(p0), [bx, by] = pt(p1); g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); return [bx, by];
@@ -267,8 +272,11 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     g.lineCap = 'round';
     for (const e of elos) {
       const forte = foco && (e.a === foco || e.b === foco), fraco = ausente(e.a) || ausente(e.b), a = Math.min(e.a.a, e.b.a) * Math.min(e.a.d, e.b.d) * (fraco ? .45 : 1);
-      g.globalAlpha = forte ? .75 * a : a * (foco ? .04 : .14); g.strokeStyle = forte ? COR[foco.tipo] : P.muted; g.lineWidth = forte ? 1.4 : .8;
-      if (fraco) g.setLineDash([3, 6]); caminho(e); g.stroke(); g.setLineDash([]);
+      // A link of an agent is a bundle of threads in its light; the others are one thin gray line.
+      const owner = lightOf(e), color = owner ? colorOf(owner) : forte ? COR[foco.tipo] : P.muted;
+      g.strokeStyle = color; g.lineWidth = forte ? 1.4 : owner ? 1 : .8; if (fraco) g.setLineDash([3, 6]);
+      for (const bend of owner && !fraco ? [-9, -3, 4, 10] : [0]) { g.globalAlpha = forte ? .75 * a : a * (foco ? .04 : owner ? .42 : .14); caminho(e, 0, 1, bend + (owner && vivo ? Math.sin(ms / 1400 + bend) * 3 : 0)); g.stroke(); }
+      g.setLineDash([]);
     }
     if (vivo) {   // dashes: only run on configured links
       const vivos = elos.filter(e => !ausente(e.a) && !ausente(e.b)), fonte = foco ? vivos.filter(e => e.a === foco || e.b === foco) : vivos;
@@ -276,13 +284,13 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       for (let i = pulsos.length - 1; i >= 0; i--) {
         const p = pulsos[i]; p.p += p.v * dt; if (p.p > 1 || (foco && p.e.a !== foco && p.e.b !== foco)) { pulsos.splice(i, 1); continue; }
         const t = p.r ? 1 - p.p : p.p, rabo = p.r ? Math.min(1, t + .07) : Math.max(0, t - .07), a = Math.min(p.e.a.a, p.e.b.a) * Math.sin(p.p * Math.PI);
-        g.globalAlpha = a * .8; g.strokeStyle = P.text; g.lineWidth = 1.6; const [hx, hy] = caminho(p.e, rabo, t); g.stroke(); g.beginPath(); g.arc(hx, hy, 1.8, 0, TAU); g.fillStyle = P.text; g.fill();
+        const owner = lightOf(p.e); g.globalAlpha = a; g.strokeStyle = g.fillStyle = owner ? colorOf(owner) : P.text; g.lineWidth = 2; const [hx, hy] = caminho(p.e, rabo, t); g.stroke(); g.beginPath(); g.arc(hx, hy, 2.2, 0, TAU); g.fill();
       }
     } else pulsos.length = 0;
 
     const k = Math.pow(cam.z, .55) * base * dens, vistos = [];
     for (const n of [...nos].sort((a, b) => a.d - b.d)) {
-      const [x, y] = tela(n.x, n.y), r = raioDe(n, k), cor = falhou(n) ? P.erro : COR[n.tipo], al = n.a * clamp(n.d, .35, 1) * (ausente(n) ? .5 : 1);
+      const [x, y] = tela(n.x, n.y), r = raioDe(n, k), cor = falhou(n) ? P.erro : colorOf(n), al = n.a * clamp(n.d, .35, 1) * (ausente(n) ? .5 : 1);
       const onda = (ms - n.onda) / T.ONDA;   // new event between two reads: the node pulses once
       if (onda >= 0 && onda < 1) for (const f of RM ? [.5] : [onda, (onda + .5) % 1]) { g.globalAlpha = (1 - f) * .7; g.strokeStyle = cor; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 6 + f * 34, 0, TAU); g.stroke(); }
       // keyboard focus: the corresponding button lives inside <canvas>; the ice ring is what is seen
@@ -337,7 +345,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     if (n) { sel = n; seguir = true; alvo.z = T.ZOOM_VOO; } else limpar();
     if (avisar) aoSelecionar(n ? n.item : null, n ? n.tipo : null);
   }
-  function medir() { const DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; g.setTransform(DPR, 0, 0, DPR, 0, 0); base = Math.min(estreito() ? W : W - 120, H - (estreito() ? 200 : 110)) / 960; hex = null; }
+  function medir() { const DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; g.setTransform(DPR, 0, 0, DPR, 0, 0); base = Math.min(estreito() ? W : W - 120, H - (estreito() ? 200 : 110)) / 960; sky = null; }
   function sob(mx, my) { let m = null, md = 22; for (const n of nos) { if (n.a < .3) continue; const [x, y] = tela(n.x, n.y), d = Math.hypot(x - mx, y - my) - RAIO[n.tipo] * (n.rosto ? RAIO_ROSTO : 1) * base * dens * .6; if (d < md) { md = d; m = n; } } return m; }
   cv.addEventListener('pointerdown', e => { arr = { x: e.clientX, y: e.clientY, cx: alvo.x, cy: alvo.y, andou: false }; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', e => {

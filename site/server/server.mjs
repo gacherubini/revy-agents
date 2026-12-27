@@ -257,6 +257,7 @@ const PUBLICOS = {
   '/signin.js': ['signin.js', 'text/javascript; charset=utf-8'],
   '/google-in-app.mjs': ['google-in-app.mjs', 'text/javascript; charset=utf-8'],
   '/characters/ideias.png': ['characters/ideias.png', 'image/png'],
+  '/entrance.webp': ['entrance.webp', 'image/webp'],
   '/background.svg': ['background.svg', 'image/svg+xml'],
   '/revy-tokens.css': ['revy-tokens.css', 'text/css; charset=utf-8'],
   '/theme.js': ['theme.js', 'text/javascript; charset=utf-8'],

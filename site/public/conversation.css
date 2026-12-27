@@ -1358,3 +1358,6 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .so-texto :is(#modelo-escolha,#gv-modelo,.cv-mais){display:none!important}
 /* What it wrote on GitHub comes in a code block: long lines wrap instead of scrolling sideways. */
 .so-texto .cv-corpo pre,.so-texto .cv-corpo pre code{white-space:pre-wrap;overflow-wrap:anywhere}
+/* On the dark theme a new chat opens with the "r" made of the team's threads of light, as on the website. Screen blending drops its black. */
+:root:not([data-theme=light]) .cv-marca-grande{width:calc(148*var(--u));height:calc(166*var(--u));border-radius:0;background:url(/mark-light.webp) center/contain no-repeat;mix-blend-mode:screen;mask-image:linear-gradient(#000 72%,transparent)}
+:root:not([data-theme=light]) .cv-marca-grande svg{display:none}

@@ -1,16 +1,16 @@
 ---
 name: revy-painel
-description: Painel do Revy Agents, monocromático, temas escuro e claro.
+description: Painel do Revy Agents, preto como o site, com a cor vinda dos agentes. Temas escuro e claro.
 colors:
   # Fonte da verdade: site/public/revy-tokens.css (cópia da marca). Valores do tema escuro; claro em [data-theme=light].
-  bg: "#0A0A0A"
-  surface: "#121212"
-  raised: "#1A1A1A"
-  line: "#262626"
-  text: "#FAFAFA"
-  text-muted: "#A3A3A3"
-  accent: "#FAFAFA"
-  on-accent: "#0A0A0A"
+  bg: "#000000"
+  surface: "#0D0D0D"
+  raised: "#191919"
+  line: "#2A2A2A"
+  text: "#FFFFFF"
+  text-muted: "#A8A8A8"
+  accent: "#FFFFFF"
+  on-accent: "#000000"
   ok: "#4ADE80"
   warn: "#FBBF24"
   error: "#F87171"
@@ -80,13 +80,13 @@ Depth comes from glass panels over a hexagonal grid, subtle radial glows and low
 
 ## Colors
 
-Monocromático: preto e branco, com cinzas entre eles; cor só para estado, sempre com texto. Os valores vêm de
+O mesmo desenho do site (`landing/public/css/site.css`): preto puro, cinzas e branco; a cor vem dos agentes e dos estados, sempre com texto. Os valores vêm de
 `site/public/revy-tokens.css` (cópia de `revy-marca/revy-tokens.css`: não edite, atualize a cópia). O `shell.css`
 importa os tokens e define só os papéis extras do painel (`--hover`, `--poco`, `--line-forte`) e os nomes antigos
 (`--ink`, `--muted`, `--acao`, `--claro`, `--gelo`, `--green`, `--amber`, `--red`) apontando para os papéis da Revy.
 
-- **Tema claro é o principal.** Escuro só por escolha. `theme.js` (no `<head>` de toda página) põe `data-theme="light"` no `<html>` e
-  só tira se o `localStorage` guardar a escolha "dark"; o botão "Tema claro/escuro" fica no menu do perfil.
+- **Tema escuro é o principal** (27 dez 2026). Claro só por escolha. `theme.js` (no `<head>` de toda página) só põe `data-theme="light"` no
+  `<html>` se o `localStorage` guardar a escolha "light"; o botão "Tema claro/escuro" fica no menu do perfil.
 - **Ação principal invertida**: no escuro, fundo branco e texto preto (`--accent` / `--on-accent`).
 - **Estado**: `--ok`, `--warn`, `--error`; nada mais tem cor. Na lista de conversas a bolinha diz quem está com o card: `--error` com onda, trabalhando (luz de gravação); `--warn`, esperando você; cinza, na fila. Ali o texto vai na dica e no nome do botão, por pedido do dono.
 - **Canvas** (`map.mjs`) lê os papéis do CSS e repinta no evento `revy-tema`. O tipo do nó é dito pela forma.
@@ -94,7 +94,7 @@ importa os tokens e define só os papéis extras do painel (`--hover`, `--poco`,
 
 **The Evidence Rule.** Cor representa estado registrado; configuração não comprova saúde do serviço, e último registro não comprova presença online.
 
-**Cor de quem (23 dez 2026).** Pessoas e Meu perfil têm cor com sentido, por pedido do dono. Cada personagem tem um tom (`.tom-<personagem>` em `shell.css`): é o agente ou a pessoa. No nível de acesso, cinza é nada, azul é ler, verde é ler e fazer e chave ligada. Na Atividade a linha começa com o rosto do agente e um selo do tipo (ler, fazer, script, falha, bloqueio). Sobre os tons o texto é sempre quase preto, para o contraste AA nos dois temas, e a cor nunca vai sozinha: há nome, marca ou texto junto.
+**Cor de quem (23 dez 2026).** Pessoas e Meu perfil têm cor com sentido, por pedido do dono. Cada personagem tem um tom (`.tom-<personagem>` em `shell.css`): é o agente ou a pessoa. No escuro o tom é fundo, o mesmo do site, com texto branco; Revy e Ideias, que são personagens escuros, ficam num campo claro. No claro os tons são pastel, com texto quase preto. O texto em cima do tom usa `--sobre`. No nível de acesso, cinza é nada, azul é ler, verde é ler e fazer e chave ligada. Na Atividade a linha começa com o rosto do agente e um selo do tipo (ler, fazer, script, falha, bloqueio). Sobre os tons o texto é sempre quase preto, para o contraste AA nos dois temas, e a cor nunca vai sozinha: há nome, marca ou texto junto.
 
 **Pessoas.** Cartões das pessoas em cima e três abas. Agentes: um personagem por agente, de pé no campo da cor dele; fora, cinza e apagado; tocar liga e desliga. Acesso: Permissões e Aplicativos, dois cartões. Atividade: o que fez por último e o que confirmou sem o dono. Adicionar pessoa é uma janela com a escolha dos agentes.
 
@@ -138,7 +138,7 @@ Controles escuros, borda fina e foco gelo externo (2px). Ação principal na cor
 
 ### Entrar (24 dez 2026)
 
-A porta do painel tem duas metades: a cena amarela (`#ffe28c`, o personagem da lâmpada sobre um círculo `#ffd44f`, uma frase curta) e o formulário, sempre escuro, em qualquer tema. No celular a cena vira uma faixa em cima. Só há um botão branco: "Continuar com Google" quando ele existe, e "Entrar" (ou "Criar conta") quando não existe. Google e senha têm a mesma largura e a mesma altura, com "ou" no meio. O olho mostra a senha; "Esqueci minha senha" fica na linha do rótulo e leva ao comando da instalação, porque não há email de recuperação. O erro aparece em cima do botão do formulário e não diz se o usuário existe.
+A porta do painel tem duas metades: a cena preta (`entrance.webp`: o time e os fios de luz que sobem dele e formam o "r", como na abertura do site, com uma frase curta) e o formulário, sempre escuro, em qualquer tema. No celular a cena vira uma faixa em cima. Só há um botão branco: "Continuar com Google" quando ele existe, e "Entrar" (ou "Criar conta") quando não existe. Google e senha têm a mesma largura e a mesma altura, com "ou" no meio. O olho mostra a senha; "Esqueci minha senha" fica na linha do rótulo e leva ao comando da instalação, porque não há email de recuperação. O erro aparece em cima do botão do formulário e não diz se o usuário existe.
 
 Criar conta usa a mesma tela. Num servidor, o código de instalação vem antes do Google, porque vale para os dois jeitos. Na primeira abertura no computador da pessoa não há código, e embaixo fica "Agora não": mesma largura, sem fundo nem borda, cinza, 8px abaixo de "Criar conta". Nenhuma frase explica as saídas. Tudo cabe sem rolar em 1280x720 e 390x844. Dentro do app de desktop o Google abre no navegador do computador; enquanto isso o botão diz "Continue no navegador" e segue clicável. As páginas do endereço do meio (`signin/`) usam este mesmo CSS.
 
@@ -267,7 +267,7 @@ São dois, e o servidor escolhe pela chave `esteira.chat` do agente. `/quadro?ag
 `task-popup.mjs` (`abrirTarefa`, `fecharTarefa`), usado pelo quadro e pelo chat; `/quadro?agente=X&tarefa=N` abre direto. Um `<dialog>` no centro, de até 920x760px e 85% da altura, raio 22px; no celular, uma folha que sobe de baixo. O tamanho não muda ao trocar de aba. Parados: em cima quem está com a tarefa, o título, a faixa do tempo (ou, sem eventos para desenhá-la, a trilha de etapas com os rostos: anel na atual, cinza nas que faltam) e quatro números (Modo, Falta, Gasto, PR; o Gasto não soma o que veio do cache, que só aparece com os detalhes técnicos); embaixo, os botões. Só a aba rola: Plano, Tela, Revisão, Arquivos e, quando a pergunta não cabe em botões, Dúvida.
 
 - **Faixa do tempo** (`task-time-strip.mjs`, dados de `ops/pipeline/time-strip.mjs`): o total grande à esquerda, **Passar de novo** à direita (só com a tarefa parada e 3 pedaços ou mais), um bloco por pedaço com largura igual ao tempo, e um item por papel embaixo (anel em quem trabalha, cinza e sem tempo em quem não começou). Sua espera é âmbar (`--warn`; no tema claro #c98a00, para não ficar da cor do Dev) em listras, nunca cheia; fila, pausa, limite e espera da vez de testar são cinza. O bloco escolhido (ponteiro, toque, setas) leva o personagem em cima e o texto ao lado, e sem personagem (os cinza) o texto começa na beira do bloco; no celular, o texto em cima. De saída, a sua maior espera (ou o maior bloco); com a tarefa andando, o último. Janela com menos de 840px de altura rola o cabeçalho junto com a aba.
-- **Sobraram achados** (PR pronta com achado pequeno em aberto): o pé vira uma faixa amarela (`.ta-sobra`, texto quase preto nos dois temas) com o Reviewer, a conta, **Resolver** e **Mandar na main** (em dois toques; só onde o envio direto existe e está liberado). O recomendado vem primeiro e cheio: preto no Resolver, verde no Mandar na main. Em cima da faixa, os testes e o conflito com a main (`linhasDoEnvio`), que dizem por que o botão não está ali. Embaixo, "Abrir a PR", "Pedir ajuste" e "Falar no chat" em link. A primeira aba é a Revisão, com "Em aberto": a recomendação e cada achado; a janela já abre rolada até ela. O botão tocado gira e os dois travam até a releitura. No celular os botões vão para baixo da frase, do mesmo tamanho. Sem achado, o pé de sempre.
+- **Sobraram achados** (PR pronta com achado pequeno em aberto): o pé vira uma faixa âmbar (`.ta-sobra`, `--warn` a 15% sobre a superfície) com o Reviewer, a conta, **Resolver** e **Mandar na main** (em dois toques; só onde o envio direto existe e está liberado). O recomendado vem primeiro e cheio: preto no Resolver, verde no Mandar na main. Em cima da faixa, os testes e o conflito com a main (`linhasDoEnvio`), que dizem por que o botão não está ali. Embaixo, "Abrir a PR", "Pedir ajuste" e "Falar no chat" em link. A primeira aba é a Revisão, com "Em aberto": a recomendação e cada achado; a janela já abre rolada até ela. O botão tocado gira e os dois travam até a releitura. No celular os botões vão para baixo da frase, do mesmo tamanho. Sem achado, o pé de sempre.
 - **Achados na tela** (`review-findings.mjs` e `.css`, classes `rf-*`, no chat e no popup): a frase do achado em negrito e, embaixo, "Vale a pena:" ou "Não precisa:" com o motivo. Um que valha já faz a recomendação ser resolver. Texto de fora só por `textContent`.
 - **Travou num achado** ou o Dev discorda: a aba Revisão abre com "O que está travando", o problema e o que falta. Nem "Mandar na main" nem pular. Sendo corrigido sem perguntar, a mesma aba mostra o que está em correção ou, no conflito, "Juntando com o que mudou na main" e os arquivos.
 - **Trocar a conta:** com mais de uma conta e a tarefa usando o Claude, o menu "…" lista as contas com o uso de cada uma. Parada pelo limite ou pelo login vencido, o botão fica no próprio aviso: no cartão, no alto do popup, na conversa do card e, como um pedido aberto ("Parada no limite", "Login expirado"), na conversa do agente; a lista de contas abre alinhada à esquerda do botão. No card, o seletor de conta do chat troca a conta da tarefa.
@@ -292,7 +292,7 @@ Salvo `esteira.chat: false`, e só para o dono, o chat comum mostra as tarefas q
 - **Rostos:** todo cartão e toda nota têm o de quem fez (`time-do-dev`): quem está com a tarefa, quem perguntou, ou, terminada, quem a entregou.
 - **Cartão da tarefa:** entra depois da resposta em que nasceu e fica ali; muda de agente no lugar; a que o dono pausou diz "Pausada". Tocar abre o popup da tarefa. Terminada sem merge, diz "Pronto" ou "Cancelada"; na main, fica só com o rosto e o nome, porque quem conta que acabou é o cartão verde.
 - **Entrou na main:** o agente diz "Pronto, <tarefa> entrou na main.", com o link da PR, na hora do merge (botão, conversa ou GitHub), e "Já está no ar." quando o deploy confirma. Um por merge, e fica na conversa.
-- **Abrir o app** (`open-app.mjs`): no cartão verde da última tarefa de cada repo na main, "Abrir o app" cheio e "Abrir a PR" como link; os cartões velhos do mesmo repo ficam só com a PR. O estado vem num bloco pastel de texto preto, igual nos dois temas: azul abrindo (quanto falta, a barra que não volta e os quatro passos), amarelo aberto (o login de exemplo, cada campo copia ao tocar), rosa quando não abriu e pêssego depois do pedido ao Desenvolvedor, estes dois com o rosto dele. "Cancelar" fica no lugar do botão tocado, com o foco. A aba nasce em branco no toque, para o navegador não a barrar, e recebe o app quando ele responde; barrada, o botão "Abrir o app" fica. Quem recarrega a página vê o estado de agora, e nenhuma aba salta sozinha. Nunca "servidor", "porta" nem "build": quem lê não programa.
+- **Abrir o app** (`open-app.mjs`): no cartão verde da última tarefa de cada repo na main, "Abrir o app" cheio e "Abrir a PR" como link; os cartões velhos do mesmo repo ficam só com a PR. O estado vem num bloco com a luz dele sobre a superfície: azul abrindo (quanto falta, a barra que não volta e os quatro passos), verde aberto (o login de exemplo, cada campo copia ao tocar), vermelho quando não abriu e laranja depois do pedido ao Desenvolvedor, estes dois com o rosto dele. "Cancelar" fica no lugar do botão tocado, com o foco. A aba nasce em branco no toque, para o navegador não a barrar, e recebe o app quando ele responde; barrada, o botão "Abrir o app" fica. Quem recarrega a página vê o estado de agora, e nenhuma aba salta sozinha. Nunca "servidor", "porta" nem "build": quem lê não programa.
 - **Um pedido por vez:** na hora em que chegou, até 640px. "Mais N esperando você" passa ao próximo. Confirmação e pedido da mesma tarefa viram um cartão só. Texto de confirmação vai inteiro e cru, com o botão ao lado.
 - **Plano:** o cartão traz as partes, "Aprovar", "Ver o plano" e "Mudar"; na confirmação pedida no chat, o último é "Agora não". "Aprovar" vale sem abrir o plano, em dois toques: o primeiro vira "Confirmar: aprovar o plano?" por 5 s; o segundo envia a versão que veio com as partes. Plano novo volta ao primeiro toque, e a recusa mostra o motivo em cima do cartão. Sem texto de plano, o botão não aparece. Pedido numa conversa que não é a da tarefa, o cartão é o mesmo, também quando o plano muda, e o "Plano aprovado." sai no aviso, porque a nota fica na conversa dela. "Ver o plano" abre o popup, onde está tudo o que o Dev recebe e também dá para aprovar: o pedido com a origem, o plano, as decisões, os anexos, o que a pessoa disse e as instruções do projeto. Vão de 4 linhas vazias ou mais vira "60 linhas vazias" (`.ta-vao`). Com tela, o pé diz que ela é só referência visual.
 - **PR pronta:** "Mandar na main" vem primeiro, só no repo que aceita envio direto, sem conflito e com os testes liberados; senão, uma linha diz o que falta (testes rodando, falhando, conflito não conferido). Com achado pequeno em aberto, o cartão é do Reviewer: a conta, a recomendação, a lista (rola por dentro, com os botões à vista), "Resolver" e "Mandar na main", o recomendado primeiro. O primeiro toque vira "Confirmar: mandar na main?" por 5 s; o segundo envia. Indo, o cartão diz "Mandando para a main" e o botão sai. Foi: entra o cartão "entrou na main". Falhou: o motivo em cima do cartão, e o botão de volta.
@@ -354,7 +354,7 @@ rotina por evento não aparecem nela.
 **Esperando você:** um painel neutro ao lado da Revy, com o mesmo topo; passou da janela, rola dentro. Um pedido embaixo do
 outro, separados por um fio: rosto, quem pediu e há quanto tempo, o que é, os detalhes na mesma margem e os botões na largura
 toda: aprovação com Aceitar, Recusar e Abrir conversa; review com "Ver review" (as decisões ficam no pop-up) e "Abrir no GitHub";
-card do Desenvolvedor com "Abrir conversa" e seta, e um × no canto (44px em uma coluna) que só tira o card do painel, do crachá e da barra até a tarefa mudar (`team-dismiss.mjs`, mesma guarda do × do sino, com chave própria). Sem pedido, o painel vira um desenho de 360px (196px em uma coluna), com o título só para o leitor de tela: céu, sol ou lua atrás da luz da mão da Revy, dois morros, o time (`team-all-caught-up.webp`) e "Tudo em dia". Manhã (5h às 12h), tarde (até 18h) e noite pelo relógio do aparelho (`caught-up.mjs`), com as mesmas cores nos dois temas. Só quando a pessoa responde o último pedido ali o sol ou a lua sobe (0,9s); ao abrir a página, e com movimento reduzido, nada se mexe.
+card do Desenvolvedor com "Abrir conversa" e seta, e um × no canto (44px em uma coluna) que só tira o card do painel, do crachá e da barra até a tarefa mudar (`team-dismiss.mjs`, mesma guarda do × do sino, com chave própria). Sem pedido, o painel vira um desenho de 360px (196px em uma coluna), com o título só para o leitor de tela: céu, sol ou lua atrás da luz da mão da Revy, dois morros, o time (`team-all-caught-up.webp`) e "Tudo em dia". Manhã (5h às 12h), tarde (até 18h) e noite pelo relógio do aparelho (`caught-up.mjs`), com a luz da hora (laranja, ciano, azul) sobre o preto; no tema claro, um céu de dia na mesma luz. Só quando a pessoa responde o último pedido ali o sol ou a lua sobe (0,9s); ao abrir a página, e com movimento reduzido, nada se mexe.
 
 **Estados:** carregando, as mesmas superfícies e linhas com o conteúdo em cinza, no mesmo lugar; sem agentes, o dono vê o convite
 "Criar um agente" no lugar da lista e o "Novo agente" do topo some, para não haver dois botões iguais; erro de leitura, "Não deu

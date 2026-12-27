@@ -21,8 +21,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/software-factory.gif" alt="Quatro pedidos no chat, o plano para aprovar, o quadro com uma coluna por agente e a pull request pronta" width="900"><br>
-  <sub>Uma rodada de verdade, numa loja de exemplo. As esperas estão aceleradas.</sub>
+  <img src="docs/media/software-factory.webp" alt="O pedido de um CRM de vendas, o plano para aprovar, o Designer, o Dev, o Reviewer e o QA trabalhando, o quadro, a pull request e o app pronto" width="900"><br>
+  <sub>Uma animação. O quadro e o CRM são fotos das telas de verdade, com dados de exemplo.</sub>
 </p>
 
 > [!WARNING]
@@ -61,7 +61,7 @@ assinatura.
 O mesmo Revy Agents é um assistente para o seu dia e um time de agentes para a sua empresa.
 
 <p align="center">
-  <img src="docs/media/revy.gif" alt="Revy Agents: a equipe, uma conversa sobre o dia, o calendário de rotinas e um agente novo" width="900">
+  <img src="docs/media/revy.webp" alt="Revy Agents: o time, uma conversa sobre o dia, agentes se ajudando, uma resposta esperando o seu sim, a semana de rotinas e os apps conectados" width="900">
 </p>
 
 - **Simples de usar.** É só conversar. Criar um agente é escolher um modelo ou descrever o trabalho, e as telas mostram uma coisa
