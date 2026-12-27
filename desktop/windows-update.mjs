@@ -120,7 +120,9 @@ try {
   const ids = { agente: "revy", conversa: randomUUID() };
   if (!process.env.PATH_DO_GIT) {
     await gatewayDePe();
-    const { PERSONAGENS } = await import(pathToFileURL(join(dirname(exe()), "resources", "motor", "ops", "agent", "agents.mjs")).href);
+    // Up to 0.4.1 the engine's folders and files had Portuguese names.
+    const ops = join(dirname(exe()), "resources", "motor", "ops"), agents = [join(ops, "agent", "agents.mjs"), join(ops, "agente", "agentes.mjs")].find(existsSync);
+    const { PERSONAGENS } = await import(pathToFileURL(agents).href);
     const criado = await api("/api/agentes/criar", { dados: { nome: "Agente de antes", personagem: PERSONAGENS[0], faz: "Testa", instrucoes: "Responda curto.", contas: [] } });
     assert.equal(criado.status, 200, JSON.stringify(criado));
     ids.agente = criado.corpo.id;
