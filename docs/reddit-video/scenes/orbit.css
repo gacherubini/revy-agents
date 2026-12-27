@@ -1,0 +1,48 @@
+/* The look of the website (landing/public/css/site.css): black, Sora on titles, and each agent in the color of its light. */
+@font-face { font-family: Sora; src: url(../assets/fonts/sora.ttf); font-weight: 100 800; }
+@font-face { font-family: Manrope; src: url(../assets/fonts/manrope.ttf); font-weight: 200 800; }
+@font-face { font-family: 'JetBrains Mono'; src: url(../assets/fonts/jetbrains-mono.ttf); font-weight: 100 800; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+body { position: relative; font: 600 48px/1.25 Manrope; color: #fff; letter-spacing: -.02em; }
+body > *, .panel, .panel > *, .ring > *, .abs { position: absolute; }
+canvas { left: 0; top: 0; width: 1920px; height: 1080px; }
+#far { filter: blur(46px) saturate(1.3); opacity: .85; } #near { filter: blur(9px); opacity: .8; }
+#tint { inset: 0; }
+
+/* Everything stands on one big ring seen from outside; the ring turns and the next panel comes to the front. */
+#world { inset: 0; perspective: 1800px; perspective-origin: 960px 560px; }
+.panel { left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 960px 560px; backface-visibility: hidden; }
+.caption { left: 0; right: 0; top: 58px; text-align: center; font: 700 108px/1.1 Sora; letter-spacing: -.05em; white-space: nowrap; perspective: 900px; }
+.caption span { display: inline-block; transform-origin: 50% 100%; }
+.card, .window { background: #0f0f0f; border: 2px solid #333; border-radius: 40px; box-shadow: 0 -2px 0 0 var(--light), 0 0 120px -10px color-mix(in srgb, var(--light) 45%, transparent); overflow: hidden; }
+.window { left: 200px; top: 226px; width: 1520px; height: 810px; border-radius: 28px; background: #000; }
+.lens { left: 0; top: 0; width: 1520px; transform-origin: 0 0; } .lens > * { position: absolute; } .lens > img:first-child { position: static; } .lens > .full { left: 0; top: 0; width: 1520px; display: block; }
+.who { width: 0; height: 0; } .who img { position: absolute; left: -260px; top: -494px; width: 520px; }
+.dark img, .who.dark img { filter: drop-shadow(0 0 1px rgb(255 255 255 / .75)) drop-shadow(0 0 14px rgb(255 241 218 / .4)); }
+
+.ring { inset: 0; }
+.mate { width: 0; height: 0; } .mate img { position: absolute; left: -170px; top: -330px; width: 340px; }
+.job { left: 960px; top: 962px; width: 0; } .job b { position: absolute; left: -400px; width: 800px; text-align: center; font: 700 84px/1.1 Sora; letter-spacing: -.045em; }
+
+#you { right: 200px; top: 262px; width: 700px; border-radius: 44px; } #revy { left: 470px; top: 392px; width: 1250px; border-radius: 40px; }
+.say { padding: 40px 54px; border-radius: 46px; font: 600 58px/1.22 Manrope; }
+.item { left: 60px; right: 60px; display: flex; align-items: center; gap: 28px; font-size: 56px; } .item svg { width: 60px; flex: none; }
+.button { height: 116px; border-radius: 58px; background: #fff; color: #000; text-align: center; font: 700 56px/114px Manrope; }
+.station { left: 790px; top: 250px; width: 1010px; height: 640px; }
+.card > * { position: absolute; }
+.card h2 { left: 60px; top: 46px; font: 700 64px/1.2 Sora; letter-spacing: -.04em; }
+#ask { left: 210px; top: 435px; width: 1500px; height: 230px; border-radius: 115px; background: #141414; border: 3px solid #666; box-shadow: 0 0 110px rgba(255, 132, 38, .3); }
+#typed { position: absolute; left: 80px; top: 72px; white-space: pre; font: 600 66px/1.25 Manrope; }
+#caret { display: inline-block; width: 5px; height: 68px; background: #fff; vertical-align: -13px; margin-left: 5px; }
+#send { position: absolute; right: 34px; top: 32px; width: 160px; height: 160px; }
+.code { left: 52px; right: 0; font: 600 44px/64px 'JetBrains Mono'; letter-spacing: -.03em; white-space: pre; z-index: 0; } .code i { font-style: normal; color: #ff9a4d; } .code b { position: absolute; left: -52px; right: 0; top: 0; height: 64px; z-index: -1; }
+#note { left: 740px; top: 800px; padding: 28px 44px; border-radius: 34px; font: 700 54px/1.2 Manrope; white-space: nowrap; }
+#deal { width: 294px; border-radius: 12px; box-shadow: 0 24px 50px rgba(10, 20, 50, .4); }
+.routine { border-radius: 14px; overflow: hidden; backface-visibility: hidden; } .routine img { position: absolute; width: 1520px; }
+.app { width: 170px; height: 170px; border-radius: 46px; background: #fff; display: grid; place-items: center; box-shadow: 0 0 60px rgb(255 255 255 / .22); } .app svg { width: 98px; height: 98px; }
+#cursor { width: 100px; filter: drop-shadow(0 6px 12px #000); }
+
+.left { left: 110px; white-space: nowrap; }
+#name { top: 150px; font: 700 158px/1.1 Sora; letter-spacing: -.055em; } #free { top: 350px; font: 600 64px/1.2 Manrope; } #link { top: 470px; font: 600 48px/1.2 'JetBrains Mono'; letter-spacing: -.04em; }
+.cast { width: 0; height: 0; } .cast img { position: absolute; left: -128px; top: -240px; width: 256px; } .cast span { position: absolute; left: -130px; width: 260px; top: 14px; text-align: center; font: 700 36px/1.2 Manrope; }

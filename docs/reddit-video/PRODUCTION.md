@@ -109,6 +109,30 @@ been posted, and the videos hadn't been uploaded to any other service besides th
 
 Later checks are listed here only if they lead to a change.
 
+## December 27, 2026: a new main video, in the look of the new website (Claude Code, with the owner)
+
+The owner found the main video hard to follow and asked for one based on the new website. It mixed two stories (the CRM and an accounting firm)
+and never showed the finished app. The team cut didn't change.
+
+1. Wrote a new script with a single story, and one page for all of it instead of one per scene. The song and the 45 seconds stayed.
+2. Ran a copy of the CRM with its example data and took photos of its screens, with the words translated to English in the browser.
+3. Rendered with OpenFilm 0.5.8 at 1920x1080 and 30 frames a second (`--workers 4`), then compressed with ffmpeg to stay under 10 MB.
+4. Checked a frame per second, the scene changes, the format and the sound, and ran OpenFilm's check of every frame: no flash, jump, still
+   picture or black. Nobody listened to it in this step; the song and its volume are the same as before.
+
+## December 27, 2026: the whole product (Claude Code, with the owner)
+
+The owner liked that video but saw that it was only about the CRM, and asked for one that shows the whole product, faster, with more motion.
+
+1. Wrote a new script that goes through the agents, the software factory, the app, the routines and the connected apps. The song and the 45 seconds stayed.
+2. Started the English demo in Docker with the dashboard in its new black look, added a Developer and three example tasks straight in its database,
+   gave some routines to other agents, and took photos of the chat, the board and the week. No agent ran.
+3. Drew everything on one turning ring (`scenes/orbit.*`) and removed the scenes of the CRM video, which never entered this repository.
+4. Rendered with OpenFilm 0.5.8 at 1920x1080 and 60 frames a second (`--workers 5`), then compressed in two passes to about 10 MB.
+5. Checked 27 moments, the frames of two scene changes, the format, and that no part is frozen, black or silent. Nobody listened to it in this step.
+6. Made the Portuguese one for the website: the same code, the words in `scenes/orbit.js`, and photos of the Portuguese demo and of the CRM in its
+   own language. Checked 19 moments of it.
+
 ## Commands
 
 The Dev agent installed OpenFilm in a folder outside this repository:
