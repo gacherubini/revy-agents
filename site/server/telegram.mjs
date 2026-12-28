@@ -1,7 +1,7 @@
 // Telegram state for the dashboard: the bot answers (getMe, kept for 5 min) and when the last notice went out.
 // The token stays only in the server environment; nothing of it leaves here. No own network in tests: `buscar` comes by injection.
 import { existsSync, readFileSync } from 'node:fs';
-import { consultarBot } from '../../ops/channel/telegram.mjs';
+import { checkBot } from '../../ops/channel/telegram.mjs';
 import { arquivoCronsLog } from '../../ops/common/paths.mjs';
 
 const CACHE_MS = 5 * 60_000;
@@ -24,7 +24,7 @@ export function criarTelegram({ raiz, ambiente = process.env, buscar, agora = ()
     esquecer() { guardado = null; },
     async estado() {
       if (!guardado || agora() >= guardado.ate) {
-        const { conectado, bot } = await consultarBot(ambiente.TELEGRAM_BOT_TOKEN?.trim(), { buscar });
+        const { conectado, bot } = await checkBot(ambiente.TELEGRAM_BOT_TOKEN?.trim(), { buscar });
         guardado = { ate: agora() + CACHE_MS, conectado, bot };
       }
       let envio = null;

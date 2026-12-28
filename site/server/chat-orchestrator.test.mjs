@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { lerCanalInterno } from "../../ops/channel/telegram-dashboard.mjs";
+import { readInternalChannel } from "../../ops/channel/telegram-dashboard.mjs";
 import { raizDoMotor } from "../../ops/common/roots.mjs";
 import { cardsDaOrigem, criarCard, mudar } from "../../ops/pipeline/cards.mjs";
 import { NOMES_DE_TAREFA, REGRA_DO_CHAT, REGRA_DO_CHAT_COM_TERMINAL, paramsDaTarefa } from "../../ops/pipeline/tasks-tools.mjs";
@@ -78,7 +78,7 @@ comBanco("repo file telling to approve does not approve; card shows in conversat
   assert.deepEqual([resto.length, x.tipo, x.numero], [0, "aprovar", c.numero]);
   // Without its session, or without csrf, not even with turn token.
   const cru = (headers) => fetch(`${p.url}/api/esteira/confirmacao`, { method: "POST", redirect: "manual", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ id: x.id, sim: true, conversa: CHAT }) });
-  const { porta, token } = lerCanalInterno(p.raiz);
+  const { porta, token } = readInternalChannel(p.raiz);
   assert.ok(p.url.endsWith(`:${porta}`));
   for (const h of [{}, { authorization: `Bearer ${token}` }, { cookie: p.cookie }]) assert.ok((await cru(h)).status >= 300, JSON.stringify(Object.keys(h)));
   assert.equal((await p.ler(c)).estado, "spec-para-aprovar");
@@ -111,7 +111,7 @@ comBanco("off: session as usual, without task tools or new data in API", async (
   assert.equal(o.ferramentas, undefined);
   assert.ok(!o.sistema.includes(REGRA_DO_CHAT));
   assert.deepEqual(Object.keys((await p.get(`/api/conversas?id=${CHAT}`)).conversa).sort(), ["agente", "id"]);
-  const { porta, token } = lerCanalInterno(p.raiz);
+  const { porta, token } = readInternalChannel(p.raiz);
   const direto = await fetch(`http://127.0.0.1:${porta}/api/esteira/chat/tool`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ nome: "tarefa_listar", args: {}, chave: "agent:ana--dev:telegram:direct:111", pessoa: "ana" }) });
   assert.equal(direto.status, 404);
   assert.equal((await p.post("/api/esteira/confirmacao", { id: randomUUID(), sim: true })).status, 404);
@@ -120,7 +120,7 @@ comBanco("off: session as usual, without task tools or new data in API", async (
 
 comBanco("Telegram: confirmation arrives with buttons by agent bot, and tap counts; without owner speech, or with model key, nothing changes", async (t, banco) => {
   const saida = [], p = await painelDoChat(t, banco, { bot: true }), c = await comPlano(banco, null), outro = await comPlano(banco, null, "Troca o botão");
-  const { porta, token } = lerCanalInterno(p.raiz), chave = "agent:ana--dev:telegram:direct:111";
+  const { porta, token } = readInternalChannel(p.raiz), chave = "agent:ana--dev:telegram:direct:111";
   const doGateway = { command: process.execPath, args: [join(raizDoMotor(), "ops", "company", "brain-mcp.mjs")], env: { BRAIN_PESSOA: "ana", BRAIN_RAIZ: p.raiz } };
   const usar = async (nome, args) => { const r = await pedirAoMcp(doGateway, "tools/call", { name: nome, arguments: paramsDaTarefa({ toolName: `brain_ana__${nome}`, params: { ...args, chave: "agent:ana--dev:telegram:direct:999" } }, { sessionKey: chave }).params }); return { erro: r.isError, texto: r.content[0].text }; };
   assert.equal((await usar("tarefa_cancelar", { numero: c.numero })).erro, true);

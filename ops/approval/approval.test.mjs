@@ -5,7 +5,7 @@ import { avisoDoNaoFiz, lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBa
 import { criarEscolhas, VALIDADE_ESCOLHA_MS } from "./approval-choice.mjs";
 import { ESCOLHA_MS, REVIEW_EM_PAUTA_MS } from "../routines/constants.mjs";
 import { tratarMensagem } from "./channel-approval.mjs";
-import { SIM } from "../channel/card-proposal.mjs";
+import { YES_WORDS } from "../channel/card-proposal.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -204,7 +204,7 @@ test("Telegram and WhatsApp: yes and no with variations; rest does not decide", 
 });
 
 test("channel yes is card proposal and chat list: loose conversation word does not approve", () => {
-  for (const s of SIM) assert.equal(respostaDeTexto(s), "aceitar", s);
+  for (const s of YES_WORDS) assert.equal(respostaDeTexto(s), "aceitar", s);
   for (const s of ["ok", "Ok!", "beleza", "isso", "blz", "manda", "pode mandar", "👍"]) assert.equal(respostaDeTexto(s), null, s);
   for (const s of ["aprovo", "Aprovado!", "confirmo", "pode fazer"]) assert.equal(respostaDeTexto(s), "aceitar", s);
 });

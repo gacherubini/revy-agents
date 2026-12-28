@@ -2,12 +2,12 @@
 // on Telegram, does nothing. The message carries no phone or lead text: agent name and the Board link.
 import { botDoAgente, lerAgentes, variavelDoBot } from "../agent/agents.mjs";
 import { lerVariaveis } from "../common/env-file.mjs";
-import { enviarTelegram } from "../channel/telegram.mjs";
+import { sendTelegram } from "../channel/telegram.mjs";
 import { lerPessoas } from "../people/person.mjs";
 import { avisoDoAmbiente } from "../operations/agent-notice.mjs";
 
 /** @returns {Promise<boolean>} whether it sent. Never throws. */
-export async function avisarNoTelegram({ raiz, agente, dono, link, texto = null }, { enviar = enviarTelegram, variaveis = () => lerVariaveis(raiz) } = {}) {
+export async function avisarNoTelegram({ raiz, agente, dono, link, texto = null }, { enviar = sendTelegram, variaveis = () => lerVariaveis(raiz) } = {}) {
   try {
     const registro = lerAgentes(raiz)[agente];
     if (!registro || !botDoAgente(registro)) return false;

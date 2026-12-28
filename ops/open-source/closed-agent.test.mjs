@@ -11,7 +11,7 @@ import { alvoDaDelegacao } from "../agent/delegation.mjs";
 import { seletoresDosTipos } from "../agent/model.mjs";
 import { validarAgenteDaRotina } from "../approval/crons.mjs";
 import { comAutonomia, emMemoria } from "../approval/autonomy-database.mjs";
-import { entradaDoPainel } from "../channel/telegram-dashboard.mjs";
+import { dashboardEntry } from "../channel/telegram-dashboard.mjs";
 import { MODULOS, moduloLigado } from "../common/client.mjs";
 import { contextoDePreferencias, contextoParaClaudeCode } from "../company/preferences.mjs";
 import { motorDoAgente } from "../../site/server/agent-conversation.mjs";
@@ -137,7 +137,7 @@ test("its chat never falls on the common agent's path, and the screen only shows
     const raiz = workspace(t, { modulos, agentes: { porteiro: { ...CARD, openSource: BLOCK } } });
     if (modulos.openSource) assert.deepEqual(motorDoAgente(raiz, "dona", "porteiro"), { agente: "porteiro", entrada: "dona--porteiro", soClaudeCode: true, tipo: "open-source", conta: BLOCK.account, modelo: "claude-code:sonnet", esforco: "medium" });
     else assert.throws(() => motorDoAgente(raiz, "dona", "porteiro"), { status: 404 });
-    assert.deepEqual(entradaDoPainel(raiz, "dona--porteiro"), { pessoa: "dona", agente: "porteiro", tipo: "open-source" });
+    assert.deepEqual(dashboardEntry(raiz, "dona--porteiro"), { pessoa: "dona", agente: "porteiro", tipo: "open-source" });
     if (modulos.openSource) assert.equal(estadoAgentes(raiz, "dona", "porteiro").agentes[0].tipo, "open-source");
     else assert.throws(() => estadoAgentes(raiz, "dona", "porteiro"), { status: 404 }, "never as a common agent");
   }

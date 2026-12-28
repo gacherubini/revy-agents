@@ -27,7 +27,7 @@ import { pathToFileURL } from "node:url";
 import { pastaDeEstado } from "../approval/crons.mjs";
 import { gravarAtomico } from "../common/util.mjs";
 import { diaDe, limparFrase } from "../common/errors.mjs";
-import { configDoTelegram, enviarTelegram } from "../channel/telegram.mjs";
+import { telegramConfig, sendTelegram } from "../channel/telegram.mjs";
 import { lerPessoas } from "../people/person.mjs";
 import { registrarAviso } from "./notices.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
@@ -156,7 +156,7 @@ export function canalDoAlerta(raiz, ambiente = process.env) {
   } catch {
     // unreadable pessoas.json: no Telegram, falls back to email
   }
-  const telegram = configDoTelegram(ambiente, pessoas);
+  const telegram = telegramConfig(ambiente, pessoas);
   if (telegram && telegram.grupo != null && telegram.topicos?.alertas != null) return { tipo: "telegram", cfg: telegram };
   const email = configDoAlerta(ambiente);
   return email ? { tipo: "email", cfg: email } : null;
@@ -164,7 +164,7 @@ export function canalDoAlerta(raiz, ambiente = process.env) {
 
 const enviarPeloCanal = (canal, mensagem, buscar) =>
   canal.tipo === "telegram"
-    ? enviarTelegram(canal.cfg, { para: "alertas", texto: `${mensagem.assunto}\n${mensagem.texto}`.trimEnd() }, { buscar })
+    ? sendTelegram(canal.cfg, { para: "alertas", texto: `${mensagem.assunto}\n${mensagem.texto}`.trimEnd() }, { buscar })
     : enviarEmail(canal.cfg, mensagem);
 
 // Sends at most one alert per key per day (São Paulo day). Returns "enviado",

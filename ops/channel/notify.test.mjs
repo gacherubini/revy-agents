@@ -5,65 +5,65 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { avisar } from "./notify.mjs";
+import { notify } from "./notify.mjs";
 
 const pessoas = {
   gustavo: { dono: true, telegram: { id: 1, grupo: -100123, topicos: { alertas: 77 } } },
 };
-const ambiente = { TELEGRAM_BOT_TOKEN: "000:token-ficticio" };
+const environment = { TELEGRAM_BOT_TOKEN: "000:token-ficticio" };
 
-const buscaQueResponde = (chamadas, resposta = { ok: true, result: { message_id: 5 } }, status = 200) =>
-  async (url, opcoes) => {
-    chamadas.push({ url, corpo: JSON.parse(opcoes.body) });
-    return { ok: status < 400, status, json: async () => resposta };
+const fetchReplying = (calls, response = { ok: true, result: { message_id: 5 } }, status = 200) =>
+  async (url, options) => {
+    calls.push({ url, corpo: JSON.parse(options.body) });
+    return { ok: status < 400, status, json: async () => response };
   };
 
 test("sends to alerts chat and topic with title and text", async () => {
-  const chamadas = [];
-  const r = await avisar({ titulo: "Servidor", texto: "caiu; \"de novo\"\nlinha 2" }, { env: ambiente, pessoas, buscar: buscaQueResponde(chamadas) });
+  const calls = [];
+  const r = await notify({ titulo: "Servidor", texto: "caiu; \"de novo\"\nlinha 2" }, { env: environment, pessoas, buscar: fetchReplying(calls) });
   assert.deepEqual(r, { ok: true });
-  assert.equal(chamadas.length, 1);
-  assert.equal(chamadas[0].corpo.chat_id, -100123);
-  assert.equal(chamadas[0].corpo.message_thread_id, 77);
-  assert.equal(chamadas[0].corpo.text, "Servidor\n\ncaiu; \"de novo\"\nlinha 2");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].corpo.chat_id, -100123);
+  assert.equal(calls[0].corpo.message_thread_id, 77);
+  assert.equal(calls[0].corpo.text, "Servidor\n\ncaiu; \"de novo\"\nlinha 2");
 });
 
 test("without title sends text only", async () => {
-  const chamadas = [];
-  const r = await avisar({ titulo: "", texto: "só isto" }, { env: ambiente, pessoas, buscar: buscaQueResponde(chamadas) });
+  const calls = [];
+  const r = await notify({ titulo: "", texto: "só isto" }, { env: environment, pessoas, buscar: fetchReplying(calls) });
   assert.equal(r.ok, true);
-  assert.equal(chamadas[0].corpo.text, "só isto");
+  assert.equal(calls[0].corpo.text, "só isto");
 });
 
 test("empty or space-only text is invalid input, without network", async () => {
   for (const texto of ["", "  \n ", undefined]) {
-    const chamadas = [];
-    const r = await avisar({ titulo: "T", texto }, { env: ambiente, pessoas, buscar: buscaQueResponde(chamadas) });
+    const calls = [];
+    const r = await notify({ titulo: "T", texto }, { env: environment, pessoas, buscar: fetchReplying(calls) });
     assert.deepEqual(r, { ok: false, erro: "entrada-invalida" });
-    assert.equal(chamadas.length, 0);
+    assert.equal(calls.length, 0);
   }
 });
 
 test("without Telegram config returns sem-telegram, without network", async () => {
-  const semGrupo = { gustavo: { dono: true, telegram: { id: 1 } } };
-  const semTopico = { gustavo: { dono: true, telegram: { id: 1, grupo: -100123, topicos: {} } } };
-  const casos = [
-    { env: ambiente, pessoas: semTopico },
+  const withoutGroup = { gustavo: { dono: true, telegram: { id: 1 } } };
+  const withoutTopic = { gustavo: { dono: true, telegram: { id: 1, grupo: -100123, topicos: {} } } };
+  const cases = [
+    { env: environment, pessoas: withoutTopic },
     { env: {}, pessoas },
-    { env: ambiente, pessoas: {} },
-    { env: ambiente, pessoas: semGrupo },
+    { env: environment, pessoas: {} },
+    { env: environment, pessoas: withoutGroup },
   ];
-  for (const caso of casos) {
-    const chamadas = [];
-    const r = await avisar({ titulo: "T", texto: "x" }, { ...caso, buscar: buscaQueResponde(chamadas) });
+  for (const testCase of cases) {
+    const calls = [];
+    const r = await notify({ titulo: "T", texto: "x" }, { ...testCase, buscar: fetchReplying(calls) });
     assert.deepEqual(r, { ok: false, erro: "sem-telegram" });
-    assert.equal(chamadas.length, 0);
+    assert.equal(calls.length, 0);
   }
 });
 
 test("Telegram error becomes falhou, without token", async () => {
-  const chamadas = [];
-  const r = await avisar({ titulo: "T", texto: "x" }, { env: ambiente, pessoas, buscar: buscaQueResponde(chamadas, { ok: false, description: "Bad Request" }, 400) });
+  const calls = [];
+  const r = await notify({ titulo: "T", texto: "x" }, { env: environment, pessoas, buscar: fetchReplying(calls, { ok: false, description: "Bad Request" }, 400) });
   assert.equal(r.ok, false);
   assert.equal(r.erro, "falhou");
   assert.match(r.detalhe, /Telegram 400/);
@@ -71,7 +71,7 @@ test("Telegram error becomes falhou, without token", async () => {
 });
 
 test("throwing network becomes falhou", async () => {
-  const r = await avisar({ titulo: "T", texto: "x" }, { env: ambiente, pessoas, buscar: async () => { throw new Error("boom"); } });
+  const r = await notify({ titulo: "T", texto: "x" }, { env: environment, pessoas, buscar: async () => { throw new Error("boom"); } });
   assert.equal(r.ok, false);
   assert.equal(r.erro, "falhou");
   assert.match(r.detalhe, /falha de rede/);
@@ -84,7 +84,7 @@ test("as command, from another folder and without shell: empty text exits 1 with
   delete env.TELEGRAM_BOT_TOKEN;
   const r = spawnSync(process.execPath, [script, "Titulo", "   "], { cwd, env, encoding: "utf8" });
   assert.equal(r.status, 1);
-  const linhas = r.stderr.split(/\r?\n/).filter((l) => l.trim());
-  assert.equal(linhas.length, 1);
-  assert.match(linhas[0], /entrada-invalida/);
+  const lines = r.stderr.split(/\r?\n/).filter((l) => l.trim());
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /entrada-invalida/);
 });

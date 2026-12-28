@@ -406,13 +406,13 @@ export default {
         if (canalDe(ctx) !== "telegram" || semPessoa(ctx)) return undefined;
         const ponte = await modulo("channel/telegram-dashboard.mjs");
         const entrada = entradaDoCtx(ctx);
-        if (!ponte.entradaDoPainel(WORKSPACE, entrada)) return undefined;
+        if (!ponte.dashboardEntry(WORKSPACE, entrada)) return undefined;
         // The card proposal from the Dev's previous reply applies to this message only (ops/channel/card-proposal.mjs).
         const guardada = propostasDeCard.get(chave(ctx));
         propostasDeCard.delete(chave(ctx));
-        const { propostaViva } = await modulo("channel/card-proposal.mjs");
-        const proposta = propostaViva(guardada) ? { pedido: guardada.pedido } : null;
-        const r = await ponte.entregarAoPainel({ raiz: WORKSPACE, entrada, texto: ev.cleanedBody, proposta });
+        const { isProposalLive } = await modulo("channel/card-proposal.mjs");
+        const proposta = isProposalLive(guardada) ? { pedido: guardada.pedido } : null;
+        const r = await ponte.deliverToDashboard({ raiz: WORKSPACE, entrada, texto: ev.cleanedBody, proposta });
         // The "yes" became ambiguous (a card is also waiting for the owner): the dashboard asked which one, and the proposal moves on to the next message.
         if (r?.manterProposta && proposta) propostasDeCard.set(chave(ctx), guardada);
         if (!r) return undefined;
@@ -425,14 +425,14 @@ export default {
     telegram.catch((erro) => api.logger?.error?.(`brain-tetos: envio pelo Telegram desligado: ${erro?.message}`));
     const enviarAoDono = async (texto) => {
       const [t, p] = await telegram;
-      const cfg = t.configDoTelegram(process.env, p.lerPessoas(WORKSPACE));
+      const cfg = t.telegramConfig(process.env, p.lerPessoas(WORKSPACE));
       if (!cfg) throw new Error("Telegram não configurado");
-      await t.enviarTelegram(cfg, { para: "dono", texto });
+      await t.sendTelegram(cfg, { para: "dono", texto });
     };
     // Send over WhatsApp (ops/channel/whatsapp.mjs): routine question, "I did not do it" and narration.
     const zap = modulo("channel/whatsapp.mjs");
     zap.catch((erro) => api.logger?.error?.(`brain-tetos: envio pelo WhatsApp desligado: ${erro?.message}`));
-    const enviarPeloZap = async (destino, texto) => (await zap).enviarWhatsapp(destino, texto, { raiz: WORKSPACE });
+    const enviarPeloZap = async (destino, texto) => (await zap).sendWhatsapp(destino, texto, { raiz: WORKSPACE });
     // Who the out-of-conversation message goes to. If the module does not load, the previous path applies (owner or number).
     const fora = modulo("approval/outside-conversation.mjs");
     fora.catch((erro) => api.logger?.error?.(`brain-tetos: fora da conversa só pelo caminho antigo: ${erro?.message}`));
@@ -474,10 +474,10 @@ export default {
       const fala = ev.payload?.text;
       if (!doTelegram || typeof fala !== "string" || !fala.includes("```card")) return undefined;
       const [ponte, pc] = await Promise.all([modulo("channel/telegram-dashboard.mjs"), modulo("channel/card-proposal.mjs")]);
-      if (ponte.entradaDoPainel(WORKSPACE, ctx.agentId ?? doTelegram[1])?.tipo !== "desenvolvedor") return undefined;
-      const { texto, pedido } = pc.lerPropostaDeCard(fala);
+      if (ponte.dashboardEntry(WORKSPACE, ctx.agentId ?? doTelegram[1])?.tipo !== "desenvolvedor") return undefined;
+      const { texto, pedido } = pc.readCardProposal(fala);
       if (pedido) propostasDeCard.set(sessaoDaResposta, { pedido, em: Date.now() });
-      return { payload: { ...ev.payload, text: pedido ? pc.textoComProposta(texto, pedido) : texto } };
+      return { payload: { ...ev.payload, text: pedido ? pc.textWithProposal(texto, pedido) : texto } };
     }
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
       let a;
@@ -669,7 +669,7 @@ export default {
         enviar = null;
         // Without the new module, the previous path.
         if (!destino && dona?.numero) {
-          try { const z = await zap; if (z.whatsappAtivo(WORKSPACE)) { destino = { chat: z.numeroParaEnvio(ESTADO(), dona.numero) }; canal = "whatsapp"; } } catch { /* without the channel, as today */ }
+          try { const z = await zap; if (z.isRevyWhatsappOn(WORKSPACE)) { destino = { chat: z.sendingNumber(ESTADO(), dona.numero) }; canal = "whatsapp"; } } catch { /* without the channel, as today */ }
         }
       }
       const r = await a.conferir(a.registro, { agente: a.entradaDe(ctx), chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, cron: cron.id, sim });
@@ -706,11 +706,11 @@ export default {
           const entrada = String(entradaDoCtx(ctx) ?? ""), id = entrada.includes("--") ? entrada.slice(entrada.indexOf("--") + 2) : "";
           const [{ lerAgentes }, { notaDoDesenvolvedor, notaDaProspeccao }] = await Promise.all([modulo("agent/agents.mjs"), modulo("agent/channel-note.mjs")]);
           const ponte = await modulo("channel/telegram-dashboard.mjs");
-          if (id && ponte.entradaDoPainel(WORKSPACE, entrada)?.tipo === "desenvolvedor") {
+          if (id && ponte.dashboardEntry(WORKSPACE, entrada)?.tipo === "desenvolvedor") {
             // The owner with the Dev: loose conversation, and a work request becomes a card proposal (ops/channel/card-proposal.mjs).
             // With the task chat on, it creates and looks after them with the tarefa_* tools (ops/pipeline/tasks-tools.mjs).
-            const { REGRA_DA_PROPOSTA } = await modulo("channel/card-proposal.mjs"), { REGRA_DO_CHAT, chatLigado } = await modulo("pipeline/tasks-tools.mjs");
-            partes.push(chatLigado(WORKSPACE, id) ? REGRA_DO_CHAT : REGRA_DA_PROPOSTA, await ponte.contextoDoPainel({ raiz: WORKSPACE, entrada }));
+            const { PROPOSAL_RULE } = await modulo("channel/card-proposal.mjs"), { REGRA_DO_CHAT, chatLigado } = await modulo("pipeline/tasks-tools.mjs");
+            partes.push(chatLigado(WORKSPACE, id) ? REGRA_DO_CHAT : PROPOSAL_RULE, await ponte.dashboardContext({ raiz: WORKSPACE, entrada }));
           } else if (id) {
             const agente = lerAgentes(WORKSPACE)[id], dominio = process.env.PAINEL_DOMINIO;
             partes.push(notaDoDesenvolvedor({ agente, id, dominio }), notaDaProspeccao({ agente, id, dominio }));
@@ -795,13 +795,13 @@ export default {
     // (ops/agent/whatsapp-progress.mjs). One narrator per process, like the swap: the hooks may fall in different registrations.
     const formas = Promise.all([zap, modulo("people/person.mjs")]);
     formas.catch((erro) => api.logger?.error?.(`brain-tetos: anotação de número desligada: ${erro?.message}`));
-    const narrador = Promise.all([modulo("agent/whatsapp-progress.mjs"), zap]).then(([m, z]) => ({ m, n: (globalThis[Symbol.for("brain.narrador-zap")] ??= m.criarNarrador({ enviar: (d, t) => z.enviarWhatsapp(d, t, { raiz: WORKSPACE }) })) }));
+    const narrador = Promise.all([modulo("agent/whatsapp-progress.mjs"), zap]).then(([m, z]) => ({ m, n: (globalThis[Symbol.for("brain.narrador-zap")] ??= m.criarNarrador({ enviar: (d, t) => z.sendWhatsapp(d, t, { raiz: WORKSPACE }) })) }));
     narrador.catch((erro) => api.logger?.error?.(`brain-tetos: narração no WhatsApp desligada: ${erro?.message}`));
     api.on("llm_input", async (ev = {}, ctx = {}) => {
       try {
         if (canalDe(ctx) !== "whatsapp") return undefined;
         const [z, p] = await formas;
-        z.anotarNumero(ESTADO(), p.lerPessoas(WORKSPACE), ctx.senderId ?? ctx.requester?.senderId);
+        z.noteNumber(ESTADO(), p.lerPessoas(WORKSPACE), ctx.senderId ?? ctx.requester?.senderId);
       } catch { /* without a note, the send uses the registered number */ }
       try {
         if (canalDe(ctx) !== "whatsapp" || semPessoa(ctx)) return undefined;

@@ -275,7 +275,7 @@ test('screen texts carry no technical term', () => {
   for (const [estado, { titulo, texto }] of Object.entries(TEXTOS)) assert.doesNotMatch(titulo + ' ' + texto, /gateway|sess[ãa]o|RPC|pareamento|token|JSON|porta|plugin|canal/i, estado);
 });
 
-// ---- Predicate: channel only exists with whatsappAtivo (module on and someone with number), read per request ----
+// ---- Predicate: channel only exists with isRevyWhatsappOn (module on and someone with number), read per request ----
 
 // Both WhatsApp items live in profile menu (#eu-menu), not rail bar.
 const itensDoTrilho = (html) => [...(html.match(/<div class="eu-menu[\s\S]*?<hr>/)?.[0] ?? '').matchAll(/<a [^>]*data-s="([a-z-]+)"/g)].map((m) => m[1]);

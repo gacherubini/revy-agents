@@ -9,60 +9,60 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gravarAtomico } from "../common/util.mjs";
 
-const arquivo = (raiz) => join(raiz, "estado", "telegram-cards.json");
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const cardsFile = (root) => join(root, "estado", "telegram-cards.json");
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-function ler(raiz) {
+function read(root) {
   try {
-    const d = JSON.parse(readFileSync(arquivo(raiz), "utf8"));
-    return { foco: objeto(d?.foco) ? d.foco : {}, cards: objeto(d?.cards) ? d.cards : {}, conversas: objeto(d?.conversas) ? d.conversas : {} };
+    const d = JSON.parse(readFileSync(cardsFile(root), "utf8"));
+    return { foco: isObject(d?.foco) ? d.foco : {}, cards: isObject(d?.cards) ? d.cards : {}, conversas: isObject(d?.conversas) ? d.conversas : {} };
   } catch {
     return { foco: {}, cards: {}, conversas: {} };
   }
 }
-const gravar = (raiz, d) => gravarAtomico(arquivo(raiz), JSON.stringify(d) + "\n");
-const numeroValido = (n) => Number.isSafeInteger(n) && n > 0;
+const write = (root, d) => gravarAtomico(cardsFile(root), JSON.stringify(d) + "\n");
+const validNumber = (n) => Number.isSafeInteger(n) && n > 0;
 
 /** The agent's focused card: { numero, quando } or null. */
-export function lerFoco(raiz, agente) {
-  const f = ler(raiz).foco[agente];
-  return f && numeroValido(f.numero) && Number.isFinite(f.quando) ? { numero: f.numero, quando: f.quando } : null;
+export function readFocus(root, agent) {
+  const f = read(root).foco[agent];
+  return f && validNumber(f.numero) && Number.isFinite(f.quando) ? { numero: f.numero, quando: f.quando } : null;
 }
 
-export function marcarFoco(raiz, agente, numero, agora = Date.now()) {
-  if (typeof agente !== "string" || !agente || !numeroValido(numero)) return;
-  const d = ler(raiz);
-  d.foco[agente] = { numero, quando: agora };
-  gravar(raiz, d);
+export function setFocus(root, agent, numero, now = Date.now()) {
+  if (typeof agent !== "string" || !agent || !validNumber(numero)) return;
+  const d = read(root);
+  d.foco[agent] = { numero, quando: now };
+  write(root, d);
 }
 
 /** The owner's last message to the card came from Telegram. */
-export function ligarCard(raiz, numero, agora = Date.now()) {
-  if (!numeroValido(numero)) return;
-  const d = ler(raiz);
-  d.cards[String(numero)] = { quando: agora };
-  gravar(raiz, d);
+export function linkCard(root, number, now = Date.now()) {
+  if (!validNumber(number)) return;
+  const d = read(root);
+  d.cards[String(number)] = { quando: now };
+  write(root, d);
 }
 
 /** The owner wrote to the card through the dashboard: replies stay on the dashboard. */
-export function desligarCard(raiz, numero) {
-  if (!numeroValido(numero)) return;
-  const d = ler(raiz);
-  if (!Object.hasOwn(d.cards, String(numero))) return;
-  delete d.cards[String(numero)];
-  gravar(raiz, d);
+export function unlinkCard(root, number) {
+  if (!validNumber(number)) return;
+  const d = read(root);
+  if (!Object.hasOwn(d.cards, String(number))) return;
+  delete d.cards[String(number)];
+  write(root, d);
 }
 
-export const cardLigado = (raiz, numero) => numeroValido(numero) && Object.hasOwn(ler(raiz).cards, String(numero));
+export const isCardLinked = (root, number) => validNumber(number) && Object.hasOwn(read(root).cards, String(number));
 
 /** The agent's conversation of the day ({ id, dia }) over Telegram, or null if there is none for this day. */
-export function conversaDoDia(raiz, agente, dia) {
-  const c = ler(raiz).conversas[agente];
-  return c && c.dia === dia && typeof c.id === "string" ? c.id : null;
+export function conversationOfDay(root, agent, day) {
+  const c = read(root).conversas[agent];
+  return c && c.dia === day && typeof c.id === "string" ? c.id : null;
 }
 
-export function guardarConversaDoDia(raiz, agente, dia, id) {
-  const d = ler(raiz);
-  d.conversas[agente] = { id, dia };
-  gravar(raiz, d);
+export function storeConversationOfDay(root, agent, dia, id) {
+  const d = read(root);
+  d.conversas[agent] = { id, dia };
+  write(root, d);
 }

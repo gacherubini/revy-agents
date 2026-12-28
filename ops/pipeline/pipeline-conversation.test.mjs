@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 import { cardDaConversa, criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar } from "./cards.mjs";
-import { cardLigado, marcarFoco } from "../channel/telegram-cards.mjs";
+import { isCardLinked, setFocus } from "../channel/telegram-cards.mjs";
 import { criarRotasEsteira } from "../../site/server/pipeline.mjs";
 import { criarTelegramNoPainel } from "../../site/server/telegram-dashboard.mjs";
 import { criarAvisos } from "./notices.mjs";
@@ -822,8 +822,8 @@ function pelaConversaDoTelegram(t, banco, rodar) {
     cliente: { terminal: true, modulos: { desenvolvedor: true } },
     avisos: criarAvisos({
       enviarAoDono: async (x) => { principal.push(x); }, env: {}, segredos: () => [],
-      enviarPeloAgente: async (card, texto, { foco = false } = {}) => { tg.push(texto); if (foco) marcarFoco(m.raiz, card.agente, card.numero); return true; },
-      cardDe: (conversa) => cardDaConversa(banco, conversa), ligado: (n) => cardLigado(m.raiz, n),
+      enviarPeloAgente: async (card, texto, { foco = false } = {}) => { tg.push(texto); if (foco) setFocus(m.raiz, card.agente, card.numero); return true; },
+      cardDe: (conversa) => cardDaConversa(banco, conversa), ligado: (n) => isCardLinked(m.raiz, n),
     }),
     rodar: rodar(aberto),
   });

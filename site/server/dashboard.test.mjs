@@ -473,9 +473,9 @@ test('agent turns: only logged owner reads; finished turns come, without thinkin
 
 test('Telegram conversation turns: come from gateway session only when conversation id, remade, matches', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
- const {registrarPasso}=await import('../../ops/agent/steps.mjs'); const {idDaConversa}=await import('../../ops/channel/history.mjs');
+ const {registrarPasso}=await import('../../ops/agent/steps.mjs'); const {conversationId}=await import('../../ops/channel/history.mjs');
  const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 }));
- const conversa=idDaConversa('ana','sess-tg-1',0,'telegram'), outra=idDaConversa('ana','sess-tg-2',0,'telegram');
+ const conversa=conversationId('ana','sess-tg-1',0,'telegram'), outra=conversationId('ana','sess-tg-2',0,'telegram');
  const {url,sessao}=await subir(t,raiz,'uma-senha',undefined,{estadoOpenClaw:estado}); const headers=await sessao();
  for (const s of ['sess-tg-1','sess-tg-2']) { registrarPasso(estado,s,{tipo:'inicio'},{agora:1}); registrarPasso(estado,s,{tipo:'fim'},{agora:2}); }
  const ok=await (await fetch(`${url}/api/agente/turnos?conversa=${conversa}&sessao=sess-tg-1&canal=telegram`,{headers})).json();

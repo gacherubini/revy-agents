@@ -35,14 +35,14 @@ import { backupLocal } from "./backup.mjs";
 import { rodarTarefas } from "./tasks.mjs";
 import { abrir, bancoPreguicoso, migrar, urlDoBanco } from "../common/database.mjs";
 import { estadoDoOpenClaw } from "./spending.mjs";
-import { configDoTelegram, enviarTelegram } from "../channel/telegram.mjs";
-import { copiarHistorico as copiarConversas } from "../channel/history.mjs";
-import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram, enviarPeloBotDoAgente, telegramMultipessoaLigado } from "../channel/telegram-people.mjs";
+import { telegramConfig, sendTelegram } from "../channel/telegram.mjs";
+import { copyHistory as copiarConversas } from "../channel/history.mjs";
+import { conversationTarget, personTarget, sendToPersonOnTelegram, sendThroughAgentBot, isMultiPersonTelegramOn } from "../channel/telegram-people.mjs";
 import { REVY, idDaEntrada, pessoaDaEntrada } from "../agent/agents.mjs";
-import { cuidarDasSessoes } from "../channel/sessions.mjs";
+import { tendSessions } from "../channel/sessions.mjs";
 import { noIdiomaDe, tx, txFrase } from "../common/text.mjs";
 import { registrarAviso } from "./notices.mjs";
-import { contaDoZapDaEntrada, enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo, whatsappLigado } from "../channel/whatsapp.mjs";
+import { whatsappAccountOfEntry, sendWhatsapp, sendingNumber, peopleWithWhatsapp, isRevyWhatsappOn, isAnyWhatsappOn } from "../channel/whatsapp.mjs";
 import { atualizarIndice } from "../company/search.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../approval/approval.mjs";
 import { avisarVencidos } from "../approval/resume-request.mjs";
@@ -112,15 +112,15 @@ export function entregarPeloTelegram(raiz, { ambiente = process.env, buscar } = 
   return async (destino, texto) => {
     const pessoas = lerPessoas(raiz);
     const para = validarDestino(destino, pessoas);
-    const cfg = configDoTelegram(ambiente, pessoas);
+    const cfg = telegramConfig(ambiente, pessoas);
     if (!cfg) throw new Error("Telegram não configurado");
-    await enviarTelegram(cfg, { para, texto }, buscar ? { buscar } : undefined);
+    await sendTelegram(cfg, { para, texto }, buscar ? { buscar } : undefined);
   };
 }
 
 // BRAIN_ENTREGA turns on delivery per channel (telegram, whatsapp or both). Without it no routine sends a message.
 // A person without the owner's Telegram receives over WhatsApp, only with the channel on (ops/channel/whatsapp.mjs).
-export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviarZap = enviarWhatsapp, estado = estadoDoOpenClaw() } = {}) {
+export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviarZap = sendWhatsapp, estado = estadoDoOpenClaw() } = {}) {
   const canais = String(ambiente.BRAIN_ENTREGA ?? "").split(",").map((c) => c.trim());
   if (!canais.includes("telegram") && !canais.includes("whatsapp")) return undefined;
   return async (destino, texto) => {
@@ -131,11 +131,11 @@ export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviar
     const pessoa = slug ? pessoas[slug] : undefined;
     // With telegramMultipessoa (piece 4), whoever has a Telegram id receives in their own private chat, before WhatsApp; the bot owner and topics (even with a person of the same name) go on as usual.
     if (canais.includes("telegram") && slug && d !== "dono" && !DESTINOS_DE_TOPICO.includes(d)) {
-      const alvo = alvoDaPessoa(raiz, slug);
-      if (alvo?.chat) return enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente, buscar });
+      const alvo = personTarget(raiz, slug);
+      if (alvo?.chat) return sendToPersonOnTelegram(raiz, alvo, texto, { ambiente, buscar });
     }
-    if (pessoa && !pessoa.dono && canais.includes("whatsapp") && whatsappAtivo(raiz) && pessoasComWhatsapp({ [slug]: pessoa }).length) {
-      return enviarZap({ chat: numeroParaEnvio(estado, pessoa.numero) }, texto, { raiz });
+    if (pessoa && !pessoa.dono && canais.includes("whatsapp") && isRevyWhatsappOn(raiz) && peopleWithWhatsapp({ [slug]: pessoa }).length) {
+      return enviarZap({ chat: sendingNumber(estado, pessoa.numero) }, texto, { raiz });
     }
     if (canais.includes("telegram")) return entregarPeloTelegram(raiz, { ambiente, buscar })(destino, texto);
     throw new Error(`destino "${String(destino ?? "").trim()}" sem canal de entrega`);
@@ -144,22 +144,22 @@ export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviar
 
 // The notice belongs to the conversation itself, so it does not depend on BRAIN_ENTREGA. With telegramMultipessoa it goes to the private chat of who was talking, checked against the registry.
 // Conversation with an agent's bot (`entrada`): goes out through the same bot, to the registered chat of the entry's person; without the account on the gateway, throws.
-export function enviarAvisoDaSessao(raiz, { ambiente = process.env, buscar, enviarZap = enviarWhatsapp, estado = estadoDoOpenClaw() } = {}) {
+export function enviarAvisoDaSessao(raiz, { ambiente = process.env, buscar, enviarZap = sendWhatsapp, estado = estadoDoOpenClaw() } = {}) {
   return async ({ canal, numero, pessoa, entrada, chat, para, texto }) => {
     if (canal === "whatsapp" && entrada !== undefined) {
       // Conversation with an agent's number: through its account; without it on the gateway, throws (never through Revy's number).
-      const conta = pessoaDaEntrada(String(entrada)) === pessoa ? contaDoZapDaEntrada(raiz, String(entrada)) : null;
+      const conta = pessoaDaEntrada(String(entrada)) === pessoa ? whatsappAccountOfEntry(raiz, String(entrada)) : null;
       if (!conta) throw new Error("conversa do WhatsApp de um agente fora do gateway");
-      return enviarZap({ chat: numeroParaEnvio(estado, numero), conta }, texto, { raiz });
+      return enviarZap({ chat: sendingNumber(estado, numero), conta }, texto, { raiz });
     }
-    if (canal === "whatsapp") return enviarZap({ chat: numeroParaEnvio(estado, numero) }, texto, { raiz });
+    if (canal === "whatsapp") return enviarZap({ chat: sendingNumber(estado, numero) }, texto, { raiz });
     if (canal === "telegram" && entrada !== undefined) {
       if (pessoaDaEntrada(String(entrada)) !== pessoa) throw new Error("conversa do Telegram fora do cadastro");
-      return enviarPeloBotDoAgente(raiz, { entrada, chat }, texto, { ambiente, buscar });
+      return sendThroughAgentBot(raiz, { entrada, chat }, texto, { ambiente, buscar });
     }
     if (canal === "telegram") {
-      const alvo = alvoDaConversa(raiz, pessoa, chat);
-      if (alvo?.chat) return enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente, buscar });
+      const alvo = conversationTarget(raiz, pessoa, chat);
+      if (alvo?.chat) return sendToPersonOnTelegram(raiz, alvo, texto, { ambiente, buscar });
       if (alvo) return entregarPeloTelegram(raiz, { ambiente, buscar })("dono", texto);
       throw new Error("conversa do Telegram fora do cadastro");
     }
@@ -178,13 +178,13 @@ export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, busc
       const r = spawnSync("bash", [GATEWAY(), ...args], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: 180_000 });
       if (r.status !== 0) throw new Error(`gateway ${args[0]} ${args[1]} falhou${r.signal ? ` (${r.signal}, tempo esgotado)` : ""}`);
     };
-    const r = await cuidarDasSessoes({
+    const r = await tendSessions({
       raiz, agora, pessoas: Object.keys(lerPessoas(raiz)), estado: estadoDoOpenClaw(),
       abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync,
       so, chamar: chamar ?? (async (metodo, params) => gateway("gateway", "call", metodo, "--params", JSON.stringify(params), "--json")),
       canais: canaisDoHistorico(raiz),
       enviar: enviarAvisoDaSessao(raiz, { ambiente, buscar }),
-      telegramPorPessoa: telegramMultipessoaLigado(raiz),
+      telegramPorPessoa: isMultiPersonTelegramOn(raiz),
       registro: registro === undefined ? registroNoBanco(bancoPreguicoso({ raiz })) : registro,
     });
     // What worked is already done; the failure becomes a step alert (once a day), otherwise it vanishes in the return.
@@ -194,7 +194,7 @@ export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, busc
 }
 
 // Channels whose conversations go to history: Telegram always, WhatsApp only with the channel on. Read on every pass.
-export const canaisDoHistorico = (raiz) => (whatsappLigado(raiz) ? ["telegram", "whatsapp"] : ["telegram"]);
+export const canaisDoHistorico = (raiz) => (isAnyWhatsappOn(raiz) ? ["telegram", "whatsapp"] : ["telegram"]);
 
 // Telegram conversations (and WhatsApp ones, with the channel on) to the database. Without BRAIN_DB_URL the step does not run (diagnostics points out the lack);
 // with it and the database down, throws and becomes an alert.

@@ -9,10 +9,10 @@
 // The error sentences are fixed: npm and gateway output never reaches the browser, the log or the error record.
 import { execFile } from 'node:child_process';
 import { rmSync } from 'node:fs';
-import { donoDoTelegram } from '../../ops/channel/telegram.mjs';
-import { formasDoNumero } from '../../ops/channel/whatsapp.mjs';
+import { telegramOwner } from '../../ops/channel/telegram.mjs';
+import { numberForms } from '../../ops/channel/whatsapp.mjs';
 import { arquivoAgentes, arquivoPessoas, relativo } from '../../ops/common/paths.mjs';
-import { CONTA_PADRAO, contaDoZap, zapNaFicha } from '../../ops/channel/whatsapp.mjs';
+import { DEFAULT_ACCOUNT, whatsappAccount, isWhatsappOnSheet } from '../../ops/channel/whatsapp.mjs';
 import { REVY, definirNumeroDoAgente, idValido, lerAgentes, tipoDoAgente } from '../../ops/agent/agents.mjs';
 import { moduloLigado } from '../../ops/common/client.mjs';
 import { ambienteComRaizes, scriptDoMotor } from '../../ops/common/roots.mjs';
@@ -62,7 +62,7 @@ export function normalizarNumero(entrada) {
 
 // The owner (who has dono: true) and their number today; undefined without number.
 function donoENumero(raiz) {
-  const pessoas = lerPessoas(raiz), dono = donoDoTelegram(pessoas);
+  const pessoas = lerPessoas(raiz), dono = telegramOwner(pessoas);
   return { pessoas, slug: dono?.[0], numero: typeof dono?.[1]?.numero === 'string' ? dono[1].numero : undefined };
 }
 export const numeroDoDono = (raiz) => { try { return donoENumero(raiz).numero ?? null; } catch { return null; } };
@@ -106,16 +106,16 @@ const pronto = (estado) => !['fora-do-ar', 'erro', 'indisponivel'].includes(esta
 export function agenteDoZap(raiz, id) {
   const agente = id ?? REVY;
   // Revy does not depend on the agent registry: with config/agentes.json broken its channel goes on as always.
-  if (agente === REVY) return { agente, conta: CONTA_PADRAO };
+  if (agente === REVY) return { agente, conta: DEFAULT_ACCOUNT };
   if (!idValido(agente)) throw erro(404, 'Esse agente não existe mais.');
   let ficha;
   try { ficha = lerAgentes(raiz)[agente]; } catch { throw erro(500, 'Não consegui ler os agentes.'); }
   if (!ficha) throw erro(404, 'Esse agente não existe mais.');
   if (tipoDoAgente(ficha) !== 'comum') throw erro(404, 'Esse agente não conversa pelo WhatsApp.');
-  return { agente, conta: contaDoZap(agente) };
+  return { agente, conta: whatsappAccount(agente) };
 }
 // Is the agent's WhatsApp key on? Revy: the module; another: the sheet.
-const chaveLigada = (raiz, agente) => (agente === REVY ? moduloLigado('whatsapp', raiz) : zapNaFicha(lerAgentes(raiz)[agente]));
+const chaveLigada = (raiz, agente) => (agente === REVY ? moduloLigado('whatsapp', raiz) : isWhatsappOnSheet(lerAgentes(raiz)[agente]));
 
 export function criarLigacaoWhatsapp({ raiz, canal, regenerar, reiniciar, comando = comandoDoGateway(raiz), agora = () => Date.now(), prazos = {}, pausa = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const { instalar: prazoInstalar = 300_000, gateway: prazoGateway = 180_000, consulta = 2_000, guardar = 5 * 60_000 } = prazos;
@@ -162,7 +162,7 @@ export function criarLigacaoWhatsapp({ raiz, canal, regenerar, reiniciar, comand
   async function esperarGateway(conta) {
     const limite = agora() + prazoGateway;
     for (;;) {
-      let e; try { e = (await canal.estado(conta === CONTA_PADRAO ? undefined : { conta })).estado; } catch { e = 'fora-do-ar'; }
+      let e; try { e = (await canal.estado(conta === DEFAULT_ACCOUNT ? undefined : { conta })).estado; } catch { e = 'fora-do-ar'; }
       if (pronto(e)) return;
       if (agora() >= limite) throw falhar('prazo');
       await pausa(consulta);
@@ -229,8 +229,8 @@ export function criarLigacaoWhatsapp({ raiz, canal, regenerar, reiniciar, comand
       let slug, pessoas;
       try { ({ slug, pessoas } = donoENumero(raiz)); } catch { throw erro(500, ERROS.gravar); }
       if (!slug) throw erro(409, 'Não há dono cadastrado neste servidor.');
-      const formas = formasDoNumero(novo);
-      const outra = Object.keys(pessoas).find((p) => p !== slug && formasDoNumero(String(pessoas[p]?.numero ?? '')).some((f) => formas.includes(f)));
+      const formas = numberForms(novo);
+      const outra = Object.keys(pessoas).find((p) => p !== slug && numberForms(String(pessoas[p]?.numero ?? '')).some((f) => formas.includes(f)));
       if (outra) throw erro(409, 'Esse número já é de outra pessoa do cadastro.');
       tarefa = { etapa: 'instalando', agente };
       ultimo = null;

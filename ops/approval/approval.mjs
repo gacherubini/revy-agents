@@ -19,7 +19,7 @@ import { ENVIO_WHATSAPP } from "../connections/personal-whatsapp/common.mjs";
 import { cartaoDoEnvio } from "../connections/personal-whatsapp/send.mjs";
 import { MAX_TEXTO_COMENTARIO, REVIEW_EM_PAUTA_MS, VALIDADE_REVIEW_MS, eventoDoReview } from "../routines/constants.mjs";
 import { lerEscolha, limpo, responderNoCanal, escolhas as escolhasDoSim } from "./approval-choice.mjs";
-import { SIM } from "../channel/card-proposal.mjs";
+import { YES_WORDS } from "../channel/card-proposal.mjs";
 import { destroysSomething, linhasDoDestino, semSegredo, touchedItem } from "./card-recipients.mjs";
 import { noFuso, fuso } from "../common/timezone.mjs";
 import { locale, noIdiomaDe, tx, txFrase } from "../common/text.mjs";
@@ -919,7 +919,7 @@ const APROVO = new Set(["aprovo", "aprovado", "confirmo", "pode fazer", "approve
 const normalizar = (texto) => String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");
 export function respostaDeTexto(texto) {
   const t = normalizar(texto);
-  if (SIM.has(t) || APROVO.has(t)) return "aceitar";
+  if (YES_WORDS.has(t) || APROVO.has(t)) return "aceitar";
   if (/^(nao|n|nao pode|recuso|recusado|cancela|cancelar|nao faca|no|cancel|reject|rejected|👎)$/.test(t)) return "recusar";
   return null;
 }

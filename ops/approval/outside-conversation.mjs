@@ -1,16 +1,16 @@
 // The agent's out-of-conversation message (the "I did not do it" after 30 min and a routine's question): through which channel and to whom. On Telegram, the bot owner keeps the usual private chat. With telegramMultipessoa (piece 4), each person receives in their own chat, checked against the registry. WhatsApp follows piece 3.
 import { pessoaDaEntrada } from "../agent/agents.mjs";
-import { alvoDaConversa, alvoDaPessoa, contaDaEntrada, enviarAPessoaNoTelegram, enviarPeloBotDoAgente } from "../channel/telegram-people.mjs";
-import { formasDoNumero, numeroParaEnvio, whatsappAtivo } from "../channel/whatsapp.mjs";
+import { conversationTarget, personTarget, telegramAccountOfEntry, sendToPersonOnTelegram, sendThroughAgentBot } from "../channel/telegram-people.mjs";
+import { numberForms, sendingNumber, isRevyWhatsappOn } from "../channel/whatsapp.mjs";
 import { lerPessoas } from "../people/person.mjs";
 
 // Channel and destination of a routine's question, for the person who owns it.
 export function destinoDaRotina(raiz, pessoa, { estado }) {
-  const alvo = alvoDaPessoa(raiz, pessoa);
+  const alvo = personTarget(raiz, pessoa);
   const dona = lerPessoas(raiz)[pessoa];
   if (alvo?.chat) return { canal: "telegram", destino: { chat: String(alvo.chat) } };
   if (alvo) return { canal: "telegram", destino: { chat: String(dona.telegram.id) } };
-  if (dona?.numero && whatsappAtivo(raiz)) return { canal: "whatsapp", destino: { chat: numeroParaEnvio(estado, dona.numero) } };
+  if (dona?.numero && isRevyWhatsappOn(raiz)) return { canal: "whatsapp", destino: { chat: sendingNumber(estado, dona.numero) } };
   return { canal: null, destino: null };
 }
 
@@ -23,7 +23,7 @@ export function entradaDoBotDaChave(chave) {
   return /^agent:([^:]+--[^:]+):telegram:direct:\d+$/.exec(String(chave ?? ""))?.[1];
 }
 
-export async function enviarForaDaConversa(raiz, { canal, pessoa, destino, entrada }, texto, { enviarAoDono, enviarPeloZap, enviarAPessoa = (alvo, t) => enviarAPessoaNoTelegram(raiz, alvo, t), enviarPeloBot = (alvo, t) => enviarPeloBotDoAgente(raiz, alvo, t) }) {
+export async function enviarForaDaConversa(raiz, { canal, pessoa, destino, entrada }, texto, { enviarAoDono, enviarPeloZap, enviarAPessoa = (alvo, t) => sendToPersonOnTelegram(raiz, alvo, t), enviarPeloBot = (alvo, t) => sendThroughAgentBot(raiz, alvo, t) }) {
   if (canal === "whatsapp") {
     // Conversation with an agent's number: only through its account, never through Revy's number.
     if (doBotDoAgente(entrada) && !destino?.conta) throw new Error("conversa do WhatsApp de um agente sem a conta dele");
@@ -34,7 +34,7 @@ export async function enviarForaDaConversa(raiz, { canal, pessoa, destino, entra
     if (pessoaDaEntrada(entrada) !== pessoa) throw new Error("conversa do Telegram fora do cadastro");
     return enviarPeloBot({ entrada, chat: destino?.chat }, texto);
   }
-  const alvo = alvoDaConversa(raiz, pessoa, destino?.chat);
+  const alvo = conversationTarget(raiz, pessoa, destino?.chat);
   if (alvo?.chat) return enviarAPessoa(alvo, texto);
   if (alvo) return enviarAoDono(texto);
   throw new Error("conversa do Telegram fora do cadastro");
@@ -47,9 +47,9 @@ export async function enviarForaDaConversa(raiz, { canal, pessoa, destino, entra
 export function destinoEhDaPessoa(raiz, pessoa, { canal, destino, entrada }) {
   const perfil = lerPessoas(raiz)[pessoa];
   if (!perfil) return false;
-  if (doBotDoAgente(entrada)) return canal === "telegram" && pessoaDaEntrada(entrada) === pessoa && contaDaEntrada(raiz, entrada) !== null && Number.isSafeInteger(perfil.telegram?.id) && String(destino) === String(perfil.telegram.id);
-  if (canal === "whatsapp") return typeof perfil.numero === "string" && formasDoNumero(perfil.numero).includes(String(destino));
+  if (doBotDoAgente(entrada)) return canal === "telegram" && pessoaDaEntrada(entrada) === pessoa && telegramAccountOfEntry(raiz, entrada) !== null && Number.isSafeInteger(perfil.telegram?.id) && String(destino) === String(perfil.telegram.id);
+  if (canal === "whatsapp") return typeof perfil.numero === "string" && numberForms(perfil.numero).includes(String(destino));
   if (canal !== "telegram") return false;
-  const alvo = alvoDaConversa(raiz, pessoa, destino);
+  const alvo = conversationTarget(raiz, pessoa, destino);
   return Boolean(alvo && (alvo.chat != null || (alvo.para === "dono" && perfil.dono === true)));
 }
