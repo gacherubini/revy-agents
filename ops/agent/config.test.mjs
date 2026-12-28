@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PRAZO_MCP_MS, agentesComBot, agentesParaConfig, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO, negarServidoresSemUso, nomesDeServidorNoOpenclaw } from "./config.mjs";
 import { itemNoOpenclaw, nomeDaToolNoOpenclaw } from "./openclaw-names.mjs";
-import { formasDoNumero } from "../channel/whatsapp.mjs";
+import { numberForms } from "../channel/whatsapp.mjs";
 import { lerAgentes } from "./agents.mjs";
 import { origensBloqueadas } from "../claude-code/browsers.mjs";
 import { conexoesDaEntrada } from "../connections/entry-connections.mjs";
@@ -334,9 +334,9 @@ test("WhatsApp only accepts registry numbers and no group", () => {
 });
 
 test("Brazilian mobile counts with and without ninth digit, in binding and allowlist", () => {
-  assert.deepEqual(formasDoNumero("+5551900000001"), ["+5551900000001", "+555100000001"]);
-  assert.deepEqual(formasDoNumero("+551130000001"), ["+551130000001"]);
-  assert.deepEqual(formasDoNumero("+14155550100"), ["+14155550100"]);
+  assert.deepEqual(numberForms("+5551900000001"), ["+5551900000001", "+555100000001"]);
+  assert.deepEqual(numberForms("+551130000001"), ["+551130000001"]);
+  assert.deepEqual(numberForms("+14155550100"), ["+14155550100"]);
   const config = chamar({ gustavo: { numero: "+5551900000001", dono: true } });
   assert.deepEqual(config.channels.whatsapp.allowFrom, ["+5551900000001", "+555100000001"]);
   assert.deepEqual(config.bindings.map((b) => [b.agentId, b.match.peer?.id ?? "canal"]), [["gustavo", "+5551900000001"], ["gustavo", "+555100000001"], ["gustavo", "canal"]]);

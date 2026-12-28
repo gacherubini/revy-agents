@@ -34,6 +34,40 @@ export function lerTabela(linhas, i) {
   return { cab, alinhos, corpo, proximo: k };
 }
 
+const ITEM = /^(\s*)(?:[-*]|(\d+)[.)])\s+(.*)/;
+const TASK = /^\[([ xX])\]\s+(?=\S)/;
+export const RULE = /^ {0,3}([-*_])(\s*\1){2,}\s*$/;
+
+// Reads the list starting at lines[i]: { ordered, items, next } or null. Each item is { number, checked, text, lists }: `number` as
+// written (null with a bullet), `checked` true or false for "[x]" and "[ ]" (null without a box) and `lists` the ones inside it.
+// Two spaces more than the item above go one level in. It ends at the first line that is not an item (or is a rule or a table) and
+// where bullets change to numbers, or the other way round, at the outer level.
+export function readList(lines, i) {
+  const levels = []; let first = null, k = i;
+  for (; k < lines.length; k++) {
+    const m = RULE.test(lines[k]) || lerTabela(lines, k) ? null : ITEM.exec(lines[k]);
+    if (!m) break;
+    const indent = m[1].replaceAll('\t', '    ').length, ordered = m[2] !== undefined, task = TASK.exec(m[3]);
+    while (levels.length > 1 && indent < levels.at(-2).indent + 2) levels.pop();
+    let level = levels.at(-1);
+    if (!level || indent >= level.indent + 2) {
+      // Inside the last item of the level above; without one, it is the outer list.
+      const lists = level?.list.items.at(-1).lists ?? [];
+      level = { indent, lists, list: null }; levels.push(level);
+    } else level.indent = Math.min(level.indent, indent);
+    if (level.list?.ordered !== ordered) {
+      if (level.list && levels.length === 1) break;
+      level.list = { ordered, items: [] }; level.lists.push(level.list);
+      first ??= level.list;
+    }
+    level.list.items.push({ number: ordered ? Number(m[2]) : null, checked: task ? task[1] !== ' ' : null, text: task ? m[3].slice(task[0].length) : m[3], lists: [] });
+  }
+  return first && { ...first, next: k };
+}
+
+// The language written after the opening ``` ("js", "c++"), or '' when there is none or the line says something else.
+export const codeLanguage = info => /^\s*([\w+#.-]{1,20})\s*$/.exec(info ?? '')?.[1] ?? '';
+
 // A `MEDIA:<path>` line alone (up to 3 spaces before, path quoted or not), outside code fence.
 // Returns the text without those lines and the paths found.
 export function extrairMedia(texto) {
@@ -78,10 +112,13 @@ export function separarFontes(texto) {
   }
   return { corpo: fontes.length ? corpo.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() : String(texto), fontes };
 }
-// One line's text in pieces: text, bold/italic (with children), code and link (only http/https; the rest stays raw text).
+// One line's text in pieces: text, bold/italic (with children), code and link, written as `[name](address)` or as a plain address (only http/https; the rest stays raw text).
 // `aberto` (reply still arriving): an unpaired mark goes to the end and a loose mark at the end vanishes, so `**` does not flash on screen.
 // `_italic_` only outside a word: file_name and snake_case stay as is.
-const FECHADO = /`([^`]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*(\S(?:[\s\S]*?\S)?)\*\*(?!\*)|\*([^\s*](?:[^*]*[^\s*])?)\*|(?<![\p{L}\p{N}_])_([^\s_](?:[^_\n]*[^\s_])?)_(?![\p{L}\p{N}_])/.source;
+// A plain address is a link too. Punctuation at its end and a bracket it did not open stay outside: "(see https://a.b/c)."
+// The target of a `[name](address)` that is broken or still arriving is not a plain address.
+const PLAIN_ADDRESS = /(?<!\]\(|[\p{L}\p{N}])(https?:\/\/(?:[^\s()[\]<>"`]|[([][^\s()[\]<>"`]*[)\]])*(?:[^\s()[\]<>"`.,;:!?'*~…”’»]|[([][^\s()[\]<>"`]*[)\]]))/.source;
+const FECHADO = /`([^`]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*(\S(?:[\s\S]*?\S)?)\*\*(?!\*)|\*([^\s*](?:[^*]*[^\s*])?)\*|(?<![\p{L}\p{N}_])_([^\s_](?:[^_\n]*[^\s_])?)_(?![\p{L}\p{N}_])/.source + `|${PLAIN_ADDRESS}`;
 const ABERTO = /`([^`]+)$|\*\*(\S[\s\S]*)$|\*([^\s*][^*]*)$/.source;
 export function pedacosInline(texto, { aberto = false } = {}) {
   const t = aberto ? String(texto).replace(/[*`]+$/, '') : String(texto), saida = [];
@@ -89,10 +126,11 @@ export function pedacosInline(texto, { aberto = false } = {}) {
   let pos = 0;
   for (const m of t.matchAll(new RegExp(aberto ? `${FECHADO}|${ABERTO}` : FECHADO, 'gu'))) {
     solto(t.slice(pos, m.index)); pos = m.index + m[0].length;
-    const [, cod, rotulo, endereco, neg, itaAst, itaSub, codA, negA, itaA] = m;
+    const [, cod, rotulo, endereco, neg, itaAst, itaSub, plain, codA, negA, itaA] = m;
     const ita = itaAst ?? itaSub;
     if (cod ?? codA) saida.push({ tipo: 'codigo', texto: cod ?? codA });
     else if (rotulo) { if (/^https?:\/\//i.test(endereco)) saida.push({ tipo: 'link', texto: rotulo, endereco }); else solto(m[0]); }
+    else if (plain) saida.push({ tipo: 'link', texto: plain, endereco: plain });
     else saida.push({ tipo: (neg ?? negA) ? 'negrito' : 'italico', filhos: pedacosInline(neg ?? negA ?? ita ?? itaA, { aberto: Boolean(negA ?? itaA) }) });
   }
   solto(t.slice(pos));

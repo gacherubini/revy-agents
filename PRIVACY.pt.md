@@ -1,6 +1,6 @@
 # Política de privacidade
 
-Atualizada em 24 de dezembro de 2026. [In English](PRIVACY.md).
+Atualizada em 28 de dezembro de 2026. [In English](PRIVACY.md).
 
 O Revy Agents é um programa livre que roda no seu computador ou no seu servidor. Não existe conta com a gente, nem
 telemetria, nem análise de uso, nem anúncio. Não conseguimos ver suas conversas, arquivos ou chaves. O único endereço nosso que ele
@@ -27,6 +27,7 @@ conecta ou quando a função que precisa deles é usada:
 | Google e `entrar.revyapp.com.br`, o nosso endereço | O email e o número da sua conta Google, e o endereço do seu painel | Quando você usa o "Continuar com Google" |
 | O serviço de notificação do seu navegador | A notificação, cifrada | Quando você liga as notificações |
 | GitHub | O seu endereço IP e a versão do app | O app de computador procura atualização 30 segundos depois de abrir e a cada 4 horas; instalar e atualizar também baixam arquivos |
+| GitHub | O seu endereço IP | No Docker ou num servidor, quando o dono clica em "Procurar versão nova", em Ajustes › Atualizações. O pedido não diz qual versão você tem |
 
 O Google só devolve a pessoa para um endereço cadastrado antes, por isso o "Continuar com Google" passa por `entrar.revyapp.com.br`, que
 entrega a resposta ao seu painel. Esse endereço não guarda nada e não tem registro. Ele deixa um cookie no seu navegador, com um

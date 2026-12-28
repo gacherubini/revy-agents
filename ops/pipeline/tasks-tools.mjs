@@ -4,7 +4,7 @@
 // owner fulfills (confirmations.mjs); no model parameter proves they asked.
 import { join } from "node:path";
 import { lerAgentes } from "../agent/agents.mjs";
-import { lerCanalInterno } from "../channel/telegram-dashboard.mjs";
+import { readInternalChannel } from "../channel/telegram-dashboard.mjs";
 import { moduloLigado } from "../common/client.mjs";
 import { raizDoMotor } from "../common/roots.mjs";
 
@@ -103,7 +103,7 @@ export function configMcpTarefas({ raiz, motor = raizDoMotor(), pessoa, agente =
 export async function chamarTarefa({ raiz, pessoa, nome, args, env = process.env, buscar = fetch, tempoMs = 120_000 }) {
   const { chave = null, ...limpos } = args ?? {};
   const doTurno = env.BRAIN_TAREFAS_TOKEN ? { porta: env.BRAIN_TAREFAS_PORTA, token: env.BRAIN_TAREFAS_TOKEN } : null;
-  const canal = doTurno ?? lerCanalInterno(raiz);
+  const canal = doTurno ?? readInternalChannel(raiz);
   if (!canal) throw new Error("o painel está fora do ar agora");
   const r = await buscar(`http://${canal.host === "::1" ? "[::1]" : "127.0.0.1"}:${canal.porta}${ROTA_TAREFAS}`, {
     method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${canal.token}` },

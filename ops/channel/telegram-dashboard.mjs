@@ -16,31 +16,31 @@ import { gravarAtomico } from "../common/util.mjs";
 import { lerPessoas } from "../people/person.mjs";
 import { OPEN_SOURCE } from "../open-source/config.mjs";
 
-export const ROTA_CANAL_TELEGRAM = "/api/canal/telegram";
-export const LIMITE_CANAL = 16 * 1024;
-const arquivoCanal = (raiz) => join(raiz, "estado", "canal-interno.json");
+export const TELEGRAM_CHANNEL_ROUTE = "/api/canal/telegram";
+export const CHANNEL_LIMIT = 16 * 1024;
+const channelFile = (root) => join(root, "estado", "canal-interno.json");
 
 // The agent type that works on the dashboard through Telegram, with its module on: "desenvolvedor", "prospeccao", "open-source" or null.
-export function tipoNoPainel(raiz, agente) {
-  const tipo = tipoDoAgente(agente);
-  if (tipo === "desenvolvedor") return moduloLigado("desenvolvedor", raiz) ? tipo : null;
-  if (tipo === "prospeccao") return moduloLigado("prospeccao", raiz) ? tipo : null;
+export function dashboardAgentType(root, agent) {
+  const type = tipoDoAgente(agent);
+  if (type === "desenvolvedor") return moduloLigado("desenvolvedor", root) ? type : null;
+  if (type === "prospeccao") return moduloLigado("prospeccao", root) ? type : null;
   // Always: the dashboard answers that it does not chat, without going through any model.
-  if (tipo === OPEN_SOURCE) return tipo;
+  if (type === OPEN_SOURCE) return type;
   return null;
 }
 
 // The gateway entry (`person--agent`) that goes to the dashboard: the person is the owner and the agent works in the dashboard. Otherwise null.
 // Reads the registry on every call: changing the agent type or owner applies without restarting.
-export function entradaDoPainel(raiz, entrada) {
-  if (typeof entrada !== "string" || !entrada.includes("--")) return null;
-  const pessoa = pessoaDaEntrada(entrada), agente = agenteDaEntrada(entrada);
+export function dashboardEntry(root, entry) {
+  if (typeof entry !== "string" || !entry.includes("--")) return null;
+  const pessoa = pessoaDaEntrada(entry), agente = agenteDaEntrada(entry);
   if (agente === REVY) return null;
   try {
-    if (lerPessoas(raiz)[pessoa]?.dono !== true) return null;
-    const agentes = lerAgentes(raiz);
-    if (!Object.hasOwn(agentes, agente)) return null;
-    const tipo = tipoNoPainel(raiz, agentes[agente]);
+    if (lerPessoas(root)[pessoa]?.dono !== true) return null;
+    const agents = lerAgentes(root);
+    if (!Object.hasOwn(agents, agente)) return null;
+    const tipo = dashboardAgentType(root, agents[agente]);
     return tipo ? { pessoa, agente, tipo } : null;
   } catch {
     return null;
@@ -48,28 +48,28 @@ export function entradaDoPainel(raiz, entrada) {
 }
 
 /** The dashboard, on opening the port: a new token on every start. `host`: the address it listens on (::1 counts; otherwise 127.0.0.1). */
-export function abrirCanalInterno(raiz, porta, token = randomBytes(32).toString("base64url"), host = "127.0.0.1") {
-  const arquivo = arquivoCanal(raiz);
-  gravarAtomico(arquivo, JSON.stringify({ porta, token, ...(host === "::1" && { host: "::1" }) }) + "\n");
-  if (process.platform !== "win32") { try { chmodSync(arquivo, 0o600); } catch { /* the file stayed; only the mode did not */ } }
+export function openInternalChannel(root, porta, token = randomBytes(32).toString("base64url"), host = "127.0.0.1") {
+  const file = channelFile(root);
+  gravarAtomico(file, JSON.stringify({ porta, token, ...(host === "::1" && { host: "::1" }) }) + "\n");
+  if (process.platform !== "win32") { try { chmodSync(file, 0o600); } catch { /* the file stayed; only the mode did not */ } }
   return token;
 }
 
-export function lerCanalInterno(raiz) {
+export function readInternalChannel(root) {
   try {
-    const d = JSON.parse(readFileSync(arquivoCanal(raiz), "utf8"));
+    const d = JSON.parse(readFileSync(channelFile(root), "utf8"));
     return Number.isInteger(d?.porta) && d.porta > 0 && d.porta < 65536 && typeof d.token === "string" && d.token.length >= 32 ? d : null;
   } catch {
     return null;
   }
 }
 
-const chamarPainel = async (canal, corpo, buscar, tempoMs) => {
-  const r = await buscar(`http://${canal.host === "::1" ? "[::1]" : "127.0.0.1"}:${canal.porta}${ROTA_CANAL_TELEGRAM}`, {
+const callDashboard = async (channel, body, fetcher, timeoutMs) => {
+  const r = await fetcher(`http://${channel.host === "::1" ? "[::1]" : "127.0.0.1"}:${channel.porta}${TELEGRAM_CHANNEL_ROUTE}`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${canal.token}` },
-    body: JSON.stringify(corpo),
-    signal: AbortSignal.timeout(tempoMs),
+    headers: { "content-type": "application/json", authorization: `Bearer ${channel.token}` },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   return r.ok ? r.json().catch(() => null) : null;
 };
@@ -80,11 +80,11 @@ const chamarPainel = async (canal, corpo, buscar, tempoMs) => {
  * in the previous reply (ops/channel/card-proposal.mjs); `manterProposta`: the dashboard asked which card the "sim" means, and the
  * proposal counts for the next message. Never throws.
  */
-export async function entregarAoPainel({ raiz, entrada, texto, proposta = null, buscar = fetch, tempoMs = 25_000 }) {
-  const canal = lerCanalInterno(raiz);
-  if (!canal || typeof texto !== "string" || !texto.trim()) return null;
+export async function deliverToDashboard({ raiz, entrada, texto, proposta = null, buscar = fetch, tempoMs = 25_000 }) {
+  const channel = readInternalChannel(raiz);
+  if (!channel || typeof texto !== "string" || !texto.trim()) return null;
   try {
-    const d = await chamarPainel(canal, { entrada, texto, ...(proposta && { proposta }) }, buscar, tempoMs);
+    const d = await callDashboard(channel, { entrada, texto, ...(proposta && { proposta }) }, buscar, tempoMs);
     if (d?.tratada !== true) return null;
     return { tratada: true, ...(typeof d.resposta === "string" && d.resposta.trim() && { resposta: d.resposta }), ...(d.manterProposta === true && { manterProposta: true }) };
   } catch {
@@ -93,11 +93,11 @@ export async function entregarAoPainel({ raiz, entrada, texto, proposta = null, 
 }
 
 /** The dashboard note for Dev's prompt in the loose conversation (the cards in progress). "" if the dashboard does not answer. Never throws. */
-export async function contextoDoPainel({ raiz, entrada, buscar = fetch, tempoMs = 3000 }) {
-  const canal = lerCanalInterno(raiz);
-  if (!canal) return "";
+export async function dashboardContext({ raiz, entrada, buscar = fetch, tempoMs = 3000 }) {
+  const channel = readInternalChannel(raiz);
+  if (!channel) return "";
   try {
-    const d = await chamarPainel(canal, { entrada, contexto: true }, buscar, tempoMs);
+    const d = await callDashboard(channel, { entrada, contexto: true }, buscar, tempoMs);
     return typeof d?.nota === "string" ? d.nota : "";
   } catch {
     return "";

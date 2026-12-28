@@ -241,8 +241,10 @@ test('lixeira de um item, só no teclado: Enter leva o foco ao Desfazer; Enter d
   assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
   assert.equal(await focado(r.p), 'hist-abrir Conversa antiga', 'o foco volta para a conversa que voltou');
   // Without undo: the deadline runs with focus on Undo, the POST goes out and focus goes to the conversation that stayed.
-  await r.p.keyboard.press('Tab'); // the Rename pencil comes before the trash
+  await r.p.keyboard.press('Tab'); // the Rename pencil and Export come before the trash
   assert.equal(await focado(r.p), 'hist-renomear Conversa antiga');
+  await r.p.keyboard.press('Tab');
+  assert.equal(await focado(r.p), 'hist-export Conversa antiga');
   await r.p.keyboard.press('Tab');
   assert.equal(await r.p.evaluate(lixeiraDa('Conversa antiga')), true);
   await r.p.keyboard.press('Enter');
@@ -797,7 +799,7 @@ test('aba que volta no meio da abertura não troca a lista do agente pela da Rev
     await stubEsteira({ card: CARD() })(p);
     await p.route((u) => new URL(u).pathname === '/api/agentes', async (x) => { await agentes; await x.fallback(); });
     // The first request of Revy's list is the opening's own; the second, if it comes, is that of the tab that came back, and takes long.
-    await p.route((u) => new URL(u).pathname === '/api/conversas' && !new URL(u).search, async (x) => { if (++pedidosDaRevy > 1) await revy; await x.fallback(); });
+    await p.route((u) => new URL(u).pathname === '/api/conversas' && !/agente=/.test(u), async (x) => { if (++pedidosDaRevy > 1) await revy; await x.fallback(); });
     const espera = p.waitForRequest((q) => new URL(q.url()).pathname === '/api/agentes');
     espera.then(async () => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(300); soltarAgentes(); });
   } });
@@ -824,7 +826,7 @@ test('abertura: a lista do agente sai junto com /api/agente e /api/agentes, e ca
   assert.equal(vezes('/api/agente'), 1, 'conversa, sino e push dividem /api/agente');
   assert.equal(vezes('/api/agentes'), 1, 'conversa e barra dividem /api/agentes');
   assert.equal(vezes('/api/agente/andamento'), 1, 'conversa e barra dividem o andamento');
-  assert.ok(!r.gets.includes('/api/conversas'), 'sem a lista da Revy na página de um agente');
+  assert.ok(!r.gets.some((u) => /^\/api\/conversas(\?com=.*)?$/.test(u)), 'sem a lista da Revy na página de um agente');
   assert.deepEqual(r.erros, []);
 });
 
@@ -1301,6 +1303,42 @@ test('esteira: card cancelado fecha o campo e aponta a Nova conversa; com pergun
   assert.deepEqual([...r.erros, ...aberto.erros], []);
 });
 
+// The answer arrives with another chat open: nothing touches that chat's field, and the card's draft no longer has the file that went.
+test('task chat: an answer with a file accepted or refused after the person opened another chat does not touch that one', { ...sem, timeout: 90_000 }, async (t) => {
+  for (const refused of [false, true]) {
+    let held; const ask = { id: 'p3', perguntas: [PERGUNTA.perguntas[0]] }, PDF = (name) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+    const r = await abrir(t, DO_CARD, { preparar: async (p) => {
+      await stubEsteira({ card: CARD({ perguntaAberta: ask }, { estado: 'grill', etapa: 'grill' }) })(p);
+      await p.route((u) => u.pathname === '/api/esteira/card' && u.searchParams.get('conversa') === ID(8), (x) => x.fulfill({ status: 404, json: { erro: 'Card não encontrado.' } }));
+      held = await segurarRota(p, '/api/esteira/responder', (x) => (refused ? x.fulfill({ status: 503, json: { erro: 'no' } }) : x.fulfill({ json: { ok: true } })));
+    } });
+    const open = (n) => r.p.locator(`#historico li[data-id="${ID(n)}"] .hist-abrir`).click(), names = () => r.p.locator('#anexos .cv-arquivo-nome').allInnerTexts();
+    await r.p.locator('.es-opcao').first().waitFor(); await r.p.locator('#arquivo').setInputFiles(PDF('card.pdf')); await r.p.locator('#anexos .cv-anexo.ok').waitFor();
+    await r.p.locator('#pedido').fill('Typed answer'); await r.p.locator('#pedido').press('Enter'); await held.chegada;
+    await open(8); await r.p.waitForFunction(() => document.querySelector('#anexos').hidden);
+    await r.p.locator('#pedido').fill('draft of the other'); await r.p.locator('#arquivo').setInputFiles(PDF('other.pdf')); await r.p.locator('#anexos .cv-anexo.ok').waitFor();
+    held.soltar(); await r.p.waitForTimeout(500);
+    assert.equal(await r.p.locator('#pedido').inputValue(), 'draft of the other'); assert.deepEqual(await names(), ['other.pdf']);
+    await open(7); await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+    assert.equal(await r.p.locator('#pedido').inputValue(), refused ? 'Typed answer' : ''); assert.deepEqual(await names(), refused ? ['card.pdf'] : []);
+    assert.deepEqual(r.erros, []);
+  }
+});
+
+test('task chat: a new request refused after the person opened another chat waits in New chat', sem, async (t) => {
+  let held;
+  const r = await abrir(t, '/conversa?agente=desenvolvedor-2&nova=1', { preparar: async (p) => {
+    await stubEsteira({ card: CARD() })(p);
+    held = await segurarRota(p, '/api/esteira/criar', (x) => x.fulfill({ status: 503, json: { erro: 'GitHub is not connected' } }));
+  } });
+  await r.p.locator('#pedido').fill('fix the footer'); await r.p.locator('#pedido').press('Enter'); await held.chegada;
+  await r.p.locator(`#historico li[data-id="${ID(8)}"] .hist-abrir`).click(); await r.p.locator('#pedido').fill('draft of the other');
+  held.soltar(); await r.p.getByText('GitHub is not connected').waitFor();
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'draft of the other');
+  await r.p.locator('#sb-nova').click(); assert.equal(await r.p.locator('#pedido').inputValue(), 'fix the footer');
+  assert.deepEqual(r.erros, []);
+});
+
 test('esteira: a foto anexada vai com o Novo pedido e com a mensagem do card, e sai do campo depois', sem, async (t) => {
   const PNG = { name: 'grog.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') };
   for (const [caminho, rota] of [['/conversa?agente=desenvolvedor-2', '/api/esteira/criar'], [DO_CARD, '/api/esteira/mensagem']]) {
@@ -1423,6 +1461,22 @@ test('esteira: o texto da mudança não passa de um card para outro, e voltar ao
   await r.p.locator('#cancelar').waitFor({ state: 'visible' });
   await r.p.waitForTimeout(300);
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar' || x.url === '/api/esteira/parar'), false);
+});
+
+// ---- Export a conversation: the file is made in the browser from what the list already has ----
+test('exportar: baixa a conversa em Markdown, sem abri-la nem pedi-la de novo ao servidor', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas');
+  const item = r.p.locator('.hist-item', { hasText: 'Fechar o mês' });
+  await item.hover();
+  await foto(r.p, 'exportar.png');
+  assert.equal(await item.locator('.hist-titulo').evaluate((e) => e.scrollWidth <= e.clientWidth), true, 'o título cabe ao lado dos três botões');
+  const conversas = () => [...r.gets, ...r.posts.map((x) => x.url)].filter((u) => u.startsWith('/api/conversas')), antes = conversas();
+  const [baixado] = await Promise.all([r.p.waitForEvent('download'), item.getByRole('button', { name: 'Exportar a conversa Fechar o mês' }).click()]);
+  assert.equal(baixado.suggestedFilename(), 'Fechar o mês.md');
+  assert.equal(await readFile(await baixado.path(), 'utf8'), '# Fechar o mês\n\n## Você\n\nmês\n\n## Finanças\n\nre: mês\n');
+  assert.deepEqual(conversas(), antes);
+  assert.equal(await r.p.locator('.hist-item.atual', { hasText: 'Fechar o mês' }).count(), 0, 'a conversa não abre');
+  assert.deepEqual(r.erros, []);
 });
 
 // ---- Rename conversation (equal agents): in the sidebar history, in every agent, with inline editing ----
@@ -3294,6 +3348,22 @@ test('esteira: no card aberto, Máximo manda POST /api/esteira/esforco e o model
   assert.deepEqual(fechado.erros, []);
 });
 
+test('shortcuts: ? in the message field is only a character; outside it, the window opens', sem, async (t) => {
+  const r = await abrir(t, '/conversa'), field = r.p.locator('#pedido'), dialog = r.p.locator('dialog.at');
+  await field.click();
+  await r.p.keyboard.type('tudo certo?');
+  await r.p.waitForTimeout(300);
+  assert.equal(await field.inputValue(), 'tudo certo?');
+  assert.equal(await dialog.count(), 0);
+  await field.evaluate((e) => e.blur());
+  await r.p.keyboard.press('?');
+  await dialog.waitFor();
+  await r.p.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(await field.inputValue(), 'tudo certo?', 'closing keeps what was written');
+  assert.deepEqual(r.erros, []);
+});
+
 test('esteira: prints do esforço livre no card (claro e escuro, 1440 e 390)', { ...sem, skip: !CHROME || !FOTOS }, async (t) => {
   for (const escuro of [false, true]) for (const [largura, altura] of [[1440, 900], [390, 844]]) {
     const r = await abrir(t, DO_CARD, { largura, altura, preparar: comEsforcoLivre(CARD_ABERTO(), { escuro }) });
@@ -4593,6 +4663,23 @@ for (const [quem, caminho, extras] of [['Revy', '/conversa', {}], ['agente inven
     assert.deepEqual(r.erros, []);
   });
 }
+
+// Accept with the turn still running and something typed: both engines get the answer in that turn, and what was typed stays.
+test('approval accepted with the turn running: the answer goes midway in both engines and the field keeps the draft', { ...sem, timeout: 90_000 }, async (t) => {
+  for (const claude of [false, true]) {
+    const passos = passosDoMeio();
+    const r = await abrir(t, '/conversa?agente=zq-ouvinte-5', { maisAgentes: OUVINTE, preparar: async (p) => { await rotasDeAprovacao(() => [], [])(p); await p.route('**/api/agente/passos**', passos.rota); } });
+    if (claude) await escolherNoMenu(r.p, 'modelo', 'claude-code');
+    r[claude ? 'travarClaude' : 'travar'](() => new Promise(() => {})); r.responderMeio(() => ({ entregue: true, id: 'm1' }));
+    await r.p.locator('#pedido').fill('Ask before sending'); await r.p.locator('#enviar').click(); await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+    await r.p.locator('#pedido').fill('draft'); passos.lote.push(JSON.parse(JSON.stringify(eventoDaAprovacao(pedidoDoZap()))));
+    await r.p.locator(`.cv-aprov[data-id="${ZAP_ID}"] .cv-aprov-sim`).click();
+    const { corpo } = await esperarPost(r, claude ? '/api/claude-code/no-meio' : '/api/agente/no-meio');
+    await esperarQue(r, () => r.meio.length === 1); // the page's request is seen before the server notes it
+    assert.deepEqual(corpo, { conversa: r.meio[0].conversa, texto: 'Aprovado: Você quer mandar esta mensagem no WhatsApp?. Pode fazer.' });
+    assert.equal(await r.p.locator('#pedido').inputValue(), 'draft'); assert.equal(mensagensAoAgente(r).length, 1); assert.deepEqual(r.erros, []);
+  }
+});
 
 // The production case: the stored speech does not bring the request (the step was lost) and it stays pending on the server.
 test('pedido pendente que a fala não traz: abrir a conversa desenha o cartão; o Aceitar do sino e da Equipe decide por ele', sem, async (t) => {
@@ -5922,5 +6009,74 @@ test('fotos: perguntas abertas depois de outra mensagem, uma respondida com ele 
     await antiga.opcao('1, 2 e 3').click(); await antiga.opcao('4 e 5').click(); await antiga.p.locator('.cv-perg-enviar').last().click();
     await antiga.p.locator('#fila-envio .cv-fila-item').waitFor(); await antiga.p.waitForTimeout(350);
     await antiga.p.screenshot({ path: join(PERGUNTAS_FOTOS, `6-na-fila-quando-ele-nao-ouve-${largura}.png`) });
+  }
+});
+
+test('lists: an indented item sits inside the one above, and a task shows a box that says its state', sem, async (t) => {
+  const conversation = { id: ID(62), titulo: 'Lista', agente: undefined, mensagens: [
+    { role: 'user', texto: 'O que falta?' },
+    { role: 'assistant', texto: ['- Groceries', '  - Milk', '  - Bread', '- [x] Pay rent', '- [ ] Call the bank', '', '1. Open the app', '   - on the phone', '2. Sign in', '', '- One', '- Two'].join('\n') },
+  ] };
+  for (const [dark, largura, altura] of [[false, 1280, 800], [true, 1280, 800], [true, 390, 844]]) {
+    const r = await abrir(t, `/conversa?abrir=${ID(62)}`, { largura, altura, extras: [conversation], preparar: comTema(dark) });
+    const body = r.p.locator('#conversa .cv-msg.assistant > .cv-corpo');
+    await body.locator('ol').waitFor();
+    assert.deepEqual(await body.evaluate((e) => [...e.children].map((x) => x.localName)), ['ul', 'ol', 'ul']);
+    assert.deepEqual(await body.locator('ul ul li, ol ul li').allTextContents(), ['Milk', 'Bread', 'on the phone']);
+    assert.deepEqual(await body.locator('ol > li').evaluateAll((all) => all.map((li) => li.value)), [1, 2]);
+    assert.deepEqual(await body.getByRole('img').evaluateAll((all) => all.map((x) => [x.getAttribute('aria-label'), x.parentElement.textContent])), [['Feito', 'Pay rent'], ['Não feito', 'Call the bank']]);
+    assert.doesNotMatch(await body.innerText(), /\[[ x]\]/);
+    assert.deepEqual(await body.locator('.cv-caixa').evaluateAll((all) => all.map((x) => Boolean(x.querySelector('svg')))), [true, false], 'only a done task has the tick');
+    await foto(r.p, `lists-${dark ? 'dark' : 'light'}-${largura}.png`);
+    assert.deepEqual(r.erros, []);
+  }
+});
+
+test('vídeo no chat: Assistir e Baixar, o mesmo player, e o que chega na conversa não o interrompe; o que sumiu fica sem botões', sem, async (t) => {
+  const midia = (n) => `MEDIA:/x/privado/ana/arquivos/${n}`, extras = [{ id: ID(77), titulo: 'Vídeos', agente: undefined, mensagens: [{ role: 'user', texto: 'manda os vídeos' }, { role: 'assistant', texto: `Aqui estão.\n${midia('principal.mp4')}\n${midia('sumiu.mp4')}\n${midia('quebrado.mp4')}` }] }];
+  for (const [largura, altura] of [[1280, 800], [390, 844]]) {
+    const r = await abrir(t, '/conversa', { extras, largura, altura }), { p } = r, pasta = join(r.raiz, 'privado', 'ana', 'arquivos'), video = await readFile(new URL('./fixtures/video.mp4', import.meta.url));
+    p.setDefaultTimeout(8000); await mkdir(pasta, { recursive: true }); await writeFile(join(pasta, 'principal.mp4'), video); await writeFile(join(pasta, 'quebrado.mp4'), 'nada');
+    await p.goto(`${r.url}/conversa?abrir=${ID(77)}`); const cartao = (n) => p.locator('.cv-arquivo').nth(n), assistir = p.getByRole('button', { name: 'Assistir principal.mp4' });
+    await assistir.waitFor(); await p.locator('.cv-arquivo.indisponivel').waitFor();
+    assert.match(await cartao(0).innerText(), /MP4\s+principal\.mp4\s+12 KB\s+Assistir\s+Baixar/);
+    assert.match(await cartao(1).innerText(), /sumiu\.mp4\s+arquivo indisponível no painel$/); assert.equal(await cartao(1).locator('button, a').count(), 0);
+    const desce = p.waitForEvent('download'); await p.getByRole('link', { name: 'Baixar principal.mp4' }).click(); assert.deepEqual(await readFile(await (await desce).path()), video);
+    await foto(p, `video-chat-${largura}.png`);
+    await p.locator('#pedido').fill('oi'); let soltar; r.travar(() => new Promise((ok) => { soltar = ok; })); await p.locator('#enviar').click(); await p.waitForFunction(() => [...document.querySelectorAll('#conversa .cv-msg.user')].at(-1).textContent.includes('oi'));
+    await assistir.focus(); await p.keyboard.press('Enter'); await p.waitForFunction(() => document.querySelector('.vp video')?.readyState >= 1);
+    assert.deepEqual(await p.locator('.vp video').evaluate((v) => [v.paused, v.controls, v.playsInline, v.autoplay]), [true, true, true, false]); await foto(p, `video-chat-player-${largura}.png`);
+    await p.keyboard.press('Space'); await p.locator('.vp video').evaluate((v) => { v.dataset.mesmo = '1'; });
+    while (!soltar) await p.waitForTimeout(20); soltar(); await p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
+    await p.waitForFunction(() => { const v = document.querySelector('.vp video'); return v.dataset.mesmo === '1' && !v.paused && v.currentTime > .5; });
+    await p.keyboard.press('Escape'); assert.equal(await p.locator('dialog.vp[open]').count(), 0); assert.ok(await assistir.evaluate((b) => b === document.activeElement));
+    await p.getByRole('button', { name: 'Assistir quebrado.mp4' }).click(); assert.equal(await p.locator('.vp [role=alert]').innerText(), 'Não deu para tocar este vídeo aqui. Baixe para assistir.');
+    assert.deepEqual(r.erros, []);
+  }
+});
+
+test('code block: shows its language and copies only the code, by mouse and by keyboard', sem, async (t) => {
+  const code = 'const total = [1, 2];\nconsole.log(total);', plain = 'npm run teste';
+  const conversation = { id: ID(61), titulo: 'Script', agente: undefined, mensagens: [
+    { role: 'user', texto: 'Me passa um script?' },
+    { role: 'assistant', texto: ['Aqui está:', '```js', code, '```', 'E para rodar:', '```', plain, '```'].join('\n') },
+  ] };
+  for (const [dark, largura, altura] of [[false, 1280, 800], [true, 1280, 800], [false, 390, 844], [true, 390, 844]]) {
+    const r = await abrir(t, `/conversa?abrir=${ID(61)}`, { largura, altura, extras: [conversation], preparar: comTema(dark) });
+    await r.p.evaluate(() => { window.copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copied.push(text); } } }); });
+    const blocks = r.p.locator('#conversa .cv-codigo'), copy = blocks.locator('button');
+    await blocks.first().waitFor();
+    assert.deepEqual(await blocks.locator('.cv-codigo-lingua').allTextContents(), ['js', '']);
+    assert.deepEqual(await blocks.locator('code').allTextContents(), [code, plain]);
+    await foto(r.p, `code-block-${dark ? 'dark' : 'light'}-${largura}.png`);
+    await copy.first().click();
+    assert.equal(await copy.first().innerText(), 'Copiado');
+    await copy.last().focus(); await r.p.keyboard.press('Enter');
+    assert.deepEqual(await r.p.evaluate(() => window.copied), [code, plain]);
+    await r.p.waitForFunction(() => [...document.querySelectorAll('.cv-codigo button')].every((b) => b.innerText === 'Copiar'));
+    assert.equal(await copy.first().getAttribute('aria-label'), 'Copiar código');
+    const outside = await blocks.first().evaluate((e) => e.querySelector('button').getBoundingClientRect().right > e.getBoundingClientRect().right + 1);
+    assert.equal(outside, false, 'the button stays inside the block');
+    assert.deepEqual(r.erros, []);
   }
 });

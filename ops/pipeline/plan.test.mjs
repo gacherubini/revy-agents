@@ -10,7 +10,7 @@ const nova = () => { const pasta = mkdtempSync(join(tmpdir(), "plano-")); mkdirS
 
 // What is born after approval, by Dev, QA, review or server: not of the plan.
 // fontes/ and telas/ the server generates from approved design.html (view-screen.mjs); app.json QA writes on proving the app (app-recipe.mjs).
-const DEPOIS = /^(?:prints|fontes|telas|app\.json|qa\.md|review\.md|seguranca\.md)/;
+const DEPOIS = /^(?:prints|videos|fontes|telas|app\.json|qa\.md|review\.md|seguranca\.md)/;
 test("what post-approval stages are told to read from card folder is all in plan", () => {
   const pasta = nova(), citados = new Set();
   writeFileSync(join(pasta, "anexos", "foto.png"), "x");

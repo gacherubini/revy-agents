@@ -82,15 +82,21 @@ a.aj-estado{text-decoration:none;min-height:40px}a.aj-estado:hover{text-decorati
 .aj-estado.ok{color:var(--ok)}.aj-estado.ok i{background:var(--ok)}
 .aj-estado.atencao{color:var(--warn)}.aj-estado.atencao i{background:var(--warn)}
 .aj-estado.problema{color:var(--error)}.aj-estado.problema i{background:var(--error)}
+/* What "Check now" answered, under its line and aligned with its text. */
+.aj #aj-version-line{border-bottom:0}
+.aj-version{display:grid;gap:10px;padding:0 0 20px 56px}.aj-version:empty{display:none}
+.aj-version p{margin:0;font-size:.875rem;color:var(--text-muted);text-wrap:pretty}
+.aj-version .aj-estado{align-items:baseline;color:var(--text)}.aj-version .aj-estado i{flex:none}
+.aj-version .aj-estado.ok{color:var(--ok)}.aj-version .aj-estado.atencao{color:var(--warn)}.aj-version .aj-estado.problema{color:var(--error)}
+.aj-command{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.aj-command code{min-width:0;padding:10px 14px;border-radius:12px;background:var(--campo);overflow-wrap:anywhere}
+@media(max-width:760px){.aj-version{padding-left:0}}
 .aj-nota-curta{font-style:normal;font-size:.8125rem;color:var(--text-muted)}
 
 /* Agent face in its color field. */
-.aj-rosto{flex:none;display:grid;place-items:center;border-radius:50%;overflow:hidden;background:var(--tom,#ffd451)}
+.aj-rosto{flex:none;display:grid;place-items:center;border-radius:50%;overflow:hidden;background:var(--tom,#ececec)}
 .aj-rosto img{width:100%;height:100%;object-fit:cover}
 .aj-rosto.t40{width:40px;height:40px}.aj-rosto.t36{width:36px;height:36px}
-.de-revy{--tom:#ffd451}.de-financas{--tom:#8fdba9}.de-agenda{--tom:#ffb566}.de-trabalho{--tom:#ff9d7c}.de-prospeccao{--tom:#cdaaf8}.de-atendimento{--tom:#9ebfff}.de-carreira{--tom:#93d9ee}.de-divulgacao{--tom:#f3b0e0}.de-ideias{--tom:#ffe28c}.de-vendas{--tom:#a8dc8e}
-.de-saude{--tom:#cfe97a}.de-professor{--tom:#ffa8a0}.de-advogado{--tom:#d9a0ae}.de-medico{--tom:#bfe0ff}.de-chef{--tom:#f6e7c1}
-.de-viagem{--tom:#8fe3d6}.de-designer{--tom:#ffb3d1}.de-dados{--tom:#ffe27a}.de-economias{--tom:#8fb4ff}
 .aj-pessoa{background:color-mix(in srgb,var(--tom-i) 18%,var(--surface));color:var(--tom-i);font:700 1.05rem/1 Sora,Manrope,sans-serif}
 
 /* Service mark: its official color, on a white tablet. */

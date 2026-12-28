@@ -24,15 +24,15 @@
 import { randomUUID } from "node:crypto";
 import { lerAgentes } from "../../ops/agent/agents.mjs";
 import { NO_CHAT, OPEN_SOURCE } from "../../ops/open-source/config.mjs";
-import { entradaDoPainel } from "../../ops/channel/telegram-dashboard.mjs";
-import { conversaDoDia, guardarConversaDoDia, lerFoco, ligarCard, marcarFoco } from "../../ops/channel/telegram-cards.mjs";
+import { dashboardEntry } from "../../ops/channel/telegram-dashboard.mjs";
+import { conversationOfDay, storeConversationOfDay, readFocus, linkCard, setFocus } from "../../ops/channel/telegram-cards.mjs";
 import { cardDaConversa, lerCard, listarCards, nasceuNoChat } from "../../ops/pipeline/cards.mjs";
 import { linkDoCard, textoDaPergunta } from "../../ops/pipeline/notices.mjs";
 import { linkDaTarefa } from "../../ops/pipeline/path.mjs";
 import { chatLigado } from "../../ops/pipeline/tasks-tools.mjs";
 import { NOTA_DO_CARTAO } from "../../ops/prospecting/speech.mjs";
-import { escolhaDoChat } from "../../ops/routines/in-chat.mjs";
-import { confirmaAbrir, ehConfirmacao, pedidoValido } from "../../ops/channel/card-proposal.mjs";
+import { chatChoice } from "../../ops/routines/in-chat.mjs";
+import { confirmsOpening, isConfirmation, validRequest } from "../../ops/channel/card-proposal.mjs";
 import { lerBlocos } from "../public/blocks.mjs";
 import { fuso } from "../../ops/common/timezone.mjs";
 import { locale, noIdiomaDe, perguntaEm, tx, txFrase } from "../../ops/common/text.mjs";
@@ -94,7 +94,7 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
 
   // ---------------- Desenvolvedor ----------------
   async function cardEmFoco(pessoa, agente) {
-    const f = lerFoco(raiz, agente);
+    const f = readFocus(raiz, agente);
     if (f && agora() - f.quando < FOCO_MS) {
       const c = await lerCard(banco, f.numero);
       if (c && c.agente === agente && c.pessoa === pessoa && !FECHADOS.includes(c.estado)) return { card: c, porFoco: true };
@@ -130,7 +130,7 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
   const simAmbiguo = (itens) => `${itens.length === 1 ? tx("Você tem um card proposto e um card esperando você:") : tx`Você tem um card proposto e ${itens.length} cards esperando você:`}\n${linhas(itens)}\n\n`
     + tx`Para abrir o card proposto, responda "abre o card". Para responder ao card, comece com # e o número, como ${exemplo(itens[0])}.`;
 
-  const tocou = (agente, numero) => { marcarFoco(raiz, agente, numero, agora()); ligarCard(raiz, numero, agora()); };
+  const tocou = (agente, numero) => { setFocus(raiz, agente, numero, agora()); linkCard(raiz, numero, agora()); };
   const escrever = (caminho, dados, pessoa) => rotasEsteira.escrever(caminho, dados, { dono: pessoa });
   const dica = () => ` ${tx('Para um pedido novo, comece com "novo pedido:".')}`;
 
@@ -150,9 +150,9 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
     try {
       // The "yes" to the proposal the Dev just made: the card is born with the proposed request, by the same New request route.
       // A loose "yes" with a plan or question waiting for the owner may be the answer to the card: they say which, and the proposal stays.
-      const proposto = pedidoValido(proposta);
-      if (proposto && ehConfirmacao(texto)) {
-        if (!confirmaAbrir(texto)) {
+      const proposto = validRequest(proposta);
+      if (proposto && isConfirmation(texto)) {
+        if (!confirmsOpening(texto)) {
           const esperando = await esperandoDono(pessoa, agente);
           if (esperando.length) return { tratada: true, resposta: simAmbiguo(esperando), manterProposta: true };
         }
@@ -239,14 +239,14 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
 
   async function turnoDaProspeccao({ pessoa, agente, texto }) {
     const dia = diaDe(agora());
-    const { modelo, esforco, conta } = escolhaDoChat(raiz, agente);
-    let conversa = conversaDoDia(raiz, agente, dia);
+    const { modelo, esforco, conta } = chatChoice(raiz, agente);
+    let conversa = conversationOfDay(raiz, agente, dia);
     const fala = { role: "user", texto, quando: agora() };
     if (!conversa || !(await conversas.registrar(pessoa, { id: conversa, agente, mensagens: [fala] }))) {
       conversa = randomUUID();
       const r = await conversas.registrar(pessoa, { id: conversa, agente, modelo, esforco, contaClaude: conta, mensagens: [fala] }, { titulo: `Telegram · ${noIdiomaDe(pessoa, () => diaDe(agora(), locale()))}` });
       if (!r) throw new Error("a conversa do Telegram não foi criada");
-      guardarConversaDoDia(raiz, agente, dia, conversa);
+      storeConversationOfDay(raiz, agente, dia, conversa);
     }
     let pronto = false;
     const demora = setTimeout(() => { if (!pronto) enviarPeloAgente(agente, tx("Trabalhando nisso…")).catch(() => {}); }, avisoDemoraMs);
@@ -288,7 +288,7 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
     /** { tratada, resposta? }. `tratada: false`: not from here, the gateway goes on as before. */
     async receber({ entrada, texto, proposta = null }) {
       if (typeof texto !== "string" || !texto.trim()) return { tratada: false };
-      const quem = entradaDoPainel(raiz, entrada);
+      const quem = dashboardEntry(raiz, entrada);
       if (!quem) return { tratada: false };
       const { pessoa, agente, tipo } = quem;
       if (!Object.hasOwn(lerAgentes(raiz), agente)) return { tratada: false };
@@ -312,7 +312,7 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
     },
     /** The note for the Dev prompt in the loose conversation: the owner's running cards. Empty for another agent or without card. */
     async contexto({ entrada }) {
-      const quem = entradaDoPainel(raiz, entrada);
+      const quem = dashboardEntry(raiz, entrada);
       if (!quem || quem.tipo !== "desenvolvedor" || !rotasEsteira) return { nota: "" };
       const andando = (await listarCards(banco, { agente: quem.agente, estados: ANDANDO })).filter((c) => c.pessoa === quem.pessoa);
       if (!andando.length) return { nota: "Nenhum card andando agora com o dono." };

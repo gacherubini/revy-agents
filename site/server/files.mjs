@@ -16,7 +16,8 @@ export function localizarArquivo(raiz, pessoa, nome) {
   // Only the person's folder and the prints/ subfolder (browser screenshots, ops/agent/steps.mjs).
   if (typeof nome !== 'string' || typeof pessoa !== 'string' || !/^(prints\/)?[\w][\w .()-]{0,150}\.[a-z0-9]{2,5}$/i.test(nome) || nome.includes('..')) return null;
   const formato = nome.slice(nome.lastIndexOf('.') + 1).toLowerCase();
-  if (!(formato in FORMATOS)) return null;
+  // mp4 stays out of FORMATOS: it goes out through send-video.mjs, and the project files, which share the table, do not change.
+  if (!(formato in FORMATOS) && formato !== 'mp4') return null;
   try {
     const pasta = realpathSync(join(raiz, 'privado', pessoa, 'arquivos'));
     const caminho = join(pasta, nome);

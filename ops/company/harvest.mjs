@@ -13,7 +13,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve as caminho } from "node:path";
 import { pathToFileURL } from "node:url";
-import { umaLinha } from "../routines/event.mjs";
+import { oneLine } from "../routines/event.mjs";
 import { gravarAtomico } from "../common/util.mjs";
 import { lerErros } from "../common/errors.mjs";
 import { lint as lintar } from "../skills/lint.mjs";
@@ -114,7 +114,7 @@ const NOME_SINAL = { recusa_sim: ["recusa de \"sim\"", "recusas de \"sim\""], re
 // the rest of `colher`, and the week's signals counted by type. `sinais` and `pendentes` come from the caller.
 export async function colherTudo(raiz, { agora = Date.now(), sinais, pendentes, lint } = {}) {
   const base = colher(raiz, { agora, lint });
-  const propostas = (pendentes ? await pendentes() : []).map((p) => ({ chave: `proposta:${p.id}`, fonte: p.tipo === "cron" && p.gatilho ? "rotina-evento" : "proposta", id: p.id, pessoa: p.pessoa, tipo: p.tipo ?? "linha", alvo: p.tipo === "skill" ? p.nome : p.tipo === "cron" ? umaLinha(p.nome ?? p.pedido ?? "", 80) : p.caminho ?? "", ...(p.tipo === "confirmacao" ? { linha: p.linha } : {}) }));
+  const propostas = (pendentes ? await pendentes() : []).map((p) => ({ chave: `proposta:${p.id}`, fonte: p.tipo === "cron" && p.gatilho ? "rotina-evento" : "proposta", id: p.id, pessoa: p.pessoa, tipo: p.tipo ?? "linha", alvo: p.tipo === "skill" ? p.nome : p.tipo === "cron" ? oneLine(p.nome ?? p.pedido ?? "", 80) : p.caminho ?? "", ...(p.tipo === "confirmacao" ? { linha: p.linha } : {}) }));
   const lidos = sinais ? await sinais.desde(agora - JANELA_MS, agora) : [];
   const porTipo = new Map();
   for (const s of lidos) porTipo.set(s.tipo, (porTipo.get(s.tipo) ?? 0) + 1);

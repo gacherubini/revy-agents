@@ -31,18 +31,19 @@ import { lerModelo } from "../agent/model.mjs";
 import { liberacoesVencidas } from "../approval/permissions.mjs";
 import { pathToFileURL } from "node:url";
 import { alertar } from "./alert.mjs";
+import { bellForTimer } from "./bell-texts.mjs";
 import { backupLocal } from "./backup.mjs";
 import { rodarTarefas } from "./tasks.mjs";
-import { abrir, bancoPreguicoso, migrar, urlDoBanco } from "../common/database.mjs";
+import { abrir, bancoPreguicoso, isDatabaseDown, migrar, urlDoBanco } from "../common/database.mjs";
 import { estadoDoOpenClaw } from "./spending.mjs";
-import { configDoTelegram, enviarTelegram } from "../channel/telegram.mjs";
-import { copiarHistorico as copiarConversas } from "../channel/history.mjs";
-import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram, enviarPeloBotDoAgente, telegramMultipessoaLigado } from "../channel/telegram-people.mjs";
+import { telegramConfig, sendTelegram } from "../channel/telegram.mjs";
+import { copyHistory as copiarConversas } from "../channel/history.mjs";
+import { conversationTarget, personTarget, sendToPersonOnTelegram, sendThroughAgentBot, isMultiPersonTelegramOn } from "../channel/telegram-people.mjs";
 import { REVY, idDaEntrada, pessoaDaEntrada } from "../agent/agents.mjs";
-import { cuidarDasSessoes } from "../channel/sessions.mjs";
+import { tendSessions } from "../channel/sessions.mjs";
 import { noIdiomaDe, tx, txFrase } from "../common/text.mjs";
 import { registrarAviso } from "./notices.mjs";
-import { contaDoZapDaEntrada, enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo, whatsappLigado } from "../channel/whatsapp.mjs";
+import { whatsappAccountOfEntry, sendWhatsapp, sendingNumber, peopleWithWhatsapp, isRevyWhatsappOn, isAnyWhatsappOn } from "../channel/whatsapp.mjs";
 import { atualizarIndice } from "../company/search.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../approval/approval.mjs";
 import { avisarVencidos } from "../approval/resume-request.mjs";
@@ -58,15 +59,15 @@ import { expirar, temFila } from "../company/brain.mjs";
 import { DESTINOS_DE_TOPICO, agenteDaRotina, exigirSemTelefone, lerCrons, marcarLenta, rodarDevidos, validarDestino } from "../approval/crons.mjs";
 import { registrarErro } from "../common/errors.mjs";
 import { usoNoBanco } from "./usage-log.mjs";
-import { turnosNoBanco } from "../observability/turns.mjs";
+import { databaseTurns } from "../observability/turns.mjs";
 import { sync } from "../company/git-sync.mjs";
 import { chamarComposio } from "../connections/composio.mjs";
-import { rotinasEventoDoTimer } from "../routines/run.mjs";
-import { filaNoBanco } from "../routines/queue.mjs";
-import { chatDasRotinas } from "../routines/in-chat.mjs";
+import { timerEventRoutines } from "../routines/run.mjs";
+import { databaseQueue } from "../routines/queue.mjs";
+import { routinesChat } from "../routines/in-chat.mjs";
 import { criarConversas } from "../company/conversations.mjs";
-import { criarGitHub } from "../routines/github.mjs";
-import { enviarAceitos, vigiarAbertos } from "../routines/review.mjs";
+import { createGitHub } from "../routines/github.mjs";
+import { sendAcceptedReviews, watchOpenReviews } from "../routines/review.mjs";
 import { contasDaEmpresa } from "../connections/composio-owners.mjs";
 import { FONTES, adaptadorDe, contaDaColeta, lerChaves } from "../connections/collection-sources.mjs";
 import { coletarFontes } from "../company/source-collection.mjs";
@@ -90,6 +91,9 @@ const GATEWAY = () => scriptDoMotor("ops/agent/gateway.sh", { barra: true });
 // recruiting one at the end (15 Dec). The routine gets 15 min through --timeout (which only applies on this call); the process, 1 min more.
 // Cap of a routine on the gateway (owner's request, 17 Dec 2026: 15 min cut the Work routine; 30 min).
 export const TEMPO_DA_ROTINA_S = 1800;
+// What the OpenClaw CLI writes when nothing listens on the port. It only comes from opening the connection, before the request goes out: a
+// gateway that goes down later says "gateway closed". A timeout (ETIMEDOUT) and a reset stay out, because someone may have been there.
+const REFUSED = /^Gateway not reachable at \S+ \(ECONNREFUSED\)\.$/m;
 export function perguntarAoGateway(raiz, { executar = spawnSync } = {}) {
   return async (pessoa, pedido, sessao = randomUUID(), agente = REVY) => {
     const r = executar("bash", [GATEWAY(), "agent", "--agent", idDaEntrada(pessoa, agente), "--session-id", sessao, "--message", pedido, "--timeout", String(TEMPO_DA_ROTINA_S), "--json"], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: (TEMPO_DA_ROTINA_S + 60) * 1000, maxBuffer: 16 * 1024 * 1024 });
@@ -98,6 +102,9 @@ export function perguntarAoGateway(raiz, { executar = spawnSync } = {}) {
       const linhas = (r.stderr || "").trim().split("\n");
       // The gateway announces the cut on stderr or stdout ("Request timed out before a response was generated", 17 Dec 2026).
       if (r.error?.code === "ETIMEDOUT" || /timed out/i.test(`${r.stderr || ""}\n${r.stdout || ""}`)) throw new Error(`passou do tempo: a rotina não terminou em ${TEMPO_DA_ROTINA_S / 60} min`);
+      // `neverReached`: the routine did not start, so rodarDevidos (ops/approval/crons.mjs) may try it again.
+      const refused = REFUSED.exec(r.stderr || "")?.[0];
+      if (refused) throw Object.assign(new Error(`o gateway não respondeu: ${refused}`), { neverReached: true });
       throw new Error("o gateway não respondeu: " + (linhas.find((l) => l.includes("Reason:")) ?? linhas.pop()));
     }
     return textoDaResposta(JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))));
@@ -112,15 +119,15 @@ export function entregarPeloTelegram(raiz, { ambiente = process.env, buscar } = 
   return async (destino, texto) => {
     const pessoas = lerPessoas(raiz);
     const para = validarDestino(destino, pessoas);
-    const cfg = configDoTelegram(ambiente, pessoas);
+    const cfg = telegramConfig(ambiente, pessoas);
     if (!cfg) throw new Error("Telegram não configurado");
-    await enviarTelegram(cfg, { para, texto }, buscar ? { buscar } : undefined);
+    await sendTelegram(cfg, { para, texto }, buscar ? { buscar } : undefined);
   };
 }
 
 // BRAIN_ENTREGA turns on delivery per channel (telegram, whatsapp or both). Without it no routine sends a message.
 // A person without the owner's Telegram receives over WhatsApp, only with the channel on (ops/channel/whatsapp.mjs).
-export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviarZap = enviarWhatsapp, estado = estadoDoOpenClaw() } = {}) {
+export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviarZap = sendWhatsapp, estado = estadoDoOpenClaw() } = {}) {
   const canais = String(ambiente.BRAIN_ENTREGA ?? "").split(",").map((c) => c.trim());
   if (!canais.includes("telegram") && !canais.includes("whatsapp")) return undefined;
   return async (destino, texto) => {
@@ -131,11 +138,11 @@ export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviar
     const pessoa = slug ? pessoas[slug] : undefined;
     // With telegramMultipessoa (piece 4), whoever has a Telegram id receives in their own private chat, before WhatsApp; the bot owner and topics (even with a person of the same name) go on as usual.
     if (canais.includes("telegram") && slug && d !== "dono" && !DESTINOS_DE_TOPICO.includes(d)) {
-      const alvo = alvoDaPessoa(raiz, slug);
-      if (alvo?.chat) return enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente, buscar });
+      const alvo = personTarget(raiz, slug);
+      if (alvo?.chat) return sendToPersonOnTelegram(raiz, alvo, texto, { ambiente, buscar });
     }
-    if (pessoa && !pessoa.dono && canais.includes("whatsapp") && whatsappAtivo(raiz) && pessoasComWhatsapp({ [slug]: pessoa }).length) {
-      return enviarZap({ chat: numeroParaEnvio(estado, pessoa.numero) }, texto, { raiz });
+    if (pessoa && !pessoa.dono && canais.includes("whatsapp") && isRevyWhatsappOn(raiz) && peopleWithWhatsapp({ [slug]: pessoa }).length) {
+      return enviarZap({ chat: sendingNumber(estado, pessoa.numero) }, texto, { raiz });
     }
     if (canais.includes("telegram")) return entregarPeloTelegram(raiz, { ambiente, buscar })(destino, texto);
     throw new Error(`destino "${String(destino ?? "").trim()}" sem canal de entrega`);
@@ -144,22 +151,22 @@ export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviar
 
 // The notice belongs to the conversation itself, so it does not depend on BRAIN_ENTREGA. With telegramMultipessoa it goes to the private chat of who was talking, checked against the registry.
 // Conversation with an agent's bot (`entrada`): goes out through the same bot, to the registered chat of the entry's person; without the account on the gateway, throws.
-export function enviarAvisoDaSessao(raiz, { ambiente = process.env, buscar, enviarZap = enviarWhatsapp, estado = estadoDoOpenClaw() } = {}) {
+export function enviarAvisoDaSessao(raiz, { ambiente = process.env, buscar, enviarZap = sendWhatsapp, estado = estadoDoOpenClaw() } = {}) {
   return async ({ canal, numero, pessoa, entrada, chat, para, texto }) => {
     if (canal === "whatsapp" && entrada !== undefined) {
       // Conversation with an agent's number: through its account; without it on the gateway, throws (never through Revy's number).
-      const conta = pessoaDaEntrada(String(entrada)) === pessoa ? contaDoZapDaEntrada(raiz, String(entrada)) : null;
+      const conta = pessoaDaEntrada(String(entrada)) === pessoa ? whatsappAccountOfEntry(raiz, String(entrada)) : null;
       if (!conta) throw new Error("conversa do WhatsApp de um agente fora do gateway");
-      return enviarZap({ chat: numeroParaEnvio(estado, numero), conta }, texto, { raiz });
+      return enviarZap({ chat: sendingNumber(estado, numero), conta }, texto, { raiz });
     }
-    if (canal === "whatsapp") return enviarZap({ chat: numeroParaEnvio(estado, numero) }, texto, { raiz });
+    if (canal === "whatsapp") return enviarZap({ chat: sendingNumber(estado, numero) }, texto, { raiz });
     if (canal === "telegram" && entrada !== undefined) {
       if (pessoaDaEntrada(String(entrada)) !== pessoa) throw new Error("conversa do Telegram fora do cadastro");
-      return enviarPeloBotDoAgente(raiz, { entrada, chat }, texto, { ambiente, buscar });
+      return sendThroughAgentBot(raiz, { entrada, chat }, texto, { ambiente, buscar });
     }
     if (canal === "telegram") {
-      const alvo = alvoDaConversa(raiz, pessoa, chat);
-      if (alvo?.chat) return enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente, buscar });
+      const alvo = conversationTarget(raiz, pessoa, chat);
+      if (alvo?.chat) return sendToPersonOnTelegram(raiz, alvo, texto, { ambiente, buscar });
       if (alvo) return entregarPeloTelegram(raiz, { ambiente, buscar })("dono", texto);
       throw new Error("conversa do Telegram fora do cadastro");
     }
@@ -178,13 +185,13 @@ export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, busc
       const r = spawnSync("bash", [GATEWAY(), ...args], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: 180_000 });
       if (r.status !== 0) throw new Error(`gateway ${args[0]} ${args[1]} falhou${r.signal ? ` (${r.signal}, tempo esgotado)` : ""}`);
     };
-    const r = await cuidarDasSessoes({
+    const r = await tendSessions({
       raiz, agora, pessoas: Object.keys(lerPessoas(raiz)), estado: estadoDoOpenClaw(),
       abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync,
       so, chamar: chamar ?? (async (metodo, params) => gateway("gateway", "call", metodo, "--params", JSON.stringify(params), "--json")),
       canais: canaisDoHistorico(raiz),
       enviar: enviarAvisoDaSessao(raiz, { ambiente, buscar }),
-      telegramPorPessoa: telegramMultipessoaLigado(raiz),
+      telegramPorPessoa: isMultiPersonTelegramOn(raiz),
       registro: registro === undefined ? registroNoBanco(bancoPreguicoso({ raiz })) : registro,
     });
     // What worked is already done; the failure becomes a step alert (once a day), otherwise it vanishes in the return.
@@ -194,7 +201,7 @@ export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, busc
 }
 
 // Channels whose conversations go to history: Telegram always, WhatsApp only with the channel on. Read on every pass.
-export const canaisDoHistorico = (raiz) => (whatsappLigado(raiz) ? ["telegram", "whatsapp"] : ["telegram"]);
+export const canaisDoHistorico = (raiz) => (isAnyWhatsappOn(raiz) ? ["telegram", "whatsapp"] : ["telegram"]);
 
 // Telegram conversations (and WhatsApp ones, with the channel on) to the database. Without BRAIN_DB_URL the step does not run (diagnostics points out the lack);
 // with it and the database down, throws and becomes an alert.
@@ -230,7 +237,7 @@ export function indexarBusca(raiz) {
 
 // An owner's agent routine becomes a conversation on the dashboard (ops/routines/in-chat.mjs): the conversations and the routine queue in the database.
 export function chatDoTimer(raiz, { abrirBanco = bancoPreguicoso({ raiz }) } = {}) {
-  return chatDasRotinas({ raiz, conversas: criarConversas(abrirBanco), fila: filaNoBanco(abrirBanco) });
+  return routinesChat({ raiz, conversas: criarConversas(abrirBanco), fila: databaseQueue(abrirBanco) });
 }
 
 const SIM_VELHO_MS = 24 * 3600_000, INSISTIR_MS = 3600_000;
@@ -482,7 +489,7 @@ export const PARTES = ["tudo", "rapida", "lenta"];
 // The event routine review steps use the same request registry and the server gh; the test injects others.
 function reviewsDoTimer(raiz, enviar, acao) {
   const registro = registroNoBanco(bancoPreguicoso({ raiz }));
-  const github = criarGitHub();
+  const github = createGitHub();
   return (agora) => acao({ registro, github, enviar, agora });
 }
 // The gateway only starts with the workspace .env and the engine gateway.sh. Without both (test folder), the run touches
@@ -490,17 +497,18 @@ function reviewsDoTimer(raiz, enviar, acao) {
 const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agent", "gateway.sh"));
 // The usage log (90 days) and the response log (400 days), each with its retention: one failing does not hold the other.
 export async function limparRegistros(abrirBanco) {
-  const falha = (await Promise.allSettled([usoNoBanco(abrirBanco), turnosNoBanco(abrirBanco)].map((r) => r.limparAntigos()))).find((r) => r.status === "rejected");
+  const falha = (await Promise.allSettled([usoNoBanco(abrirBanco), databaseTurns(abrirBanco)].map((r) => r.limparAntigos()))).find((r) => r.status === "rejected");
   if (falha) throw falha.reason;
 }
 
-export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), backup = lerCliente(raiz).local === true ? (agora) => backupLocal({ raiz, agora }) : undefined, limpeza = urlDoBanco({ raiz }) ? () => limparRegistros(bancoPreguicoso({ raiz })) : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined, whatsappPessoal = urlDoBanco({ raiz }) ? { manter: () => manterServico(raiz), limpar: limparDoTimer(bancoPreguicoso({ raiz })) } : undefined, prospeccao = urlDoBanco({ raiz }) ? { manter: () => manterProspeccao(raiz) } : undefined, chat = urlDoBanco({ raiz }) ? chatDoTimer(raiz) : undefined, rotinasEvento = urlDoBanco({ raiz }) ? rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]), chat }) : undefined, reviewsEnviar = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, enviarAceitos) : undefined, reviewsVigia = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, vigiarAbertos) : undefined, suiteNoturna = urlDoBanco({ raiz }) ? suiteNoturnaDoTimer(raiz, motor) : undefined }) {
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), backup = lerCliente(raiz).local === true ? (agora) => backupLocal({ raiz, agora }) : undefined, limpeza = urlDoBanco({ raiz }) ? () => limparRegistros(bancoPreguicoso({ raiz })) : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined, whatsappPessoal = urlDoBanco({ raiz }) ? { manter: () => manterServico(raiz), limpar: limparDoTimer(bancoPreguicoso({ raiz })) } : undefined, prospeccao = urlDoBanco({ raiz }) ? { manter: () => manterProspeccao(raiz) } : undefined, chat = urlDoBanco({ raiz }) ? chatDoTimer(raiz) : undefined, rotinasEvento = urlDoBanco({ raiz }) ? timerEventRoutines(raiz, { enviar, perguntar, rotinas, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]), chat }) : undefined, reviewsEnviar = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, sendAcceptedReviews) : undefined, reviewsVigia = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, watchOpenReviews) : undefined, suiteNoturna = urlDoBanco({ raiz }) ? suiteNoturnaDoTimer(raiz, motor) : undefined }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {
       return await fn();
     } catch (err) {
-      erros.push({ tipo: "erro", detalhe: `${nome}: ${err.message}`, novo: true });
+      // Database down stops almost every step at once: the watchdog already tells the owner, so these only go to the channel.
+      erros.push({ tipo: "erro", detalhe: `${nome}: ${err.message}`, novo: true, ...(isDatabaseDown(err) && { bell: false }) });
       registrarErro(raiz, { origem: "timer", tipo: nome, frase: "passo timer falhou", agora, unico: true });
       return valorSeFalhar;
     }
@@ -536,7 +544,7 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   if (lenta && limpeza) await passo("limpeza", limpeza);
   // Local installation: the day's backup, on the first run after 2:30 with the computer on. A failure becomes a run alert.
   const copia = lenta && backup ? await passo("backup", () => backup(agora), null) : null;
-  if (copia?.status === "falhou") erros.push({ tipo: "erro", detalhe: `backup: ${copia.causa}`, novo: true });
+  if (copia?.status === "falhou") erros.push({ tipo: "erro", detalhe: `backup: ${copia.causa}`, novo: true, bell: false }); // backup.mjs already rang the bell
   if (rapida && rotinas) await passo("retomar", () => rotinas.retomar(perguntar));
   // A collaborator request the owner let expire: the person gets the notice once (ops/approval/resume-request.mjs).
   if (rapida && vencidos) await passo("vencidos", () => vencidos(agora));
@@ -556,7 +564,8 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   // The error log already received the failure from the executor itself (origin cron).
   for (const f of crons.falhas) {
     const id = /^[\w-]{1,40}$/.test(f.id) ? f.id : "?";
-    erros.push({ tipo: "erro", detalhe: `cron ${id}: ${f.causa}`, novo: true });
+    // `inBell`: the executor already wrote the notice, with the routine's name. This one only goes to the channel.
+    erros.push({ tipo: "erro", detalhe: `cron ${id}: ${f.causa}`, novo: true, ...(f.inBell && { bell: false }) });
   }
   // The alert repeats on every run while it lasts: the log keeps it once a day.
   for (const a of resultado.alertas ?? []) registrarErro(raiz, { origem: "timer", tipo: a.tipo, frase: ({ segredo: "git segredo", conflito: "git conflito", "sem-push": "git sem-push" })[a.tipo] ?? "git falhou", agora, unico: true });
@@ -573,7 +582,7 @@ export async function avisarPorEmail(raiz, r, { agora = Date.now(), enviar, ambi
   const resultados = [];
   for (const a of r.alertas) {
     const chave = `timer:${a.tipo}:${a.tipo === "erro" ? a.detalhe.split(": ")[0] : a.detalhe}`;
-    resultados.push(await alertar(raiz, { chave, assunto: `${a.tipo}: ${a.detalhe}`, linhas: [`${a.tipo}: ${a.detalhe}`, "Um aviso por dia enquanto durar. Detalhe: node ops/common/errors.mjs listar"], agora, enviar, ambiente }));
+    resultados.push(await alertar(raiz, { chave, assunto: `${a.tipo}: ${a.detalhe}`, linhas: [`${a.tipo}: ${a.detalhe}`, "Um aviso por dia enquanto durar. Detalhe: node ops/common/errors.mjs listar"], agora, enviar, ambiente, bell: a.bell ?? bellForTimer(a, raiz) }));
   }
   return resultados;
 }

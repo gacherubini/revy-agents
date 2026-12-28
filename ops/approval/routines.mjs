@@ -25,7 +25,7 @@ import { eDeUmaVez, lerCrons, validarHorario } from "./crons.mjs";
 import { gravarAtomico } from "../common/util.mjs";
 import { arquivoCrons } from "../common/paths.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
-import { VALIDADE_ATRASADOS_MS } from "../routines/constants.mjs";
+import { BACKLOG_LIFETIME_MS } from "../routines/constants.mjs";
 import { ENVIO_WHATSAPP } from "../connections/personal-whatsapp/common.mjs";
 import { noIdiomaDe, tx, txFrase } from "../common/text.mjs";
 
@@ -281,7 +281,7 @@ export function pedidoDeAtrasados(cron, n, agora = Date.now()) {
     id: randomBytes(8).toString("hex"), tipo: "atrasados", agente: cron.pessoa, chave: `rotina:${cron.id}`, sessao: null, canal: null, destino: null,
     hash: null, cron: cron.id, n, base: agora,
     titulo: `Rodar a rotina "${nome}" nos ${n} itens que já esperavam`, onde: "Rotina", detalhes: [["Rotina", nome], ["Itens que já esperavam", String(n)]],
-    criado: agora, expira: agora + VALIDADE_ATRASADOS_MS, estado: "pendente", decidido: null,
+    criado: agora, expira: agora + BACKLOG_LIFETIME_MS, estado: "pendente", decidido: null,
   };
 }
 

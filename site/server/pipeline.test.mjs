@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { linkAsyncOuPular } from '../../ops/tests/fs-fixture.mjs';
 import { criarServidor } from './server.mjs';
 import { dispensadosEmMemoria } from '../../ops/operations/bell-dismissed.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/common/paths.mjs';
@@ -928,6 +929,82 @@ test('print: prints/ or card as symlink gives 404', async (t) => {
   const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   for (const n of [7, 8]) assert.equal((await fetch(url + `/api/esteira/print?numero=${n}&nome=c1.png`, { headers: dono })).status, 404);
+});
+
+const VIDEO = 'conteudo-do-video-20';
+async function comVideo(t) {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const pasta = join(pastaEsteira(raiz), '7', 'videos'); await mkdir(pasta, { recursive: true });
+  await writeFile(join(pasta, 'a.mp4'), VIDEO); await writeFile(join(pastaEsteira(raiz), '7', '.env'), 'SEGREDO=1');
+  return { raiz, pasta };
+}
+
+test('card: videos with name and size, in name order, also on a cleaned card; without folder, empty and nothing created', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  let linha = linhaDoCard();
+  const banco = { consultar: (...a) => bancoComCard(linha).consultar(...a) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const videos = async () => (await (await fetch(url + '/api/esteira/card?numero=7', { headers: dono })).json()).videos;
+  assert.deepEqual(await videos(), []);
+  assert.equal(existsSync(pastaEsteira(raiz)), false);
+  const pasta = join(pastaEsteira(raiz), '7', 'videos'); await mkdir(join(pasta, 'sub.mp4'), { recursive: true });
+  for (const [n, c] of [['b.mp4', 'bb'], ['a.MP4', 'a'], ['quadros.png', 'x'], ['com espaço.mp4', 'x'], ['a..b.mp4', 'x'], ['.x.mp4', 'x']]) await writeFile(join(pasta, n), c);
+  if (!await linkAsyncOuPular(t, () => symlink(join(pasta, 'b.mp4'), join(pasta, 'link.mp4')))) return;
+  const esperado = [{ nome: 'a.MP4', bytes: 1 }, { nome: 'b.mp4', bytes: 2 }];
+  assert.deepEqual(await videos(), esperado);
+  linha = linhaDoCard({ estado: 'feito', limpo_em: '2026-12-20T00:00:00Z' });
+  assert.deepEqual(await videos(), esperado);
+});
+
+test('video: downloads whole with the right name, opens with ver=1 and answers a range; forged name 400, missing 404', async (t) => {
+  const { raiz } = await comVideo(t);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const ver = (q, mais) => fetch(url + '/api/esteira/video?' + q, { ...mais, headers: { ...dono, ...mais?.headers } });
+  const r = await ver('numero=7&nome=a.mp4');
+  assert.deepEqual([r.status, r.headers.get('content-type'), r.headers.get('content-disposition'), await r.text()], [200, 'video/mp4', "attachment; filename*=UTF-8''a.mp4", VIDEO]);
+  const aberto = await ver('numero=7&nome=a.mp4&ver=1');
+  assert.match(aberto.headers.get('content-disposition'), /^inline/); assert.equal(await aberto.text(), VIDEO);
+  const trecho = await ver('numero=7&nome=a.mp4&ver=1', { headers: { range: 'bytes=-5' } });
+  assert.deepEqual([trecho.status, trecho.headers.get('content-range'), await trecho.text()], [206, 'bytes 15-19/20', VIDEO.slice(-5)]);
+  assert.equal((await ver('numero=7&nome=a.mp4', { headers: { range: 'bytes=20-' } })).status, 416);
+  const cabeca = await ver('numero=7&nome=a.mp4', { method: 'HEAD' });
+  assert.deepEqual([cabeca.status, cabeca.headers.get('content-length'), await cabeca.text()], [200, '20', '']);
+  for (const nome of ['../../.env', '..\\x.mp4', 'a..b.mp4', '.x.mp4', 'x.png', '']) assert.equal((await ver('numero=7&nome=' + encodeURIComponent(nome))).status, 400, nome);
+  assert.equal((await ver('numero=..&nome=a.mp4')).status, 400);
+  for (const q of ['numero=7&nome=b.mp4', 'numero=8&nome=a.mp4']) assert.equal((await ver(q)).status, 404, q);
+});
+
+test('video: stopped owner 401, no login does not serve, module off 404', async (t) => {
+  const { raiz } = await comVideo(t);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const colab = await entrar('ana', 'senha-da-ana-123');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  const q = '/api/esteira/video?numero=7&nome=a.mp4';
+  for (const headers of [colab, {}]) {
+    const r = await fetch(url + q, { headers });
+    assert.equal(r.status, 401); assert.doesNotMatch(await r.text(), /conteudo-do-video/);
+  }
+  const cliente = JSON.parse(readFileSync(join(raiz, 'config', 'cliente.json'), 'utf8'));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ ...cliente, modulos: { desenvolvedor: false } }));
+  const desligado = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const dono = await desligado.entrar('gustavo', 'senha-do-gustavo-1');
+  assert.equal((await fetch(desligado.url + q, { headers: dono })).status, 404);
+});
+
+test('video: card, videos/ or file as symlink gives 404 and serves no target', async (t) => {
+  const { raiz, pasta } = await comVideo(t), base = pastaEsteira(raiz);
+  await mkdir(join(base, '9'));
+  if (!await linkAsyncOuPular(t, async () => {
+    await symlink(join(base, '7', '.env'), join(pasta, 'link.mp4')); await symlink(join(base, '7'), join(base, '8'), 'dir'); await symlink(pasta, join(base, '9', 'videos'), 'dir');
+  })) return;
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  for (const q of ['numero=7&nome=link.mp4', 'numero=8&nome=a.mp4', 'numero=9&nome=a.mp4']) {
+    const r = await fetch(url + '/api/esteira/video?' + q, { headers: dono });
+    assert.equal(r.status, 404, q); assert.doesNotMatch(await r.text(), /SEGREDO|conteudo-do-video/);
+  }
 });
 
 const DESIGN = '<!doctype html><html><body><h1>Tela</h1><script>document.body.dataset.ok = 1</script></body></html>';

@@ -10,6 +10,9 @@ import { filaEmMemoria } from "../company/queue.mjs";
 import { PREAMBULO } from "../approval/crons.mjs";
 import { lerAvisos } from "./notices.mjs";
 import { lerErros } from "../common/errors.mjs";
+import { FORA_DO_AR } from "../common/database.mjs";
+import { idiomaDeTeste } from "../tests/language-fixture.mjs";
+import { bellForTimer } from "./bell-texts.mjs";
 import { alertasDasTarefas, avisarPorEmail, canaisDoHistorico, conferirPermissoes, entregaDoAmbiente, enviarAvisoDaSessao, entregarPeloTelegram, perguntarAoGateway, rodada } from "./timer.mjs";
 import { agentesParaConfig, montarConfig } from "../agent/config.mjs";
 import { lerIntegracoes } from "../connections/integrations.mjs";
@@ -240,6 +243,102 @@ test("failing cron becomes alert with fixed text, without error message", async 
   assert.deepEqual(r.alertas, [{ tipo: "erro", detalhe: "cron c1: consulta ao gateway falhou", novo: true }]);
   assert.ok(!JSON.stringify(r.alertas).includes("SEGREDO"));
   assert.deepEqual(lerErros(pc, { mes: "2026-10" }).filter((e) => e.tipo === "cron").map((e) => e.origem), ["cron"]);
+});
+
+test("without a channel, a failure whose bell notice was already written doesn't ring again with the routine's id", async () => {
+  const { pc } = montar();
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: {} }));
+  escrever(pc, relativo.crons, JSON.stringify([{ id: "c1", nome: "Resumo", pessoa: "ana", horario: "0 8 * * *", pedido: "x", enviaPara: [] }]));
+  const agora = Date.parse("2026-10-12T11:00:00Z");
+  const alerts = async (when, options = {}) => { const r = await rodada({ raiz: pc, agora: when, perguntar: async () => "", ...options }); await avisarPorEmail(pc, r, { agora: when, ambiente: {} }); return r.alertas.map((a) => a.detalhe); };
+  await alerts(agora - HORA);
+  assert.deepEqual(await alerts(agora + 2 * HORA), ["cron c1: não rodou, o servidor estava parado"]);
+  assert.deepEqual(lerAvisos(pc).avisos.map((a) => a.titulo), ["Rotinas que não rodaram"]);
+  assert.deepEqual(await alerts(agora + 3 * HORA, { backup: async () => ({ status: "falhou", causa: "erro inesperado" }) }), ["backup: erro inesperado"]);
+  assert.equal(lerAvisos(pc).avisos.length, 1, "backup.mjs writes its own notice");
+});
+
+// What a person must never read in the bell: a command, a file, a step or routine id.
+const TECHNICAL = /\.mjs|node |erro:|error:|cron|timer|historico|ECONN|status/i;
+const bell = (r) => lerAvisos(r).avisos.map((a) => [a.titulo, a.texto]).reverse();
+async function ring(pc, agora, options) {
+  const r = await rodada({ raiz: pc, agora, perguntar: async () => "", ...options });
+  await avisarPorEmail(pc, r, { agora, ambiente: {} });
+  return r;
+}
+
+test("database down: no step rings the bell, in the fast run or in the slow one; the channel still gets the detail", async () => {
+  const { pc } = montar();
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: { dono: true } }));
+  escrever(pc, "config/cliente.json", JSON.stringify({ modulos: { desenvolvedor: true, rotinasEvento: true } }));
+  escrever(pc, ".env", "BRAIN_DB_URL=postgres://brain:x@127.0.0.1:1/brain\n");
+  const agora = Date.parse("2026-10-12T11:00:00Z");
+  const failed = [];
+  for (const parte of ["rapida", "lenta"]) failed.push(...(await ring(pc, agora, { parte })).alertas.filter((a) => a.detalhe.includes(FORA_DO_AR)));
+  assert.ok(failed.length >= 8, JSON.stringify(failed));
+  assert.deepEqual(bell(pc), []);
+  const sent = [];
+  await avisarPorEmail(pc, { alertas: failed }, { agora, enviar: async (m) => { sent.push(m.assunto); } });
+  assert.ok(sent.includes(`[brain] erro: historico: ${FORA_DO_AR}`), sent.join("\n"));
+});
+
+test("any other failing step rings with one plain sentence that says what stopped, in Portuguese and English", async (t) => {
+  const agora = Date.parse("2026-10-12T11:00:00Z");
+  const broken = { historico: async () => { throw new Error("ENOENT: /srv/x/historico.mjs"); }, busca: async () => { throw new Error("status 500"); } };
+  const pt = montar().pc;
+  await ring(pt, agora, broken);
+  await ring(pt, agora + 60_000, broken);
+  assert.deepEqual(bell(pt).map(([title]) => title), ["As conversas do Telegram pararam de chegar ao painel.", "A busca parou de se atualizar."]);
+  for (const text of bell(pt).flat()) assert.doesNotMatch(text, TECHNICAL);
+  idiomaDeTeste(t, { instalacao: "en" });
+  const en = montar().pc;
+  await ring(en, agora, broken);
+  assert.deepEqual(bell(en), [
+    ["Telegram chats stopped arriving on the dashboard.", "Telegram chats stopped arriving on the dashboard.\nRevy Agents keeps trying by itself."],
+    ["The search stopped updating.", "The search stopped updating.\nRevy Agents keeps trying by itself."],
+  ]);
+});
+
+test("every step of the run has its own sentence in the bell, and every sentence has English", async (t) => {
+  const steps = [...readFileSync(SCRIPT, "utf8").matchAll(/await passo\("([\w-]+)"/g)].map((m) => m[1]);
+  assert.ok(steps.length > 20);
+  const texts = () => ["unknown", ...steps].map((step) => bellForTimer({ tipo: "erro", detalhe: `${step}: x` }).title);
+  const pt = texts();
+  assert.deepEqual(steps.filter((_, i) => pt[i + 1] === pt[0]), []);
+  idiomaDeTeste(t, { instalacao: "en" });
+  assert.deepEqual(texts().filter((title, i) => title === pt[i]), []);
+});
+
+test("a failed routine rings with its name, never with its id, once a day", async (t) => {
+  const agora = Date.parse("2026-10-12T11:00:00Z");
+  const run = async (message) => {
+    const { pc } = montar();
+    escrever(pc, relativo.pessoas, JSON.stringify({ ana: {} }));
+    escrever(pc, relativo.crons, JSON.stringify([{ id: "x7f3", nome: "Resumo", pessoa: "ana", horario: "*/5 * * * *", pedido: "x", enviaPara: [] }]));
+    for (const min of [-5, 0, 5, 10]) await ring(pc, agora + min * 60_000, { perguntar: async () => { throw new Error(message); } });
+    return bell(pc);
+  };
+  const cut = await run("passou do tempo: a rotina não terminou em 30 min"), lost = await run("o gateway não respondeu: gateway closed (1006)");
+  assert.deepEqual(cut, [["Resumo", `A rotina "Resumo" passou do tempo e foi cortada. Ela não rodou de novo: veja se o que ela ia fazer ficou pronto.`]]);
+  assert.deepEqual(lost, [["Resumo", `A rotina "Resumo" não terminou, porque o agente parou de responder. Ela não rodou de novo: veja se o que ela ia fazer ficou pronto.`]]);
+  idiomaDeTeste(t, { instalacao: "en" });
+  assert.deepEqual(await run("passou do tempo: x"), [["Resumo", `The routine "Resumo" took too long and was cut off. It did not run again: check whether what it was doing got done.`]]);
+});
+
+test("a routine that fails for another reason, a workspace task and the file history also ring in plain words", () => {
+  const { pc } = montar();
+  escrever(pc, relativo.crons, JSON.stringify([{ id: "x7f3", pessoa: "ana", horario: "x", pedido: "resumir\nas horas", enviaPara: [] }]));
+  const text = (tipo, detalhe) => bellForTimer({ tipo, detalhe }, pc).lines.join(" ");
+  for (const causa of ["horário inválido", "pessoa removida", "projeto não encontrado", "conversa da rotina não abriu", "entrega falhou", "lembrete entregue não saiu da lista", "aviso da rotina falhou", "algo novo"]) {
+    const line = text("erro", `cron x7f3: ${causa}`);
+    assert.match(line, /"resumir as horas"/, causa);
+    assert.doesNotMatch(line, /x7f3|cron/, causa);
+  }
+  assert.match(text("erro", "cron ?: algo"), /Uma rotina falhou/);
+  assert.match(text("erro", "tarefa horas (Acme): saiu com código 1"), /A tarefa "horas" falhou/);
+  assert.match(text("segredo", "Projects/a.md: linha 3 (github). Ficou fora do commit."), /parece ser uma senha no arquivo Projects\/a\.md/);
+  assert.doesNotMatch(text("sem-push", "sem conseguir falar com o remoto desde 2026-10-12T11:00:00Z"), /remoto|2026/);
+  assert.doesNotMatch(text("conflito", "o ramo main divergiu do remoto e o rebase automático não resolveu"), /rebase|ramo/);
 });
 
 test("CLI: failing cron exits 2 and alert goes to stderr", () => {
@@ -1010,6 +1109,37 @@ test("gateway cutting routine by time and saying so on stdout becomes 'passou do
   const { pc } = montar();
   const executar = () => ({ status: 1, stdout: "Request timed out before a response was generated. Please try again.", stderr: "Error: agent run failed" });
   await assert.rejects(perguntarAoGateway(pc, { executar })("gustavo", "rotina"), /^Error: passou do tempo: a rotina não terminou em 30 min$/);
+});
+
+// What OpenClaw 2026.9.6 writes when nothing listens on the port, and when the gateway goes down after taking the request (28 Dec 2026).
+const WHERE = "Gateway target: ws://127.0.0.1:18789\nSource: local loopback\nConfig: /x/openclaw.json\nBind: loopback";
+const REFUSED = `Gateway agent call connection closed; the Gateway may still be running this turn. Check \`openclaw gateway status\`.\nGateway not reachable at ws://127.0.0.1:18789 (ECONNREFUSED).\nStart it with \`openclaw gateway run\` or check \`openclaw gateway status\`.\n${WHERE}\n`;
+const DROPPED = `Gateway agent call connection closed; the Gateway may still be running this turn.\ngateway closed (1012): service restart\n${WHERE}\n\nThe request was already sent to the gateway, so the operation may have been applied.\n`;
+
+test("only a refused connection says the gateway never got the routine; dropped, timed out or not started don't", async () => {
+  const { pc } = montar();
+  const failure = (r) => perguntarAoGateway(pc, { executar: () => ({ status: 1, stdout: "", stderr: "", ...r }) })("ana", "rotina").then(() => assert.fail("did not fail"), (e) => e);
+  const refused = await failure({ stderr: REFUSED });
+  assert.equal(refused.neverReached, true);
+  assert.match(refused.message, /^o gateway não respondeu: Gateway not reachable at ws:\/\/127\.0\.0\.1:18789 \(ECONNREFUSED\)\.$/);
+  for (const r of [{ stderr: DROPPED }, { stderr: REFUSED.replace("ECONNREFUSED", "ETIMEDOUT") }, { stderr: REFUSED.replace("ECONNREFUSED", "ECONNRESET") }, { stderr: "Error: connect ECONNREFUSED 10.0.0.9:443" },
+    { stderr: "Gateway agent call timed out; the Gateway may still be running this turn." }, { status: null, error: { code: "ETIMEDOUT" }, stderr: REFUSED }, { stderr: "falta config gerada do gateway" }]) {
+    assert.equal((await failure(r)).neverReached, undefined, JSON.stringify(r));
+  }
+});
+
+test("gateway down at the routine's time: quiet while it tries again, and the notice when it gives up has only the name", async () => {
+  const { pc } = montar(), MINUTE = 60_000, t0 = Date.parse("2026-10-12T11:00:00Z"), sent = [];
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: {} }));
+  escrever(pc, relativo.crons, JSON.stringify([{ id: "c1", nome: "Resumo", pessoa: "ana", horario: "0 8 * * *", pedido: "x", enviaPara: [] }]));
+  const perguntar = perguntarAoGateway(pc, { executar: () => ({ status: 1, stdout: "", stderr: REFUSED }) });
+  const at = async (m) => { const agora = t0 + m * MINUTE, r = await rodada({ raiz: pc, agora, parte: "rapida", perguntar }); await avisarPorEmail(pc, r, { agora, enviar: async (x) => { sent.push(x.assunto); } }); return r; };
+  await at(-30);
+  const first = await at(0);
+  assert.deepEqual([first.alertas, first.crons.retrying], [[], ["c1"]]);
+  for (let m = 1; m <= 20; m++) await at(m);
+  assert.deepEqual(sent, ["[brain] erro: cron c1: consulta ao gateway falhou"], "the alert channel gets it once");
+  assert.deepEqual(lerAvisos(pc).avisos.map((a) => a.titulo), ["Resumo"], "and the bell only by name");
 });
 
 // One number per agent: notice of an agent's WhatsApp session goes by its account, never Revy's number.

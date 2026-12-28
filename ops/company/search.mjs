@@ -2,9 +2,9 @@
 // files (PDF, docx, xlsx, pptx, csv) and the conversation history. It is a Portuguese `tsvector` in Postgres,
 // the same criterion as the `mensagens` index. The folder index is rebuilt by the timer when the git HEAD changes.
 import { spawnSync } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { lerDocumento } from "../files/documents.mjs";
+import { piecesForSearch } from "../files/documents.mjs";
 import { PERFIL_REFLEXAO, lerPessoas } from "../people/person.mjs";
 import { PASTAS_INTERNAS } from "../common/paths.mjs";
 import { podeVer } from "./projects.mjs";
@@ -16,12 +16,11 @@ import { fuso } from "../common/timezone.mjs";
 import { FROM_STRANGERS } from "../open-source/store.mjs";
 
 export const MAX_RESULTADOS = 10;
-const CANDIDATOS = 100;
 const MAX_TRECHO = 240;
 const PASTAS = ["Spaces", "Projects", "Resources", "Skills", "Archives"];
 const ARQUIVO_DE_RAIZ = /^[A-Z][A-Z_]*\.md$/;
 const EXTENSOES = new Set(["md", "txt", "csv", "pdf", "docx", "xlsx", "pptx"]);
-const COM_LINHA = new Set(["md", "txt", "csv"]);
+const PIECES_PER_INSERT = 500;
 export const SEM_BANCO = "Não consegui buscar agora: o banco está fora do ar. Avise o dono.";
 
 const extensao = (n) => n.split(".").pop().toLowerCase();
@@ -53,36 +52,49 @@ export function cabecaDoGit(raiz) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
+// The pieces of a file change all together: a search never sees half of the old ones and half of the new ones. The lock is because the
+// timer and the first search can index the same file at the same time. The name of a sheet can be found; the number of a page
+// can't, because "clause 12" would find page 12.
+async function savePieces(banco, { path, signature, pieces, truncated }) {
+  await banco.transacao(async (q) => {
+    await q("select pg_advisory_xact_lock(hashtext('search_pieces'), hashtext($1))", [path]);
+    await q("delete from search_pieces where path = $1", [path]);
+    for (let i = 0; i < pieces.length; i += PIECES_PER_INSERT) {
+      const some = pieces.slice(i, i + PIECES_PER_INSERT), clean = (t) => t?.replaceAll("\u0000", "") ?? null;
+      await q(
+        `insert into search_pieces (path, signature, piece, place, line, text, truncated, words)
+         select $1, $2, $3 + n - 1, place, line, text, $8 and $3 + n = $9, to_tsvector('portuguese', concat_ws(' ', sheet, text))
+         from unnest($4::text[], $5::text[], $6::int[], $7::text[]) with ordinality as p (place, sheet, line, text, n)`,
+        [path, signature, i, some.map((p) => clean(p.place)), some.map((p) => clean(p.sheet)), some.map((p) => p.line), some.map((p) => clean(p.text)), truncated, pieces.length],
+      );
+    }
+  });
+}
+
 // Brings the index up to date. If HEAD is the same already indexed, does nothing. Otherwise sweeps the folder and extracts text
 // only from files whose size or date changed; what vanished leaves the index. A file that does not open (scanned,
-// protected PDF) stays out and does not stop the run.
+// protected PDF) stays out and does not stop the run; one too large to open leaves an empty row, for the search to say so.
+// A run cut midway goes on from the files still missing: HEAD is only noted at the end.
 export async function atualizarIndice({ raiz, banco, cabeca = cabecaDoGit(raiz) }) {
-  const estado = (await banco.consultar("select valor from busca_estado where chave = 'cabeca'")).rows[0]?.valor;
+  const estado = (await banco.consultar("select head from search_state")).rows[0]?.head;
   if (cabeca && estado === cabeca) return { pulado: true, indexados: 0, removidos: 0 };
-  const conhecidos = new Map((await banco.consultar("select caminho, assinatura from busca_arquivos")).rows.map((r) => [r.caminho, r.assinatura]));
+  const conhecidos = new Map((await banco.consultar("select distinct path, signature from search_pieces")).rows.map((r) => [r.path, r.signature]));
   const agora = arquivosIndexaveis(raiz);
   let indexados = 0;
-  for (const caminho of agora) {
-    const st = statSync(join(raiz, caminho));
-    const assinatura = `${st.size}:${Math.floor(st.mtimeMs)}`;
-    if (conhecidos.get(caminho) === assinatura) continue;
-    let texto;
-    try { texto = await lerDocumento({ raiz, pessoa: PERFIL_REFLEXAO, caminho }); } catch { texto = null; }
-    if (!texto?.trim()) {
-      await banco.consultar("delete from busca_arquivos where caminho = $1", [caminho]);
-      continue;
-    }
-    await banco.consultar(
-      "insert into busca_arquivos (caminho, assinatura, texto) values ($1, $2, $3) on conflict (caminho) do update set assinatura = $2, texto = $3, indexado = now()",
-      [caminho, assinatura, texto.replaceAll("\u0000", "")],
-    );
-    indexados++;
+  for (const path of agora) {
+    const st = statSync(join(raiz, path));
+    const signature = `${st.size}:${Math.floor(st.mtimeMs)}`;
+    if (conhecidos.get(path) === signature) continue;
+    let read;
+    try { read = await piecesForSearch({ raiz, pessoa: PERFIL_REFLEXAO, caminho: path }); } catch (e) { read = { pieces: e?.tooLarge ? [{ place: null, line: null, text: "" }] : [], truncated: true }; }
+    await savePieces(banco, { path, signature, ...read });
+    if (read.pieces.length) indexados++;
   }
   const presentes = new Set(agora);
   const sumidos = [...conhecidos.keys()].filter((c) => !presentes.has(c));
-  if (sumidos.length) await banco.consultar("delete from busca_arquivos where caminho = any($1::text[])", [sumidos]);
+  if (sumidos.length) await banco.consultar("delete from search_pieces where path = any($1::text[])", [sumidos]);
   // Without git (test root) HEAD is empty: the index is marked done and the next run sweeps again.
-  await banco.consultar("insert into busca_estado (chave, valor) values ('cabeca', $1) on conflict (chave) do update set valor = $1", [cabeca ?? ""]);
+  await banco.consultar("insert into search_state (head) values ($1) on conflict (id) do update set head = $1", [cabeca ?? ""]);
   return { pulado: false, indexados, removidos: sumidos.length };
 }
 
@@ -93,7 +105,10 @@ function trechoDe(texto, consulta) {
   let i = linhas.findIndex((l) => { const n = normalizar(l); return termos.some((t) => n.includes(t)); });
   if (i < 0) i = linhas.findIndex((l) => l.trim());
   if (i < 0) return { linha: 1, trecho: "" };
-  const limpa = linhas[i].replace(/\s+/g, " ").trim();
+  let limpa = linhas[i].replace(/\s+/g, " ").trim();
+  // A paragraph is a single line: with the word far ahead, the snippet starts a little before it.
+  const normal = normalizar(limpa), at = Math.min(...termos.map((t) => normal.indexOf(t)).filter((n) => n >= 0));
+  if (at < Infinity && at > MAX_TRECHO - 40) limpa = `…${limpa.slice(at - 80)}`;
   return { linha: i + 1, trecho: limpa.length > MAX_TRECHO ? `${limpa.slice(0, MAX_TRECHO)}…` : limpa };
 }
 
@@ -101,28 +116,56 @@ function trechoDe(texto, consulta) {
 const CONSULTA_E = "plainto_tsquery('portuguese', $1)";
 const CONSULTA_OU = "replace(plainto_tsquery('portuguese', $1)::text, ' & ', ' | ')::tsquery";
 
-async function nosArquivos({ raiz, pessoa, banco, texto }) {
-  for (const consulta of [CONSULTA_E, CONSULTA_OU]) {
-    // A hundred at a time until the cap is filled: what the person or agent does not see, ahead, does not hide what they do see.
+// Where the search looks until the first full read ends: the index of before migration 047, one row with the beginning of each file.
+const OLD_INDEX = `(select caminho as path, 0 as piece, null::text as place, case when caminho ~* '\\.(md|txt|csv)$' then 1 end as line, texto as text,
+  to_tsvector('portuguese', texto) as words from busca_arquivos)`;
+
+// The files with the words, each with its best piece: the one that has them all, if there is one. With `every`, only files that have
+// all the words, even if far apart, in different pieces.
+const filesWith = (index, every) => `
+  with found as materialized (select path, piece, words from ${index} i where words @@ ${CONSULTA_OU}),
+  asked as (select distinct unnest(string_to_array(${CONSULTA_E}::text, ' & '))::tsquery as word),
+  files as (select path from found ${every ? "join asked on words @@ word group by path having count(distinct word) = (select count(*) from asked)" : ""}),
+  best as (select distinct on (path) path, piece, words @@ ${CONSULTA_E} as together, ts_rank(words, ${CONSULTA_OU}) as score
+           from found where path in (select path from files) order by path, together desc, score desc, piece)
+  select path, piece from best order by together desc, score desc, path`;
+
+const position = (place, line) => [place, line && `linha ${line}`].filter(Boolean).join(", ");
+
+async function nosArquivos({ raiz, pessoa, banco, texto, complete }) {
+  const index = complete ? "search_pieces" : OLD_INDEX;
+  for (const every of [true, false]) {
+    // Every file found, without its text, from a single query: what the person or agent does not see, ahead, does not hide what they do see.
     const vistos = [];
-    for (let pulo = 0, cheia = true; cheia && vistos.length < MAX_RESULTADOS; pulo += CANDIDATOS) {
-      const { rows } = await banco.consultar(
-        `select caminho, texto from busca_arquivos where to_tsvector('portuguese', texto) @@ ${consulta}
-         order by ts_rank(to_tsvector('portuguese', texto), ${consulta}) desc, caminho limit ${CANDIDATOS} offset ${pulo}`,
-        [texto],
-      );
-      vistos.push(...rows.filter((r) => podeVer(raiz, pessoa, r.caminho)));
-      cheia = rows.length === CANDIDATOS;
+    for (const r of (await banco.consultar(filesWith(index, every), [texto])).rows) {
+      // The old index is no longer kept up to date: a file that is gone doesn't count.
+      if (podeVer(raiz, pessoa, r.path) && (complete || existsSync(join(raiz, r.path)))) vistos.push(r);
+      if (vistos.length === MAX_RESULTADOS) break;
     }
     if (vistos.length) {
-      return vistos.slice(0, MAX_RESULTADOS).map((r) => {
-        const { linha, trecho } = trechoDe(r.texto, texto);
+      const { rows } = await banco.consultar(
+        `select path, place, line, text from ${index} i join unnest($1::text[], $2::int[]) with ordinality as v (path, piece, n) using (path, piece) order by n`,
+        [vistos.map((r) => r.path), vistos.map((r) => r.piece)],
+      );
+      return rows.map((r) => {
+        const { linha, trecho } = trechoDe(r.text, texto);
         // A line only where it exists in the real file; in a PDF the text is extracted and the line would say nothing.
-        return `${r.caminho}${COM_LINHA.has(extensao(r.caminho)) ? ` (linha ${linha})` : ""}: ${trecho}`;
+        const where = position(r.place, r.line && r.line + linha - 1);
+        return `${r.path}${where && ` (${where})`}: ${trecho}`;
       });
     }
   }
   return [];
+}
+
+// What the person sees and the index does not have whole: without this, "not found" would pass for a search of everything.
+async function tooLargeNotice({ raiz, pessoa, banco }) {
+  const { rows } = await banco.consultar("select path, place, line, text from search_pieces where truncated order by path");
+  const files = rows.filter((r) => podeVer(raiz, pessoa, r.path)).map((r) => {
+    const until = position(r.place, r.line && r.line + r.text.split("\n").length - 1);
+    return `${r.path} (${!r.text ? "nada entrou" : until ? `entrou até ${until}` : "entrou só o começo"})`;
+  });
+  return files.length ? `\n(grandes demais para a busca ler inteiros: ${files.slice(0, MAX_RESULTADOS).join("; ")}${files.length > MAX_RESULTADOS ? `; e mais ${files.length - MAX_RESULTADOS}` : ""})` : "";
 }
 
 const ehDono = (raiz, pessoa) => lerPessoas(raiz)[pessoa]?.dono === true;
@@ -157,14 +200,18 @@ export async function buscar({ raiz, pessoa, abrirBanco, texto, onde }) {
   const termo = String(texto ?? "").trim();
   if (!termo) throw new Error("texto: diga o que buscar");
   if (onde !== undefined && onde !== null && onde !== "" && !["empresa", "conversas"].includes(onde)) throw new Error('onde: use "empresa" ou "conversas" (ou deixe vazio para os dois)');
-  let arquivos = [], conversas = [];
+  let arquivos = [], conversas = [], notice = "";
   try {
     const banco = await abrirBanco();
     if (onde !== "conversas") {
-      // Index never built: the timer has not run yet, and "not found" would be a lie.
-      const feito = (await banco.consultar("select 1 from busca_estado where chave = 'cabeca'")).rowCount > 0;
-      if (!feito) await atualizarIndice({ raiz, banco });
-      arquivos = await nosArquivos({ raiz, pessoa, banco, texto: termo });
+      let complete = (await banco.consultar("select 1 from search_state")).rowCount > 0;
+      // Index never built, not even the one of before: the timer has not run yet, and "not found" would be a lie.
+      if (!complete && !(await banco.consultar("select 1 from busca_estado where chave = 'cabeca'")).rowCount) {
+        await atualizarIndice({ raiz, banco });
+        complete = true;
+      }
+      arquivos = await nosArquivos({ raiz, pessoa, banco, texto: termo, complete });
+      if (complete) notice = await tooLargeNotice({ raiz, pessoa, banco });
     }
     if (onde !== "empresa") conversas = await nasConversas({ raiz, pessoa, banco, texto: termo });
   } catch (e) {
@@ -177,6 +224,6 @@ export async function buscar({ raiz, pessoa, abrirBanco, texto, onde }) {
     if (arquivos[i]) todos.push(arquivos[i]);
     if (conversas[i] && todos.length < MAX_RESULTADOS) todos.push(conversas[i]);
   }
-  if (!todos.length) return `Não achei "${termo}". Sem resultado, não há fonte para citar.`;
-  return todos.map((l) => `- ${l}`).join("\n");
+  if (!todos.length) return `Não achei "${termo}". Sem resultado, não há fonte para citar.${notice}`;
+  return todos.map((l) => `- ${l}`).join("\n") + notice;
 }

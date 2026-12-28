@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { abrir, CHROME, EVENTO, itemNaFila, lerRotina, LOG_EVENTO, MOD_EVENTO, PR, semRolagem } from './routines-browser.mjs';
-import { filaEmMemoria } from '../../ops/routines/queue.mjs';
+import { memoryQueue } from '../../ops/routines/queue.mjs';
 import { versaoDaRotina } from '../../ops/approval/routines.mjs';
 import { AGORA, CRONS, CRONS_RICAS } from './routines-fixture.mjs';
 
@@ -128,7 +128,7 @@ test('deleted agent routine: says whose it was and re-enables', opcoes, async (t
 });
 
 test('event: trigger in words, when looked, no time; third-party title is text, only GitHub URL becomes link', opcoes, async (t) => {
-  const fila = filaEmMemoria(), titulo = 'PR <img src=x onerror=alert(1)>';
+  const fila = memoryQueue(), titulo = 'PR <img src=x onerror=alert(1)>';
   await fila.gravarFonte('ev', { consultada: AGORA - 2 * 60000 });
   await itemNaFila(fila, 'a/b#1', { ...PR, titulo, url: 'https://github.com/a/b/pull/1', github: { slug: 'a/b', numero: 1 } }, 'feito', Date.parse('2026-12-07T13:20:00.000Z'));
   await itemNaFila(fila, 'a/b#2', { titulo: 'sem link', url: 'https://evil.example/pr/2', github: { slug: 'a/b', numero: 2 } }, 'feito', Date.parse('2026-12-07T13:15:00.000Z'));

@@ -13,7 +13,7 @@ import { contextoDaTela } from './screen.mjs';
 import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { executorDe } from '../../ops/routines/event.mjs';
+import { executorOf } from '../../ops/routines/event.mjs';
 import { filaDe, pendentes, aprovar, recusar, mensagemDaProposta, linhasDoEvento, ler as lerDaEmpresa } from '../../ops/company/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/approval/routines.mjs';
 import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/approval/crons.mjs';
@@ -27,7 +27,7 @@ import { snapshot } from './state.mjs';
 import { ROW_PREFIX, blockForScreen, openSourceBlock, ownersGithub, removeAgentKey, routineRows, saveAgentKey, stateOfSwitch, openSourceOn } from './open-source-screen.mjs';
 import { acaoRotina, canalDaRotina, estadoEventos, estadoRotinas, rotinasLigado } from './routines-screen.mjs';
 import { monitor } from './monitor.mjs';
-import { ehDeEvento } from '../../ops/routines/event.mjs';
+import { isEventRoutine } from '../../ops/routines/event.mjs';
 import { pastaMarcas, salvarContas, baixarMarcas } from '../../ops/connections/composio.mjs';
 import { lerApps, appDoCatalogo } from '../../ops/connections/composio-apps.mjs';
 import { ligarComposio } from './composio-connect.mjs';
@@ -39,7 +39,7 @@ import { criarContasComposio, visiveisPara } from './composio-accounts-api.mjs';
 import { paginaDePrints, CSP_DOS_PRINTS } from './card-screenshots.mjs';
 import { claudeNoChat, lerCliente, moduloLigado } from '../../ops/common/client.mjs';
 import { filaMultipessoa } from '../../ops/company/multiperson-queue.mjs';
-import { whatsappAtivo, whatsappDoAgente, whatsappLigado } from '../../ops/channel/whatsapp.mjs';
+import { isRevyWhatsappOn, isAgentWhatsappOn, isAnyWhatsappOn } from '../../ops/channel/whatsapp.mjs';
 import { chamarGateway, criarCanalWhatsapp, TEXTOS as TEXTOS_ZAP } from './whatsapp-channel.mjs';
 import { estadoDoOpenClaw } from '../../ops/operations/spending.mjs';
 import { lerPassos, lerTurnoAtual, lerTurnos, registrarPasso as gravarPasso } from '../../ops/agent/steps.mjs';
@@ -49,9 +49,9 @@ import { criarRetomada, criarTurnosEmCurso, matarClaudeOrfao, notaDoContinuar, P
 import { comHora, trocaDoTurno } from './turn-switch.mjs';
 import { gastoNoGateway, turnoNoGateway } from '../../ops/agent/gateway-turn.mjs';
 import { criarEsteira } from '../../ops/pipeline/pipeline.mjs';
-import { criarExecutorDeRotinas } from '../../ops/routines/claude-executor.mjs';
-import { filaNoBanco } from '../../ops/routines/queue.mjs';
-import { criarGitHub } from '../../ops/routines/github.mjs';
+import { createRoutineExecutor } from '../../ops/routines/claude-executor.mjs';
+import { databaseQueue } from '../../ops/routines/queue.mjs';
+import { createGitHub } from '../../ops/routines/github.mjs';
 import { criarAvisos } from '../../ops/pipeline/notices.mjs';
 import { caminhoDaTarefa } from '../../ops/pipeline/path.mjs';
 import { criarLeitorDoDeploy } from '../../ops/operations/deploy-state.mjs';
@@ -78,10 +78,12 @@ import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/people/
 import { editarMemoria, ensinarMemoria, esquecerMemoria, listarMemoria } from './owner-memory.mjs';
 import { fusoDe, gravarFuso, semFusoEscolhido } from '../../ops/common/timezone.mjs';
 import { cookieDoIdioma, idiomaDoPedido, idiomaValido, traduzirFrase, traduzirHtml, traduzirResposta } from './language.mjs';
+import { createVersionCheck } from './version-check.mjs';
 import { statusNaCloudflare } from './cloudflare-status.mjs';
 import { definirFoto, fotoDe, idiomaEscolhido, LIMITE_FOTO, lerPerfil, MAX_FOTO, nomeDe, preferenciasDe, removerFoto, salvarNome, salvarPreferencias } from './profile.mjs';
 import { base64 } from '../../ops/company/projects.mjs';
 import { FORMATOS, INLINE, localizarArquivo } from './files.mjs';
+import { enviarVideo } from './send-video.mjs';
 import { MAX_ANEXO, salvarAnexo } from './attachments.mjs';
 import { estadoDoAcesso, mudarAcesso } from './projects-access.mjs';
 import { anotarPerdas, exigirConversa, turnoTerminou } from '../../ops/company/lost-project.mjs';
@@ -96,7 +98,7 @@ import { avisarNoTelegram } from '../../ops/prospecting/telegram-notice.mjs';
 import { recuperarExecucoes } from '../../ops/prospecting/runs.mjs';
 import { criarExecutor as criarExecutorDeRespostas } from '../../ops/prospecting/executor.mjs';
 import { rodar as rodarDoClaude } from '../../ops/claude-code/execution.mjs';
-import { importarPassos } from '../../ops/observability/import-steps.mjs';
+import { importSteps } from '../../ops/observability/import-steps.mjs';
 import { BINARIO } from '../../ops/claude-code/login.mjs';
 import { criarConversas } from '../../ops/company/conversations.mjs';
 import { criarPush } from '../../ops/operations/push.mjs';
@@ -135,14 +137,14 @@ import { definirCor, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, REVY, r
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './presentation.mjs';
 import { cuidarDasSessoesPeloGateway, entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operations/timer.mjs';
 import { criarValidador } from '../../ops/operations/validator.mjs';
-import { criarRotinasNoChat } from '../../ops/routines/in-chat.mjs';
+import { createChatRoutines } from '../../ops/routines/in-chat.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, definirTimesheet, estadoPessoas, pessoaValida, salvarAgentesDaPessoa, salvarPessoa } from './people.mjs';
-import { contaDaEntrada, telegramMultipessoaLigado } from '../../ops/channel/telegram-people.mjs';
-import { LIMITE_CANAL, ROTA_CANAL_TELEGRAM, abrirCanalInterno } from '../../ops/channel/telegram-dashboard.mjs';
-import { cardLigado, desligarCard, ligarCard, marcarFoco } from '../../ops/channel/telegram-cards.mjs';
+import { telegramAccountOfEntry, isMultiPersonTelegramOn } from '../../ops/channel/telegram-people.mjs';
+import { CHANNEL_LIMIT, TELEGRAM_CHANNEL_ROUTE, openInternalChannel } from '../../ops/channel/telegram-dashboard.mjs';
+import { isCardLinked, unlinkCard, linkCard, setFocus } from '../../ops/channel/telegram-cards.mjs';
 import { cardDe, criarTelegramNoPainel } from './telegram-dashboard.mjs';
 import { listarPendencias } from '../../ops/prospecting/pending.mjs';
-import { idDaConversa } from '../../ops/channel/history.mjs';
+import { conversationId } from '../../ops/channel/history.mjs';
 import { arquivoConexao, arquivoPessoas, relativo } from "../../ops/common/paths.mjs";
 import { reiniciar as reiniciarServicos } from '../../ops/operations/service.mjs';
 import { criarSessoes } from './sessions.mjs';
@@ -257,6 +259,7 @@ const PUBLICOS = {
   '/signin.js': ['signin.js', 'text/javascript; charset=utf-8'],
   '/google-in-app.mjs': ['google-in-app.mjs', 'text/javascript; charset=utf-8'],
   '/characters/ideias.png': ['characters/ideias.png', 'image/png'],
+  '/entrance.webp': ['entrance.webp', 'image/webp'],
   '/background.svg': ['background.svg', 'image/svg+xml'],
   '/revy-tokens.css': ['revy-tokens.css', 'text/css; charset=utf-8'],
   '/theme.js': ['theme.js', 'text/javascript; charset=utf-8'],
@@ -383,7 +386,7 @@ export function origemDoPainel({ host, dominio, doTunel, portas = null }) {
 }
 
 // `doRoot`: where the owner's terminal leaves the ticket and code in the container, and whose the file must be (ticket.mjs).
-export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, uid: 0 }, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, buscarGithub = fetch, ownersLogin = ownersGithub, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
+export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, uid: 0 }, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, version = createVersionCheck({ root: raiz, env: env ?? process.env }), prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, buscarGithub = fetch, ownersLogin = ownersGithub, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = databaseQueue(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
   conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, preferenciasDeAviso: preferenciasInjetadas = null, recomecarSessoes = null, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, abortarNoGateway = (t) => abortarTurnoNoGateway({ raiz, entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), env: env ?? process.env }), matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {}, vez = null }) {
   // Telegram state for the Health block. Asking the bot costs a network trip, so it stays
   // kept for one minute and is renewed in the background: the dashboard read never waits for it.
@@ -493,10 +496,10 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   const autonomia = autonomiaDada ?? naTabela(typeof banco === 'function' ? banco : async () => banco);
   const whatsappPessoal = criarWhatsappPessoal({ raiz, abrirBanco: typeof banco === 'function' ? banco : async () => banco, paraSvg: (t) => QRCode.toString(t, { type: 'svg', margin: 1 }), agora });
   const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a) } : banco;
-  // An agent's bot, in the owner's private chat (enviarPeloBotDoAgente: only to the registered id, with the agent token). false without bot.
+  // An agent's bot, in the owner's private chat (sendThroughAgentBot: only to the registered id, with the agent token). false without bot.
   const peloBotDoAgente = async (pessoa, agente, texto, mais) => {
     const entrada = idDaEntrada(pessoa, agente);
-    if (agente === REVY || !contaDaEntrada(raiz, entrada)) return false;
+    if (agente === REVY || !telegramAccountOfEntry(raiz, entrada)) return false;
     await enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarPeloBot({ entrada, chat: lerPessoas(raiz)[pessoa]?.telegram?.id }, texto, mais);
     return true;
   };
@@ -509,8 +512,8 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   const avisosDaEsteira = () => criarAvisos({
     enviarAoDono: enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarAoDono, env: env ?? process.env,
     // Only the plan, question, ready PR or stuck notice changes Telegram's focus (`foco`); the card speech does not.
-    enviarPeloAgente: async (card, texto, { foco = false } = {}) => { const foi = await peloBotDoAgente(card.pessoa, card.agente, texto); if (foi && foco) marcarFoco(raiz, card.agente, card.numero, agora()); return foi; },
-    cardDe: cardDe(bancoEsteira), ligado: (numero) => cardLigado(raiz, numero),
+    enviarPeloAgente: async (card, texto, { foco = false } = {}) => { const foi = await peloBotDoAgente(card.pessoa, card.agente, texto); if (foi && foco) setFocus(raiz, card.agente, card.numero, agora()); return foi; },
+    cardDe: cardDe(bancoEsteira), ligado: (numero) => isCardLinked(raiz, numero),
     // The card events also go to push and bell, like any agent's.
     avisarAgente: avisoDeAgente.avisar, caminhoDe: (card) => caminhoDaTarefa({ raiz, banco: bancoEsteira }, card),
   });
@@ -534,7 +537,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   const tarefasDoChat = rotasEsteira ? criarTarefasDoChat({
     raiz, banco: bancoEsteira, rotas: rotasEsteira, agora, env: env ?? process.env, historico: async (pessoa, conversa) => (await conversas.historico?.(pessoa, conversa)) ?? [],
     // The task replies go where the owner spoke about it: Telegram, or only the dashboard.
-    aoTocar: (turno, numero) => { try { if (turno.telegram) { marcarFoco(raiz, turno.agente, numero, agora()); ligarCard(raiz, numero, agora()); } else desligarCard(raiz, numero); } catch { /* without the mark, nothing changes */ } },
+    aoTocar: (turno, numero) => { try { if (turno.telegram) { setFocus(raiz, turno.agente, numero, agora()); linkCard(raiz, numero, agora()); } else unlinkCard(raiz, numero); } catch { /* without the mark, nothing changes */ } },
     // The confirmation goes raw: the text is the model's, and nothing in it becomes link or bold.
     mandarNoTelegram: async (pessoa, agente, partes, codigo, botoes) => peloBotDoAgente(pessoa, agente, [...partes, codigo && tx`Sem os botões, escreva: confirmar ${codigo}`].filter(Boolean).join('\n\n'), { cru: true, botoes }),
   }) : null;
@@ -574,7 +577,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   // Without the channel active the gateway is not queried.
   const zap = { estado: undefined, quando: -Infinity, lendo: false };
   const renovarZap = () => {
-    if (!conferirWhatsapp || zap.lendo || agora() - zap.quando < 60_000 || !whatsappAtivo(raiz)) return;
+    if (!conferirWhatsapp || zap.lendo || agora() - zap.quando < 60_000 || !isRevyWhatsappOn(raiz)) return;
     zap.lendo = true;
     canalWhatsapp.estado().then(r => { zap.estado = r?.estado; }, () => { zap.estado = undefined; }).finally(() => { zap.quando = agora(); zap.lendo = false; });
   };
@@ -604,7 +607,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
     return email || pode ? { google: { email } } : {};
   };
   const perfilExtra = (eu, registro) => ({
-    ...(!lerCliente(raiz).ocultar.includes('telegram') && (registro.dono === true || telegramMultipessoaLigado(raiz)) && { telegram: Number.isSafeInteger(registro.telegram?.id) && registro.telegram.id > 0 }),
+    ...(!lerCliente(raiz).ocultar.includes('telegram') && (registro.dono === true || isMultiPersonTelegramOn(raiz)) && { telegram: Number.isSafeInteger(registro.telegram?.id) && registro.telegram.id > 0 }),
   });
   const contasClaudeLigado = () => moduloLigado('contasClaude', raiz);
   const contasComposio = criarContasComposio({ raiz, env: env ?? process.env, buscar: buscarContas, buscarMarcas, ligado: pessoasLigado });
@@ -851,13 +854,13 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
         return terminar(200, JSON.stringify({ painel: 'ok', modelo: provedoresConectados(env ?? process.env).length ? 'conectado' : 'conecte um modelo' }));
       }
       // The Telegram bridge (gateway hook, on the same machine): no cookie or CSRF; the channel token counts, only by direct loopback.
-      if (caminho === ROTA_CANAL_TELEGRAM) {
+      if (caminho === TELEGRAM_CHANNEL_ROUTE) {
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
         const bearer = /^Bearer (\S{1,200})$/.exec(pedido.headers.authorization ?? '')?.[1] ?? '';
         const certo = Buffer.from(tokenDoCanal), dado = Buffer.from(bearer);
         if (!ehLoopbackDireto(pedido) || dado.length !== certo.length || !timingSafeEqual(dado, certo)) return json(403,{erro:'Não permitido.'});
         let dadosCanal;
-        try { dadosCanal = JSON.parse(await corpo(pedido, LIMITE_CANAL)); } catch (e) { if (e.status) throw e; throw erro(400,'Envie JSON.'); }
+        try { dadosCanal = JSON.parse(await corpo(pedido, CHANNEL_LIMIT)); } catch (e) { if (e.status) throw e; throw erro(400,'Envie JSON.'); }
         if (typeof dadosCanal?.entrada !== 'string') throw erro(400,'Pedido inválido.');
         if (dadosCanal.contexto === true) return json(200,await telegramNoPainel.contexto({ entrada: dadosCanal.entrada }));
         if (typeof dadosCanal.texto !== 'string') throw erro(400,'Pedido inválido.');
@@ -942,7 +945,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
         return await telaVps.http(pedido, resposta, caminho);
       }
-      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|ajustes|banco|monitor)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|ajustes|version|banco|monitor)(\/|$)/.test(caminho)) {
         // The owner edits Revy's folder directly: does not go through the queue, but git follows as in approvals.
         // Who is on the dashboard: the session person; the old login (null person) falls to the single owner or PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -1043,6 +1046,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             const a = localizarArquivo(raiz,dono(),nome);
             if (!a) return json(404,{erro:'Arquivo não encontrado.'});
             if (q.get('info') === '1') return json(200,{nome:a.nome,bytes:a.bytes,formato:a.formato});
+            if (a.formato === 'mp4') return await enviarVideo(pedido,resposta,{...a,abrir:q.get('ver') === '1'});
             const aberto = q.get('ver') === '1' && INLINE.has(a.formato);
             resposta.setHeader('Content-Type',FORMATOS[a.formato]);
             resposta.setHeader('Content-Disposition',`${aberto ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.nome)}`);
@@ -1075,6 +1079,13 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             resposta.setHeader('X-Content-Type-Options','nosniff');
             resposta.setHeader('Cache-Control','no-store');
             return terminar(200,dados);
+          }
+          // Video the task delivered: the same access as the screenshot, sent in parts.
+          if (caminho === '/api/esteira/video') {
+            if (!esteiraLigada()) return json(404,{erro:'Página não encontrada.'});
+            if (!ehDono()) throw erro(403,'Só o dono.');
+            const q = new URL(pedido.url,'http://localhost').searchParams;
+            return await enviarVideo(pedido,resposta,{...rotasEsteira.video(q),abrir:q.get('ver') === '1'});
           }
           // Card screen (design.html): opaque origin. The sandbox without allow-same-origin isolates from the dashboard with or without iframe, and
           // default-src 'none' covers connect-src: the HTML makes no request. Replaces the dashboard CSP only on this response.
@@ -1257,7 +1268,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             let arquivo = conversa;
             if (sessaoDoCanal !== null) {
               const trecho = Number(q.get('trecho') ?? 0), canal = q.get('canal');
-              if (!/^[\w.:-]{1,120}$/.test(sessaoDoCanal) || !Number.isSafeInteger(trecho) || trecho < 0 || !['telegram','whatsapp'].includes(canal) || idDaConversa(quem, sessaoDoCanal, trecho, canal) !== conversa.toLowerCase()) return json(404,{erro:'Conversa não encontrada.'});
+              if (!/^[\w.:-]{1,120}$/.test(sessaoDoCanal) || !Number.isSafeInteger(trecho) || trecho < 0 || !['telegram','whatsapp'].includes(canal) || conversationId(quem, sessaoDoCanal, trecho, canal) !== conversa.toLowerCase()) return json(404,{erro:'Conversa não encontrada.'});
               arquivo = sessaoDoCanal;
             }
             resposta.setHeader('Cache-Control','no-store');
@@ -1294,16 +1305,18 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             // ?id=<conversation>: the person's conversation with its agent (the page opens ?abrir= without knowing whose it is).
             if (umaId !== null) {
               const gravada = await conversas.daPessoa?.(umaId.toLowerCase(),dono());
-              if (!gravada) return json(404,{erro:'Conversa não encontrada.'});
+              if (!gravada || gravada.oculta) return json(404,{erro:'Conversa não encontrada.'}); // deleted or not theirs: the same answer
               // Conversation with tasks: they and the notices already come ready (the same as /api/esteira/conversa, which the screen rereads).
               const comChat = ehDono() && gravada.agente && esteiraLigada() && chatLigado(raiz, gravada.agente);
               const doChat = comChat ? traduzirResposta(idioma(), '/api/esteira/conversa', await rotasEsteira.ler('/api/esteira/conversa',new URLSearchParams({conversa:umaId}),{dono:dono()})) : null;
               return json(200,{conversa:{id:gravada.id ?? umaId.toLowerCase(),...(ehDono() && gravada.agente && {agente:gravada.agente}),...doChat}});
             }
-            if (!agente) return json(200,{conversas:await conversas.listar(dono())});
+            // ?com=<conversation>: the one the page has open or a link asks for comes too, even if older than the list.
+            const com = busca.get('com');
+            if (!agente) return json(200,{conversas:com ? await conversas.listar(dono(),{com}) : await conversas.listar(dono())});
             const quem = dono(); if (!ehDono()) throw erro(403,'Só o dono.');
-            // With the tasks chat, a task's own conversation born in it is not an item; `com`: the one the page has open comes anyway.
-            return json(200,{conversas:await conversas.listar(quem,{agente,...(esteiraLigada() && chatLigado(raiz,agente) && {semTarefas:true,com:busca.get('com')})})});
+            // With the tasks chat, a task's own conversation born in it is not an item; `com` brings it anyway.
+            return json(200,{conversas:await conversas.listar(quem,{agente,...(com && {com}),...(esteiraLigada() && chatLigado(raiz,agente) && {semTarefas:true})})});
           }
           // Turns the agent is still answering: whoever returns to the page redraws the question and bubble.
           if (caminho === '/api/agente/andamento') {
@@ -1382,7 +1395,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           if (caminho === '/api/sino/dispensados') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); let dispensados; try { dispensados = await sino.listar(eu()); } catch { throw erro(503,'O registro do sino não está disponível agora.'); } return json(200,{dispensados}); }
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
           // Settings: the agents with the owner's "Notify me" who asks. For a collaborator it goes empty.
-          if (caminho === '/api/ajustes') { resposta.setHeader('Cache-Control','no-store'); return json(200,{...await dadosDosAjustes({raiz,dono:ehDono() ? dono() : null,preferenciasDeAviso,estado:estadoOpenClaw ?? estadoDoOpenClaw()}),versao:VERSAO.geral().slice(0,7),csrf}); }
+          if (caminho === '/api/ajustes') { resposta.setHeader('Cache-Control','no-store'); return json(200,{...await dadosDosAjustes({raiz,dono:ehDono() ? dono() : null,preferenciasDeAviso,estado:estadoOpenClaw ?? estadoDoOpenClaw()}),versao:VERSAO.geral().slice(0,7),build:ehDono() ? await version.build() : null,csrf}); }
           if (caminho === '/api/avisos/me-avisar') {
             const id = new URL(pedido.url,'http://localhost').searchParams.get('agente') || 'revy';
             if (!idValido(id) || !Object.hasOwn(lerAgentes(raiz), id)) throw erro(404,'Esse agente não existe mais.');
@@ -1405,12 +1418,12 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           // An agent's WhatsApp channel (`?agente=`, without it Revy): with its WhatsApp out of the gateway the QR gives 404.
           // The state and connect progress answer also when off: it is through them that the agent screen connects the channel.
           // A pipeline or prospecting agent gives 404 (agenteDoZap): the screen hides the panel.
-          if (caminho === '/api/canal-whatsapp' || caminho === '/api/canal-whatsapp/andamento' || (whatsappLigado(raiz) && caminho === '/api/canal-whatsapp/qr')) {
+          if (caminho === '/api/canal-whatsapp' || caminho === '/api/canal-whatsapp/andamento' || (isAnyWhatsappOn(raiz) && caminho === '/api/canal-whatsapp/qr')) {
             if (!ehDono()) throw erro(403,'Só o dono vê o canal WhatsApp.');
             resposta.setHeader('Cache-Control','no-store');
             const { agente, conta } = agenteDoZap(raiz, new URL(pedido.url,'http://localhost').searchParams.get('agente') ?? undefined);
             if (caminho === '/api/canal-whatsapp/andamento') return json(200,ligacaoWhatsapp.andamento(agente));
-            const ligado = whatsappDoAgente(raiz, agente);
+            const ligado = isAgentWhatsappOn(raiz, agente);
             if (caminho === '/api/canal-whatsapp') return json(200,{...(ligado ? await canalWhatsapp.estado({ conta }) : {estado:'desligado',...TEXTOS_ZAP.desligado}),numero:numeroDoDono(raiz),csrf});
             const png = ligado ? canalWhatsapp.qr(token, conta) : null;
             if (!png) return json(404,{erro:'Sem código agora.'});
@@ -1444,12 +1457,12 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             let agentes = {};
             try { agentes = lerAgentes(raiz); } catch { /* unreadable registry: the card shows the agent id */ }
             // The time in words goes in both modes; `personalizado` tells the screen the raw cron goes in the tip.
-            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; if (p.gatilho) return {...p,evento:linhasDoEvento(p,agentes),executorTipo:executorDe(p).tipo}; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(p.agente && p.agente !== 'revy' && {agenteNome:agentes[p.agente]?.nome ?? p.agente}),...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
+            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; if (p.gatilho) return {...p,evento:linhasDoEvento(p,agentes),executorTipo:executorOf(p).tipo}; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(p.agente && p.agente !== 'revy' && {agenteNome:agentes[p.agente]?.nome ?? p.agente}),...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
             if (!filaMultipessoa(raiz)) return json(200,{pendentes:comHorario});
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/acesso','/api/projetos/acesso/projeto','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar',...(openSourceOn(raiz) ? ['/api/agentes/github-key','/api/agentes/github-key/remove'] : []),'/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/ajustes/skill','/api/ajustes/silencio','/api/ajustes/limite','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/google','/api/perfil/google-desligar','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
+        const rotas = ['/api/version/check','/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(isAnyWhatsappOn(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/acesso','/api/projetos/acesso/projeto','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar',...(openSourceOn(raiz) ? ['/api/agentes/github-key','/api/agentes/github-key/remove'] : []),'/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(isMultiPersonTelegramOn(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/ajustes/skill','/api/ajustes/silencio','/api/ajustes/limite','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/google','/api/perfil/google-desligar','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
         // Voice: the five routes only exist with the module on; off, they fall to the unknown route 404.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -1585,7 +1598,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           const quando = agora(), r = acaoRotina(raiz,caminho.slice(13),dados,{agora:quando});
           let rotina = r.rotina;
           const cron = caminho === '/api/rotinas/ligar' && rotina ? lerCrons(raiz).find((c) => c.id === rotina.id) : null;
-          if (cron && ehDeEvento(cron)) {
+          if (cron && isEventRoutine(cron)) {
             try {
               const atual = (await estadoEventos(raiz,{fila,agora:quando})).find((e) => e.id === rotina.id);
               if (atual) rotina = atual;
@@ -1658,6 +1671,8 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           await semAvisosDe(eu);
           return json(200,{ok:true,usuario:usuarioDaPessoa(raiz,eu)});
         }
+        // "Check now" of Updates: the only place that asks GitHub about the version.
+        if (caminho === '/api/version/check') { if (!ehDono()) throw erro(403,'Só o dono.'); return json(200,await version.check()); }
         // Release more in Consumption: only the owner. "hoje" counts until midnight; "teto" changes the day cap for good.
         // Who uses each skill: only the owner (applies on both engines, ops/skills/who-uses.mjs).
         if (caminho === '/api/ajustes/skill') { dono(); const arquivo = gravarQuemUsa(raiz,dados); return json(200,{ok:true,commit:await gravarNoGit([arquivo])}); }
@@ -1690,7 +1705,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           // The owner wrote to the card through the dashboard: their replies stay on the dashboard, no longer go to Telegram.
           if (r === undefined) return json(404,{erro:'Página não encontrada.'});
           const tocado = caminho === '/api/esteira/confirmacao' ? (r.sim ? r.numero : null) : caminho.startsWith('/api/esteira/app/') ? null : dados?.numero;
-          if (Number.isSafeInteger(tocado)) { try { desligarCard(raiz, tocado); } catch { /* without the mark, nothing changes */ } }
+          if (Number.isSafeInteger(tocado)) { try { unlinkCard(raiz, tocado); } catch { /* without the mark, nothing changes */ } }
           return json(200,r);
         }
         if (caminho.startsWith('/api/prospeccao/')) {
@@ -2135,7 +2150,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           if (caminho === '/api/canal-whatsapp/ligar') return json(200,ligacaoWhatsapp.ligar({numero:dados.numero,gravar:gravarNoGit,agente:pedido}));
           if (caminho === '/api/canal-whatsapp/desconectar') return json(200,await ligacaoWhatsapp.desligar({pessoa,gravar:gravarNoGit,agente:pedido}));
           const { agente, conta } = agenteDoZap(raiz, pedido);
-          if (!whatsappDoAgente(raiz, agente)) return json(404,{erro:'Página não encontrada.'});
+          if (!isAgentWhatsappOn(raiz, agente)) return json(404,{erro:'Página não encontrada.'});
           if (caminho === '/api/canal-whatsapp/conectar') return json(200,await canalWhatsapp.iniciar({sessao:token,pessoa,conta}));
           // A browser that gives up waiting aborts the request; the flow keeps counting for the next call.
           const parar = new AbortController();
@@ -2291,7 +2306,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
   // The tasks chat routine queries and creates; the rest waits for the owner in the conversation. Only the owner's, like the chat.
   servidor.tarefasDaRotina = ({ pedido, rotina, nomeDaRotina, ...t }) => (lerPessoas(raiz)[t.pessoa]?.dono === true ? comTarefas({ ...t, desde: agora(), rotina: { id: rotina, nome: nomeDaRotina, pedido } }) : {});
   // The gateway hook finds the Telegram bridge port and token here (estado/canal-interno.json, 0600).
-  servidor.on('listening', () => { try { const { port, address } = servidor.address(); abrirCanalInterno(raiz, port, tokenDoCanal, address); } catch (e) { console.error(`Painel: a ponte do Telegram não abriu: ${e?.message ?? e}`); } });
+  servidor.on('listening', () => { try { const { port, address } = servidor.address(); openInternalChannel(raiz, port, tokenDoCanal, address); } catch (e) { console.error(`Painel: a ponte do Telegram não abriu: ${e?.message ?? e}`); } });
   servidor.guardarBilhete = bilhetes.guardar;
   servidor.buscasDaProspeccao = buscasDaProspeccao;
   // This process's agent notice: routines in chat notify by the same grouping window as the chat and card.
@@ -2420,8 +2435,8 @@ function iniciar() {
       // queues the item; here it runs on Claude Code, in that conversation, like a chat message (ops/routines/in-chat.mjs).
       // One item at a time, every 30 s. Without routines of these agents, the tick does not query the database.
       {
-        const rotinasNoChat = criarRotinasNoChat({
-          raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
+        const rotinasNoChat = createChatRoutines({
+          raiz: raizDoPainel, fila: databaseQueue(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
           enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()), avisar: servidor.avisarAgente, tarefas: servidor.tarefasDaRotina,
         });
         let relogioNoChat = null, noChatFechado = false;
@@ -2433,14 +2448,14 @@ function iniciar() {
         });
       }
       // Replies from before the Monitor screen existed go in once, slowly, after the dashboard settles.
-      const importar = setTimeout(() => { importarPassos({ raiz: raizDoPainel, consultar: async (...a) => (await banco()).consultar(...a) }).catch((e) => console.error(`Painel: as respostas antigas não entraram no Monitor: ${e?.message ?? e}`)); }, 20_000);
+      const importar = setTimeout(() => { importSteps({ raiz: raizDoPainel, consultar: async (...a) => (await banco()).consultar(...a) }).catch((e) => console.error(`Painel: as respostas antigas não entraram no Monitor: ${e?.message ?? e}`)); }, 20_000);
       importar.unref();
       servidor.on('close', () => clearTimeout(importar));
       // Event routines with the claude-code executor: only with the module on at start; off, nothing is created. recuperar
       // returns to the queue what died with the previous process and only then the 60 s clock starts. One item at a time.
       if (moduloLigado('rotinasEvento', raizDoPainel)) {
-        const executorRotinas = criarExecutorDeRotinas({
-          raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), claudeCode, esteira: servidor.esteira, registro: servidor.aprovacoes, github: criarGitHub(),
+        const executorRotinas = createRoutineExecutor({
+          raiz: raizDoPainel, fila: databaseQueue(servidor.abrirBanco), claudeCode, esteira: servidor.esteira, registro: servidor.aprovacoes, github: createGitHub(),
           enviarAoDono: (texto, opcoes) => enviosDoMotor(raizDoPainel, { ambiente: process.env }).enviarAoDono(texto, opcoes),
         });
         let relogioRotinas = null, rotinasFechadas = false;

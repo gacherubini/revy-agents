@@ -3,8 +3,8 @@
 .casa{--papel:var(--surface);--lombada:rgba(0,0,0,.28);--dobra:rgba(0,0,0,.2)}
 [data-theme=light] .casa{--dobra:rgba(0,0,0,.07)}
 /* Each character's color, dark enough for white text (4.5:1 or more). */
-.cor-voce{--c:#D4D4D4}.cor-revy{--c:#2B2B2B}.cor-trabalho{--c:#B44A12}.cor-divulgacao{--c:#5A2CA0}.cor-financas{--c:#1B6A3F}
-.cor-agenda{--c:#A05208}.cor-vendas{--c:#2F7034}.cor-atendimento{--c:#1F4FA8}.cor-carreira{--c:#2A3F86}.cor-prospeccao{--c:#7C2C8C}.cor-ideias{--c:#7D5A00}
+.cor-voce{--c:#D4D4D4}.cor-revy{--c:#2B2B2B}.cor-trabalho{--c:#B44A12}.cor-divulgacao{--c:#7C2C8C}.cor-financas{--c:#1B6A3F}
+.cor-agenda{--c:#0B6F74}.cor-vendas{--c:#2F7034}.cor-atendimento{--c:#1F4FA8}.cor-carreira{--c:#2A3F86}.cor-prospeccao{--c:#662A98}.cor-ideias{--c:#3B3632}
 .cor-saude{--c:#3F6212}.cor-professor{--c:#8F1D1D}.cor-advogado{--c:#4A0F20}.cor-medico{--c:#2B7A9B}.cor-chef{--c:#8A5A2B}.cor-viagem{--c:#0E6E73}.cor-designer{--c:#A3285F}.cor-dados{--c:#8F6400}.cor-economias{--c:#1D3FB8}
 
 /* Open notebook: the cover around, the two pages inside, the lower sheets showing on the right. */

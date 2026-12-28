@@ -65,6 +65,7 @@ test('POST /api/arquivos/enviar: session, CSRF, origin, limit and read by files 
  assert.equal(lido.status, 200); assert.equal(lido.headers.get('content-type'), 'image/png');
  assert.equal((await post('/api/arquivos/enviar', { nome: 'a.png', base64: b64(PDF) })).status, 400);
  assert.equal((await post('/api/arquivos/enviar', { nome: 'a.exe', base64: b64(PNG) })).status, 400);
+ assert.equal((await post('/api/arquivos/enviar', { nome: 'a.mp4', base64: b64(PNG) })).status, 400);
  assert.equal((await post('/api/arquivos/enviar', { nome: 'a.pdf', base64: b64(Buffer.concat([PDF, Buffer.alloc(21 * 1048576)])) })).status, 413);
  assert.equal((await fetch(url + '/api/arquivos/enviar', { headers: auth })).status, 404);
 });

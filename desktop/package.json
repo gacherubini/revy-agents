@@ -1,14 +1,14 @@
 {
   "name": "revy-desktop",
   "productName": "Revy",
-  "version": "0.4.1",
+  "version": "0.5.1",
   "description": "Revy Agents no computador: uma janela para o seu painel, ou tudo neste computador.",
   "private": true,
   "type": "module",
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test logic.test.mjs texts.test.mjs progress.test.mjs update.test.mjs update-mac.test.mjs local/local-logic.test.mjs local/supervisor.test.mjs local/session.test.mjs local/local-mode.test.mjs local/database.test.mjs local/task.test.mjs local/openclaw-prebuilt.test.mjs local/developer.test.mjs local/progress-npm.test.mjs local/mac.test.mjs google.test.mjs macho.test.mjs third-party.test.mjs",
+    "test": "node --test logic.test.mjs texts.test.mjs progress.test.mjs update.test.mjs update-mac.test.mjs local/local-logic.test.mjs local/supervisor.test.mjs local/session.test.mjs local/local-mode.test.mjs local/database.test.mjs local/task.test.mjs local/openclaw-prebuilt.test.mjs local/developer.test.mjs local/progress-npm.test.mjs local/mac.test.mjs google.test.mjs pages-contrast.test.mjs macho.test.mjs third-party.test.mjs",
     "recursos": "node resources.mjs",
     "windows": "node resources.mjs && electron-builder --win",
     "mac": "node resources.mjs && electron-builder --mac"

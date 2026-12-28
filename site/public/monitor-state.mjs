@@ -57,7 +57,7 @@ export function criarEstado(lugar, { lerAgentes }) {
   };
 
   const ICONE_SAUDE = { telegram: 'telegram', 'canal-whatsapp': 'whatsapp' };
-  const DE_SAUDE = { agente: ['agentes', 'coral'], rotinas: ['relogio', 'laranja'], avisos: ['sino', 'amarelo'], config: ['ajustes', 'azul'] };
+  const DE_SAUDE = { agente: ['agentes', 'coral'], rotinas: ['relogio', 'laranja'], avisos: ['sino', 'amarelo'], config: ['ajustes', 'azul'], backup: ['pasta', 'verde'], disk: ['pc', 'roxo'], database: ['ligar', 'ciano'] };
   const saude = () => {
     const s = estado.saude;
     if (!s) return cartao(vazio(tx('Sem leitura da saúde.')));

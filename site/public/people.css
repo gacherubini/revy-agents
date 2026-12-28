@@ -58,7 +58,7 @@
 #agentes-pessoa{flex:1;display:flex;flex-direction:column;min-height:0}
 #agentes-corpo{flex:1;display:flex;flex-direction:column;min-height:0}
 .bonecos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(196px,1fr);gap:16px;flex:1;max-height:616px}
-:is(.pessoas,.janela) .boneco{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-height:0;padding:14px 10px 16px;border:0;border-radius:24px;background:var(--tom);color:#0a0a0a;text-align:center;overflow:hidden;transition:background .25s}
+:is(.pessoas,.janela) .boneco{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-height:0;padding:14px 10px 16px;border:0;border-radius:24px;background:var(--tom);color:var(--sobre);text-align:center;overflow:hidden;transition:background .25s}
 :is(.pessoas,.janela) button.boneco:hover{background:var(--tom);border-color:transparent}
 .boneco img{flex:1 1 0;height:0;min-height:0;width:100%;object-fit:contain;transform-origin:50% 100%;transition:filter .25s,opacity .25s,transform .25s var(--mola)}
 .boneco b{max-width:100%;margin-top:6px;font:650 19px/1.3 Sora,Manrope,sans-serif;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -83,17 +83,17 @@ button.boneco.fora:hover img{opacity:.6;transform:scale(.92) translateY(-4px)}
 .cartao-cabeca{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line)}
 .lin{display:flex;align-items:center;gap:14px;min-height:64px;padding:10px 0;border-top:1px solid var(--line)}
 .lin[hidden]{display:none}
-.ic{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--tom);color:#0a0a0a}
+.ic{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--tom);color:var(--sobre)}
 .ic svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .lin .txt{flex:1;display:grid;gap:2px}
 .lin .txt b{font-size:15px;font-weight:650}
 .lin .txt span{font-size:13px;line-height:1.45;color:var(--muted)}
 .lin .txt span:empty{display:none}
-.selo{margin:0;padding:4px 12px;border-radius:999px;background:var(--tom);color:#0a0a0a;font-size:13px;font-weight:700}
+.selo{margin:0;padding:4px 12px;border-radius:999px;background:var(--tom);color:var(--sobre);font-size:13px;font-weight:700}
 .papeis{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--campo)}
 .pessoas .papel{min-height:34px;padding:0 12px;border:0;border-radius:9px;background:none;color:var(--muted)}
 .pessoas .papel:hover{color:var(--ink);background:none}
-.pessoas .papel[aria-checked=true]{background:var(--tom,#ffd451);color:#0a0a0a}
+.pessoas .papel[aria-checked=true]{background:var(--tom,#ececec);color:var(--sobre)}
 .pessoas .papel[data-papel=colaborador][aria-checked=true]{background:var(--ler)}
 .pessoas .papel[hidden],.papeis[hidden],.papel-texto[hidden]{display:none}
 .chave{position:relative;cursor:pointer}
@@ -219,7 +219,7 @@ button.boneco.fora:hover img{opacity:.6;transform:scale(.92) translateY(-4px)}
 .res:not(.ok,.erro,.barrado){color:var(--ink)}
 .res.ok{background:var(--fazer)}
 .res.erro{background:#fca5a5}
-.res.barrado{background:#ffd451}
+.res.barrado{background:#ffb566}
 
 /* Confirmed without you: what the person decided alone, one line per request, read only. */
 .sozinha{list-style:none;margin:4px 0 0;padding:0}

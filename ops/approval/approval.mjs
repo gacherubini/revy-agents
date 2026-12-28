@@ -17,9 +17,9 @@ import { agenteDaEntrada, pessoaDaEntrada } from "../agent/agents.mjs";
 import { donoDe } from "../people/person.mjs";
 import { ENVIO_WHATSAPP } from "../connections/personal-whatsapp/common.mjs";
 import { cartaoDoEnvio } from "../connections/personal-whatsapp/send.mjs";
-import { MAX_TEXTO_COMENTARIO, REVIEW_EM_PAUTA_MS, VALIDADE_REVIEW_MS, eventoDoReview } from "../routines/constants.mjs";
+import { MAX_COMMENT_TEXT, REVIEW_CURRENT_MS, REVIEW_LIFETIME_MS, reviewEvent } from "../routines/constants.mjs";
 import { lerEscolha, limpo, responderNoCanal, escolhas as escolhasDoSim } from "./approval-choice.mjs";
-import { SIM } from "../channel/card-proposal.mjs";
+import { YES_WORDS } from "../channel/card-proposal.mjs";
 import { destroysSomething, linhasDoDestino, semSegredo, touchedItem } from "./card-recipients.mjs";
 import { noFuso, fuso } from "../common/timezone.mjs";
 import { locale, noIdiomaDe, tx, txFrase } from "../common/text.mjs";
@@ -306,7 +306,7 @@ export function pedidoDeReview({ cron, pessoa, slug, numero, autor, url, reviewI
   const lista = Array.isArray(comentarios) ? comentarios : [];
   const dasLinhas = lista.slice(0, 6).map((c) => {
     const onde = corta(c?.caminho, 200) + (Number.isInteger(c?.linha) ? `:${c.linha}` : "");
-    return [onde, corta(c?.texto, MAX_TEXTO_COMENTARIO)];
+    return [onde, corta(c?.texto, MAX_COMMENT_TEXT)];
   });
   return {
     id: randomBytes(8).toString("hex"), tipo: "review", cron: cron?.id, agente: pessoa, chave: `review:${slug}#${numero}`,
@@ -321,7 +321,7 @@ export function pedidoDeReview({ cron, pessoa, slug, numero, autor, url, reviewI
       })),
     },
     texto,
-    criado: agora, expira: agora + VALIDADE_REVIEW_MS, estado: "pendente", decidido: null,
+    criado: agora, expira: agora + REVIEW_LIFETIME_MS, estado: "pendente", decidido: null,
   };
 }
 
@@ -608,7 +608,7 @@ export async function decidir(registro, { id, agente, pessoa, decisao, evento, b
   const respondido = (atual) => ({ erro: atual.estado === "expirado" ? "O pedido expirou." : "O pedido já foi respondido.", aprovacao: atual });
   if (r.estado !== "pendente") return respondido(r);
   const novo = { ...r, estado: decisao === "aceitar" ? "aceito" : "recusado", decidido: agora };
-  if (decisao === "aceitar" && r.tipo === "review" && r.review && typeof r.review === "object") novo.review = { ...r.review, evento: eventoDoReview(evento) };
+  if (decisao === "aceitar" && r.tipo === "review" && r.review && typeof r.review === "object") novo.review = { ...r.review, evento: reviewEvent(evento) };
   if (await registro.trocar(novo, "pendente")) return { aprovacao: novo };
   return respondido((await registro.ler(id)) ?? r);
 }
@@ -737,7 +737,7 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
 
 // A23 words (whole message, ignoring case and accents): "manda", "pode mandar" and "envia" belong to the review; "sim" and the
 // "não" ones (respostaDeTexto) serve any question, so they only reach the review while its notice is the last
-// question to the owner (REVIEW_EM_PAUTA_MS after `avisadoAoDono`, written by ops/routines/review.mjs), and even then "sim"
+// question to the owner (REVIEW_CURRENT_MS after `avisadoAoDono`, written by ops/routines/review.mjs), and even then "sim"
 // only opens the confirmation (responderComReview).
 // The word chooses the submission event (closed list, ops/routines/constants.mjs): manda = COMMENT, aprova = APPROVE,
 // pede mudança = REQUEST_CHANGES. Same rules for all three (window, "which?", dashboard, agent bot).
@@ -751,13 +751,13 @@ const ROTULO_DO_EVENTO = { APPROVE: (n) => `aprovar a PR #${n}`, REQUEST_CHANGES
 const ACAO_DO_EVENTO = { COMMENT: "Enviar o review", APPROVE: "Aprovar a PR", REQUEST_CHANGES: "Pedir mudanças na PR" };
 // The written "yes" alone, in both languages.
 const soSim = (texto) => ["sim", "yes"].includes(normalizar(texto));
-const emPauta = (r, agora) => Number.isFinite(r.avisadoAoDono) && agora >= r.avisadoAoDono && agora - r.avisadoAoDono <= REVIEW_EM_PAUTA_MS;
+const emPauta = (r, agora) => Number.isFinite(r.avisadoAoDono) && agora >= r.avisadoAoDono && agora - r.avisadoAoDono <= REVIEW_CURRENT_MS;
 const numeroDoReview = (r) => (Number.isInteger(r?.review?.numero) && r.review.numero >= 1 ? r.review.numero : null);
 
 // Source of the event routine review request (tipo:"review", ops/routines/review.mjs) for "send" and "which?".
 // Candidates: the person's pending reviews without approver. In the conversation with an agent's bot (person--agent entry),
 // only those of that entry, the same rule as alvoDoSim: the review is saved on the person's entry, so there are none there.
-// "manda"/"pode mandar"/"envia" list all; "sim"/"não" only those notified up to REVIEW_EM_PAUTA_MS ago.
+// "manda"/"pode mandar"/"envia" list all; "sim"/"não" only those notified up to REVIEW_CURRENT_MS ago.
 export function fonteDeReview({ registro, entrada, texto = null, agora = Date.now() }) {
   const pessoa = pessoaDaEntrada(entrada ?? "");
   const daEntrada = String(entrada ?? "").includes("--") ? (r) => r.agente === entrada : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
@@ -782,7 +782,7 @@ export function fonteDeReview({ registro, entrada, texto = null, agora = Date.no
       if (d.erro) return { resposta: tx(d.erro) };
       const n = numeroDoReview(d.aprovacao);
       if (decisao === "aceitar") {
-        const evento = eventoDoReview(d.aprovacao.review?.evento);
+        const evento = reviewEvent(d.aprovacao.review?.evento);
         if (evento === "APPROVE") return { resposta: n === null ? tx("Aprovando a PR. Te aviso quando sair.") : tx`Aprovando a PR #${n}. Te aviso quando sair.` };
         if (evento === "REQUEST_CHANGES") return { resposta: n === null ? tx("Pedindo mudanças na PR. Te aviso quando sair.") : tx`Pedindo mudanças na PR #${n}. Te aviso quando sair.` };
         return { resposta: n === null ? tx("Enviando o review. Te aviso quando sair.") : tx`Enviando o review da #${n}. Te aviso quando sair.` };
@@ -919,7 +919,7 @@ const APROVO = new Set(["aprovo", "aprovado", "confirmo", "pode fazer", "approve
 const normalizar = (texto) => String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");
 export function respostaDeTexto(texto) {
   const t = normalizar(texto);
-  if (SIM.has(t) || APROVO.has(t)) return "aceitar";
+  if (YES_WORDS.has(t) || APROVO.has(t)) return "aceitar";
   if (/^(nao|n|nao pode|recuso|recusado|cancela|cancelar|nao faca|no|cancel|reject|rejected|👎)$/.test(t)) return "recusar";
   return null;
 }

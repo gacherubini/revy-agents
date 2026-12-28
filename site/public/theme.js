@@ -1,5 +1,5 @@
-// Dashboard theme: light is Revy's main (<html data-theme="light">); dark only by choice, kept in
-// localStorage. Without choice, light, even with system in dark. Classic script in <head>, before first paint, so the page does not blink.
+// Dashboard theme: dark is Revy's main, the look of the website; light (<html data-theme="light">) only by choice, kept in
+// localStorage. Without choice, dark, even with system in light. Classic script in <head>, before first paint, so the page does not blink.
 // Any button with data-tema toggles; the map (canvas) listens to the revy-tema event to repaint.
 // Chat text size: `--fs` on <html>, in fixed steps, kept like the theme. Buttons with data-tamanho="-1|0|1"
 // decrease, reset and increase; the middle one shows the percentage and [data-tamanho-aviso] announces the change.
@@ -7,8 +7,8 @@
   const raiz = document.documentElement;
   const aplicar = (tema) => { if (tema === 'light') raiz.dataset.theme = 'light'; else delete raiz.dataset.theme; };
   let salvo = null;
-  try { salvo = localStorage.getItem('revy-tema'); } catch { /* without localStorage: light */ }
-  aplicar(salvo === 'dark' ? 'dark' : 'light');
+  try { salvo = localStorage.getItem('revy-tema'); } catch { /* without localStorage: dark */ }
+  aplicar(salvo === 'light' ? 'light' : 'dark');
   // Collapsed sidebar: class sb-fechada on <html>, here so the page already opens without it. rail.js switches.
   let fechada = false;
   // A page needing width (per-agent board) says in <script> up to how many px the bar opens collapsed; who already chose rules.

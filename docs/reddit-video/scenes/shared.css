@@ -1,0 +1,14 @@
+@font-face { font-family: Sora; src: url(../assets/fonts/sora.ttf); font-weight: 100 800; }
+@font-face { font-family: Manrope; src: url(../assets/fonts/manrope.ttf); font-weight: 200 800; }
+@font-face { font-family: 'JetBrains Mono'; src: url(../assets/fonts/jetbrains-mono.ttf); font-weight: 100 800; }
+/* The light theme of site/public/revy-tokens.css, and each character's tone from site/public/shell.css. */
+:root { --bg: #fafafa; --surface: #fff; --raised: #f4f4f4; --line: #e5e5e5; --text: #0a0a0a; --muted: #525252; --ok: #15803d; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; }
+body { position: relative; font: 600 48px/1.25 Manrope; color: var(--text); letter-spacing: -.02em; }
+body > *, .abs { position: absolute; }
+.scene { background: var(--bg); }
+.caption { left: 0; right: 0; top: 52px; text-align: center; font: 700 68px/1.2 Sora; letter-spacing: -.04em; white-space: nowrap; }
+.card { background: var(--surface); border: 2px solid var(--line); border-radius: 32px; box-shadow: 0 24px 60px rgba(0, 0, 0, .07); }
+.bubble { border-radius: 36px; padding: 26px 38px; background: var(--raised); }
+.button { border-radius: 999px; background: var(--text); color: #fff; padding: 14px 46px; font-weight: 700; font-size: 46px; text-align: center; }

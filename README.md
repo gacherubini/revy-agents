@@ -21,8 +21,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/software-factory.gif" alt="Four requests in the chat, the plan to approve, the board with one column per agent and the finished pull request" width="900"><br>
-  <sub>A real run in a sample shop. The waits are sped up.</sub>
+  <picture>
+    <source type="image/avif" srcset="docs/media/software-factory.en.avif">
+    <img src="docs/media/software-factory.en.webp" alt="A request for a sales CRM, the plan to approve, the Designer, the Dev, the Reviewer and the QA at work, the board, the pull request and the finished app" width="900">
+  </picture><br>
+  <sub>An animation. The board and the CRM are photos of the real screens, with example data.</sub>
 </p>
 
 > [!WARNING]
@@ -59,7 +62,10 @@ The plan and the code use the task's model. Checking and small corrections run o
 The same Revy Agents is an assistant for your day and a team of agents for your company.
 
 <p align="center">
-  <img src="docs/media/revy.gif" alt="Revy Agents: the team, a chat about the day, the routines calendar and a new agent" width="900">
+  <picture>
+    <source type="image/avif" srcset="docs/media/revy.en.avif">
+    <img src="docs/media/revy.en.webp" alt="Revy Agents: the team, a chat about the day, agents helping each other, a reply waiting for your yes, the week of routines and the connected apps" width="900">
+  </picture>
 </p>
 
 - **Simple to use.** You talk to it. Creating an agent is choosing a template or describing the job, and the screens show one

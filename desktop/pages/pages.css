@@ -1,17 +1,21 @@
-:root { color-scheme: dark; --fundo: #111111; --texto: #f2f2f2; --fraco: #9a9a9a; --borda: #2a2a2a; --campo: #1a1a1a; --acao: #f2f2f2; --acao-texto: #111111; --erro: #ff8a7a; }
+/* Same look as the dashboard's sign-in (site/public/signin.css): black, Sora on titles, Manrope on text, the team and its threads beside it. */
+@font-face { font-family: Sora; src: url(assets/sora.woff2) format("woff2"); font-weight: 100 800; }
+@font-face { font-family: Manrope; src: url(assets/manrope.woff2) format("woff2"); font-weight: 200 800; }
+:root { color-scheme: dark; accent-color: #fff; --fundo: #000000; --texto: #ffffff; --fraco: #a8a8a8; --borda: #2a2a2a; --campo: #141414; --acao: #ffffff; --acao-texto: #000000; --erro: #ff8a7a; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
-body { background: var(--fundo); color: var(--texto); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; display: grid; place-items: center; }
+body { background: var(--fundo); color: var(--texto); font: 500 16px/1.5 Manrope, system-ui, -apple-system, "Segoe UI", sans-serif; display: grid; place-items: center; }
 main { width: min(420px, 100% - 48px); }
 img { display: block; margin-bottom: 20px; border-radius: 14px; }
-h1 { font-size: 22px; font-weight: 600; margin: 0 0 6px; letter-spacing: -0.01em; }
+h1 { font: 700 32px/1.12 Sora, Manrope, sans-serif; margin: 0 0 10px; letter-spacing: -.04em; text-wrap: balance; }
 p { margin: 0 0 20px; color: var(--fraco); }
 .fraco { font-size: 13px; }
 form { display: flex; gap: 8px; }
-input { flex: 1; min-width: 0; padding: 10px 12px; background: var(--campo); color: var(--texto); border: 1px solid var(--borda); border-radius: 8px; font: inherit; }
-input:focus { outline: 2px solid #4a4a4a; outline-offset: 0; border-color: transparent; }
-button { padding: 10px 16px; background: var(--acao); color: var(--acao-texto); border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+input { flex: 1; min-width: 0; min-height: 48px; padding: 10px 14px; background: var(--campo); color: var(--texto); border: 1px solid var(--borda); border-radius: 12px; font: inherit; }
+input:focus { outline: 2px solid var(--texto); outline-offset: 0; border-color: transparent; }
+button { min-height: 48px; padding: 10px 20px; background: var(--acao); color: var(--acao-texto); border: 0; border-radius: 12px; font: inherit; font-weight: 700; cursor: pointer; }
+button:hover { background: #dcdcdc; }
 button:focus-visible { outline: 2px solid #8a8a8a; outline-offset: 2px; }
 #erro { color: var(--erro); margin-top: 12px; min-height: 1.5em; }
 
@@ -30,11 +34,11 @@ button:focus-visible { outline: 2px solid #8a8a8a; outline-offset: 2px; }
 main.largo { width: min(520px, 100% - 48px); padding: 40px 0; }
 body.rola { place-items: start center; overflow-y: auto; }
 .escolhas { display: grid; gap: 10px; }
-.escolha { display: block; width: 100%; text-align: left; padding: 16px 18px; background: var(--campo); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; font-weight: 400; }
-.escolha:hover { border-color: #4a4a4a; }
-.escolha strong { display: block; font-size: 15px; font-weight: 600; margin-bottom: 2px; }
-.escolha span { color: var(--fraco); font-size: 13px; }
-.etiqueta { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--borda); border-radius: 6px; font: 11px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .04em; text-transform: uppercase; color: var(--fraco); vertical-align: 2px; }
+.escolha { display: block; width: 100%; text-align: left; padding: 16px 18px; background: var(--campo); color: var(--texto); border: 1px solid var(--borda); border-radius: 18px; font-weight: 500; }
+.escolha:hover { border-color: var(--texto); background: #191919; }
+.escolha strong { display: block; font: 600 18px/1.35 Sora, Manrope, sans-serif; letter-spacing: -.02em; margin-bottom: 4px; }
+.escolha span { color: var(--fraco); font-size: 14px; }
+.etiqueta { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--borda); border-radius: 6px; font: 600 12px/1.6 Manrope, system-ui, sans-serif; letter-spacing: 0; color: var(--fraco); vertical-align: 2px; }
 form.pilha { display: grid; gap: 14px; }
 .campo { display: grid; gap: 6px; }
 .campo > span { font-size: 13px; font-weight: 600; }
@@ -42,22 +46,23 @@ form.pilha { display: grid; gap: 14px; }
 .campo .erro-campo { color: var(--erro); font-size: 12px; min-height: 0; }
 .linha { display: flex; gap: 8px; }
 .linha input { flex: 1; }
-button.secundario { background: transparent; color: var(--texto); border: 1px solid var(--borda); font-weight: 500; }
-button.link { background: none; border: 0; padding: 0; color: var(--fraco); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+button.secundario { background: transparent; color: var(--texto); border: 1px solid #4a4a4a; font-weight: 600; }
+button.secundario:hover { background: #191919; }
+button.link { min-height: 0; background: none; border: 0; padding: 0; color: var(--fraco); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
 button:disabled { opacity: .55; cursor: default; }
 .acoes { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-top: 6px; }
 /* ---- preparing: the bar and steps (preparing.html, calculation in progress.js) ----
-   The bar head is the brand dot: the agent arriving. The line behind it lights from gray to white. */
+   The bar head is the brand dot: the agent arriving. The line behind it carries the lights of the team. */
 .so-leitor { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .medidor { margin: 28px 0 0; }
 .medidor-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-.porcento { font-size: 46px; line-height: 1; font-weight: 300; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.porcento { font: 700 64px/1 Sora, Manrope, sans-serif; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
 .porcento .sinal { font-size: 19px; margin-left: 3px; color: var(--fraco); letter-spacing: 0; }
 .resta { font-size: 13px; color: var(--fraco); font-variant-numeric: tabular-nums; text-align: right; }
-.trilho { --v: 0; position: relative; height: 2px; border-radius: 1px; background: #262626; }
-.trilho .enche { position: absolute; inset: 0; border-radius: inherit; transform-origin: left center; transform: scaleX(var(--v)); background: linear-gradient(90deg, rgba(242, 242, 242, .22), var(--texto)); }
+.trilho { --v: 0; position: relative; height: 4px; border-radius: 2px; background: #262626; }
+.trilho .enche { position: absolute; inset: 0; border-radius: inherit; clip-path: inset(0 calc(100% - var(--v) * 100%) 0 0 round 2px); background: linear-gradient(90deg, #5790ff, #b277ff, #ff6fae, #ff8426, #4be38c, #2fdcd8, #fff5e8); }
 .trilho .cabeca { position: absolute; inset: 0; transform: translateX(calc(var(--v) * 100%)); pointer-events: none; }
-.trilho .cabeca span { position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--texto); box-shadow: 0 0 0 5px rgba(242, 242, 242, .07), 0 0 18px 2px rgba(242, 242, 242, .22); animation: respira 2.6s ease-in-out infinite; }
+.trilho .cabeca span { position: absolute; left: -6px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--texto); box-shadow: 0 0 0 5px rgba(242, 242, 242, .07), 0 0 18px 2px rgba(242, 242, 242, .22); animation: respira 2.6s ease-in-out infinite; }
 @keyframes respira { 50% { box-shadow: 0 0 0 7px rgba(242, 242, 242, .12), 0 0 24px 4px rgba(242, 242, 242, .3); } }
 main[data-estado="erro"] .trilho .enche { background: linear-gradient(90deg, rgba(255, 138, 122, .15), rgba(255, 138, 122, .6)); }
 main[data-estado="erro"] .trilho .cabeca span { background: var(--erro); box-shadow: none; animation: none; }
@@ -65,12 +70,12 @@ main[data-estado="erro"] .porcento { color: var(--fraco); }
 main[data-estado="pronto"] .trilho .cabeca span { animation: none; }
 
 ol.etapas { list-style: none; padding: 0; margin: 30px 0 8px; }
-ol.etapas li { position: relative; display: grid; grid-template-columns: 22px 1fr; column-gap: 12px; padding-bottom: 14px; color: #6b6b6b; transition: color .3s; }
+ol.etapas li { position: relative; display: grid; grid-template-columns: 22px 1fr; column-gap: 12px; padding-bottom: 14px; color: var(--fraco); transition: color .3s; }
 ol.etapas li:last-child { padding-bottom: 0; }
 ol.etapas li:not(:last-child)::after { content: ""; position: absolute; left: 10.5px; top: 20px; bottom: -2px; width: 1px; background: #262626; transition: background .4s; }
 ol.etapas li.feito::after { background: #555; }
 ol.etapas .nome { grid-column: 2; }
-ol.etapas .detalhe { grid-column: 2; font-size: 13px; color: var(--fraco); }
+ol.etapas .detalhe { grid-column: 2; font-size: 14px; color: var(--fraco); }
 ol.etapas .detalhe:empty { display: none; }
 ol.etapas li.agora, ol.etapas li.erro { color: var(--texto); }
 ol.etapas li.agora .nome, ol.etapas li.erro .nome { font-weight: 600; }
@@ -100,13 +105,19 @@ ol.guia a, p a { color: var(--texto); }
 .msg { margin: 10px 0 0; min-height: 1.5em; font-size: 13px; }
 .msg.erro { color: var(--erro); }
 .msg.ok { color: var(--texto); }
-fieldset.escolha-acesso { border: 1px solid var(--borda); border-radius: 10px; padding: 14px 16px; margin: 0; display: grid; gap: 10px; }
+fieldset.escolha-acesso { border: 1px solid var(--borda); border-radius: 14px; padding: 14px 16px; margin: 0; display: grid; gap: 10px; }
 fieldset.escolha-acesso legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
 fieldset.escolha-acesso small { color: var(--fraco); font-size: 12px; }
 label.opcao { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: start; cursor: pointer; }
 label.opcao input { margin: 4px 0 0; flex: none; padding: 0; }
 label.opcao span { color: var(--fraco); font-size: 13px; }
 label.opcao strong { display: block; color: var(--texto); font-size: 14px; font-weight: 600; }
-.codigo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 14px; margin: 0 0 14px; border: 1px solid var(--borda); border-radius: 10px; background: var(--campo); }
+.codigo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 14px; margin: 0 0 14px; border: 1px solid var(--borda); border-radius: 14px; background: var(--campo); }
 .codigo span { color: var(--fraco); font-size: 13px; }
 .codigo strong { flex: 1; font: 600 22px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .12em; }
+
+/* The team, at the left on a wide window. Decoration only: it leaves on a narrow one, where the form takes everything. */
+@media (min-width: 900px) {
+  body { padding-left: 46vw; }
+  body::before { content: ""; position: fixed; inset: 0 auto 0 0; width: 46vw; background: url(assets/entrance.webp) 50% 100% / 100% auto no-repeat; mask-image: linear-gradient(transparent 4%, #000 50%); }
+}

@@ -10,7 +10,7 @@ import { criarProjeto } from "./projects.mjs";
 import { ARQUIVO_PROJETOS_AGENTES, definirAcesso, definirNoAgente, definirNoProjeto } from "./agent-projects.mjs";
 import { NAO_CONTINUA, SEM_RESUMO, anotarPerdas, conversaContinua, exigirConversa, exigirSemResumo, turnoTerminou } from "./lost-project.mjs";
 import { rodarDevidos } from "../approval/crons.mjs";
-import { cuidarDasSessoes, decidir } from "../channel/sessions.mjs";
+import { tendSessions, decide } from "../channel/sessions.mjs";
 
 const T = Date.UTC(2026, 9, 24, 15), CONVERSA = "3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 function pasta(t) {
@@ -108,7 +108,7 @@ test("Telegram and WhatsApp: earlier session restarts once, later and other agen
   const lerSessoes = (arq) => Object.keys(comecou).filter((c) => arq.includes(join("agents", c.split(":")[1], "agent"))).map((chave) => ({ chave, sessionId: "s", lastInteractionAt: T, totalTokens: 10, temMensagemDepoisDoReset: true, comecou: comecou[chave] }));
   const rodar = async (agora, extra = {}) => {
     const chamadas = [];
-    const r = await cuidarDasSessoes({ raiz, agora, pessoas: ["ana"], estado, lerSessoes, canais: ["telegram", "whatsapp"], enviar: async () => { throw new Error("não avisa"); }, chamar: async (m, p) => { chamadas.push([m, p.key, p.agentId]); comecou[p.key] = agora + 1; }, ...extra });
+    const r = await tendSessions({ raiz, agora, pessoas: ["ana"], estado, lerSessoes, canais: ["telegram", "whatsapp"], enviar: async () => { throw new Error("não avisa"); }, chamar: async (m, p) => { chamadas.push([m, p.key, p.agentId]); comecou[p.key] = agora + 1; }, ...extra });
     assert.deepEqual(r.falhas, []);
     return chamadas;
   };
@@ -120,8 +120,8 @@ test("Telegram and WhatsApp: earlier session restarts once, later and other agen
 
 test("sessions: restart beats compact, and `so` leaves rest to timer", () => {
   const chave = "agent:ana--zelador:telegram:direct:1", s = { chave, sessionId: "s", lastInteractionAt: T, totalTokens: 900_000, comecou: T - 5 };
-  assert.deepEqual(decidir({ sessoes: [s], guarda: {}, agora: T, perdas: { zelador: T } }).map((d) => d.acao), ["recomecar"]);
-  assert.deepEqual(decidir({ sessoes: [s], guarda: {}, agora: T, perdas: { corredor: T } }).map((d) => d.acao), ["compactar"]);
+  assert.deepEqual(decide({ sessoes: [s], guarda: {}, agora: T, perdas: { zelador: T } }).map((d) => d.acao), ["recomecar"]);
+  assert.deepEqual(decide({ sessoes: [s], guarda: {}, agora: T, perdas: { corredor: T } }).map((d) => d.acao), ["compactar"]);
 });
 
 test("routine of project its agent cannot see: same failure as missing project, and model does not run", async (t) => {

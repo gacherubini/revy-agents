@@ -1,0 +1,18 @@
+/* The video player (video-player.mjs), of the big photo's family (.ta-visor). DESIGN.md, "Player de vídeo". */
+.vp{position:fixed;inset:0;box-sizing:border-box;flex-direction:column;width:100%;max-width:none;height:100%;max-height:none;margin:0;padding:0;border:0;background:#000;color:#fff;font:500 15px/1.45 var(--font-body)}
+.vp[open]{display:flex}.vp::backdrop{background:none}.vp *{box-sizing:border-box}
+.vp header{flex:none;display:flex;align-items:center;gap:12px;padding:14px 24px}
+.vp header p{flex:1;display:flex;align-items:baseline;gap:12px;min-width:0;margin:0}
+.vp b{min-width:0;overflow:hidden;font-size:17px;font-weight:650;text-overflow:ellipsis;white-space:nowrap}.vp span{flex:none;color:rgb(255 255 255/.7);font-variant-numeric:tabular-nums}
+.vp-baixar{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:22px;background:rgb(255 255 255/.14);color:#fff;font-weight:600;text-decoration:none}
+.vp .vp-x{flex:none;display:grid;place-items:center;width:44px;height:44px;min-height:0;padding:0;border:0;border-radius:50%;background:rgb(255 255 255/.14);color:#fff;cursor:pointer}
+.vp :is(.vp-baixar,.vp-x):hover{background:rgb(255 255 255/.28)}.vp.erro .vp-baixar{background:#fff;color:#0a0a0a}.vp.erro .vp-baixar:hover{background:#d4d4d4}
+.vp svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.vp :focus-visible{outline:2px solid #fff;outline-offset:2px}.vp video:focus-visible{outline-offset:-2px}
+.vp-area{flex:1;display:grid;place-items:center;min-height:0;margin:0 24px 24px;container-type:size}
+.vp video{display:block;width:min(100cqw,100cqh*var(--forma,1.7778));height:auto;aspect-ratio:var(--forma,1.7778);border-radius:10px;background:#141414}
+.vp-aviso{max-width:36ch;margin:0;padding:24px;font-size:17px;line-height:1.5;text-align:center;text-wrap:balance}
+@media(max-width:760px){
+  .vp header{gap:8px;padding:12px}.vp header p{display:grid;gap:0}.vp span{font-size:14px}.vp-baixar{padding:0 14px}
+  .vp-area{margin:0 0 calc(24px + env(safe-area-inset-bottom))}.vp video{border-radius:0}
+}

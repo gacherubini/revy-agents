@@ -2,8 +2,8 @@
 import { spawn } from 'node:child_process';
 import { caminhoDaDecisao, textoDaRetomada } from '../../ops/approval/approval.mjs';
 import { entradaDoBotDaChave } from '../../ops/approval/outside-conversation.mjs';
-import { contaDaEntrada } from '../../ops/channel/telegram-people.mjs';
-import { contaDoZapDaEntrada, numeroParaEnvio } from '../../ops/channel/whatsapp.mjs';
+import { telegramAccountOfEntry } from '../../ops/channel/telegram-people.mjs';
+import { whatsappAccountOfEntry, sendingNumber } from '../../ops/channel/whatsapp.mjs';
 import { estadoDoOpenClaw } from '../../ops/operations/spending.mjs';
 import { ambienteComRaizes, scriptDoMotor } from "../../ops/common/roots.mjs";
 
@@ -19,7 +19,7 @@ export function retomarNoTelegram(raiz, r, decisao, { iniciar = spawn } = {}) {
   const chat = /:telegram:direct:(\d+)$/.exec(r.chave)?.[1];
   if (!chat) return Promise.reject(new Error('chave sem chat do Telegram'));
   const doBot = entradaDoBotDaChave(r.chave);
-  const conta = doBot ? contaDaEntrada(raiz, doBot) : null;
+  const conta = doBot ? telegramAccountOfEntry(raiz, doBot) : null;
   if (doBot && (doBot !== r.agente || !conta)) return Promise.reject(new Error('conversa com o bot de um agente que não está no gateway: a retomada não sai pelo bot da Revy'));
   const args = [scriptDoMotor('ops/agent/gateway.sh', { barra: true }), 'agent', '--agent', r.agente, '--session-key', r.chave, '--message', textoDaRetomada(r, decisao), '--deliver', '--reply-channel', 'telegram', ...(conta ? ['--reply-account', conta] : []), '--reply-to', chat];
   return new Promise((resolve, reject) => {
@@ -37,9 +37,9 @@ export function retomarNoWhatsapp(raiz, r, decisao, { estado = estadoDoOpenClaw(
   const numero = /(\+\d+)$/.exec(r.chave)?.[1];
   if (!numero) return Promise.reject(new Error('chave sem número'));
   const doAgente = /^agent:([^:]+--[^:]+):whatsapp:direct:\+\d+$/.exec(r.chave)?.[1];
-  const conta = doAgente ? contaDoZapDaEntrada(raiz, doAgente) : null;
+  const conta = doAgente ? whatsappAccountOfEntry(raiz, doAgente) : null;
   if (doAgente && (doAgente !== r.agente || !conta)) return Promise.reject(new Error('conversa com o número de um agente que não está no gateway: a retomada não sai pelo número da Revy'));
-  const args = [scriptDoMotor('ops/agent/gateway.sh', { barra: true }), 'agent', '--agent', r.agente, '--session-key', r.chave, '--message', textoDaRetomada(r, decisao), '--deliver', '--reply-channel', 'whatsapp', ...(conta ? ['--reply-account', conta] : []), '--reply-to', numeroParaEnvio(estado, numero)];
+  const args = [scriptDoMotor('ops/agent/gateway.sh', { barra: true }), 'agent', '--agent', r.agente, '--session-key', r.chave, '--message', textoDaRetomada(r, decisao), '--deliver', '--reply-channel', 'whatsapp', ...(conta ? ['--reply-account', conta] : []), '--reply-to', sendingNumber(estado, numero)];
   return new Promise((resolve, reject) => {
     const filho = iniciar('bash', args, { cwd: raiz, env: ambienteComRaizes(raiz), timeout: DEZ_MIN, killSignal: 'SIGKILL', stdio: 'ignore' });
     filho.on('error', reject);

@@ -17,7 +17,7 @@ import { lerProjeto } from "../company/projects.mjs";
 import { agenteVe } from "../company/agent-projects.mjs";
 import { turnoTerminou } from "../company/lost-project.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../common/paths.mjs";
-import { registrarAviso } from "../operations/notices.mjs";
+import { lerAvisos, registrarAviso } from "../operations/notices.mjs";
 import { avisoDoAmbiente } from "../operations/agent-notice.mjs";
 import { linkDoCard } from "../pipeline/notices.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
@@ -27,6 +27,9 @@ import { OPEN_SOURCE } from "../open-source/config.mjs";
 
 const JANELA_MAX_MS = 60 * 60 * 1000;
 const NAO_RODOU = "não rodou, o servidor estava parado";
+const GATEWAY_FAILED = "consulta ao gateway falhou";
+// How long each new attempt waits when the gateway refused the connection (restarting, usually): five attempts in 15 minutes.
+const RETRY_WAITS_MS = [1, 2, 4, 8].map((min) => min * 60_000);
 const NADA = "NADA A ENVIAR";
 // Goes in front of every scheduled request. Without this the model answers "already logged, no reminder"
 // instead of the sentinel, and the person would get a message every day (measured on 10 Oct 2026).
@@ -203,27 +206,47 @@ export function casa(horario, data) {
   const p = Object.fromEntries(FORMATO.formatToParts(data).map((x) => [x.type, x.value]));
   const { lidos } = lerHorario(horario);
   if (casaCampos(lidos, { minuto: Number(p.minute), horas: Number(p.hour), diaDoMes: Number(p.day), mesDoAno: Number(p.month), diaSemana: SEMANA[p.weekday] })) return true;
-  // The change always falls on an hour or half hour: the other minutes have nothing to look at.
-  if (Number(p.minute) % 30) return false;
+  // The change always falls on an hour or half hour of UTC (the local clock may read 03:45): the other minutes have nothing to look at.
   const t = Math.floor(data.getTime() / 60_000) * 60_000;
+  if (t % HALF_HOUR) return false;
   return casaPulada(lidos, t, deslocamento(t - 60_000), deslocamento(t));
 }
 
-// Each minute of the local day containing `agora` at which the schedule matches, in order.
-// The offset is read every half hour, which is where daylight saving changes. The test compares with casa(), which uses Intl.
+// The timezone offset, read once per half hour of UTC, which is where daylight saving changes, and kept for the next routines:
+// Intl is slow, and reading it minute by minute for each routine froze the dashboard for seconds.
+const HALF_HOUR = 1_800_000;
+let offsets = { zone: null, byHalfHour: new Map() };
+function offsetAt(ms) {
+  const zone = fuso(), key = Math.floor(ms / HALF_HOUR);
+  if (offsets.zone !== zone || offsets.byHalfHour.size > 2000) offsets = { zone, byHalfHour: new Map() };
+  if (!offsets.byHalfHour.has(key)) offsets.byHalfHour.set(key, deslocamento(key * HALF_HOUR));
+  return offsets.byHalfHour.get(key);
+}
+
+// Each minute in [start, end) at which the schedule matches, in order, as an instant (ms). The second pass of a repeated hour does not count.
+function* matchingMinutes(lidos, start, end) {
+  let offset, before, repeated;
+  for (let t = start; t < end; t += 60_000) {
+    if (t === start || t % HALF_HOUR === 0) { offset = offsetAt(t); repeated = offsetAt(t - 3_600_000) - offset === 3_600_000; }
+    before = t % HALF_HOUR === 0 ? offsetAt(t - 60_000) : offset;
+    if (!repeated && (casaNaParede(lidos, t + offset) || casaPulada(lidos, t, before, offset))) yield t;
+  }
+}
+
+// Each minute of the local day containing `agora` at which the schedule matches, in order. The test compares with casa(), which uses Intl.
 export function execucoesDoDia(horario, agora) {
   const { lidos } = lerHorario(horario);
   const inicio = instanteLocal(diaLocal(agora));
   const fim = instanteLocal(diaLocal(inicio + 36 * 3_600_000));
-  const lista = [];
-  let desloc = 0, repetida = false;
-  for (let t = inicio; t < fim; t += 60000) {
-    let antes = desloc;
-    if ((t - inicio) % 1_800_000 === 0) { antes = deslocamento(t - 60_000); desloc = deslocamento(t); repetida = horaRepetida(t); }
-    if (repetida) continue;
-    if (casaNaParede(lidos, t + desloc) || casaPulada(lidos, t, antes, desloc)) lista.push(new Date(t).toISOString());
-  }
-  return lista;
+  return [...matchingMinutes(lidos, inicio, fim)].map((t) => new Date(t).toISOString());
+}
+
+// The next time of the schedule after the minute of `agora`, within 7 days, or null.
+export function proximaExecucao(horario, agora) {
+  const { lidos } = lerHorario(horario);
+  const start = (Math.floor(agora / 60_000) + 1) * 60_000;
+  const { value } = matchingMinutes(lidos, start, start + 7 * 24 * 3_600_000).next();
+  return value === undefined ? null : new Date(value).toISOString();
 }
 
 // Crons with at least one matching minute in (desde, ate], each once. Window of at most 60 minutes.
@@ -401,26 +424,32 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
 // `cadastrada(pessoa)` says whether the person is still in the registry: a removed one has no profile to run.
 // `orcamentoMs` limits the wall-clock time (`relogio`) spent in the run: once the budget is spent, no new cron
 // starts. Those that did not start are kept in the state (`adiados`, by id) and open the next run's queue.
+// A routine the gateway never received (`neverReached` in the error of `perguntar`) waits in the state (`retries`) and later runs try it
+// again, a few times. Any other failure may have happened with the routine already started: it does not run again.
 // `rotinas` (optional, ops/approval/routines.mjs): `marcar(sessao, c)` before calling the gateway, so the hook knows
 // the session belongs to this routine, and `encerrar(sessao, c)` after, which takes care of what was skipped.
-// `chat` (optional, chatDasRotinas from ops/routines/in-chat.mjs): every time routine becomes a new conversation in the dashboard (Revy's
+// `chat` (optional, routinesChat from ops/routines/in-chat.mjs): every time routine becomes a new conversation in the dashboard (Revy's
 // too). An agent that only runs on Claude Code (Prospecting) does not go through the gateway: it goes to the dashboard queue, which runs it
 // in the conversation.
 export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar, cadastrada, orcamentoMs = ORCAMENTO_PADRAO_MS, relogio = Date.now, rotinas, chat }) {
   const estado = arquivoDeEstado(raiz);
   let anterior;
   let pendentes = [], cortada = null;
+  // id -> { since, tries, next, horario, aprovadoEm }: since the first refusal, how many so far, not before; and the routine it was for.
+  const retries = new Map();
+  const sameRoutine = (c, retry) => retry.horario === c.horario && retry.aprovadoEm === c.aprovadoEm;
   try {
     const lido = JSON.parse(readFileSync(estado, "utf8"));
     anterior = lido.ultimaRodada;
     if (Array.isArray(lido.adiados)) pendentes = lido.adiados;
     if (typeof lido.emCurso === "string") cortada = lido.emCurso;
+    for (const { id, ...retry } of Array.isArray(lido.retries) ? lido.retries : []) retries.set(id, retry);
   } catch {
     // Without a file or truncated (power cut): counts as a first run.
   }
   // Saved before running: a slow or broken cron does not repeat in the next run. And saved again for each one that
   // starts, with the missing ones (`adiados`) and the one in flight (`emCurso`): if the run dies midway, the next knows of both.
-  const anotarEstado = (faltam = [], emCurso) => gravarAtomico(estado, JSON.stringify({ ultimaRodada: agora, ...(faltam.length && { adiados: faltam }), ...(emCurso && { emCurso }) }));
+  const anotarEstado = (faltam = [], emCurso) => gravarAtomico(estado, JSON.stringify({ ultimaRodada: agora, ...(faltam.length && { adiados: faltam }), ...(emCurso && { emCurso }), ...(retries.size && { retries: [...retries].map(([id, retry]) => ({ id, ...retry })) }) }));
   const rodados = [];
   const falhas = [];
   if (!Number.isFinite(anterior)) { anotarEstado(); return { rodados, falhas, adiados: 0 }; }
@@ -434,6 +463,23 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   let existentes;
   try { existentes = lerCrons(raiz); } catch (err) { anotarEstado(pendentes, cortada); throw err; }
   const todos = existentes.filter(rotinaLigada).filter((c) => !c.gatilho);
+  // The gateway never took it: the owner gets to know, by name, once a day per routine (a frequent one gives up many times in a long outage).
+  const giveUp = (c, tries, err) => {
+    registrar({ id: c.id, pessoa: c.pessoa, erro: GATEWAY_FAILED });
+    falhas.push({ id: c.id, erro: err, causa: GATEWAY_FAILED, inBell: true });
+    anotar(c, GATEWAY_FAILED);
+    const name = c.nome || c.pedido, chave = `routine-gateway-down:${c.id}`;
+    if (lerAvisos(raiz).avisos.some((a) => a.chave === chave && diaLocal(a.quando) === diaLocal(agora))) return;
+    registrarAviso(raiz, { tipo: "alerta", titulo: name, texto: tx`A rotina "${name}" não rodou, porque o agente estava fora do ar. Tentei ${tries} vezes. Se ainda precisar, peça na conversa.`, agora, chave });
+  };
+  for (const [id, retry] of retries) {
+    const c = todos.find((x) => x.id === id), same = c && sameRoutine(c, retry);
+    if (same && agora - retry.since <= JANELA_MAX_MS) continue;
+    retries.delete(id);
+    pendentes = pendentes.filter((x) => x !== id); // the attempt may have been postponed: it doesn't run by that way either
+    // Off, deleted, or with a new time or approval: the old attempt is over, and the new time counts by itself.
+    if (same) giveUp(c, retry.tries, "o gateway não respondeu"); // waited too long: like any routine, it doesn't run late
+  }
   // The previous run's postponed ones go first; whatever also matched in the new window runs only once.
   lista.push(...todos.filter((c) => pendentes.includes(c.id)));
   const perdidas = [];
@@ -452,19 +498,21 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       anotar(c, "horário inválido");
     }
   }
+  // The ones trying again go last, so they don't hold whoever is on time. One that is also due runs only once.
+  lista.push(...todos.filter((c) => retries.get(c.id)?.next <= agora && !lista.includes(c)));
   anotarEstado(lista.map((c) => c.id));
   // The one in flight when the previous run died may already have sent a message or changed something: it does not run again by itself.
   const parada = existentes.find((c) => c.id === cortada);
   if (parada) {
     registrar({ id: parada.id, pessoa: parada.pessoa, erro: "parou no meio", quando: new Date(anterior).toISOString() });
-    falhas.push({ id: parada.id, erro: "a rodada morreu com ela no ar", causa: "parou no meio" });
+    falhas.push({ id: parada.id, erro: "a rodada morreu com ela no ar", causa: "parou no meio", inBell: true });
     anotar(parada, "parou no meio");
     registrarAviso(raiz, { tipo: "alerta", titulo: parada.nome || parada.pedido, texto: tx`A rotina "${parada.nome || parada.pedido}" parou no meio, porque o servidor reiniciou. Ela não rodou de novo: veja se o que ela ia fazer ficou pronto.`, agora });
   }
   // `quando` is the time it missed: the screen joins by id and time, and the same routine may well run in this run.
   for (const { c, vez } of perdidas) {
     registrar({ id: c.id, pessoa: c.pessoa, erro: NAO_RODOU, quando: new Date(vez).toISOString() });
-    falhas.push({ id: c.id, erro: NAO_RODOU, causa: NAO_RODOU });
+    falhas.push({ id: c.id, erro: NAO_RODOU, causa: NAO_RODOU, inBell: true });
     anotar(c, NAO_RODOU);
   }
   if (perdidas.length) {
@@ -480,7 +528,10 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       continue;
     }
     const c = rotinaAgora(raiz, id);
-    if (!c) continue;
+    // Out of the state before it starts: if the timer dies with it in flight, it doesn't run again by itself.
+    const retry = retries.get(id), tries = (retry?.tries ?? 0) + 1, since = retry?.since ?? agora;
+    retries.delete(id);
+    if (!c || (retry && !sameRoutine(c, retry))) continue;
     anotarEstado(lista.slice(i + 1).map((x) => x.id), id);
     if (!cadastrada(c.pessoa)) {
       registrar({ id: c.id, pessoa: c.pessoa, erro: "pessoa não cadastrada" });
@@ -505,7 +556,7 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
     const { agente, perdido } = agenteDaRotina(raiz, c), noPainel = Boolean(chat) && agente !== REVY && !perdido && chat.rodaNoPainel(c);
     if (c.soLe === true && !noPainel) {
       registrar({ id: c.id, pessoa: c.pessoa, erro: SO_LE_NO_PAINEL });
-      falhas.push({ id: c.id, erro: SO_LE_NO_PAINEL, causa: SO_LE_NO_PAINEL });
+      falhas.push({ id: c.id, erro: SO_LE_NO_PAINEL, causa: SO_LE_NO_PAINEL, inBell: true });
       anotar(c, SO_LE_NO_PAINEL);
       registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: tx`A rotina "${c.nome || c.pedido}" não rodou: ${txFrase(SO_LE_NO_PAINEL)}.`, agora });
       continue;
@@ -546,12 +597,17 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
         }
       }
     } catch (err) {
-      // A timeout is not a gateway outage: the owner reads in the dashboard what actually happened.
-      const causa = /^passou do tempo/.test(err?.message ?? "") ? "passou do tempo e foi cortada" : "consulta ao gateway falhou";
-      registrar({ id: c.id, pessoa: c.pessoa, erro: causa });
-      await rotinaSemGateway({ raiz, pessoa: c.pessoa, agente, sessao, desde: comecou, rotina: c.id, erro: err?.message });
-      falhas.push({ id: c.id, erro: err.message, causa });
-      anotar(c, causa);
+      const refused = err?.neverReached === true, wait = refused ? RETRY_WAITS_MS[tries - 1] : undefined;
+      if (wait) retries.set(id, { since, tries, next: agora + wait, horario: c.horario, aprovadoEm: c.aprovadoEm });
+      else await rotinaSemGateway({ raiz, pessoa: c.pessoa, agente, sessao, desde: comecou, rotina: c.id, erro: err?.message });
+      if (refused && !wait) giveUp(c, tries, err.message);
+      if (!refused) {
+        // A timeout is not a gateway outage: the owner reads in the dashboard what actually happened.
+        const causa = /^passou do tempo/.test(err?.message ?? "") ? "passou do tempo e foi cortada" : GATEWAY_FAILED;
+        registrar({ id: c.id, pessoa: c.pessoa, erro: causa });
+        falhas.push({ id: c.id, erro: err.message, causa });
+        anotar(c, causa);
+      }
     }
     // What the routine skipped becomes a question to the person; failing here does not undo the run.
     try {
@@ -562,11 +618,11 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   }
   if (adiados.length) registrar({ adiados });
   anotarEstado(adiados);
-  return { rodados, falhas, adiados: adiados.length };
+  return { rodados, falhas, adiados: adiados.length, ...(retries.size && { retrying: [...retries.keys()] }) };
 }
 
 // The routine the gateway never managed to open also has a row on the Monitor screen. Loaded only here: that module imports the one importing this.
-export const rotinaSemGateway = (dados) => import("../observability/gateway-turns.mjs").then((m) => m.registrarSemGateway(dados)).catch(() => false);
+export const rotinaSemGateway = (dados) => import("../observability/gateway-turns.mjs").then((m) => m.recordWithoutGateway(dados)).catch(() => false);
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);

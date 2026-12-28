@@ -8,8 +8,8 @@ import { estadoDoBanco } from '../../ops/common/database.mjs';
 import { lerErros } from '../../ops/common/errors.mjs';
 import { diaLocal, instanteLocal } from '../../ops/common/timezone.mjs';
 import { erro } from '../../ops/common/util.mjs';
-import { coberturaDosErros, errosDeFerramenta, errosDeResposta, falhasDeRotina, janela, MAX_GRUPOS, PERIODOS, resumoDoPeriodo, somarDias, umTurno } from '../../ops/observability/reading.mjs';
-import { passosDoTurno } from '../../ops/observability/turn-steps.mjs';
+import { coveredErrors, toolErrors, replyErrors, routineFailures, periodWindow, MAX_GROUPS, PERIODS, periodSummary, addDays, turnById } from '../../ops/observability/reading.mjs';
+import { turnSteps } from '../../ops/observability/turn-steps.mjs';
 import { rotinasEExecucoes } from './routines-screen.mjs';
 
 const DIA_MS = 86_400_000, MIN = 60_000;
@@ -19,10 +19,10 @@ const SEM_BANCO = { sem: 'O Monitor guarda os números no banco de dados, e esta
 // ---- the request ----
 function pedido(q) {
   const v = (nome) => q.get(nome) || null, periodo = Number(v('periodo') ?? 7), agente = v('agente'), dia = v('dia'), fonte = v('fonte');
-  if (!PERIODOS.includes(periodo)) throw erro(400, 'Período inválido.');
+  if (!PERIODS.includes(periodo)) throw erro(400, 'Período inválido.');
   if (agente !== null && !idValido(agente)) throw erro(400, 'Agente inválido.');
   // 30 February matches the format, but is not a day.
-  if (dia !== null && !(/^\d{4}-\d\d-\d\d$/.test(dia) && Number.isFinite(Date.parse(`${dia}T00:00:00Z`)) && somarDias(dia, 0) === dia)) throw erro(400, 'Dia inválido.');
+  if (dia !== null && !(/^\d{4}-\d\d-\d\d$/.test(dia) && Number.isFinite(Date.parse(`${dia}T00:00:00Z`)) && addDays(dia, 0) === dia)) throw erro(400, 'Dia inválido.');
   if (fonte !== null && !FONTES.includes(fonte)) throw erro(400, 'Fonte inválida.');
   return { periodo, agente, dia, fonte };
 }
@@ -38,7 +38,7 @@ async function comBanco(abrirBanco, fazer) {
 // ---- the overview ----
 // 7 days per routine: `falhou` if any run of the day failed. The turned-off one and the one-time reminder only appear if they ran: "did not run" on them is no fault.
 function diasDasRotinas({ rotinas, execucoes }, { agente, agora }) {
-  const hoje = diaLocal(agora), dias = Array.from({ length: 7 }, (_, i) => somarDias(hoje, i - 6));
+  const hoje = diaLocal(agora), dias = Array.from({ length: 7 }, (_, i) => addDays(hoje, i - 6));
   return rotinas.filter((r) => !agente || r.agente === agente).flatMap((r) => {
     const doDia = new Map();
     for (const x of execucoes.get(r.id) ?? []) { const d = diaLocal(x.instante); doDia.set(d, x.resultado === 'falha' || doDia.get(d) === 'falhou' ? 'falhou' : 'ok'); }
@@ -48,21 +48,21 @@ function diasDasRotinas({ rotinas, execucoes }, { agente, agora }) {
 }
 async function visaoGeral({ raiz, q, abrirBanco, eu, agora }) {
   const { periodo, agente, dia } = pedido(q);
-  const r = await comBanco(abrirBanco, (banco) => resumoDoPeriodo(banco, { janela: janela({ periodo, dia, agora }), agente, eu }));
+  const r = await comBanco(abrirBanco, (banco) => periodSummary(banco, { janela: periodWindow({ periodo, dia, agora }), agente, eu }));
   if (r.banco) return r.resposta;
   const { fabrica, ...resto } = r.ok;
-  return { status: 200, corpo: { periodo, ...resto, rotinas: diasDasRotinas(rotinasEExecucoes(raiz, instanteLocal(somarDias(diaLocal(agora), -6))), { agente, agora }), fabrica } };
+  return { status: 200, corpo: { periodo, ...resto, rotinas: diasDasRotinas(rotinasEExecucoes(raiz, instanteLocal(addDays(diaLocal(agora), -6))), { agente, agora }), fabrica } };
 }
 
 // ---- the step by step ----
 async function umaResposta({ q, abrirBanco, eu, estado }) {
   const id = q.get('id') ?? '';
   if (!/^\d{1,15}$/.test(id)) throw erro(400, 'Resposta inválida.');
-  const r = await comBanco(abrirBanco, (banco) => umTurno(banco, { id: Number(id), eu }));
+  const r = await comBanco(abrirBanco, (banco) => turnById(banco, { id: Number(id), eu }));
   if (r.banco) return r.resposta;
   if (!r.ok) throw erro(404, 'Essa resposta não existe mais.');
   const { sessao, ...turno } = r.ok;
-  return { status: 200, corpo: { ...turno, passos: passosDoTurno(estado(), { sessao, ...turno }, { comErro: turno.conversa !== null }) } };
+  return { status: 200, corpo: { ...turno, passos: turnSteps(estado(), { sessao, ...turno }, { comErro: turno.conversa !== null }) } };
 }
 
 // ---- the list of what failed ----
@@ -114,7 +114,7 @@ const NOTADAS_DEPOIS = ['parou no meio', 'não rodou, o servidor estava parado']
 /** The error record of the period, without what already appears as routine, reply or tool. */
 async function errosDoSistema({ raiz, banco, execucoes, de, ate, agora }) {
   const meses = new Set();
-  for (let d = diaLocal(de), fim = diaLocal(Math.min(ate - 1, agora)); d <= fim; d = somarDias(d, 1)) meses.add(d.slice(0, 7));
+  for (let d = diaLocal(de), fim = diaLocal(Math.min(ate - 1, agora)); d <= fim; d = addDays(d, 1)) meses.add(d.slice(0, 7));
   const daRotina = [...execucoes.values()].flat().flatMap((x) => x.linhas).filter((l) => Object.hasOwn(l, 'erro')).map((l) => ({ quando: Date.parse(l.quando), pessoa: l.pessoa ?? null, erro: l.erro }));
   const jaERotina = (e) => e.origem === 'cron' && daRotina.some((l) => (!l.pessoa || !e.pessoa || l.pessoa === e.pessoa) && (Math.abs(l.quando - e.em) <= 5000 || (NOTADAS_DEPOIS.includes(l.erro) && l.erro === e.frase && l.quando <= e.em)));
   const linhas = [...meses].flatMap((mes) => { try { return lerErros(raiz, { mes }); } catch { return []; } }).map((e) => ({ ...e, em: Date.parse(e.quando) })).filter((e) => e.em >= de && e.em < ate && !jaERotina(e));
@@ -123,12 +123,12 @@ async function errosDoSistema({ raiz, banco, execucoes, de, ate, agora }) {
     const pessoa = e.pessoa && pessoaDaEntrada(e.pessoa), dia = diaLocal(e.em);
     if (!pessoa) return null;
     if (e.origem === 'agente' && e.tipo === 'painel' && e.frase === 'gateway não respondeu ao painel') return { tipo: 'resposta', pessoa, de: e.em, ate: e.em };
-    if (e.origem === 'agente' && e.tipo === 'teto-dia') return { tipo: 'teto', pessoa, de: instanteLocal(dia), ate: instanteLocal(somarDias(dia, 1)) };
+    if (e.origem === 'agente' && e.tipo === 'teto-dia') return { tipo: 'teto', pessoa, de: instanteLocal(dia), ate: instanteLocal(addDays(dia, 1)) };
     if (e.origem === 'tool') return { tipo: 'ferramenta', pessoa, nome: rotuloDaTool(`brain_${pessoa}__${e.tipo}`), de: e.em, ate: e.em };
     return null;
   };
   const candidatas = linhas.map((e) => ({ e, caso: caso(e) })).filter((x) => x.caso);
-  const cobertas = banco ? await coberturaDosErros(banco, candidatas.map((x) => x.caso)) : new Set(), fora = new Set(candidatas.filter((_, i) => cobertas.has(i)).map((x) => x.e));
+  const cobertas = banco ? await coveredErrors(banco, candidatas.map((x) => x.caso)) : new Set(), fora = new Set(candidatas.filter((_, i) => cobertas.has(i)).map((x) => x.e));
   // As in Settings > Monitor: origin and type. In place of the type, the sentence, only for origins where it is fixed in code: the tool
   // one and the timer one may carry the raw error message.
   const grupos = Map.groupBy(linhas.filter((e) => !fora.has(e)).map((e) => ({ ...e, frase: ['agente', 'mcps'].includes(e.origem) ? e.frase : null })), (e) => JSON.stringify([e.origem, e.tipo, e.frase]));
@@ -139,11 +139,11 @@ async function errosDoSistema({ raiz, banco, execucoes, de, ate, agora }) {
 }
 
 async function listaDeErros({ raiz, q, abrirBanco, eu, agora }) {
-  const { periodo, agente, fonte } = pedido(q), j = janela({ periodo, agora });
+  const { periodo, agente, fonte } = pedido(q), j = periodWindow({ periodo, agora });
   // One more week of log: the routine missed on the weekend is noticed on Monday (NOTADAS_DEPOIS).
   const rotinas = rotinasEExecucoes(raiz, j.de - 7 * DIA_MS);
   const conversas = [...rotinas.execucoes.values()].flat().filter((x) => x.resultado === 'falha' && x.instante >= j.de).map((x) => x.conversa).filter(Boolean);
-  const doBanco = (banco) => Promise.all([errosDeResposta(banco, { janela: j, agente, eu }), errosDeFerramenta(banco, { janela: j, agente, eu }), falhasDeRotina(banco, { janela: j, eu, conversas }),
+  const doBanco = (banco) => Promise.all([replyErrors(banco, { janela: j, agente, eu }), toolErrors(banco, { janela: j, agente, eu }), routineFailures(banco, { janela: j, eu, conversas }),
     agente ? [] : errosDoSistema({ raiz, banco, execucoes: rotinas.execucoes, ...j, agora })]);
   const r = await comBanco(abrirBanco, doBanco);
   const vazio = { total: 0, grupos: [] }, [respostas, ferramentas, deRotina, sistema] = r.ok ?? [vazio, vazio, { linhas: [], minhas: new Set() }, agente ? [] : await errosDoSistema({ raiz, banco: null, execucoes: rotinas.execucoes, ...j, agora })];
@@ -156,7 +156,7 @@ async function listaDeErros({ raiz, q, abrirBanco, eu, agora }) {
   const soma = (lista) => lista.reduce((s, i) => s + i.n, 0);
   return { status: 200, corpo: {
     contagem: { resposta: respostas.total, ferramenta: ferramentas.total, rotina: soma(itens.rotina), sistema: soma(itens.sistema) },
-    itens: (fonte ? itens[fonte] : FONTES.flatMap((f) => itens[f])).sort((a, b) => b.ultima.localeCompare(a.ultima) || b.n - a.n).slice(0, MAX_GRUPOS),
+    itens: (fonte ? itens[fonte] : FONTES.flatMap((f) => itens[f])).sort((a, b) => b.ultima.localeCompare(a.ultima) || b.n - a.n).slice(0, MAX_GROUPS),
     ...(r.banco && { banco: r.banco }), // without it, only what is in a file
   } };
 }

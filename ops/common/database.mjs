@@ -21,6 +21,8 @@ export const MIGRACOES = join(PASTA, "database", "migrations");
 export const FORA_DO_AR = "Banco fora do ar. Avise o dono.";
 export const MIGRACAO_FALHOU = "O banco não terminou de atualizar. Avise o dono.";
 const SEM_URL = "Banco não configurado: falta BRAIN_DB_URL no .env.";
+// The step failed because of the database (out of service, missing or halfway through an update), not because of itself.
+export const isDatabaseDown = (err) => err?.status === 503 && [FORA_DO_AR, MIGRACAO_FALHOU, SEM_URL].includes(err.message);
 // Migration lock across processes (dashboard, timer and MCP start together).
 const TRAVA = 4_207_190;
 

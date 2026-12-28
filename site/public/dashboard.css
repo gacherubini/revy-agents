@@ -270,7 +270,7 @@ html[data-secao] .painel{opacity:1;visibility:visible;transform:none;transition:
 
 /* Wide screens in page (Team, Connections): background, title, two columns and agent avatar. Values from the agentes-fiel mockup. */
 html:has(body.casa),body.casa{height:auto;overflow:auto}
-.casa{margin:0;box-sizing:border-box;min-height:100dvh;padding:32px 40px 64px calc(var(--sb-ocupa) + 40px);font-family:Manrope,system-ui,sans-serif;font-size:15px;color:var(--ink);background:var(--bg) url(/background.svg);background-attachment:fixed}
+.casa{margin:0;box-sizing:border-box;min-height:100dvh;padding:32px 40px 64px calc(var(--sb-ocupa) + 40px);font-family:Manrope,system-ui,sans-serif;font-size:15px;color:var(--ink);background:var(--bg) var(--backdrop);background-attachment:fixed}
 .casa::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(960px 720px at 56% 44%,color-mix(in srgb,var(--text) 9%,transparent),transparent 70%)}
 .casa *{box-sizing:border-box}
 .casa [hidden]{display:none!important}
@@ -290,8 +290,8 @@ html:has(body.casa),body.casa{height:auto;overflow:auto}
 @media(max-width:1100px){.duas{grid-template-columns:minmax(0,1fr)}.duas>aside>h2:first-child{min-height:0;margin-top:25px}}
 /* Each character's color on the scene and card backgrounds (New agent, Routines and Settings). */
 :is(.an-pagina,.rt-pagina,.agente-pagina){--mistura:62%}[data-theme=light] :is(.an-pagina,.rt-pagina,.agente-pagina){--mistura:20%}
-:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-trabalho{--c:#B44A12}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-divulgacao{--c:#5A2CA0}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-financas{--c:#1B6A3F}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-agenda{--c:#A05208}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-revy{--c:#2B2B2B}
-:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-vendas{--c:#2F7034}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-atendimento{--c:#1F4FA8}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-carreira{--c:#2A3F86}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-prospeccao{--c:#7C2C8C}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-ideias{--c:#7D5A00}
+:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-trabalho{--c:#B44A12}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-divulgacao{--c:#7C2C8C}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-financas{--c:#1B6A3F}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-agenda{--c:#0B6F74}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-revy{--c:#2B2B2B}
+:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-vendas{--c:#2F7034}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-atendimento{--c:#1F4FA8}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-carreira{--c:#2A3F86}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-prospeccao{--c:#662A98}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-ideias{--c:#3B3632}
 :is(.an-pagina,.rt-pagina,.agente-pagina) .cor-saude{--c:#3F6212}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-professor{--c:#8F1D1D}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-advogado{--c:#4A0F20}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-medico{--c:#2B7A9B}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-chef{--c:#8A5A2B}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-viagem{--c:#0E6E73}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-designer{--c:#A3285F}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-dados{--c:#8F6400}:is(.an-pagina,.rt-pagina,.agente-pagina) .cor-economias{--c:#1D3FB8}
 /* agent avatar */
 .ag-av{flex:none;display:grid;place-items:center;width:var(--t,56px);height:var(--t,56px);border-radius:32%;background:var(--raised);border:1px solid var(--line);color:var(--ink);overflow:hidden}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SIM, alvoDoSim, ehSim } from './chat-approval.mjs';
-import { SIM as SIM_DO_TELEGRAM } from '../../ops/channel/card-proposal.mjs';
+import { YES_WORDS as SIM_DO_TELEGRAM } from '../../ops/channel/card-proposal.mjs';
 
 test('chat list is Telegram one (#216)', () => {
   assert.deepEqual([...SIM].sort(), [...SIM_DO_TELEGRAM].sort());

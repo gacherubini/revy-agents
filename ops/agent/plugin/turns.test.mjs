@@ -23,9 +23,9 @@ function rodar(t, roteiro, { semMemoria = false } = {}) {
   const script = `
     // As esperas do registro (3 s e 20 s) viram um instante.
     const espera = globalThis.setTimeout;
-    const { turnosEmMemoria, usarTurnos } = await import(${JSON.stringify(url("observability", "turns.mjs"))});
-    const memoria = turnosEmMemoria();
-    if (!${semMemoria}) usarTurnos(process.env.BRAIN_WORKSPACE, memoria);
+    const { memoryTurns, useTurns } = await import(${JSON.stringify(url("observability", "turns.mjs"))});
+    const memoria = memoryTurns();
+    if (!${semMemoria}) useTurns(process.env.BRAIN_WORKSPACE, memoria);
     const handlers = {}, ouvintes = [], avisos = [];
     const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error(m) { avisos.push(m); }, warn(m) { avisos.push(m); } }, runtime: { events: { onAgentEvent(f) { ouvintes.push(f); return () => {}; } } } };
     const { default: plugin } = await import(${JSON.stringify(url("agent", "plugin", "index.js"))});

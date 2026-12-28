@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { abrir, CHROME, EVENTO, itemNaFila, LOG_EVENTO, MOD_EVENTO, PR, semRolagem } from './routines-browser.mjs';
-import { filaEmMemoria } from '../../ops/routines/queue.mjs';
+import { memoryQueue } from '../../ops/routines/queue.mjs';
 import { AGENTES_MUITOS, CRONS, CRONS_MUITOS, CRONS_UMA_PESSOA, LOG_MUITOS } from './routines-fixture.mjs';
 
 const opcoes = { skip: !CHROME, timeout: 60000 };
@@ -146,7 +146,7 @@ test('many same day: Week shows 5 and "+N mais", opening Day with all', opcoes, 
 });
 
 test('no set time: all day, when something happens, disabled and unreadable time have place', opcoes, async (t) => {
-  const fila = filaEmMemoria();
+  const fila = memoryQueue();
   await itemNaFila(fila, 'x#530', { ...PR }, 'falhou', Date.parse('2026-12-07T13:30:00.000Z'), 'entrega falhou');
   const { p } = await abrir(t, { modulos: MOD_EVENTO, fila, log: LOG_EVENTO, crons: [...CRONS, EVENTO, { ...EVENTO, id: 'ev2', nome: 'Parada', ligada: false }, { id: 'ruim', pessoa: 'ana', nome: 'Ruim', horario: 'quebrado', pedido: 'x' }] });
   assert.deepEqual(await p.locator('#rt-faixas h2').allTextContents(), ['O dia todo', 'Sem horário', 'Quando algo acontece', 'Desligadas']);

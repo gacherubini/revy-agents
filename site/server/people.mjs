@@ -16,9 +16,9 @@ import { nomeToolkit, temMarca } from '../../ops/connections/composio.mjs';
 import { marcaDaFonte } from '../../ops/connections/source-search.mjs';
 import { arquivoPessoas, relativo } from "../../ops/common/paths.mjs";
 import { moduloLigado } from '../../ops/common/client.mjs';
-import { pessoasComWhatsapp, whatsappLigado } from '../../ops/channel/whatsapp.mjs';
-import { telegramMultipessoaLigado } from '../../ops/channel/telegram-people.mjs';
-import { donoDoTelegram } from '../../ops/channel/telegram.mjs';
+import { peopleWithWhatsapp, isAnyWhatsappOn } from '../../ops/channel/whatsapp.mjs';
+import { isMultiPersonTelegramOn } from '../../ops/channel/telegram-people.mjs';
+import { telegramOwner } from '../../ops/channel/telegram.mjs';
 import { EMPRESA, contasDoColaborador, lerDonas } from '../../ops/connections/composio-owners.mjs';
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
@@ -50,8 +50,8 @@ const daPessoa = (raiz, id, perfil, agora, registro) => ({
   contas: perfil.dono === true ? null : contasDaFicha(raiz, perfil),
   telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
   // Only with the channel active (read on each request); the number itself never goes out.
-  ...(whatsappLigado(raiz) && { whatsapp: pessoasComWhatsapp({ [id]: perfil }).length === 1 }),
-  ...(telegramMultipessoaLigado(raiz) && { telegramEditavel: id !== donoDoTelegram(registro)?.[0] }),
+  ...(isAnyWhatsappOn(raiz) && { whatsapp: peopleWithWhatsapp({ [id]: perfil }).length === 1 }),
+  ...(isMultiPersonTelegramOn(raiz) && { telegramEditavel: id !== telegramOwner(registro)?.[0] }),
   // Owner: "todos". Collaborator: "todos" or the ids that still exist (without field, empty list: only Revy).
   agentes: perfil.dono === true || perfil.agentes === 'todos' ? 'todos' : agentesDaPessoa(perfil, lerAgentes(raiz)),
   liberado: (perfil.liberado ?? []).map(({ tool, modo, ate }) => ({ tool, modo, ate: ate ?? null, vigente: vigente({ ate }, agora) })),
@@ -76,7 +76,7 @@ function aplicativos(raiz) {
 
 export function estadoPessoas(raiz, agora = Date.now(), env = process.env) {
   const pessoas = registro(raiz);
-  return { timesheetDisponivel: Boolean(env.TS_MCP_URL?.trim()), ...(telegramMultipessoaLigado(raiz) && { telegramMultipessoa: true }), pessoas: Object.keys(pessoas).sort().map(id => daPessoa(raiz, id, pessoas[id], agora, pessoas)), apps: aplicativos(raiz), hoje: hojeEmSaoPaulo(agora) };
+  return { timesheetDisponivel: Boolean(env.TS_MCP_URL?.trim()), ...(isMultiPersonTelegramOn(raiz) && { telegramMultipessoa: true }), pessoas: Object.keys(pessoas).sort().map(id => daPessoa(raiz, id, pessoas[id], agora, pessoas)), apps: aplicativos(raiz), hoje: hojeEmSaoPaulo(agora) };
 }
 
 export function pessoaValida(raiz, pessoa) {

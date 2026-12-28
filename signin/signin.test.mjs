@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { criarEntrar, lerVolta, nonceDe } from './signin.mjs';
 import { ARQUIVOS, DO_PAINEL } from './build.mjs';
+import { TIPOS } from './local.mjs';
 import { MARCA } from './pages.mjs';
 import { CLIENTE_PADRAO, ENTRADA_PADRAO, nonceDe as nonceDoPainel } from '../site/server/google-login.mjs';
 
@@ -133,7 +134,7 @@ test('what is published: no logging, no route, with dashboard face and client', 
   assert.equal(conf.name, 'revy-entrar'); assert.equal(conf.observability.enabled, false); assert.equal(conf.workers_dev, false); assert.equal(conf.preview_urls, false); assert.ok(!('routes' in conf) && !('route' in conf));
   assert.equal(conf.vars.CLIENTE, CLIENTE_PADRAO, 'o cliente é o mesmo nos dois lugares'); assert.equal(new URL(ENTRADA_PADRAO).protocol, 'https:');
   for (const f of ['signin.mjs', 'pages.mjs', 'worker.mjs']) assert.doesNotMatch(ler(f), /console\.|from ['"](?!\.\/)/, f);
-  for (const a of ARQUIVOS) assert.ok(existsSync(join(DO_PAINEL, a)), a);
+  for (const a of ARQUIVOS) { assert.ok(existsSync(join(DO_PAINEL, a)), a); assert.ok(TIPOS[a.split('.').pop()], `local.mjs has no type for ${a}`); }
   const css = ler('../site/public/signin.css'); for (const [, a] of css.matchAll(/url\(\/([^)]+)\)/g)) assert.ok(ARQUIVOS.includes(a), `signin.css usa ${a}`);
   assert.ok(ler('../site/public/signin.html').includes(MARCA), 'o logotipo é o da tela de entrar');
 });

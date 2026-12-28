@@ -1,0 +1,7 @@
+# OpenFilm's own state, and what is copied from site/public and landing/public before a render (see README.md)
+.openfilm
+assets/characters
+scenes/orbit-pt.html
+assets/fonts
+assets/team
+big.mp4

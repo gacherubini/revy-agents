@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { basename, join } from "node:path";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 import { cardDaConversa, evento, lerCard, mudar } from "./cards.mjs";
-import { cardLigado, marcarFoco } from "../channel/telegram-cards.mjs";
+import { isCardLinked, setFocus } from "../channel/telegram-cards.mjs";
 import { criarRotasEsteira } from "../../site/server/pipeline.mjs";
 import { criarTelegramNoPainel } from "../../site/server/telegram-dashboard.mjs";
 import { criarAvisos } from "./notices.mjs";
@@ -246,13 +246,13 @@ test("card 10 by Telegram: undo question arrives with two options (not Travou li
   const avisos = criarAvisos({
     enviarAoDono: async (x) => { principal.push(x); }, env: {}, segredos: () => [],
     enviarPeloAgente: async (card, texto) => { tg.push(texto); focos.push(card); return true; },
-    cardDe: (conversa) => cardDaConversa(banco, conversa), ligado: (n) => (m ? cardLigado(m.raiz, n) : false),
+    cardDe: (conversa) => cardDaConversa(banco, conversa), ligado: (n) => (m ? isCardLinked(m.raiz, n) : false),
   });
   const x = await c10NaPergunta(t, banco, { avisos });
   m = x.m;
   writeFileSync(join(m.raiz, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true, telegram: { id: 111 } } }));
   await m.esteira.ocioso();
-  for (const c of focos) marcarFoco(m.raiz, c.agente, c.numero);
+  for (const c of focos) setFocus(m.raiz, c.agente, c.numero);
   assert.equal(tg.length, 1, tg.join(" | "));
   assert.match(tg[0], new RegExp(`^Card #${x.card.numero}: Botão de exportar`));
   assert.match(tg[0], /O conferente quer desfazer o que você pediu[^\n]*\n1\. Manter o que fiz\n2\. Desfazer\n\nResponda com o número ou escreva\./);

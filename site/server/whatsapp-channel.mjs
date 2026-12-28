@@ -15,7 +15,7 @@ import { registrarErro } from '../../ops/common/errors.mjs';
 import { ambienteComRaizes, scriptDoMotor } from '../../ops/common/roots.mjs';
 import { erro } from './skills.mjs';
 import { ehObjeto as objeto, gravarAtomico } from '../../ops/common/util.mjs';
-import { CONTA_PADRAO, contasDeAgente, formasDoNumero, whatsappAtivo } from '../../ops/channel/whatsapp.mjs';
+import { DEFAULT_ACCOUNT, agentAccounts, numberForms, isRevyWhatsappOn } from '../../ops/channel/whatsapp.mjs';
 import { REVY, lerAgentes } from '../../ops/agent/agents.mjs';
 import { lerPessoas } from '../../ops/people/person.mjs';
 
@@ -96,7 +96,7 @@ function lerStatus(r) {
   const resumo = r.channels.whatsapp;
   const contas = objeto(r.channelAccounts) && Array.isArray(r.channelAccounts.whatsapp) ? r.channelAccounts.whatsapp.filter(objeto) : [];
   const padrao = objeto(r.channelDefaultAccountId) ? r.channelDefaultAccountId.whatsapp : undefined;
-  return { resumo, contas, padrao, doResumo: padrao === undefined || padrao === CONTA_PADRAO };
+  return { resumo, contas, padrao, doResumo: padrao === undefined || padrao === DEFAULT_ACCOUNT };
 }
 export function numeroDoResumo(r) {
   const { resumo, doResumo } = lerStatus(r);
@@ -104,12 +104,12 @@ export function numeroDoResumo(r) {
 }
 
 // `guardado`: the number the dashboard read when the account connected (an agent account does not bring the number in the state).
-function projetar(r, conta = CONTA_PADRAO, guardado = null) {
+function projetar(r, conta = DEFAULT_ACCOUNT, guardado = null) {
   const { resumo, contas, padrao, doResumo } = lerStatus(r);
   // Without the WhatsApp plugin the gateway answers normally, it just does not list the channel.
   if (resumo === undefined && !contas.length) return tela('indisponivel');
   if (!objeto(resumo)) throw malformado();
-  if (conta === CONTA_PADRAO && doResumo) {
+  if (conta === DEFAULT_ACCOUNT && doResumo) {
     const daConta = contas.find(c => c.accountId === padrao) ?? contas[0] ?? {};
     const campo = nome => typeof resumo[nome] === 'boolean' ? resumo[nome] : daConta[nome] === true;
     if (campo('connected')) return comFinal(numeroDoResumo(r));
@@ -134,14 +134,14 @@ function anotarChip(raiz, conta, numero) {
   const { [conta]: _antigo, ...resto } = atual;
   try { gravarAtomico(arquivoDosChips(raiz), JSON.stringify(numero ? { ...resto, [conta]: numero } : resto, null, 2) + '\n'); } catch { /* without note: the state just does not show the ending */ }
 }
-const mesmoNumero = (a, b) => formasDoNumero(a).some((f) => formasDoNumero(b).includes(f));
+const mesmoNumero = (a, b) => numberForms(a).some((f) => numberForms(b).includes(f));
 
 // The accounts on the gateway now, with each one's agent name (the same rule as the gateway config).
 function contasNoGateway(raiz) {
   let registro = {}, pessoas = {};
   try { registro = lerAgentes(raiz); pessoas = lerPessoas(raiz); } catch { return []; }
   const nome = (id) => (typeof registro[id]?.nome === 'string' && registro[id].nome) || id;
-  return [...(whatsappAtivo(raiz) ? [{ conta: CONTA_PADRAO, nome: nome(REVY) }] : []), ...contasDeAgente(pessoas, registro).map((c) => ({ conta: c.conta, nome: nome(c.agente) }))];
+  return [...(isRevyWhatsappOn(raiz) ? [{ conta: DEFAULT_ACCOUNT, nome: nome(REVY) }] : []), ...agentAccounts(pessoas, registro).map((c) => ({ conta: c.conta, nome: nome(c.agente) }))];
 }
 
 // `openclaw directory self` of the account: the number of the linked chip, read by OpenClaw itself. BRAIN_CONFIG_GERAR=0: does not regenerate the config.
@@ -164,7 +164,7 @@ export function criarCanalWhatsapp({ raiz, chamar = chamarGateway(raiz), agora =
   let fluxo = null;
   const inicios = new Map();
   // Revy calls as usual, without account (the default). An agent account goes explicitly in every gateway request.
-  const daConta = (conta) => (conta === CONTA_PADRAO ? {} : { accountId: conta });
+  const daConta = (conta) => (conta === DEFAULT_ACCOUNT ? {} : { accountId: conta });
 
   const encerrar = (meu = fluxo) => { if (meu && fluxo === meu) { fluxo = null; meu.cancelar.abort(); } };
   function falha(e, pessoa) {
@@ -178,13 +178,13 @@ export function criarCanalWhatsapp({ raiz, chamar = chamarGateway(raiz), agora =
   }
 
   // Read: does not record an error (the page queries on opening, and the agent offline already has its own notice).
-  async function estado({ sinal, conta = CONTA_PADRAO } = {}) {
+  async function estado({ sinal, conta = DEFAULT_ACCOUNT } = {}) {
     try { return projetar(await chamar('channels.status', {}, { sinal, timeoutMs: 15_000 }), conta, lerChips(raiz)[conta] ?? null); } catch (e) { return falha(e); }
   }
 
   // An account's chip number: Revy's comes in the state summary; an agent's, from `directory self`. null if it did not work.
   async function numeroDaConta(conta) {
-    if (conta === CONTA_PADRAO) { try { const n = numeroDoResumo(await chamar('channels.status', {}, { timeoutMs: 15_000 })); if (n) return n; } catch { /* try the directory */ } }
+    if (conta === DEFAULT_ACCOUNT) { try { const n = numeroDoResumo(await chamar('channels.status', {}, { timeoutMs: 15_000 })); if (n) return n; } catch { /* try the directory */ } }
     try { const r = await comando(['directory', 'self', '--channel', 'whatsapp', '--account', conta, '--json'], { timeoutMs: 90_000 }); return numeroDoDiretorio(r.codigo, r.stdout); } catch { return null; }
   }
 
@@ -193,7 +193,7 @@ export function criarCanalWhatsapp({ raiz, chamar = chamarGateway(raiz), agora =
   async function depoisDeConectar(conta, pessoa) {
     const outras = contasNoGateway(raiz).filter((c) => c.conta !== conta);
     // Only Revy on the gateway: nothing to check, as always.
-    if (!outras.length && conta === CONTA_PADRAO) return tela('conectou');
+    if (!outras.length && conta === DEFAULT_ACCOUNT) return tela('conectou');
     const meu = await numeroDaConta(conta);
     if (!meu) { if (pessoa !== undefined) registrarErro(raiz, { pessoa, origem: 'agente', tipo: 'canal-whatsapp', frase: 'não consegui ler o número do chip conectado', agora: agora() }); return tela('conectou'); }
     const guardados = lerChips(raiz);
@@ -209,7 +209,7 @@ export function criarCanalWhatsapp({ raiz, chamar = chamarGateway(raiz), agora =
     return tela('conectou');
   }
 
-  async function iniciar({ sessao, pessoa = null, conta = CONTA_PADRAO } = {}) {
+  async function iniciar({ sessao, pessoa = null, conta = DEFAULT_ACCOUNT } = {}) {
     const recentes = (inicios.get(conta) ?? []).filter(quando => quando > agora() - JANELA_MS);
     // WhatsApp punishes excessive reconnection: the dashboard cannot become a hammer.
     if (recentes.length >= INICIOS) throw erro(429, 'Muitas tentativas seguidas. Espere dez minutos antes de gerar outro código.');
@@ -235,7 +235,7 @@ export function criarCanalWhatsapp({ raiz, chamar = chamarGateway(raiz), agora =
   }
 
   // Long wait: the browser calls again while the answer is 'qr'. `sinal` aborts when it gives up.
-  async function esperar({ sessao, pessoa = null, sinal, conta = CONTA_PADRAO } = {}) {
+  async function esperar({ sessao, pessoa = null, sinal, conta = DEFAULT_ACCOUNT } = {}) {
     const meu = fluxo;
     if (!meu || meu.sessao !== sessao || meu.conta !== conta || !meu.png) return tela('expirou');
     if (agora() - meu.inicio >= VALIDADE_MS) { encerrar(meu); return tela('expirou'); }
@@ -272,7 +272,7 @@ export function criarCanalWhatsapp({ raiz, chamar = chamarGateway(raiz), agora =
     encerrar(meu); return tela('expirou');
   }
 
-  async function desconectar({ pessoa = null, conta = CONTA_PADRAO } = {}) {
+  async function desconectar({ pessoa = null, conta = DEFAULT_ACCOUNT } = {}) {
     encerrar();
     let r;
     try { r = await chamar('channels.logout', { channel: 'whatsapp', ...daConta(conta) }, { timeoutMs: 30_000 }); } catch (e) { return falha(e, pessoa); }
@@ -285,7 +285,7 @@ export function criarCanalWhatsapp({ raiz, chamar = chamarGateway(raiz), agora =
   return {
     estado, iniciar, esperar, desconectar,
     // The QR image only for the dashboard session that asked, and of the account it asked for.
-    qr: (sessao, conta = CONTA_PADRAO) => fluxo && fluxo.sessao === sessao && fluxo.conta === conta && fluxo.png && agora() - fluxo.inicio < VALIDADE_MS ? fluxo.png : null,
+    qr: (sessao, conta = DEFAULT_ACCOUNT) => fluxo && fluxo.sessao === sessao && fluxo.conta === conta && fluxo.png && agora() - fluxo.inicio < VALIDADE_MS ? fluxo.png : null,
     encerrarSessao: (sessao) => { if (fluxo?.sessao === sessao) encerrar(); },
   };
 }

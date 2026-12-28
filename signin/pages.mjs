@@ -17,14 +17,14 @@ const moldura = (f, passo, cabeca = '') => `<!doctype html>
 <meta name="robots" content="noindex">
 <title>${f.titulo}</title>
 ${cabeca}<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#0A0A0A">
+<meta name="theme-color" content="#000000">
 <link rel="stylesheet" href="/signin.css">
 </head>
 <body>
 <section class="cena">
 ${MARCA}
 <p class="frase">${f.frase}</p>
-<span class="sol"></span><img src="/characters/ideias.png" alt="" width="512" height="512">
+<img src="/entrance.webp" alt="" width="1200" height="1300">
 </section>
 <main class="lado">
 <div class="passo">

@@ -30,15 +30,18 @@
 .hist-apagar svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .hist-item:is(:hover,:focus-within) .hist-apagar,.sb .hist-apagar:focus-visible{opacity:1}
 /* Hidden ones (conversation in progress, card): the display:grid above overrode [hidden], and the trash showed over the time. */
-.sb :is(.hist-apagar,.hist-renomear)[hidden]{display:none}
-.hist-item:is(:hover,:focus-within):has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){visibility:hidden}
+.sb :is(.hist-apagar,.hist-renomear,.hist-export)[hidden]{display:none}
+/* Out of the row, not only invisible: the title takes the room of the time. */
+.hist-item:is(:hover,:focus-within):has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){display:none}
 .sb .hist-apagar:hover{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
-/* Rename: the pencil beside the trash, with it; the title makes room for both. Editing is in place of the title. */
-.sb .hist-renomear{position:absolute;top:50%;right:2.05em;translate:0 -50%;display:grid;place-items:center;width:1.9em;height:1.9em;border-radius:.45em;color:var(--muted);opacity:0;transition:opacity .15s}
-.hist-renomear svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.hist-item:is(:hover,:focus-within) .hist-renomear,.sb .hist-renomear:focus-visible{opacity:1}
-.sb .hist-renomear:hover{color:var(--ink);background:var(--hover)}
-.hist-item:is(:hover,:focus-within):has(.hist-renomear:not([hidden])) .hist-abrir{padding-right:4.1em}
+/* Export and rename: beside the trash, with it; the title makes room for all. Editing is in place of the title. */
+.sb :is(.hist-export,.hist-renomear){position:absolute;top:50%;right:2.05em;translate:0 -50%;display:grid;place-items:center;width:1.9em;height:1.9em;border-radius:.45em;color:var(--muted);opacity:0;transition:opacity .15s}
+.sb .hist-renomear{right:3.95em}
+:is(.hist-export,.hist-renomear) svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.hist-item:is(:hover,:focus-within) :is(.hist-export,.hist-renomear),.sb :is(.hist-export,.hist-renomear):focus-visible{opacity:1}
+.sb :is(.hist-export,.hist-renomear):hover{color:var(--ink);background:var(--hover)}
+.hist-item:is(:hover,:focus-within):has(.hist-export:not([hidden])) .hist-abrir{padding-right:4.1em}
+.hist-item:is(:hover,:focus-within):has(.hist-renomear:not([hidden])) .hist-abrir{padding-right:6em}
 .sb .hist-renomear-campo{flex:1;min-width:0;min-height:2.15em;margin:0;padding:.25em .4em;border:1px solid var(--line-forte);border-radius:.55em;background:var(--bg);color:var(--ink);font:inherit;font-weight:600}
 /* A single focus, like the conversation fields: the border lights and the soft ring; without the global --ring, which doubled the border. */
 .sb .hist-renomear-campo:is(:focus,:focus-visible){outline:0;border-color:var(--claro);box-shadow:0 0 0 3px color-mix(in srgb,var(--claro) 14%,transparent)}
@@ -164,8 +167,23 @@
 .cv-corpo .cv-fontes ul{list-style:none;margin:.3em 0 .1em;padding:0 0 0 .8em;border-left:1px solid var(--line)}
 .cv-corpo .cv-fontes li{margin:0;padding:.25em 0 .25em .35em;overflow-wrap:anywhere}
 .cv-corpo>:last-child{margin-bottom:0}
-.cv-corpo ul,.cv-corpo ol{margin:0 0 1em;padding-left:1.4em}
-.cv-corpo li{margin:.2em 0}
+.cv-corpo ul,.cv-corpo ol{margin:0 0 1em;padding-left:1.55em}
+.cv-corpo li{margin:.2em 0;padding-left:.15em}
+.cv-corpo ul{list-style-type:disc}
+/* the mark is quieter than the text; numbers line up */
+.cv-corpo li::marker{color:color-mix(in srgb,currentColor 55%,transparent);font-variant-numeric:tabular-nums}
+.cv-corpo ol>li::marker{font-weight:650}
+/* a list inside an item: a thin line comes down from its mark, as in the sidebar */
+.cv-corpo li>:is(ul,ol),.cv-msg.assistant>.cv-corpo li>:is(ul,ol){margin:.3em 0 .5em -1.1em;padding-left:2.3em;border-left:1px solid color-mix(in srgb,currentColor 18%,transparent)}
+/* a task: the circle takes the place of the bullet; beside a number, it comes after it. Done is green with a tick and quieter text */
+.cv-corpo .cv-tarefa{margin:.42em 0}
+.cv-corpo ul>.cv-tarefa{list-style:none}
+.cv-caixa{position:relative;display:inline-block;box-sizing:border-box;width:1.2em;height:1.2em;margin-right:.5em;vertical-align:-.24em;border:1.5px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:50%}
+.cv-corpo ul>.cv-tarefa>.cv-caixa{margin-left:-1.7em}
+.cv-caixa svg{position:absolute;inset:0;width:.78em;height:.78em;margin:auto;fill:none;stroke:var(--cv-balao,var(--bg));stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.cv-caixa.feita{border-color:var(--ok);background:var(--ok)}
+.cv-corpo .cv-tarefa.feita,.cv-msg.assistant>.cv-corpo .cv-tarefa.feita{color:color-mix(in srgb,var(--ink) 62%,transparent)}
+.cv-corpo .cv-tarefa.feita>:is(ul,ol){color:var(--ink)}
 .cv-corpo strong{color:var(--ink);font-weight:760}
 .cv-corpo em{font-style:italic}
 .cv-corpo a{color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.22em}
@@ -176,6 +194,15 @@
 .cv-corpo hr{border:0;border-top:1px solid var(--line);margin:1.6em 0}
 .cv-corpo code{overflow-wrap:anywhere;word-break:break-word;font:calc(13*var(--u)) var(--mono);background:var(--raised);padding:.1em .4em;border-radius:calc(6*var(--u))}
 .cv-corpo pre{margin:0 0 .8em;padding:calc(12*var(--u)) calc(14*var(--u));background:var(--poco);border:1px solid var(--line);border-radius:calc(10*var(--u));overflow:auto}
+/* code block: language on the left and Copy on the right, above the box; both stay put when a long line scrolls */
+.cv-codigo{margin:0 0 .8em;min-width:0;max-width:100%}
+.cv-corpo .cv-codigo pre{margin:0}
+.cv-codigo-topo{display:flex;align-items:center;justify-content:space-between;gap:calc(8*var(--u));min-height:calc(28*var(--u))}
+.cv-codigo-lingua{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:calc(12*var(--u)) var(--mono);color:var(--muted)}
+.cv-codigo-copiar{flex:none}
+/* while the reply is still being written on screen, a click would copy half of the code (writing.mjs) */
+[aria-busy=true] .cv-codigo-copiar{visibility:hidden}
+@media(pointer:coarse){.editor-page .cv-codigo-copiar{min-height:calc(40*var(--u));padding:0 calc(10*var(--u))}}
 .cv-corpo pre code{overflow-wrap:normal;word-break:normal;background:none;padding:0;font-size:calc(12.5*var(--u));line-height:1.6}
 .cv-corpo h3{margin:1.5em 0 .5em;font:650 1.24em/1.3 Sora,Manrope,sans-serif;letter-spacing:-.025em;color:var(--ink)}
 .cv-corpo h4{margin:1.3em 0 .4em;font:650 1.06em/1.35 Sora,Manrope,sans-serif;letter-spacing:-.015em;color:var(--ink)}
@@ -266,6 +293,7 @@
 .cv-arquivo-meta{font-size:calc(12*var(--u));color:var(--muted)}
 .cv-arquivo.indisponivel{border-style:dashed}
 .cv-arquivo.indisponivel .cv-selo{--formato:var(--muted)}
+.cv-arquivo.video{width:calc(460*var(--u));max-width:100%}.cv-arquivo.video .cv-baixar{text-decoration:none}.cv-arquivo.video.indisponivel .cv-arquivo-nome{color:var(--muted)}
 .cv-arquivo-acoes{flex:none;display:flex;gap:calc(6*var(--u))}
 .cv-baixar,.cv-previa-botao{display:inline-flex;align-items:center;min-height:calc(36*var(--u));padding:0 calc(12*var(--u));border:1px solid var(--line);border-radius:calc(10*var(--u));background:transparent;color:var(--ink);font:650 calc(12*var(--u)) Manrope,sans-serif;text-decoration:none;cursor:pointer}
 .cv-baixar:hover,.cv-previa-botao:hover{background:var(--raised);border-color:var(--revy-cinza)}
@@ -294,9 +322,10 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
   .cv-msg{font-size:calc(16*var(--u))}
   .cv-acoes{opacity:1}
   .sb .hist-apagar{opacity:1}
-  .sb .hist-renomear{opacity:1}
-  .hist-item:has(.hist-renomear:not([hidden])) .hist-abrir{padding-right:4.1em}
-  .hist-item:has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){visibility:hidden}
+  .sb :is(.hist-export,.hist-renomear){opacity:1}
+  .hist-item:has(.hist-export:not([hidden])) .hist-abrir{padding-right:4.1em}
+  .hist-item:has(.hist-renomear:not([hidden])) .hist-abrir{padding-right:6em}
+  .hist-item:has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){display:none}
   .cv-composer textarea{font-size:calc(16*var(--u))}
   .cv-rodape{padding:0 calc(10*var(--u)) calc(10*var(--u))}
   .cv-seletores{margin:0 2px calc(6*var(--u))}
@@ -1330,3 +1359,6 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .so-texto :is(#modelo-escolha,#gv-modelo,.cv-mais){display:none!important}
 /* What it wrote on GitHub comes in a code block: long lines wrap instead of scrolling sideways. */
 .so-texto .cv-corpo pre,.so-texto .cv-corpo pre code{white-space:pre-wrap;overflow-wrap:anywhere}
+/* On the dark theme a new chat opens with the "r" made of the team's threads of light, as on the website. Screen blending drops its black. */
+:root:not([data-theme=light]) .cv-marca-grande{width:calc(148*var(--u));height:calc(166*var(--u));border-radius:0;background:url(/mark-light.webp) center/contain no-repeat;mix-blend-mode:screen;mask-image:linear-gradient(#000 72%,transparent)}
+:root:not([data-theme=light]) .cv-marca-grande svg{display:none}

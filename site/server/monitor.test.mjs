@@ -11,7 +11,7 @@ import { definirSenha } from '../../ops/people/password.mjs';
 import { registrarErro } from '../../ops/common/errors.mjs';
 import { registrarPasso } from '../../ops/agent/steps.mjs';
 import { bancoDeTeste, semBanco } from '../../ops/tests/database-fixture.mjs';
-import { gravarConversa, gravarTurnos } from '../../ops/observability/reading-fixture.mjs';
+import { writeConversation, writeTurns } from '../../ops/observability/reading-fixture.mjs';
 
 const comBanco = { skip: semBanco };
 const AGORA = Date.parse('2026-12-22T15:00:00Z'); // Tuesday, 12:00 in São Paulo
@@ -60,7 +60,7 @@ test('without session and stopped owner, 401 on three; owner, no-store', comBanc
 test('open session of no owner: 403 on three, no data', comBanco, async (t) => {
   // Old login (PAINEL_SENHA) opens session without person; with two owners and no PAINEL_DONO counts for none.
   const banco = await bancoDeTeste(t, { migrado: true });
-  await gravarTurnos(banco, [falhou('2026-12-22T12:00:00Z')]);
+  await writeTurns(banco, [falhou('2026-12-22T12:00:00Z')]);
   const { raiz, entrar } = await subir(t, { banco, comSenhas: false });
   const alguem = await entrar('dono', 'pt', 'x');
   for (const rota of ROTAS) assert.deepEqual(await alguem.pegar(rota).then((r) => [r.status, r.corpo]), [403, { erro: 'Só o dono.' }], rota);
@@ -110,9 +110,9 @@ test('two owners: title, conversation and step error only for conversation owner
   const crons = [{ id: 'dele', pessoa: 'beto', nome: 'Fila', horario: '0 9 * * *', pedido: 'PEDIDO SECRETO' }];
   const daRotina = randomUUID(), conversa = randomUUID();
   const { estado, entrar } = await subir(t, { banco, crons, log: [{ quando: '2026-12-21T12:00:00.000Z', id: 'dele', pessoa: 'beto', conversa: daRotina, erro: 'entrega falhou' }] });
-  await gravarConversa(banco, { id: conversa, pessoa: 'beto', titulo: 'Demissão do Caio' }); await gravarConversa(banco, { id: daRotina, pessoa: 'beto', titulo: 'Fila de hoje' });
+  await writeConversation(banco, { id: conversa, pessoa: 'beto', titulo: 'Demissão do Caio' }); await writeConversation(banco, { id: daRotina, pessoa: 'beto', titulo: 'Fila de hoje' });
   const quando = '2026-12-22T12:00:00.000Z', T = Date.parse(quando);
-  const [id] = await gravarTurnos(banco, [falhou(quando, { pessoa: 'beto', conversa, sessao: conversa, duracao_ms: 9000, ferramentas: [{ nome: 'Rodando um comando', n: 1, erros: 1, ms: 50 }] })]);
+  const [id] = await writeTurns(banco, [falhou(quando, { pessoa: 'beto', conversa, sessao: conversa, duracao_ms: 9000, ferramentas: [{ nome: 'Rodando um comando', n: 1, erros: 1, ms: 50 }] })]);
   for (const [ms, e] of [[0, { tipo: 'inicio' }], [5, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando', detalhe: 'cat demissao.txt' }], [55, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Rodando um comando', detalhe: 'cat demissao.txt', desde: T + 5, ms: 50, ok: false, saida: 'demissao.txt: não existe' }], [60, { tipo: 'texto', texto: 'Vou ver a demissão' }], [9000, { tipo: 'fim' }]]) registrarPasso(estado, conversa, e, { agora: T + ms, segredos: [] });
   const [ana, beto] = [await entrar('ana'), await entrar('beto')], rotas = ['/api/monitor', '/api/monitor/erros', `/api/monitor/turno?id=${id}`];
   const daAna = await Promise.all(rotas.map((r) => ana(r))), doBeto = await Promise.all(rotas.map((r) => beto(r)));
@@ -131,7 +131,7 @@ test('two owners: title, conversation and step error only for conversation owner
 test('turn: without steps file answer shows, passos null; missing id 404', comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const ana = await (await subir(t, { banco })).entrar('ana');
-  const [id] = await gravarTurnos(banco, [falhou('2026-12-22T12:00:00Z')]);
+  const [id] = await writeTurns(banco, [falhou('2026-12-22T12:00:00Z')]);
   assert.equal((await ana(`/api/monitor/turno?id=${id}`)).passos, null);
   assert.equal((await ana.pegar(`/api/monitor/turno?id=${id + 1}`)).status, 404);
 });
@@ -187,7 +187,7 @@ test('errors: same failure shows once, with right button', comBanco, async (t) =
       { quando: h(21), pessoa: 'ana', origem: 'tool', tipo: 'rodar', frase: 'falha na tool: /srv/segredo' },
       { quando: h(22), origem: 'mcps', tipo: 'integracao-fora', frase: 'notion não respondeu' }, { quando: h(23), origem: 'mcps', tipo: 'integracao-fora', frase: 'linear não respondeu' },
     ] });
-  const ids = await gravarTurnos(banco, [
+  const ids = await writeTurns(banco, [
     falhou(h(12, 1), { canal: 'rotina', rotina: 'manha', agente: 'vendas', conversa: c, motivo: 'login', erro: 'O Claude pediu login.' }),
     falhou(h(13, 0, 4), { canal: 'rotina', rotina: 'manha', agente: 'vendas', motivo: 'conexao', erro: 'Sem resposta.' }),
     falhou(h(16), { duracao_ms: 121_000, motivo: 'conexao', erro: 'O agente não conseguiu responder.' }),
@@ -226,7 +226,7 @@ test('failed routine: button follows newest failure reason, routine id always go
   };
   const crons = Object.keys(casos).map((id) => ({ id, pessoa: 'ana', horario: '0 9 * * *', pedido: 'x' }));
   const { entrar } = await subir(t, { banco, crons });
-  await gravarTurnos(banco, [...Object.entries(casos).map(([rotina, [extra]]) => falhou('2026-12-21T12:00:00Z', { canal: 'rotina', rotina, ...extra })), falhou('2026-12-21T12:00:00Z', { canal: 'rotina', rotina: 'apagada', motivo: 'login' }), falhou('2026-12-20T12:00:00Z', { canal: 'rotina', rotina: 'tempo', motivo: 'login' })]);
+  await writeTurns(banco, [...Object.entries(casos).map(([rotina, [extra]]) => falhou('2026-12-21T12:00:00Z', { canal: 'rotina', rotina, ...extra })), falhou('2026-12-21T12:00:00Z', { canal: 'rotina', rotina: 'apagada', motivo: 'login' }), falhou('2026-12-20T12:00:00Z', { canal: 'rotina', rotina: 'tempo', motivo: 'login' })]);
   const { itens } = await (await entrar('ana'))('/api/monitor/erros?fonte=rotina'), por = Object.fromEntries(itens.map((i) => [i.nome, i]));
   for (const [id, [, esperado]] of Object.entries(casos)) assert.deepEqual([por[id].resolver, por[id].alvo, por[id].rotina], [...esperado, id], id);
   assert.deepEqual([por.apagada.resolver, por.apagada.alvo, por.apagada.rotina], ['login', null, null], 'a que não existe mais não abre, mas o login ainda se resolve');
@@ -235,8 +235,8 @@ test('failed routine: button follows newest failure reason, routine id always go
 test('routine answer retrying in same conversation counts one run', comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true }), c = randomUUID();
   const { entrar } = await subir(t, { banco, crons: [{ id: 'manha', pessoa: 'ana', horario: '0 9 * * *', pedido: 'x' }], log: [{ quando: '2026-12-22T12:00:00.000Z', id: 'manha', pessoa: 'ana', conversa: c, noPainel: true }, { quando: '2026-12-22T12:30:00.000Z', id: 'manha', pessoa: 'ana', conversa: c, erro: 'parou no meio' }] });
-  await gravarConversa(banco, { id: c });
-  const ids = await gravarTurnos(banco, [1, 9].map((m) => falhou(`2026-12-22T12:0${m}:00.000Z`, { canal: 'rotina', rotina: 'manha', conversa: c })));
+  await writeConversation(banco, { id: c });
+  const ids = await writeTurns(banco, [1, 9].map((m) => falhou(`2026-12-22T12:0${m}:00.000Z`, { canal: 'rotina', rotina: 'manha', conversa: c })));
   const { itens: [i], contagem } = await (await entrar('ana'))('/api/monitor/erros?periodo=1');
   assert.deepEqual([contagem.rotina, i.n, i.turnos, i.conversa], [1, 1, ids.reverse(), c]);
   assert.deepEqual([i.motivo, i.erro], ['tempo', 'O modelo demorou demais.'], 'vale a frase que a pessoa viu, não a do log');
@@ -245,8 +245,8 @@ test('routine answer retrying in same conversation counts one run', comBanco, as
 test('in English only error sentence translated: reason is code, title and name are person\'s', comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true }), conversa = randomUUID();
   const { entrar } = await subir(t, { banco, crons: [{ id: 'manha', pessoa: 'ana', nome: 'Falhou', horario: '0 9 * * *', pedido: 'x' }], log: [{ quando: '2026-12-21T12:00:00.000Z', id: 'manha', pessoa: 'ana', erro: 'entrega falhou' }], erros: [{ quando: '2026-12-20T12:00:00Z', origem: 'mcps', tipo: 'integracao-fora', frase: 'linear não respondeu' }, { quando: '2026-12-20T11:00:00Z', origem: 'agente', tipo: 'teto-tools', frase: 'limite de chamadas de tool do turno atingido' }] });
-  await gravarConversa(banco, { id: conversa, titulo: 'Texto inválido.' });
-  const [id] = await gravarTurnos(banco, [falhou('2026-12-22T12:00:00Z', { conversa, motivo: 'modelo', erro: 'O agente não conseguiu responder. Tente novamente.' })]);
+  await writeConversation(banco, { id: conversa, titulo: 'Texto inválido.' });
+  const [id] = await writeTurns(banco, [falhou('2026-12-22T12:00:00Z', { conversa, motivo: 'modelo', erro: 'O agente não conseguiu responder. Tente novamente.' })]);
   const ana = await entrar('ana', 'en');
   const { itens } = await ana('/api/monitor/erros');
   assert.deepEqual(itens.map((i) => i.erro), ["The agent couldn't reply. Try again.", "Failed: the message couldn't be delivered", "linear didn't respond", 'tool call limit for one answer reached']);
@@ -256,7 +256,7 @@ test('in English only error sentence translated: reason is code, title and name 
   assert.equal((await ana('/api/monitor')).falhas[0].motivo, 'modelo');
   // Sentences writer uses when failure has no own (ops/observability/turns.mjs).
   const frases = ['O modelo chegou ao limite de uso.', 'O modelo recusou o acesso.', 'O modelo não conseguiu responder.', 'O modelo demorou demais.', 'A conexão com o modelo caiu.', 'O limite de gasto do dia acabou.', 'O agente não conseguiu responder.'];
-  await gravarTurnos(banco, frases.map((erro) => falhou('2026-12-22T13:00:00Z', { erro })));
+  await writeTurns(banco, frases.map((erro) => falhou('2026-12-22T13:00:00Z', { erro })));
   assert.deepEqual((await ana('/api/monitor/erros?fonte=resposta')).itens.filter((i) => frases.includes(i.erro)), []);
   for (const q of ['?periodo=3', '?dia=x', '/erros?fonte=x', '/turno?id=x', `/turno?id=${id + 1}`]) assert.doesNotMatch((await ana.pegar(`/api/monitor${q}`)).corpo.erro, /[ãçíáéó]|inválid/, q);
   const semBancoEn = await (await subir(t, { banco: SEM })).entrar('ana', 'en');

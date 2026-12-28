@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { NOME_DUMP, backupLocal, configDoBackup, despejarBanco, despejarPorUrl, extrasDoBackup, faltaBackupDeHoje, fazerBackup, listarBackups, pastaTemporaria, restaurarBackup, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
+import { NOME_DUMP, SEARCH_TABLES, backupLocal, configDoBackup, despejarBanco, despejarPorUrl, extrasDoBackup, faltaBackupDeHoje, fazerBackup, listarBackups, pastaTemporaria, restaurarBackup, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
 import { decifrar } from "./crypto.mjs";
 
 const AGORA = Date.parse("2026-10-10T15:00:00Z");
@@ -509,6 +509,8 @@ test("dump and clear .tgz stay in home, outside /tmp Claude Code sandbox reads a
   const dump = despejarBanco({ tmp: pasta, rodar: (args) => { pedido = args; return { status: 0, stdout: Buffer.from("x") }; } });
   // Personal WhatsApp conversations never enter backup, only table structure.
   assert.ok(pedido.includes("--exclude-table-data=whatsapp_pessoal_*"));
+  // The search pieces are the text of files that already go in the backup: the timer builds them again.
+  for (const table of SEARCH_TABLES) assert.ok(pedido.includes(`--exclude-table-data=${table}`), table);
   assert.ok(dump.replace(/[\\/]+/g, "/").startsWith(pasta.replace(/[\\/]+/g, "/") + "/"), "o dump nasce na pasta da casa");
 });
 

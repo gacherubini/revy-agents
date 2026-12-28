@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { TRAVAS_GIT, ambienteGit } from "./safe-git.mjs";
 import { repoValido, slugDoRemote } from "../pipeline/config.mjs";
-import { REF_VALIDA } from "../routines/github.mjs";
+import { VALID_REF } from "../routines/github.mjs";
 import { listaSoLeitura, nomeDaPasta, slugSoLeitura, urlEhDe } from "./read-only.mjs";
 
 export const PUSHURL_INVALIDA = "no-push://repo-somente-leitura";
@@ -182,9 +182,9 @@ async function puxarSoLeitura({ pasta, slug, executar }) {
 }
 
 // Detached worktree at the repo base, for the event routine to read (the PR itself comes through `gh pr diff`).
-// `base` comes from a third party's event: it passes REF_VALIDA and goes to git only as an argument (no shell), with `origin/` in front.
+// `base` comes from a third party's event: it passes VALID_REF and goes to git only as an argument (no shell), with `origin/` in front.
 // symlinks off: a file that is a symlink becomes a text file with the path.
-export { REF_VALIDA };
+export { VALID_REF };
 const SEM_SYMLINK = ["-c", "core.symlinks=false"];
 // A routine's base is a direct child of <repos>/.worktrees/rotinas. `ehBaseDeRotina` is the same rule seen by whoever only has
 // the repos folder (rodarRotina checks the routine claude's cwd with it).
@@ -197,7 +197,7 @@ const dentroDeBases = (pasta, destino) => ehBaseDeRotina(dirname(resolve(pasta))
 
 // `repoTravado` with `slug`: the read-only repo is fetched through the checked path (atualizarSoLeitura).
 export async function prepararBase({ pasta, base, destino, repoTravado = false, slug = null, executar }) {
-  if (typeof base !== "string" || !REF_VALIDA.test(base)) throw new Error("branch base inválido");
+  if (typeof base !== "string" || !VALID_REF.test(base)) throw new Error("branch base inválido");
   if (typeof pasta !== "string" || !pasta) throw new Error("pasta do repo inválida");
   if (!dentroDeBases(pasta, destino)) throw new Error("destino da base fora de .worktrees/rotinas");
   if (repoTravado) {

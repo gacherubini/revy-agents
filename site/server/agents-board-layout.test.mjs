@@ -1,11 +1,12 @@
 // Board per agent (/quadro with esteira.chat) and task popup in browser, on real dashboard with fake tasks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encontrarChrome } from '../../ops/files/files.mjs';
 import { AGORA, ORIGEM, PLANO, TAREFAS, TODAS, abrirQuadro, navegar, tarefa } from './fixtures/agents-board.mjs';
 import { etapasDoCard } from './pipeline.mjs';
+import { pastaEsteira } from '../../ops/common/paths.mjs';
 import { acaoDe, papeisDe } from '../../ops/pipeline/chat-conversation.mjs';
 
 const CHROME = encontrarChrome(), sem = { skip: !CHROME, timeout: 120_000 };
@@ -384,6 +385,78 @@ test('test photos: all in popup, big opens on top, arrows move, Esc returns to g
     await p.keyboard.press('ArrowRight'); assert.equal(await visor.locator('b').innerText(), nomes[2]); await visor.getByRole('button', { name: 'Foto anterior' }).click(); await p.keyboard.press('ArrowLeft'); assert.equal(await visor.locator('b').innerText(), nomes[0]);
     await p.keyboard.press('ArrowLeft'); assert.equal(await visor.locator('b').innerText(), nomes.at(-1), 'dá a volta');
     await p.keyboard.press('Escape'); assert.equal(await visor.count(), 0); assert.equal(await popup(p).count(), 1); await p.waitForFunction((n) => document.activeElement.innerText.trim() === n, nomes.at(-1).trim());
+    assert.deepEqual(estado.erros, []);
+  }
+});
+
+// The fixture: 6 s of plain color, VP9 in MP4, which every Chromium plays (some come without H.264).
+const VIDEO = readFileSync(new URL('./fixtures/video.mp4', import.meta.url));
+// The video goes out through the real route, from the task's folder; `pedidos` keeps what the page asked for, but not the downloads.
+const comVideo = async (p, raiz, pedidos) => {
+  const pasta = join(pastaEsteira(raiz), '31', 'videos'); mkdirSync(pasta, { recursive: true });
+  for (const [nome, dados] of [['corte-do-time.mp4', VIDEO], ['principal.mp4', VIDEO], ['quebrado.mp4', 'nada']]) writeFileSync(join(pasta, nome), dados);
+  p.setDefaultTimeout(8000); await p.route('**/api/esteira/video?*', (r) => { pedidos.push(r.request().url()); return r.continue(); });
+};
+const VIDEOS = [{ nome: 'corte-do-time.mp4', bytes: 2629162 }, { nome: 'principal.mp4', bytes: 5885954 }];
+test('task videos: tab with the count only when there is one; name, size, Watch and Download; the list asks for no video', sem, async (t) => {
+  const longo = [{ nome: 'como-conectar-o-telegram-passo-a-passo-versao-final.mp4', bytes: 118_000_000 }];
+  const cards = [tarefa(31, 'feito', { titulo: 'Vídeos do lançamento' }), tarefa(32, 'feito', { titulo: 'Sem vídeo' }), tarefa(33, 'feito', { titulo: 'Limpa' })];
+  for (const [largura, altura, tema, idioma, nome] of [[1280, 800, 'light', 'pt', '1280-claro'], [390, 844, 'light', 'pt', '390-claro'], [390, 844, 'dark', 'en', '390-en']]) {
+    const pedidos = [], { p, estado, raiz } = await abrir(t, { cards, detalhes: { 31: { videos: VIDEOS, prints: ['c1.png'] }, 32: { videos: [] }, 33: { videos: longo, arquivos: {}, entregas: null } }, largura, altura, tema, idioma });
+    await comVideo(p, raiz, pedidos); await comFotos(p); const [assistir, baixar, aba] = idioma === 'en' ? ['Watch', 'Download', 'Videos'] : ['Assistir', 'Baixar', 'Vídeos'];
+    await abrirPopup(p, 32); assert.equal(await p.locator('#tarefa-aba-videos').count(), 0); await p.keyboard.press('Escape');
+    await abrirPopup(p, 31); assert.match(await p.locator('#tarefa-aba-videos').innerText(), new RegExp(`${aba}\\s*2`));
+    const ids = await p.locator('.ta-abas button').evaluateAll((l) => l.map((b) => b.id.slice(11))); assert.equal(ids.indexOf('videos'), ids.indexOf('fotos') + 1);
+    await p.locator('#tarefa-aba-videos').click();
+    const linhas = p.locator('.ta-videos li'); assert.equal(await linhas.count(), 2);
+    assert.match(await linhas.nth(0).innerText(), new RegExp(`corte-do-time\\.mp4\\s+${idioma === 'en' ? '2\\.5' : '2,5'} MB\\s+${assistir}\\s+${baixar}`));
+    assert.equal(await p.getByRole('button', { name: `${assistir} principal.mp4` }).count(), 1);
+    assert.equal(await p.getByRole('link', { name: `${baixar} principal.mp4` }).getAttribute('href'), '/api/esteira/video?numero=31&nome=principal.mp4');
+    const desce = p.waitForEvent('download'); await p.getByRole('link', { name: `${baixar} principal.mp4` }).click(); const d = await desce; assert.equal(d.suggestedFilename(), 'principal.mp4'); assert.deepEqual(readFileSync(await d.path()), VIDEO);
+    await p.waitForTimeout(250); await foto(p, `videos-${nome}`); await p.keyboard.press('Escape');
+    await abrirPopup(p, 33); await p.locator('#tarefa-aba-videos').click(); assert.equal(await linhas.count(), 1);
+    assert.ok(await p.locator('.ta-aba').evaluate((x) => x.scrollWidth <= x.clientWidth), 'sem rolar de lado'); await foto(p, `videos-limpa-${nome}`);
+    assert.deepEqual([pedidos, estado.erros], [[], []]);
+  }
+});
+
+test('player: opens stopped with controls, keyboard only; the rereading does not touch it; X, Esc and outside close only it', sem, async (t) => {
+  const cards = [tarefa(31, 'feito', { titulo: 'Vídeos do lançamento' })];
+  for (const [largura, altura, nome] of [[1280, 800, '1280'], [390, 844, '390']]) {
+    const pedidos = [], { p, estado, raiz } = await abrir(t, { cards, detalhes: { 31: { videos: VIDEOS } }, largura, altura, tema: 'light' });
+    await comVideo(p, raiz, pedidos); await abrirPopup(p, 31); await p.locator('#tarefa-aba-videos').click();
+    const player = p.locator('dialog.vp[open]'), video = player.locator('video'), assistir = p.getByRole('button', { name: 'Assistir principal.mp4' });
+    const focado = (quem) => quem.evaluate((x) => x === document.activeElement), abrirVideo = async () => { await assistir.focus(); await p.keyboard.press('Enter'); await video.waitFor(); await p.waitForFunction(() => document.querySelector('.vp video').readyState >= 1); };
+    await abrirVideo();
+    assert.deepEqual(await video.evaluate((v) => [v.paused, v.controls, v.playsInline, v.autoplay, v.preload]), [true, true, true, false, 'metadata']);
+    assert.ok(await focado(video)); assert.match(await player.innerText(), /principal\.mp4\s+5,6 MB\s+Baixar/); await p.waitForTimeout(250); await foto(p, `player-${nome}`);
+    const caixa = await video.boundingBox(); assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= largura && caixa.y + caixa.height <= altura && Math.abs(caixa.width / caixa.height - 16 / 9) < .02, JSON.stringify(caixa));
+    await p.keyboard.press('Space'); await p.waitForFunction(() => document.querySelector('.vp video').currentTime > .3);
+    // A reread with something new in the task: the player keeps being the same element, playing.
+    await video.evaluate((v) => { v.dataset.mesmo = '1'; }); estado.cards[0] = { ...estado.cards[0], titulo: 'Mudou' }; estado.detalhes[31] = { videos: [VIDEOS[1]] };
+    await p.waitForFunction(() => document.querySelector('#tarefa-titulo').textContent === 'Mudou', null, { timeout: 9000 });
+    assert.deepEqual(await video.evaluate((v) => [v.dataset.mesmo, v.currentTime > .3]), ['1', true]);
+    await video.evaluate((v) => { v.pause(); v.currentTime = v.duration - .5; }); await p.waitForFunction(() => { const v = document.querySelector('.vp video'); return !v.seeking && v.currentTime > 5; });
+    const vistos = new Set(); for (let i = 0; i < 12; i++) { await p.keyboard.press('Tab'); vistos.add(await p.evaluate(() => document.activeElement.className)); } assert.ok(vistos.has('vp-baixar') && vistos.has('vp-x'), [...vistos].join());
+    // The video leaves on `close`, a moment after the dialog closes. If it never leaves, the checks below say which way of closing failed.
+    const fechou = async (como) => { await p.locator('.vp video').waitFor({ state: 'detached' }).catch(() => {}); assert.equal(await player.count(), 0, como); assert.equal(await popup(p).count(), 1, como); assert.equal(await p.locator('.vp video').count(), 0, como); assert.ok(await focado(assistir), como); };
+    const solto = await video.evaluateHandle((v) => v); await p.keyboard.press('Escape'); await fechou('Esc');
+    assert.deepEqual(await solto.evaluate((v) => [v.paused, v.hasAttribute('src'), v.networkState]), [true, false, 0], 'solta o download');
+    await abrirVideo(); await player.getByRole('button', { name: 'Fechar' }).click(); await fechou('X');
+    // Dragging the video's bar and letting go outside is not a click outside.
+    await abrirVideo(); const c = await video.boundingBox(), meio = [c.x + c.width / 2, c.y + c.height / 2], fora = [largura / 2, altura - 6];
+    await p.mouse.move(...meio); await p.mouse.down(); await p.mouse.move(...fora); await p.mouse.up(); assert.equal(await player.count(), 1);
+    await p.mouse.click(...fora); await fechou('fora');
+    assert.deepEqual(estado.erros, []);
+  }
+});
+
+test('player: a video that does not play says so and keeps Download at hand', sem, async (t) => {
+  for (const [largura, altura, idioma, frase] of [[1280, 800, 'pt', 'Não deu para tocar este vídeo aqui. Baixe para assistir.'], [390, 844, 'pt', 'Não deu para tocar este vídeo aqui. Baixe para assistir.'], [1280, 800, 'en', "This video can't be played here. Download it to watch."]]) {
+    const { p, estado, raiz } = await abrir(t, { cards: [tarefa(31, 'feito')], detalhes: { 31: { videos: [{ nome: 'quebrado.mp4', bytes: 4 }] } }, largura, altura, idioma, tema: 'light' });
+    await comVideo(p, raiz, []); await abrirPopup(p, 31); await p.locator('#tarefa-aba-videos').click(); await p.locator('.ta-videos button').click();
+    assert.equal(await p.locator('dialog.vp[open] [role=alert]').innerText(), frase); assert.equal(await p.evaluate(() => document.activeElement.className), 'vp-baixar'); await p.waitForTimeout(250); await foto(p, `player-erro-${largura}-${idioma}`);
+    const desce = p.waitForEvent('download'); await p.locator('.vp-baixar').click(); assert.equal(readFileSync(await (await desce).path(), 'utf8'), 'nada');
     assert.deepEqual(estado.erros, []);
   }
 });

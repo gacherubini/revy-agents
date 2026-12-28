@@ -57,7 +57,7 @@ test("retomarNoCanal picks by request path: WhatsApp here, Telegram by its key",
 
 // ---- Agents in channels: resume goes by conversation bot ----
 
-// Bot account follows config (contaDaEntrada like agentesComBot): owner with Telegram and bot token in .env.
+// Bot account follows config (telegramAccountOfEntry like agentesComBot): owner with Telegram and bot token in .env.
 function raizComBot({ ligado = true, token = true } = {}) {
   const raiz = mkdtempSync(join(tmpdir(), "retomar-"));
   mkdirSync(join(raiz, "config"), { recursive: true });

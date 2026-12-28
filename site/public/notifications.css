@@ -29,12 +29,30 @@
 .notif-desfazer:hover{background:var(--raised)}
 .notif-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:clip;overscroll-behavior:contain;scrollbar-gutter:stable}
 .notif-avisos{position:fixed;z-index:9;right:16px;top:64px;display:flex;flex-direction:column;gap:8px}
-/* The bell's simple notice is the same toast as the rest of the dashboard (toast.mjs, shell.css); here only the proposal card. */
+/* What arrived with the page open (notifications.js, avisarChegada): a card under the bell, each line a link to its own page. */
+.notif-chegada{position:relative;width:min(380px,calc(100vw - 32px));padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font:500 14px/1.4 Manrope,system-ui,sans-serif;box-shadow:0 12px 34px rgba(0,0,0,.35);animation:notif-entra .3s var(--mola);transition:opacity .25s,transform .25s;box-sizing:border-box}
+.notif-chegada.saindo{opacity:0;transform:translateY(-6px)}
+.notif-ch-topo,.notif-ch-linha{display:flex;align-items:center;width:100%;box-sizing:border-box;border:0;border-radius:9px;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none;cursor:pointer}
+.notif-ch-topo{gap:10px;min-height:44px;padding:0 44px 0 10px}
+.notif-ch-topo strong{flex:1;font:650 15px/1.3 Sora,Manrope,system-ui,sans-serif;letter-spacing:-.02em}
+.notif-ch-topo span{color:var(--muted);font-size:13px;font-weight:600}
+.notif-ch-linha{gap:12px;min-height:60px;padding:10px}
+.notif-ch-topo:hover,.notif-ch-linha:hover{background:var(--hover)}
+.notif-ch-topo:hover span{color:var(--ink)}
+.notif-ch-topo:focus-visible,.notif-ch-linha:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px}
+.notif-ch-linha .notif-rosto{flex:none}
+.notif-ch-texto{display:grid;gap:2px;min-width:0}
+.notif-ch-texto b{font-weight:650;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.notif-ch-texto small{color:var(--muted);font-size:12.5px}
+.notif-chegada>.notif-ch-linha:first-child{padding-right:48px}
+.notif-chegada .notif-cartao-x{position:absolute;top:6px;right:6px;width:44px;height:44px;border:0;border-radius:9px;background:none;color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
+.notif-chegada .notif-cartao-x:hover{color:var(--ink);background:var(--hover)}
+.notif-chegada .notif-cartao-x:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px}
 .notif-cartao{font:600 13px Manrope,system-ui,sans-serif;color:var(--ink);border:1px solid var(--claro);border-radius:10px;backdrop-filter:blur(14px);animation:notif-entra .3s var(--mola);transition:opacity .25s,transform .25s}
 .notif-cartao.saindo{opacity:0;transform:translateY(-6px)}
 @keyframes notif-entra{from{opacity:0;transform:translateY(-8px)}}
-@media(max-width:700px){.notif{left:8px;right:8px;top:56px;bottom:12px;width:auto}.notif-sino{right:8px;top:8px}}
-@media(prefers-reduced-motion:reduce){.notif,.notif-fundo,.notif-cartao,.notif-sino svg{transition:none;animation:none}}
+@media(max-width:700px){.notif{left:8px;right:8px;top:56px;bottom:12px;width:auto}.notif-sino{right:8px;top:8px}.notif-avisos{left:8px;right:8px;top:60px}.notif-chegada{width:auto}}
+@media(prefers-reduced-motion:reduce){.notif,.notif-fundo,.notif-cartao,.notif-chegada,.notif-sino svg{transition:none;animation:none}}
 /* Weekly harvest, inside: grouped by type. */
 .notif-colheita-corpo{display:grid;gap:14px;padding:4px 12px 14px}
 .notif-colheita-corpo>p{margin:0;color:var(--muted);font-size:12px}
@@ -114,7 +132,8 @@
 .notif-lista>.fila-status{margin:4px 20px 8px;font-size:12px;color:var(--muted)}
 .notif-lista>.fila-status[hidden]{display:none}
 .notif-lista>.fila-lista{display:block}
-.notif-vazio{display:flex;align-items:center;gap:10px;margin:6px 20px 14px;color:var(--muted);font-size:13px}
+.notif-vazio{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}
+.notif .notif-vazio{margin:6px 20px 14px}
 .notif-vazio::before{content:"✓";flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--ok) 14%,var(--surface));color:var(--ok);font-weight:700;font-size:12px}
 
 /* An item: face, what happened, what to do, one action. */
@@ -124,9 +143,9 @@
 .notif-rosto{grid-row:1/span 3;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font:650 14px Sora,Manrope,system-ui,sans-serif;
   background:color-mix(in srgb,var(--c) 17%,var(--surface));color:var(--c)}
 :root:not([data-theme=light]) .notif-rosto{background:color-mix(in srgb,var(--c) 58%,var(--surface));color:var(--text)}
-.notif-rosto.cor-revy{--c:#2B2B2B}.notif-rosto.cor-trabalho{--c:#B44A12}.notif-rosto.cor-divulgacao{--c:#5A2CA0}.notif-rosto.cor-financas{--c:#1B6A3F}
-.notif-rosto.cor-agenda{--c:#A05208}.notif-rosto.cor-vendas{--c:#2F7034}.notif-rosto.cor-atendimento{--c:#1F4FA8}.notif-rosto.cor-carreira{--c:#2A3F86}
-.notif-rosto.cor-prospeccao{--c:#7C2C8C}.notif-rosto.cor-ideias{--c:#7D5A00}.notif-rosto.cor-saude{--c:#3F6212}.notif-rosto.cor-professor{--c:#8F1D1D}.notif-rosto.cor-advogado{--c:#4A0F20}.notif-rosto.cor-medico{--c:#2B7A9B}.notif-rosto.cor-chef{--c:#8A5A2B}.notif-rosto.cor-viagem{--c:#0E6E73}.notif-rosto.cor-designer{--c:#A3285F}.notif-rosto.cor-dados{--c:#8F6400}.notif-rosto.cor-economias{--c:#1D3FB8}.notif-rosto.cor-rotina{--c:#1F4FA8}.notif-rosto.cor-pessoa{--c:#8A8A8A}
+.notif-rosto.cor-revy{--c:#2B2B2B}.notif-rosto.cor-trabalho{--c:#B44A12}.notif-rosto.cor-divulgacao{--c:#7C2C8C}.notif-rosto.cor-financas{--c:#1B6A3F}
+.notif-rosto.cor-agenda{--c:#0B6F74}.notif-rosto.cor-vendas{--c:#2F7034}.notif-rosto.cor-atendimento{--c:#1F4FA8}.notif-rosto.cor-carreira{--c:#2A3F86}
+.notif-rosto.cor-prospeccao{--c:#662A98}.notif-rosto.cor-ideias{--c:#3B3632}.notif-rosto.cor-saude{--c:#3F6212}.notif-rosto.cor-professor{--c:#8F1D1D}.notif-rosto.cor-advogado{--c:#4A0F20}.notif-rosto.cor-medico{--c:#2B7A9B}.notif-rosto.cor-chef{--c:#8A5A2B}.notif-rosto.cor-viagem{--c:#0E6E73}.notif-rosto.cor-designer{--c:#A3285F}.notif-rosto.cor-dados{--c:#8F6400}.notif-rosto.cor-economias{--c:#1D3FB8}.notif-rosto.cor-rotina{--c:#1F4FA8}.notif-rosto.cor-pessoa{--c:#8A8A8A}
 :root:not([data-theme=light]) .notif-rosto.cor-revy{background:#3A3A3A}
 /* Agent notice: the character face inside the same circle, with its color behind. */
 .notif-rosto.com-foto{overflow:hidden}.notif-rosto.com-foto img{width:100%;height:100%;object-fit:cover;display:block}
@@ -183,7 +202,8 @@ a.notif-link.notif-link:hover{color:var(--ink)}
 .saber .notif-sec{padding-left:0}
 .saber .novo .notif-titulo::before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--ink);vertical-align:2px}
 .saber .falhou .notif-titulo::before{background:var(--error)}
-.notif-dia{margin:10px 20px 2px;font-size:12px;color:var(--muted)}
+/* .notif in front: on the home page, `.casa p` would take the margin away. */
+.notif .notif-dia{margin:10px 20px 2px;font-size:12px;color:var(--muted)}
 .notif-mostrar{margin:6px 20px 0;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--ink);font:600 12px Manrope,system-ui,sans-serif;cursor:pointer}
 .notif-mostrar:hover{background:var(--raised)}
 .notif-colheita-corpo{display:grid;gap:14px;padding:6px 0 4px}

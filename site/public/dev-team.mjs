@@ -5,7 +5,7 @@ import { avatarHtml } from './characters.mjs';
 
 export const TIME = Object.freeze({
   pm: { nome: 'PM', personagem: 'carreira', coluna: 'pm' },
-  designer: { nome: 'Designer', personagem: 'ideias', coluna: 'designer' },
+  designer: { nome: 'Designer', personagem: 'designer', coluna: 'designer' },
   dev: { nome: 'Dev', personagem: 'trabalho', coluna: 'dev' },
   reviewer: { nome: 'Reviewer', personagem: 'prospeccao', coluna: 'reviewer' },
   seguranca: { nome: 'Segurança', personagem: 'prospeccao', coluna: 'reviewer' },

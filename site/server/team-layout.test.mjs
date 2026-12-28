@@ -46,6 +46,14 @@ async function subir(t, { marcas = false, largura = 1280, altura = 900, rotas, s
   return p;
 }
 
+test('the background follows the theme, also when it switches with the page open', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { escuro: true });
+  const picture = () => p.evaluate(() => new URL(getComputedStyle(document.querySelector('.casa')).backgroundImage.slice(5, -2)).pathname);
+  assert.equal(await picture(), '/background.svg');
+  await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  assert.equal(await picture(), '/background-light.svg');
+});
+
 test('owner: two lines, Finanças without empty .contas, link to conversation and empty aside', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
   assert.equal(await p.locator('.equipe a.eq-link').count(), 2);
@@ -719,10 +727,12 @@ test('all caught up: follows the clock of the device and changes by itself at th
   const sky = p.locator('#espera .sky');
   await sky.waitFor();
   assert.equal(await sky.getAttribute('data-part'), 'morning');
-  const morning = await sky.evaluate(e => getComputedStyle(e).backgroundColor);
+  // The background stays black on the dark theme; the sun carries the light of the hour.
+  const light = () => sky.locator('.sky-orb').evaluate(e => getComputedStyle(e).backgroundColor);
+  const morning = await light();
   await p.clock.fastForward('02:00');
   assert.equal(await sky.getAttribute('data-part'), 'afternoon');
-  assert.notEqual(await sky.evaluate(e => getComputedStyle(e).backgroundColor), morning);
+  assert.notEqual(await light(), morning);
 });
 
 const oneRequest = (asked, extra) => async ctx => {

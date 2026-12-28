@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { criarCard, mudar } from "../../ops/pipeline/cards.mjs";
-import { marcarFoco } from "../../ops/channel/telegram-cards.mjs";
+import { setFocus } from "../../ops/channel/telegram-cards.mjs";
 import { NOTA_DO_CARTAO } from "../../ops/prospecting/speech.mjs";
 import { bancoDeTeste, semBanco } from "../../ops/tests/database-fixture.mjs";
 import { idiomaDeTeste } from "../../ops/tests/language-fixture.mjs";
@@ -152,9 +152,9 @@ test("Developer: old focus (over 12 h) or finished card do not count; pipeline e
   const banco = await bancoDeTeste(t, { migrado: true });
   const raiz = workspace(t);
   const a = await card(banco), b = await card(banco);
-  marcarFoco(raiz, "oficina", a.numero, Date.now() - 13 * 3600_000);
+  setFocus(raiz, "oficina", a.numero, Date.now() - 13 * 3600_000);
   assert.deepEqual(await devNoTelegram(t, banco, raiz).falar("oi"), NAO_E_DAQUI);
-  marcarFoco(raiz, "oficina", a.numero, Date.now());
+  setFocus(raiz, "oficina", a.numero, Date.now());
   const recusa = Object.assign(new Error("Não há etapa rodando neste card."), { status: 409 });
   assert.equal((await devNoTelegram(t, banco, raiz, { falha: recusa }).falar("parar")).resposta, `Card #${a.numero}: Não há etapa rodando neste card.`);
   await mudar(banco, a.numero, { estado: "feito" });
@@ -387,9 +387,9 @@ test("Developer: two cards waiting owner, approve, stop and answer without '#N' 
   const { pedidos, falar } = devNoTelegram(t, banco, raiz, { pergunta: (conversa) => (conversa === comPerg.conversa ? { id: "q1", perguntas: [COR] } : null) });
   const lista = `2 cards esperam você:\n#${plano.numero} Login (plano para aprovar)\n#${comPerg.numero} Rodapé (pergunta aberta)\n\nDiga qual: comece com # e o número, como "#${plano.numero} aprovar".`;
   // Focus is on question card (last notice), but "aprovar" and "parar" do not guess.
-  marcarFoco(raiz, "oficina", comPerg.numero, Date.now());
+  setFocus(raiz, "oficina", comPerg.numero, Date.now());
   for (const texto of ["aprovar", "Parar", "2"]) assert.deepEqual(await falar(texto), { tratada: true, resposta: lista }, texto);
-  marcarFoco(raiz, "oficina", plano.numero, Date.now());
+  setFocus(raiz, "oficina", plano.numero, Date.now());
   assert.deepEqual(await falar("aprovo"), { tratada: true, resposta: lista }, "nem com o foco no plano");
   assert.equal(pedidos.length, 0, "nada aprovado, parado ou respondido");
   // Loose conversation goes on with Dev.
@@ -400,6 +400,6 @@ test("Developer: two cards waiting owner, approve, stop and answer without '#N' 
   assert.deepEqual(pedidos.at(-1).slice(0, 2), ["/api/esteira/aprovar", { numero: plano.numero }]);
   // Only one waiting: focus counts again.
   await mudar(banco, plano.numero, { estado: "na-fila" });
-  marcarFoco(raiz, "oficina", comPerg.numero, Date.now());
+  setFocus(raiz, "oficina", comPerg.numero, Date.now());
   assert.equal((await falar("1")).resposta, `Respondi no card #${comPerg.numero}.`);
 });

@@ -412,6 +412,11 @@ Tell the person before you finish:
 node ops/operations/terminal.mjs ligar
 ```
 
+- **Memory of each task**, only on Linux with systemd: each Claude Code session and each test run has a limit, worked out from the computer's memory
+  and how many tasks run together. With 8 GB it is 2.5 GB, and it is never less. A bigger computer uses the extra memory to run more tasks together, to
+  give more to each, or both. If a task stops naming this limit and the computer has memory to spare, the person puts a
+  higher one in the workspace's `.env`, like `CLAUDE_MEMORIA_MAX=4G`, and restarts the dashboard. `0` removes the limit, and then one task can take down
+  the whole computer. Mac, Windows and Docker don't have this limit.
 
 ## 12. No terminal: the Revy Agents app
 

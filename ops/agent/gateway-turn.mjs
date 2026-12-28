@@ -6,7 +6,7 @@
 // errored is not a reply. Read only: the gateway keeps owning the file.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { textoDe } from "../channel/history.mjs";
+import { messageText } from "../channel/history.mjs";
 import { custoDaChamada } from "../operations/spending.mjs";
 
 const ENTRADA = /^[a-z0-9][a-z0-9-]{0,80}$/i;
@@ -43,7 +43,7 @@ export function lerTurnoNoGateway({ estado, entrada, conversa, desde, abrir, des
       const m = ev?.message;
       if (m?.role !== "assistant") continue;
       // The model's last message decides: if it does not close the turn, there is no final reply.
-      const texto = textoDe(m);
+      const texto = messageText(m);
       if (NAO_E_RESPOSTA.has(m.stopReason) || !texto) return { estado: "perdido", status: m.stopReason ?? null };
       const modelo = NOME_DE_MODELO.test(m.provider ?? "") && NOME_DE_MODELO.test(m.model ?? "") ? `${m.provider}/${m.model}` : null;
       return { estado: "pronto", texto, modelo };
@@ -78,7 +78,7 @@ export function lerMeioNoGateway({ estado, entrada, conversa, desde, ids, abrir,
       const m = ev?.message;
       if (!m) continue;
       const fala = antes;
-      antes = m.role === "assistant" && !NAO_E_RESPOSTA.has(m.stopReason) ? textoDe(m) || "" : "";
+      antes = m.role === "assistant" && !NAO_E_RESPOSTA.has(m.stopReason) ? messageText(m) || "" : "";
       if (m.role !== "user" || typeof m.idempotencyKey !== "string") continue;
       const id = m.idempotencyKey.replace(/:user$/, "");
       if (procurados.has(id) && !achadas.has(id)) achadas.set(id, { conduzida: typeof m.__openclaw?.steerTargetRunId === "string", ...(fala && { antes: fala }) });

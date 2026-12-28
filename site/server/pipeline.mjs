@@ -27,6 +27,7 @@ import { acaoDe, avisosDoCard, desdeQuando, papeisDe } from "../../ops/pipeline/
 import { criarConfirmacoes } from "../../ops/pipeline/confirmations.mjs";
 import { relidosDaSeguranca } from "../../ops/pipeline/verification.mjs";
 import { comentariosDoHtml, versaoDoPlano } from "../../ops/pipeline/plan.mjs";
+import { nomeDeVideo, videoDaTarefa, videosDaTarefa } from "../../ops/pipeline/videos.mjs";
 import { ABRA_O_PLANO, PLANO_MUDOU, planoDoDono, versaoVista } from "../../ops/pipeline/owner-plan.mjs";
 import { limpo, soVisivel } from "../../ops/common/invisible.mjs";
 import { algumChatLigado, chatLigado } from "../../ops/pipeline/tasks-tools.mjs";
@@ -512,6 +513,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       achados: review ? lerReview(review).achados : [],
       achadosSeguranca: relidosDaSeguranca(todos) ?? (seguranca ? lerReview(seguranca, "seguranca").achados : []),
       prints,
+      // They outlive the rest of the folder (30 days against 7), so a cleaned card still lists them.
+      videos: videosDaTarefa(raiz, c.numero),
       // Whether each check ever barred the card (barrou event); null when the stage never closed.
       barrou: Object.fromEntries(CONFERENCIAS.map((et) => { const l = todos.filter((e) => e.tipo === "barrou" && e.dados?.etapa === et); return [et, l.length ? l.some((e) => e.dados.barrou === true) : null]; })),
       relatorios: { qa: saiuEm("qa"), review: saiuEm("review"), seguranca: saiuEm("seguranca"), rodadaQa: fechos("qa").length, rodadaReview: fechos("review").length, rodadaSeguranca: fechos("seguranca").length },
@@ -606,6 +609,15 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         dados = readFileSync(arquivo);
       } catch { throw erro(404, "Imagem não encontrada."); }
       return { tipo: TIPO_DO_PRINT[nome.split(".").pop().toLowerCase()], dados };
+    },
+    // GET /api/esteira/video: { caminho, nome, bytes } or error. What counts as a delivered video is up to ops/pipeline/videos.mjs.
+    video(consulta) {
+      const n = consulta.get("numero") ?? "", nome = consulta.get("nome") ?? "";
+      if (!/^[1-9]\d{0,8}$/.test(n)) throw erro(400, "Card inválido.");
+      if (!nomeDeVideo(nome)) throw erro(400, "Nome de vídeo inválido.");
+      const video = videoDaTarefa(raiz, n, nome);
+      if (!video) throw erro(404, "Vídeo não encontrado.");
+      return video;
     },
     // The data of the /card/<n>/prints page. Without mkdir (a GET creates no folder). A cleaned card (7 days after the end): without folder, `limpo`.
     async prints(numero) {

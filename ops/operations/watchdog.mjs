@@ -8,22 +8,25 @@
 //   - no agent started with a locked database (gateway log); if one did, restarts the gateway at once,
 //     at most once every 30 minutes, and the notice only goes out if still locked on the next run;
 //   - the timer passed the crons less than --timer-max-min minutes ago (default 40), and the slow run less than 45;
+//   - the workspace disk has at least 2 GB available to a normal user;
 //   - with BACKUP_DESTINO in the environment, the last backup (ops/operations/backup.mjs) is less than 36 hours old;
 //   - with BRAIN_DB_URL (environment or .env), the brain database answers;
 //   - config/cliente.json opens and no field fell back to the default for being invalid (with broken `repos` the lock on the
 //     read-only repos turns off without telling anyone).
 // A problem only becomes an alert on the second run in a row: the gateway is "not ready"
-// for a few seconds when starting. While it lasts, one notice a day; when it goes, a "back" one.
+// for a few seconds when starting. While it lasts, one notice a day; when it goes, a "back" one. Both go to the alert channel, if
+// there is one, and always to the owner's dashboard bell.
 //
 // Usage:
 //   node --env-file=.env ops/operations/watchdog.mjs           one check; exits with 2 if there is a problem
 //   node --env-file=.env ops/operations/watchdog.mjs resumo    sends the day summary, with or without a problem
 //   options: --raiz <dir>  --url <http://127.0.0.1:port>  --timer-max-min <n>
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statfsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { alertar } from "./alert.mjs";
-import { configDoBackup, ultimoBackup } from "./backup.mjs";
+import { alertar, canalDoAlerta } from "./alert.mjs";
+import { bellForProblem, bellForReturn } from "./bell-texts.mjs";
+import { configDoBackup, localBackupConfig, ultimoBackup } from "./backup.mjs";
 import { abrir, migracoesPendentes, saude, urlDoBanco } from "../common/database.mjs";
 import { pastaDeEstado, ultimaLenta, ultimaRodada } from "../approval/crons.mjs";
 import { gravarAtomico } from "../common/util.mjs";
@@ -44,6 +47,7 @@ const SEGUIDAS_PARA_ALERTAR = 2;
 const REINICIO_MIN_MS = 30 * 60 * 1000;
 // The backup is nightly: 36 h gives half a day of slack before reporting the lost night.
 const BACKUP_MAX_MS = 36 * 60 * 60 * 1000;
+const DISK_MIN_BYTES = 2_000_000_000;
 const DIA_MS = 24 * 60 * 60 * 1000;
 const hora = (ms) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso(), day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
 
@@ -86,7 +90,36 @@ async function bancoResponde(raiz, ambiente) {
   } finally { await banco.fechar().catch(() => {}); }
 }
 
-export async function verificar({ raiz, agora = Date.now(), buscar = fetch, url, timerMaxMs = TIMER_MAX_PADRAO_MS, ambiente = process.env, saudeDoBanco = () => bancoResponde(raiz, ambiente) }) {
+function availableDiskBytes(raiz, readDiskStats) {
+  try {
+    const { bavail, bsize } = readDiskStats(raiz);
+    if (!Number.isFinite(bavail) || bavail < 0 || !Number.isFinite(bsize) || bsize <= 0) return null;
+    const bytes = bavail * bsize;
+    return Number.isFinite(bytes) ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+export const freeGb = (bytes) => (bytes >= 1e10 ? String(Math.floor(bytes / 1e9)) : (Math.floor(bytes / 1e8) / 10).toFixed(1));
+
+// The backup folder as it is now. `last` is null without any file yet; `opens` false is an external disk off or a cloud folder unmounted.
+function readBackup({ destino, perfil }, agora) {
+  try {
+    const last = ultimoBackup(destino, perfil);
+    return { opens: true, last, late: last !== null && agora - last > BACKUP_MAX_MS };
+  } catch {
+    return { opens: false, last: null, late: false };
+  }
+}
+
+export async function verificar(opcoes) {
+  return (await checkProblems(opcoes)).problemas;
+}
+
+// The problems plus what was read to find them, which Monitor > Health shows even when all is well: `freeBytes` (null: no reading),
+// `database` (null: none configured) and `backup` (null: none asked for; `automatic` is the daily one of a local installation).
+export async function checkProblems({ raiz, agora = Date.now(), buscar = fetch, url, timerMaxMs = TIMER_MAX_PADRAO_MS, ambiente = process.env, saudeDoBanco = () => bancoResponde(raiz, ambiente), readDiskStats = statfsSync, home }) {
   const problemas = [];
   const banco = await saudeDoBanco().catch(() => false);
   if (banco === false) problemas.push({ chave: "banco", detalhe: "banco fora do ar" });
@@ -112,22 +145,22 @@ export async function verificar({ raiz, agora = Date.now(), buscar = fetch, url,
   const lenta = ultimaLenta(raiz);
   if (lenta !== null && agora - lenta > LENTA_MAX_MS) problemas.push({ chave: "timer-lento", detalhe: `rodada lenta do timer parada: última em ${hora(lenta)}` });
   // Without BACKUP_DESTINO the backup was not asked for: diagnostics points out the lack, not the watchdog.
-  const backup = configDoBackup(ambiente);
-  if (backup) {
-    try {
-      const ultimo = ultimoBackup(backup.destino, backup.perfil);
-      if (ultimo === null) problemas.push({ chave: "backup", detalhe: "backup: nenhum arquivo na pasta de destino" });
-      else if (agora - ultimo > BACKUP_MAX_MS) problemas.push({ chave: "backup", detalhe: `backup atrasado: último em ${hora(ultimo)}` });
-    } catch {
-      // External disk off or cloud folder unmounted. The path does not go into the alert.
-      problemas.push({ chave: "backup", detalhe: "backup: a pasta de destino não abre" });
-    }
-  }
+  // The daily one of a local installation doesn't alert here either: the computer may have been off, and its failure is already an alert of the timer.
+  const asked = configDoBackup(ambiente), automatic = asked ? null : localBackupConfig({ raiz, ambiente, casa: home });
+  const backup = asked || automatic ? { ...readBackup(asked ?? automatic, agora), automatic: !asked } : null;
+  // The path does not go into the alert.
+  if (asked && !backup.opens) problemas.push({ chave: "backup", detalhe: "backup: a pasta de destino não abre" });
+  else if (asked && backup.last === null) problemas.push({ chave: "backup", detalhe: "backup: nenhum arquivo na pasta de destino" });
+  else if (asked && backup.late) problemas.push({ chave: "backup", detalhe: `backup atrasado: último em ${hora(backup.last)}` });
   // Model provider (refused key, zero balance or below floor): only reads what
   // ops/agent/provider.mjs measured last. The run measures, at the end of this file.
   problemas.push(...problemasDoProvedor(raiz));
   problemas.push(...problemasDaConfig(raiz));
-  return problemas;
+  const freeBytes = availableDiskBytes(raiz, readDiskStats);
+  if (freeBytes !== null && freeBytes < DISK_MIN_BYTES) {
+    problemas.push({ chave: "disk", detalhe: `O disco está quase cheio: ${freeGb(freeBytes)} GB livres.`, fazer: "Libere espaço no computador onde o Revy Agents roda." });
+  }
+  return { problemas, freeBytes, database: banco, backup };
 }
 
 // One problem per config/cliente.json field that fell back to the default; the security ones (unreadable file, repos) first.
@@ -145,19 +178,19 @@ function lerEstado(raiz) {
     const arquivo = arquivoDeEstado(raiz);
     if (existsSync(arquivo)) {
       const e = JSON.parse(readFileSync(arquivo, "utf8"));
-      return { seguidas: e.seguidas ?? {}, abertos: e.abertos ?? {}, ultimoReinicio: e.ultimoReinicio ?? null };
+      return { seguidas: e.seguidas ?? {}, abertos: e.abertos ?? {}, backInBell: e.backInBell ?? {}, ultimoReinicio: e.ultimoReinicio ?? null };
     }
   } catch {
     // truncated: restarts the count
   }
-  return { seguidas: {}, abertos: {}, ultimoReinicio: null };
+  return { seguidas: {}, abertos: {}, backInBell: {}, ultimoReinicio: null };
 }
 
 // A check with memory between runs. `opcoes` goes to verificar() and alertar().
 // A stuck agent does not wait for the second run: the log is accurate and only a new start frees the database.
 // `reiniciarGateway` is service.mjs's reiniciar() (systemd on Linux; where there is no restart, it throws and the notice stays); tests pass a fake.
 export async function rodadaDoVigia({ raiz, agora = Date.now(), enviar, ambiente, reiniciarGateway = async () => reiniciar(["gateway"]), ...opcoes }) {
-  const problemas = await verificar({ raiz, agora, ambiente, ...opcoes });
+  const { problemas, freeBytes } = await checkProblems({ raiz, agora, ambiente, ...opcoes });
   const estado = lerEstado(raiz);
   const emails = [];
   let reinicio = null;
@@ -173,18 +206,23 @@ export async function rodadaDoVigia({ raiz, agora = Date.now(), enviar, ambiente
     seguidas[p.chave] = (estado.seguidas[p.chave] ?? 0) + 1;
     if (seguidas[p.chave] < SEGUIDAS_PARA_ALERTAR) continue;
     estado.abertos[p.chave] ??= new Date(agora).toISOString();
-    const r = await alertar(raiz, { chave: `vigia:${p.chave}`, assunto: p.detalhe, linhas: [p.detalhe, `Desde ${hora(Date.parse(estado.abertos[p.chave]))}.`, "Um aviso por dia enquanto durar."], agora, enviar, ambiente });
+    delete estado.backInBell[p.chave];
+    const r = await alertar(raiz, { chave: `vigia:${p.chave}`, assunto: p.detalhe, linhas: [p.detalhe, ...(p.fazer ? [p.fazer] : []), `Desde ${hora(Date.parse(estado.abertos[p.chave]))}.`, "Um aviso por dia enquanto durar."], agora, enviar, ambiente, bell: bellForProblem(p) });
     emails.push({ chave: p.chave, resultado: r });
   }
   for (const chave of Object.keys(estado.abertos)) {
     if (problemas.some((p) => p.chave === chave)) continue;
+    // An unreadable disk is not evidence that an open low-space problem recovered.
+    if (chave === "disk" && freeBytes === null) continue;
     const desde = estado.abertos[chave];
-    const r = await alertar(raiz, { chave: `vigia:${chave}:voltou:${desde}`, assunto: `voltou: ${chave}`, linhas: [`${chave} voltou ao normal.`, `Estava com problema desde ${hora(Date.parse(desde))}.`], agora, enviar, ambiente });
+    const label = chave === "disk" ? "disco" : chave;
+    const r = await alertar(raiz, { chave: `vigia:${chave}:voltou:${desde}`, assunto: `voltou: ${label}`, linhas: [`${label} voltou ao normal.`, `Estava com problema desde ${hora(Date.parse(desde))}.`], agora, enviar, ambiente, bell: !estado.backInBell[chave] && bellForReturn(chave) });
     emails.push({ chave, resultado: r, voltou: true });
-    // If the alert failed, the back notice waits for the next run.
-    if (r !== "falhou") delete estado.abertos[chave];
+    // If the alert failed, the back notice waits for the next run. The bell already has it: a channel that stays broken doesn't ring every day.
+    if (r === "falhou") estado.backInBell[chave] = true;
+    else { delete estado.abertos[chave]; delete estado.backInBell[chave]; }
   }
-  gravarAtomico(arquivoDeEstado(raiz), JSON.stringify({ seguidas, abertos: estado.abertos, ultimoReinicio: estado.ultimoReinicio ?? null }));
+  gravarAtomico(arquivoDeEstado(raiz), JSON.stringify({ seguidas, abertos: estado.abertos, backInBell: estado.backInBell, ultimoReinicio: estado.ultimoReinicio ?? null }));
   return { problemas, emails, reinicio };
 }
 
@@ -235,7 +273,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (process.argv[2] === "resumo") {
     const problemas = await verificar(opcoes);
     const linhas = montarResumo({ raiz, problemas });
-    const r = await alertar(raiz, { chave: "resumo", assunto: problemas.length ? `resumo do dia: ${problemas.length} problema(s)` : "resumo do dia: tudo de pé", linhas });
+    // The summary is not a problem: without a channel, the bell doesn't get an "everything is up" every morning.
+    const r = await alertar(raiz, { chave: "resumo", assunto: problemas.length ? `resumo do dia: ${problemas.length} problema(s)` : "resumo do dia: tudo de pé", linhas, bell: canalDoAlerta(raiz) !== null });
     console.log(linhas.join("\n"));
     console.error(`alerta: ${r}`);
     process.exit(r === "enviado" || r === "repetido" ? 0 : 2);
@@ -246,6 +285,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   console.log(JSON.stringify(r));
   if (r.reinicio) console.error(`vigia: banco travado (${r.reinicio.agentes.join(", ")}); ${r.reinicio.subiu ? "reiniciou o gateway" : "não conseguiu reiniciar o gateway"}`);
   for (const p of r.problemas) console.error(`ALERTA vigia: ${p.detalhe}`);
-  if (r.emails.some((e) => e.resultado === "sem-canal")) console.error("ALERTA vigia: nenhum canal de alerta configurado (TELEGRAM_* ou ALERTA_* no .env), o alerta ficou só aqui");
+  if (r.emails.some((e) => e.resultado === "sem-canal")) console.error("ALERTA vigia: nenhum canal de alerta configurado (TELEGRAM_* ou ALERTA_* no .env), o alerta ficou só no sino do painel");
   process.exit(r.problemas.length ? 2 : 0);
 }

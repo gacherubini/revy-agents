@@ -4,50 +4,50 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cardLigado, conversaDoDia, desligarCard, guardarConversaDoDia, lerFoco, ligarCard, marcarFoco } from "./telegram-cards.mjs";
+import { isCardLinked, conversationOfDay, unlinkCard, storeConversationOfDay, readFocus, linkCard, setFocus } from "./telegram-cards.mjs";
 
-function raiz(t) {
+function makeRoot(t) {
   const r = mkdtempSync(join(tmpdir(), "tg-cards-"));
   t.after(() => rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   return r;
 }
 
 test("focus per agent: last marked counts; invalid number does not write", (t) => {
-  const r = raiz(t);
-  assert.equal(lerFoco(r, "oficina"), null);
-  marcarFoco(r, "oficina", 3, 1000);
-  marcarFoco(r, "outra", 9, 1500);
-  marcarFoco(r, "oficina", 5, 2000);
-  marcarFoco(r, "oficina", -1, 3000);
-  marcarFoco(r, "oficina", "7", 3000);
-  assert.deepEqual(lerFoco(r, "oficina"), { numero: 5, quando: 2000 });
-  assert.deepEqual(lerFoco(r, "outra"), { numero: 9, quando: 1500 });
+  const r = makeRoot(t);
+  assert.equal(readFocus(r, "oficina"), null);
+  setFocus(r, "oficina", 3, 1000);
+  setFocus(r, "outra", 9, 1500);
+  setFocus(r, "oficina", 5, 2000);
+  setFocus(r, "oficina", -1, 3000);
+  setFocus(r, "oficina", "7", 3000);
+  assert.deepEqual(readFocus(r, "oficina"), { numero: 5, quando: 2000 });
+  assert.deepEqual(readFocus(r, "outra"), { numero: 9, quando: 1500 });
 });
 
 test("card linked to Telegram: links, unlinks (dashboard) and survives another write; broken file counts empty", (t) => {
-  const r = raiz(t);
-  assert.equal(cardLigado(r, 4), false);
-  ligarCard(r, 4);
-  marcarFoco(r, "oficina", 4);
-  assert.equal(cardLigado(r, 4), true);
-  assert.equal(cardLigado(r, 5), false);
-  desligarCard(r, 4);
-  desligarCard(r, 4);
-  assert.equal(cardLigado(r, 4), false);
-  assert.equal(lerFoco(r, "oficina").numero, 4, "desligar não mexe no foco");
+  const r = makeRoot(t);
+  assert.equal(isCardLinked(r, 4), false);
+  linkCard(r, 4);
+  setFocus(r, "oficina", 4);
+  assert.equal(isCardLinked(r, 4), true);
+  assert.equal(isCardLinked(r, 5), false);
+  unlinkCard(r, 4);
+  unlinkCard(r, 4);
+  assert.equal(isCardLinked(r, 4), false);
+  assert.equal(readFocus(r, "oficina").numero, 4, "desligar não mexe no foco");
   mkdirSync(join(r, "estado"), { recursive: true });
   writeFileSync(join(r, "estado", "telegram-cards.json"), "{");
-  assert.equal(cardLigado(r, 4), false);
-  assert.equal(lerFoco(r, "oficina"), null);
-  ligarCard(r, 8);
-  assert.equal(cardLigado(r, 8), true);
+  assert.equal(isCardLinked(r, 4), false);
+  assert.equal(readFocus(r, "oficina"), null);
+  linkCard(r, 8);
+  assert.equal(isCardLinked(r, 8), true);
 });
 
 test("day conversation: same day returns; other day, nothing", (t) => {
-  const r = raiz(t);
-  assert.equal(conversaDoDia(r, "vitrine", "20/12"), null);
-  guardarConversaDoDia(r, "vitrine", "20/12", "c1");
-  assert.equal(conversaDoDia(r, "vitrine", "20/12"), "c1");
-  assert.equal(conversaDoDia(r, "vitrine", "21/12"), null);
-  assert.equal(conversaDoDia(r, "outra", "20/12"), null);
+  const r = makeRoot(t);
+  assert.equal(conversationOfDay(r, "vitrine", "20/12"), null);
+  storeConversationOfDay(r, "vitrine", "20/12", "c1");
+  assert.equal(conversationOfDay(r, "vitrine", "20/12"), "c1");
+  assert.equal(conversationOfDay(r, "vitrine", "21/12"), null);
+  assert.equal(conversationOfDay(r, "outra", "20/12"), null);
 });

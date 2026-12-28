@@ -8,7 +8,7 @@ import { encontrarChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoCrons } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
-import { filaEmMemoria } from '../../ops/routines/queue.mjs';
+import { memoryQueue } from '../../ops/routines/queue.mjs';
 import { AGORA, LOG, montarWorkspace } from './routines-fixture.mjs';
 
 export const CHROME = encontrarChrome();
@@ -28,7 +28,7 @@ export const LOG_EVENTO = [
 ];
 
 // One server, one Chrome, one context in Tokyo (a time computed in the browser zone would break 09:00 and 07:30).
-export async function abrir(t, { modulos = { rotinas: true }, largura = 1440, agora = AGORA, crons, log, rotas = {}, caminho = '/rotinas', fila = filaEmMemoria(), agentes, escuro = false } = {}) {
+export async function abrir(t, { modulos = { rotinas: true }, largura = 1440, agora = AGORA, crons, log, rotas = {}, caminho = '/rotinas', fila = memoryQueue(), agentes, escuro = false } = {}) {
   const opcoes = { modulos };
   if (crons !== undefined) opcoes.crons = crons;
   if (log !== undefined) opcoes.log = log;

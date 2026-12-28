@@ -9,10 +9,10 @@ import { join } from "node:path";
 import { conexoesDaEntrada, lerConexoes, semGithub } from "./entry-connections.mjs";
 import { ARQUIVO_PROJETOS_AGENTES, definirAcesso } from "../company/agent-projects.mjs";
 import { criarProjeto } from "../company/projects.mjs";
-import { consultarFontes, rodarItensDoAgente } from "../routines/run.mjs";
-import { criarExecutorDeRotinas } from "../routines/claude-executor.mjs";
-import { CONSULTA_MS } from "../routines/constants.mjs";
-import { filaEmMemoria } from "../routines/queue.mjs";
+import { querySources, runAgentItems } from "../routines/run.mjs";
+import { createRoutineExecutor } from "../routines/claude-executor.mjs";
+import { QUERY_INTERVAL_MS } from "../routines/constants.mjs";
+import { memoryQueue } from "../routines/queue.mjs";
 import { registroEmMemoria } from "../approval/approval.mjs";
 
 const COMPOSIO = { url: "${COMPOSIO_MCP_URL}", modo: "leitura", toolkits: { gmail: ["GMAIL_FETCH_EMAILS"], github: ["GITHUB_LIST_PULL_REQUESTS"] } };
@@ -72,11 +72,11 @@ test("routine with GitHub source of restricted agent: source not read and queued
   const cron = (id, agente) => ({ id, pessoa: "ana", agente, nome: id, pedido: "revisar", enviaPara: [], ligada: true, gatilho: { tipo: "github", alvo: "prs", consulta: "is:open" } });
   const raiz = pasta(t, { crons: [cron("fechada", "zelador"), cron("aberta", "corredor")] });
   definirAcesso(raiz, "zelador", ["obra"]);
-  const fila = filaEmMemoria(), lidas = [], pedidos = [];
-  await consultarFontes({ raiz, agora: T, fila, ler: async (c) => { lidas.push(c.id); return []; } });
+  const fila = memoryQueue(), lidas = [], pedidos = [];
+  await querySources({ raiz, agora: T, fila, ler: async (c) => { lidas.push(c.id); return []; } });
   assert.deepEqual(lidas, ["aberta"]);
   for (const id of ["fechada", "aberta"]) await fila.registrar(id, [PR], { estado: "fila", agora: T });
-  const rodar = () => rodarItensDoAgente({ raiz, agora: T + CONSULTA_MS, fila, enviar: async () => {}, perguntar: async (_p, _m, _s, agente) => { pedidos.push(agente); return "NADA A ENVIAR"; } });
+  const rodar = () => runAgentItems({ raiz, agora: T + QUERY_INTERVAL_MS, fila, enviar: async () => {}, perguntar: async (_p, _m, _s, agente) => { pedidos.push(agente); return "NADA A ENVIAR"; } });
   await rodar();
   assert.deepEqual(pedidos, ["corredor"]);
   definirAcesso(raiz, "zelador", "todos");
@@ -89,9 +89,9 @@ test("restricted agent event routine on Claude Code does not run: it uses server
   const raiz = pasta(t, { crons: [cron("fechada", "zelador")] }), repos = mkdtempSync(join(tmpdir(), "sem-gh-repos-"));
   t.after(() => rmSync(repos, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   definirAcesso(raiz, "zelador", ["obra"]);
-  const fila = filaEmMemoria(), comandos = [];
+  const fila = memoryQueue(), comandos = [];
   await fila.registrar("fechada", [PR], { estado: "fila", agora: T });
-  const ex = criarExecutorDeRotinas({ raiz, fila, registro: registroEmMemoria(), github: {}, reposDir: repos, segredos: () => [], agora: () => T, enviarAoDono: async () => {},
+  const ex = createRoutineExecutor({ raiz, fila, registro: registroEmMemoria(), github: {}, reposDir: repos, segredos: () => [], agora: () => T, enviarAoDono: async () => {},
     executar: async (cmd, args) => { comandos.push([cmd, ...args]); return { status: 0, stdout: "", stderr: "" }; }, claudeCode: { rodarRotina: async () => { throw new Error("rodou"); } } });
   await ex.tique();
   assert.equal(comandos.some(([c]) => c === "gh"), false);

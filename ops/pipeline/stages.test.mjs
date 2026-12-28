@@ -1006,3 +1006,11 @@ test("Dev: tests in the foreground, same command again without the turn, browser
     for (const x of ["em primeiro plano", "rode de novo o mesmo comando", "navegador só no fim", "browser_close"]) assert.equal(p.split(x).length, 2, x);
   for (const etapa of ["grill", "produto", "design", "review", "seguranca"]) assert.doesNotMatch(pedidoDaEtapa({ card, etapa, pasta: "/p" }), /browser_close/, etapa);
 });
+
+test("dev (normal and rapida) and qa say where the final video goes", () => {
+  for (const [etapa, card] of [["dev", {}], ["dev", { nivel: "rapida" }], ["qa", {}]]) {
+    const linha = pedidoDaEtapa({ card: { pedido: "x", ...card }, etapa, pasta: "/p/7", mensagens: [] }).split("\n").find((l) => l.includes(join("/p/7", "videos")));
+    assert.match(linha ?? "", /MP4/, `${etapa} ${card.nivel ?? "normal"}`);
+    assert.match(linha, /nome simples/);
+  }
+});

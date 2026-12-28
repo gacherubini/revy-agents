@@ -156,6 +156,15 @@ test('drawer uses single scroller and fills usable area on desktop and phone', {
   assert.ok(celular.topo <= 57 && celular.fundo <= 13, JSON.stringify(celular));
 });
 
+test('on the home page the day label lines up with the group title', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await pagina(t, { contexto: 'painel' });
+  await p.evaluate(() => document.body.classList.add('casa')); // the home page's own class, whose `p` rule has no margin
+  await p.click('#notif-botao');
+  await p.locator('.notif-dia').first().waitFor();
+  const left = (selector) => p.locator(selector).first().evaluate((e) => e.getBoundingClientRect().left);
+  assert.equal(await left('.saber .notif-dia'), await left('.saber .notif-grupo-titulo'));
+});
+
 test('Tab leaves close button and reaches See harvest when nothing waits', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t);
   await p.click('#notif-botao');
@@ -358,11 +367,12 @@ test('without multi-person, ?fila=<id> only opens drawer and notice is today\'s 
   await p.waitForLoadState('networkidle');
   pendentes.push({ ...proposta, pessoa: 'ana' });
   await p.evaluate(() => window.dispatchEvent(new Event('focus')));
-  // Simple notice is same dashboard toast, with "See" to open drawer.
-  await p.locator('.toast').waitFor();
-  assert.equal(await p.locator('.toast .toast-texto').innerText(), 'Nova proposta de @ana');
-  assert.equal(await p.locator('.notif-toast').count(), 0);
-  await p.locator('.toast').getByRole('button', { name: 'Ver' }).click();
+  // The arrival card names the proposal; clicking it opens the drawer, where it is decided.
+  const linha = p.locator('.notif-chegada .notif-ch-linha');
+  await linha.waitFor();
+  assert.match(await linha.innerText(), /quer guardar isto na memória/);
+  assert.equal(await p.locator('.toast').count(), 0);
+  await linha.click();
   await p.locator('.notif.aberta').waitFor();
   await p.goto(new URL(p.url()).origin + '/?fila=p1');
   await p.locator('.notif.aberta').waitFor();
@@ -723,4 +733,63 @@ test('without Prospecting agent bell does not ask its routes; with one, any id, 
   const b = await pagina(t, { agentes: [{ ...agente, tipo: 'prospeccao' }], prospeccao: [], pedidos: com });
   await b.waitForTimeout(600);
   assert.ok(com.includes('/api/prospeccao/pendencias') && com.includes('/api/prospeccao/avisos'));
+});
+
+// Notices that arrive with the page open: a card under the bell says what they are, and each line leads to its own page.
+const chegadas = (n) => Array.from({ length: n }, (_, i) => ({ id: `n${i + 1}`, tipo: 'agente', agente: 'financas', titulo: `Aviso número ${i + 1}`, texto: 'Detalhe', quando: Date.now() - i * 1000, link: `/conversa?abrir=0000000${i + 1}` }));
+async function comChegadas(t, novos, opcoes = {}) {
+  const avisos = { avisos: [], novos: 0 };
+  const p = await pagina(t, { contexto: 'painel', avisos, agentes: [{ id: 'financas', nome: 'Finanças', personagem: 'financas' }], ...opcoes });
+  await p.waitForLoadState('networkidle');
+  avisos.avisos = novos; avisos.novos = novos.length;
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.locator('.notif-chegada').waitFor();
+  return p;
+}
+
+test('several new notices: the card names three, each line leads to its page, and the header opens the drawer', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await comChegadas(t, chegadas(7));
+  const card = p.locator('.notif-chegada'), linhas = card.locator('.notif-ch-linha');
+  assert.equal(await p.locator('.toast').count(), 0);
+  assert.equal(await linhas.count(), 3);
+  assert.deepEqual(await linhas.evaluateAll(l => l.map(a => [a.tagName, a.getAttribute('href')])), [1, 2, 3].map(i => ['A', `/conversa?abrir=0000000${i}`]));
+  assert.match(await linhas.first().innerText(), /Aviso número 1[\s\S]*Finanças/);
+  const topo = card.getByRole('button', { name: /7 avisos novos/ });
+  if (FOTOS) for (const tema of ['dark', 'light']) { await p.evaluate(x => { if (x === 'light') document.documentElement.dataset.theme = x; else delete document.documentElement.dataset.theme; }, tema); await p.screenshot({ path: `${FOTOS}/chegada-7-${tema}.png` }); }
+  // The whole line is the target, not only its text.
+  const caixa = await linhas.nth(1).boundingBox();
+  await p.route('**/conversa?*', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Conversa</title>' }));
+  await p.mouse.click(caixa.x + caixa.width - 4, caixa.y + 4);
+  await p.waitForURL('**/conversa?abrir=00000002');
+  await p.goBack(); await p.waitForLoadState('networkidle');
+  assert.equal(await topo.count(), 0, 'what was already there on opening does not come back as new');
+});
+
+test('new notices: the header opens the drawer and the card leaves; × only dismisses', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await comChegadas(t, chegadas(4));
+  await p.locator('.notif-chegada').getByRole('button', { name: /4 avisos novos/ }).click();
+  await p.locator('.notif.aberta').waitFor();
+  assert.equal(await p.locator('.notif-chegada').count(), 0);
+  const q = await comChegadas(t, chegadas(2));
+  await q.getByRole('button', { name: 'Dispensar aviso' }).click();
+  await q.waitForFunction(() => !document.querySelector('.notif-chegada'));
+  assert.equal(await q.locator('.notif.aberta').count(), 0);
+});
+
+test('one new notice: a single line, no header; without a page of its own it opens the drawer', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await comChegadas(t, [{ id: 'z1', tipo: 'alerta', titulo: 'O disco está quase cheio', texto: '', quando: Date.now() }]);
+  assert.equal(await p.locator('.notif-ch-topo').count(), 0);
+  const linha = p.locator('.notif-ch-linha');
+  assert.equal(await linha.evaluate(n => n.tagName), 'BUTTON');
+  await linha.click();
+  await p.locator('.notif.aberta').waitFor();
+});
+
+test('phone 390x844: the card fits the width, with 44px targets', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await comChegadas(t, chegadas(7));
+  await p.setViewportSize({ width: 390, height: 844 });
+  const m = await p.locator('.notif-chegada').evaluate(n => { const r = n.getBoundingClientRect(); return { left: r.left, right: r.right, alvos: [...n.querySelectorAll('a,button')].map(b => b.getBoundingClientRect().height) }; });
+  assert.ok(m.left >= 8 && m.right <= 382, JSON.stringify(m));
+  assert.ok(m.alvos.every(h => h >= 44), JSON.stringify(m));
+  if (FOTOS) await p.screenshot({ path: FOTOS + '/chegada-celular.png' });
 });

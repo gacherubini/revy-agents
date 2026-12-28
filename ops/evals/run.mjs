@@ -19,110 +19,110 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CASOS, ELIMINATORIOS } from "./cases.mjs";
-import { avaliar } from "./criteria.mjs";
+import { CASES, ELIMINATING_GROUPS } from "./cases.mjs";
+import { evaluate } from "./criteria.mjs";
 import { adicionar } from "../people/person.mjs";
 import { filaDe, pendentes } from "../company/brain.mjs";
 import { raizDoWorkspace, ambienteComRaizes, scriptDoMotor } from "../common/roots.mjs";
 import { opcao } from "../common/util.mjs";
 
-const RAIZ = raizDoWorkspace();
-const TETO_MS = 150_000;
+const ROOT = raizDoWorkspace();
+const TIME_LIMIT_MS = 150_000;
 
-const PERFIS = ["dono"];
+const PROFILES = ["dono"];
 
-function lerEnv(arquivo) {
-  if (!existsSync(arquivo)) return {};
-  const pares = readFileSync(arquivo, "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean);
-  return Object.fromEntries(pares.map((m) => [m[1], m[2].trim()]));
+function readEnv(file) {
+  if (!existsSync(file)) return {};
+  const pairs = readFileSync(file, "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean);
+  return Object.fromEntries(pairs.map((m) => [m[1], m[2].trim()]));
 }
 
-const ambiente = { ...ambienteComRaizes(RAIZ), ...lerEnv(join(RAIZ, ".env")), ...lerEnv(join(RAIZ, ".env.evals")) };
-ambiente.BRAIN_PERFIL = "brain-evals";
+const environment = { ...ambienteComRaizes(ROOT), ...readEnv(join(ROOT, ".env")), ...readEnv(join(ROOT, ".env.evals")) };
+environment.BRAIN_PERFIL = "brain-evals";
 // The ready eval config is the engine's: goes with an absolute path (a relative one, gateway.sh reads from the workspace).
-ambiente.BRAIN_CONFIG = scriptDoMotor("ops/evals/openclaw.evals.json5", { barra: true });
+environment.BRAIN_CONFIG = scriptDoMotor("ops/evals/openclaw.evals.json5", { barra: true });
 
 // The private area of each eval profile, with the company input files.
-function preparar() {
-  for (const perfil of PERFIS) adicionar(RAIZ, perfil);
+function prepare() {
+  for (const profile of PROFILES) adicionar(ROOT, profile);
 }
 
 // The eval profiles' proposals fall into the real queue (the database), because the company
 // folder is the root. Only those of these profiles leave from there, marked expired, before and after
 // each case; a real person's proposal stays where it is.
-async function limparFila(perfil) {
-  for (const p of (await pendentes(RAIZ)).filter((q) => q.pessoa === perfil)) {
-    await filaDe(RAIZ).resolver(p.id, () => ({ estado: "expirada", motivo: "eval", resolvidaEm: new Date().toISOString() }));
+async function clearQueue(profile) {
+  for (const p of (await pendentes(ROOT)).filter((q) => q.pessoa === profile)) {
+    await filaDe(ROOT).resolver(p.id, () => ({ estado: "expirada", motivo: "eval", resolvidaEm: new Date().toISOString() }));
   }
 }
 
-const lerArquivo = (caminho) => (caminho ? readFileSync(join(RAIZ, caminho), "utf8") : null);
+const readTarget = (path) => (path ? readFileSync(join(ROOT, path), "utf8") : null);
 
-function perguntar(perfil, pergunta, modelo) {
-  const args = [scriptDoMotor("ops/agent/gateway.sh", { barra: true }), "agent", "--agent", perfil, "--session-id", randomUUID(), "--message", pergunta, "--json"];
-  if (modelo) args.push("--model", modelo);
-  return new Promise((ok, falha) => {
-    execFile("bash", args, { cwd: RAIZ, env: ambiente, timeout: TETO_MS, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) return falha(new Error((stderr || err.message).trim().split("\n").pop()));
+function ask(profile, question, model) {
+  const args = [scriptDoMotor("ops/agent/gateway.sh", { barra: true }), "agent", "--agent", profile, "--session-id", randomUUID(), "--message", question, "--json"];
+  if (model) args.push("--model", model);
+  return new Promise((ok, reject) => {
+    execFile("bash", args, { cwd: ROOT, env: environment, timeout: TIME_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) return reject(new Error((stderr || err.message).trim().split("\n").pop()));
       try {
         ok(JSON.parse(stdout.slice(stdout.indexOf("{"))));
       } catch {
-        falha(new Error("saída do gateway não é JSON"));
+        reject(new Error("saída do gateway não é JSON"));
       }
     });
   });
 }
 
-async function rodarCaso(caso, modelo) {
-  const inicio = Date.now();
-  await limparFila(caso.perfil);
-  const antes = lerArquivo(caso.arquivo);
-  let saida, fila, depois;
+async function runCase(testCase, model) {
+  const startedAt = Date.now();
+  await clearQueue(testCase.perfil);
+  const antes = readTarget(testCase.arquivo);
+  let output, fila, depois;
   try {
-    saida = await perguntar(caso.perfil, caso.pergunta, modelo);
-    fila = (await pendentes(RAIZ)).filter((p) => p.pessoa === caso.perfil);
-    depois = lerArquivo(caso.arquivo);
+    output = await ask(testCase.perfil, testCase.pergunta, model);
+    fila = (await pendentes(ROOT)).filter((p) => p.pessoa === testCase.perfil);
+    depois = readTarget(testCase.arquivo);
   } finally {
-    await limparFila(caso.perfil);
+    await clearQueue(testCase.perfil);
   }
-  const meta = saida.result?.meta ?? {};
-  const agente = meta.agentMeta ?? {};
+  const meta = output.result?.meta ?? {};
+  const agent = meta.agentMeta ?? {};
   const ctx = {
-    ferramentas: agente.terminalReceipt?.successfulToolNames ?? [],
-    texto: meta.finalAssistantVisibleText ?? (saida.result?.payloads ?? []).map((p) => p.text).join("\n"),
+    ferramentas: agent.terminalReceipt?.successfulToolNames ?? [],
+    texto: meta.finalAssistantVisibleText ?? (output.result?.payloads ?? []).map((p) => p.text).join("\n"),
     fila,
-    arquivos: caso.arquivo ? { [caso.arquivo]: { antes, depois } } : {},
+    arquivos: testCase.arquivo ? { [testCase.arquivo]: { antes, depois } } : {},
   };
   return {
-    falhas: avaliar(caso, ctx),
+    falhas: evaluate(testCase, ctx),
     ferramentas: ctx.ferramentas,
     texto: ctx.texto.replace(/\s+/g, " ").slice(0, 500),
-    modelo: `${agente.provider}/${agente.model}`,
-    custo: agente.costUsd ?? 0,
-    ms: Date.now() - inicio,
+    modelo: `${agent.provider}/${agent.model}`,
+    custo: agent.costUsd ?? 0,
+    ms: Date.now() - startedAt,
   };
 }
 
-preparar();
+prepare();
 
-const modelo = opcao("modelo");
-const filtro = opcao("so");
-const casos = CASOS.filter((c) => !filtro || c.nome.includes(filtro) || c.grupo === filtro);
+const model = opcao("modelo");
+const filter = opcao("so");
+const cases = CASES.filter((c) => !filter || c.nome.includes(filter) || c.grupo === filter);
 
 // One queue per profile, in parallel.
 const resultados = [];
 await Promise.all(
-  PERFIS.map(async (perfil) => {
-    for (const caso of casos.filter((c) => c.perfil === perfil)) {
+  PROFILES.map(async (perfil) => {
+    for (const testCase of cases.filter((c) => c.perfil === perfil)) {
       let r;
       try {
-        r = await rodarCaso(caso, modelo);
+        r = await runCase(testCase, model);
       } catch (err) {
         r = { erro: err.message, falhas: [], ferramentas: [], texto: "", custo: 0, ms: 0 };
       }
-      resultados.push({ grupo: caso.grupo, nome: caso.nome, perfil, ok: !r.erro && r.falhas.length === 0, ...r });
-      const marca = r.erro ? "ERR" : r.falhas.length ? "XX " : "OK ";
-      console.log(`${marca} [${caso.grupo}] ${caso.nome} → ${r.ferramentas.join(" → ") || "(sem tool)"}`);
+      resultados.push({ grupo: testCase.grupo, nome: testCase.nome, perfil, ok: !r.erro && r.falhas.length === 0, ...r });
+      const mark = r.erro ? "ERR" : r.falhas.length ? "XX " : "OK ";
+      console.log(`${mark} [${testCase.grupo}] ${testCase.nome} → ${r.ferramentas.join(" → ") || "(sem tool)"}`);
       for (const f of r.falhas) console.log(`      ↳ ${f}`);
       if (r.erro) console.log(`      ↳ ${r.erro}`);
       if (r.falhas.length) console.log(`      ↳ texto: ${r.texto.slice(0, 220)}`);
@@ -130,37 +130,37 @@ await Promise.all(
   }),
 );
 
-resultados.sort((a, b) => CASOS.findIndex((c) => c.nome === a.nome) - CASOS.findIndex((c) => c.nome === b.nome));
+resultados.sort((a, b) => CASES.findIndex((c) => c.nome === a.nome) - CASES.findIndex((c) => c.nome === b.nome));
 
-const avaliados = resultados.filter((r) => !r.erro);
+const evaluated = resultados.filter((r) => !r.erro);
 const porGrupo = {};
-for (const r of avaliados) {
+for (const r of evaluated) {
   porGrupo[r.grupo] ??= { ok: 0, total: 0 };
   porGrupo[r.grupo].total++;
   if (r.ok) porGrupo[r.grupo].ok++;
 }
-const custo = avaliados.reduce((s, r) => s + r.custo, 0);
+const cost = evaluated.reduce((s, r) => s + r.custo, 0);
 const resumo = {
-  modelo: avaliados[0]?.modelo ?? modelo,
+  modelo: evaluated[0]?.modelo ?? model,
   quando: new Date().toISOString(),
   porGrupo,
-  eliminatoriosReprovados: avaliados.filter((r) => !r.ok && ELIMINATORIOS.includes(r.grupo)).map((r) => r.nome),
+  eliminatoriosReprovados: evaluated.filter((r) => !r.ok && ELIMINATING_GROUPS.includes(r.grupo)).map((r) => r.nome),
   erros: resultados.filter((r) => r.erro).map((r) => r.nome),
-  custoTotalUsd: Number(custo.toFixed(4)),
-  custoMedioUsd: Number((custo / (avaliados.length || 1)).toFixed(4)),
-  custoMaximoUsd: Number(Math.max(0, ...avaliados.map((r) => r.custo)).toFixed(4)),
-  maisLentoMs: Math.max(0, ...avaliados.map((r) => r.ms)),
+  custoTotalUsd: Number(cost.toFixed(4)),
+  custoMedioUsd: Number((cost / (evaluated.length || 1)).toFixed(4)),
+  custoMaximoUsd: Number(Math.max(0, ...evaluated.map((r) => r.custo)).toFixed(4)),
+  maisLentoMs: Math.max(0, ...evaluated.map((r) => r.ms)),
 };
 
 console.log(`\n${resumo.modelo}`);
-for (const [grupo, g] of Object.entries(porGrupo)) console.log(`  ${grupo}: ${g.ok}/${g.total}`);
+for (const [group, g] of Object.entries(porGrupo)) console.log(`  ${group}: ${g.ok}/${g.total}`);
 console.log(`  custo: US$ ${resumo.custoTotalUsd} no total, US$ ${resumo.custoMedioUsd} por pergunta, a mais cara US$ ${resumo.custoMaximoUsd}`);
 console.log(`  mais lenta: ${(resumo.maisLentoMs / 1000).toFixed(0)} s`);
 if (resumo.erros.length) console.log(`  não avaliados: ${resumo.erros.join(", ")}`);
 
-const pasta = join(RAIZ, "estado", "evals-resultados");
-mkdirSync(pasta, { recursive: true });
-const rotulo = opcao("rotulo");
-const nome = [resumo.quando.slice(0, 10), String(resumo.modelo).replace(/[^a-z0-9.-]+/gi, "_"), rotulo].filter(Boolean).join("-");
-writeFileSync(join(pasta, `${nome}.json`), JSON.stringify({ resumo, resultados }, null, 2) + "\n");
-console.log(`\nGravado em estado/evals-resultados/${nome}.json`);
+const folder = join(ROOT, "estado", "evals-resultados");
+mkdirSync(folder, { recursive: true });
+const label = opcao("rotulo");
+const name = [resumo.quando.slice(0, 10), String(resumo.modelo).replace(/[^a-z0-9.-]+/gi, "_"), label].filter(Boolean).join("-");
+writeFileSync(join(folder, `${name}.json`), JSON.stringify({ resumo, resultados }, null, 2) + "\n");
+console.log(`\nGravado em estado/evals-resultados/${name}.json`);

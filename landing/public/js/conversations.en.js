@@ -29,6 +29,13 @@ export const AGENTES = {
       { passo: "Opened PR 43" }, { diz: "<b>PR 43</b> is open, 18 lines added and 4 removed." }] },
     { pede: "Review PR 42", chaves: /review|pr\b|42/i, faz: [
       { passo: "Read 9 files" }, { diz: "Looks good. One thing: <b>order.js</b> applies the discount twice when a coupon repeats. Want me to comment there?" }] }] },
+  designer: { nome: "Lia", papel: "Design", oi: "Hi, I'm Lia. Tell me the idea and I'll come back with the design.", conversas: [
+    { pede: "Make a post for Friday's sale", chaves: /post|sale|friday|art|make/i, faz: [
+      { passo: "Read your brand's colors and fonts" }, { passo: "Drew 3 options" },
+      { diz: "I made three. My favorite is the <b>second</b>: the discount shows before the store's name." },
+      { passo: "Exported it for the feed and for stories" }, { diz: "The files are in the <b>friday-sale</b> folder, in both sizes." }] },
+    { pede: "Does our logo work when it's small?", chaves: /logo|small|brand|icon/i, faz: [
+      { passo: "Tested the logo in 5 sizes" }, { diz: "Down to 32 px, yes. Below that the name disappears. For the site icon, use <b>just the symbol</b>." }] }] },
   prospeccao: { nome: "Nina", papel: "Prospecting", oi: "I find businesses that fit what you sell and write to them.", conversas: [
     { pede: "Find coffee shops with no website in Austin", chaves: /coffee|site|find|austin|business/i, faz: [
       { passo: "Searched the map" }, { passo: "Opened 27 pages" },
@@ -70,7 +77,7 @@ export const RIVAIS = {
 };
 // The business block: what each person can reach.
 export const PESSOAS = [
-  { nome: "Paige", papel: "Owner", agentes: ["revy", "financas", "agenda", "trabalho", "prospeccao", "atendimento"], regras: [["Accounts", "All of them, including her personal email"], ["Autonomy", "Her routines and the agents she cleared act on their own"], ["Daily limit", "$5"]] },
+  { nome: "Paige", papel: "Owner", agentes: ["revy", "financas", "agenda", "trabalho", "designer", "prospeccao", "atendimento"], regras: [["Accounts", "All of them, including her personal email"], ["Autonomy", "Her routines and the agents she cleared act on their own"], ["Daily limit", "$5"]] },
   { nome: "Marcus", papel: "Sales", agentes: ["revy", "agenda", "prospeccao", "atendimento"], regras: [["Accounts", "Store email and team calendar"], ["Autonomy", "What leaves the company goes through Paige"], ["Daily limit", "$1"]] },
   { nome: "Carol", papel: "Finance", agentes: ["revy", "financas", "agenda"], regras: [["Accounts", "Bills spreadsheet and team calendar"], ["Autonomy", "Decides without waiting for Paige"], ["Daily limit", "$2"]] },
 ];

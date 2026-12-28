@@ -199,3 +199,11 @@ export async function vencidosParaLimpar(banco, agora, dias = 7) {
        and fim < $1::timestamptz - make_interval(days => $2) order by numero`, [agora, dias]);
   return rows.map(card);
 }
+
+// Of these card numbers, the ones already cleaned that finished more than `dias` days ago: their videos expired.
+export async function comVideosVencidos(banco, agora, numeros, dias = 30) {
+  const { rows } = await banco.consultar(
+    `select numero from esteira_cards where numero = any($3) and estado in ('feito', 'cancelado') and limpo_em is not null
+       and fim < $1::timestamptz - make_interval(days => $2) order by numero`, [agora, dias, numeros]);
+  return rows.map((r) => Number(r.numero));
+}

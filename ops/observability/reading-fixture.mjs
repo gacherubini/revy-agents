@@ -3,28 +3,28 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const COLUNAS = ["quando", "pessoa", "agente", "canal", "motor", "modelo", "sessao", "conversa", "rotina", "card", "etapa", "duracao_ms", "primeira_ms", "entrada", "saida", "cache_lido", "cache_escrito", "custo", "ferramentas", "resultado", "motivo", "erro"];
+const COLUMNS = ["quando", "pessoa", "agente", "canal", "motor", "modelo", "sessao", "conversa", "rotina", "card", "etapa", "duracao_ms", "primeira_ms", "entrada", "saida", "cache_lido", "cache_escrito", "custo", "ferramentas", "resultado", "motivo", "erro"];
 let n = 0;
 /** Writes the rows (only what differs from the default) and returns the ids, in the given order. */
-export async function gravarTurnos(banco, linhas) {
-  const todas = linhas.map((l) => ({ pessoa: "ana", agente: "revy", canal: "painel", motor: "openclaw", sessao: `s${++n}`, duracao_ms: 1000, resultado: "ok", ferramentas: [], ...l }));
-  const { rows } = await banco.consultar(`insert into turnos (${COLUNAS}) select ${COLUNAS} from jsonb_populate_recordset(null::turnos, $1::jsonb) returning id`, [JSON.stringify(todas)]);
+export async function writeTurns(database, turns) {
+  const all = turns.map((l) => ({ pessoa: "ana", agente: "revy", canal: "painel", motor: "openclaw", sessao: `s${++n}`, duracao_ms: 1000, resultado: "ok", ferramentas: [], ...l }));
+  const { rows } = await database.consultar(`insert into turnos (${COLUMNS}) select ${COLUMNS} from jsonb_populate_recordset(null::turnos, $1::jsonb) returning id`, [JSON.stringify(all)]);
   return rows.map((r) => Number(r.id));
 }
-export async function gravarConversa(banco, { id, pessoa = "ana", titulo = "Conversa", oculta = false }) {
-  await banco.consultar("insert into conversas (id, pessoa, titulo, oculta) values ($1, $2, $3, $4)", [id, pessoa, titulo, oculta]);
+export async function writeConversation(database, { id, pessoa = "ana", titulo = "Conversa", oculta = false }) {
+  await database.consultar("insert into conversas (id, pessoa, titulo, oculta) values ($1, $2, $3, $4)", [id, pessoa, titulo, oculta]);
   return id;
 }
 
 /** The home clock in this time zone, until the end of the test (ops/common/timezone.mjs reads config/cliente.json from BRAIN_RAIZ). */
-export function noFusoDe(t, fuso) {
-  const raiz = mkdtempSync(join(tmpdir(), "monitor-fuso-")), antes = process.env.BRAIN_RAIZ;
-  mkdirSync(join(raiz, "config"));
-  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ fuso }));
-  process.env.BRAIN_RAIZ = raiz;
+export function useTimeZone(t, fuso) {
+  const root = mkdtempSync(join(tmpdir(), "monitor-fuso-")), previous = process.env.BRAIN_RAIZ;
+  mkdirSync(join(root, "config"));
+  writeFileSync(join(root, "config", "cliente.json"), JSON.stringify({ fuso }));
+  process.env.BRAIN_RAIZ = root;
   t.after(() => {
-    if (antes === undefined) delete process.env.BRAIN_RAIZ; else process.env.BRAIN_RAIZ = antes;
-    rmSync(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
+    if (previous === undefined) delete process.env.BRAIN_RAIZ; else process.env.BRAIN_RAIZ = previous;
+    rmSync(root, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   });
-  return raiz;
+  return root;
 }

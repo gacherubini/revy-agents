@@ -4,7 +4,7 @@
 //
 // Channel: the "Alertas" topic of the Telegram group (TELEGRAM_BOT_TOKEN in .env and a group with the
 // `alertas` topic in config/pessoas.json); without that, email over SMTP, with no dependency. Without either
-// nothing is sent and the caller finds out ("sem-canal"). A failing Telegram does not fall back to
+// it stays in the owner's dashboard bell and the caller finds out ("sem-canal"). A failing Telegram does not fall back to
 // email on the same call: returns "falhou" and the next run tries again.
 //
 // Email config from the environment (.env, outside git):
@@ -19,7 +19,7 @@
 //   node --env-file=.env ops/operations/alert.mjs teste     sends a test alert through the active channel
 import { idiomaDoDono } from "../common/text.mjs";
 import { alertaNoIdioma } from "./alert-language.mjs";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { connect as conectarTls } from "node:tls";
@@ -27,7 +27,7 @@ import { pathToFileURL } from "node:url";
 import { pastaDeEstado } from "../approval/crons.mjs";
 import { gravarAtomico } from "../common/util.mjs";
 import { diaDe, limparFrase } from "../common/errors.mjs";
-import { configDoTelegram, enviarTelegram } from "../channel/telegram.mjs";
+import { telegramConfig, sendTelegram } from "../channel/telegram.mjs";
 import { lerPessoas } from "../people/person.mjs";
 import { registrarAviso } from "./notices.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
@@ -156,7 +156,7 @@ export function canalDoAlerta(raiz, ambiente = process.env) {
   } catch {
     // unreadable pessoas.json: no Telegram, falls back to email
   }
-  const telegram = configDoTelegram(ambiente, pessoas);
+  const telegram = telegramConfig(ambiente, pessoas);
   if (telegram && telegram.grupo != null && telegram.topicos?.alertas != null) return { tipo: "telegram", cfg: telegram };
   const email = configDoAlerta(ambiente);
   return email ? { tipo: "email", cfg: email } : null;
@@ -164,33 +164,50 @@ export function canalDoAlerta(raiz, ambiente = process.env) {
 
 const enviarPeloCanal = (canal, mensagem, buscar) =>
   canal.tipo === "telegram"
-    ? enviarTelegram(canal.cfg, { para: "alertas", texto: `${mensagem.assunto}\n${mensagem.texto}`.trimEnd() }, { buscar })
+    ? sendTelegram(canal.cfg, { para: "alertas", texto: `${mensagem.assunto}\n${mensagem.texto}`.trimEnd() }, { buscar })
     : enviarEmail(canal.cfg, mensagem);
+
+// What already went out today, by key (`bell:<key>` for the dashboard bell). Truncated file: counts as empty, at worst one repeated alert.
+function sentToday(arquivo, hoje) {
+  try {
+    // Only today's keys stay: the file does not grow.
+    return Object.fromEntries(Object.entries(JSON.parse(readFileSync(arquivo, "utf8"))).filter(([, dia]) => dia === hoje));
+  } catch {
+    return {};
+  }
+}
+
+// The owner's bell, once per key per day, whatever happens to the channel. Marked before writing: a notice that can't be marked would
+// come back on every run. Never throws.
+function ringBell(raiz, chave, hoje, aviso) {
+  try {
+    const arquivo = arquivoDeEstado(raiz), enviados = sentToday(arquivo, hoje);
+    if (enviados[`bell:${chave}`] || enviados[chave]) return;
+    gravarAtomico(arquivo, JSON.stringify({ ...enviados, [`bell:${chave}`]: hoje }));
+    registrarAviso(raiz, { tipo: "alerta", ...aviso });
+  } catch {
+    // the bell is a courtesy: the channel goes on
+  }
+}
 
 // Sends at most one alert per key per day (São Paulo day). Returns "enviado",
 // "repetido", "sem-canal" or "falhou"; never throws. Only marks the key when sending worked,
 // so the next run tries again. The text goes through the same filter as the error log.
+// The owner's bell gets it once a day too, even without a channel or with one that fails; `bell: false` leaves it out, and
+// `bell: { key, title, lines }` (bell-texts.mjs) says it there in plain words, once a day per `key`.
 // `enviar` (test) swaps the channel; `buscar` swaps Telegram's fetch.
-export async function alertar(raiz, { chave, assunto: assuntoPt, linhas: linhasPt, agora = Date.now(), ambiente = process.env, enviar, buscar }) {
+export async function alertar(raiz, { chave, assunto: assuntoPt, linhas: linhasPt, agora = Date.now(), ambiente = process.env, bell = true, enviar, buscar }) {
   try {
     const canal = enviar ? {} : canalDoAlerta(raiz, ambiente);
-    if (!canal) return "sem-canal";
     const hoje = diaDe(agora);
+    const idioma = idiomaDoDono(), assunto = limparFrase(alertaNoIdioma(idioma, assuntoPt)), texto = linhasPt.map((l) => limparFrase(alertaNoIdioma(idioma, l))).join("\n");
+    if (bell === true) ringBell(raiz, chave, hoje, { titulo: assunto, texto, agora });
+    else if (bell) ringBell(raiz, bell.key, hoje, { titulo: limparFrase(bell.title), texto: bell.lines.map(limparFrase).join("\n"), agora });
+    if (!canal) return "sem-canal";
     const arquivo = arquivoDeEstado(raiz);
-    let enviados = {};
-    try {
-      if (existsSync(arquivo)) enviados = JSON.parse(readFileSync(arquivo, "utf8"));
-    } catch {
-      // truncated: counts as empty, at worst one repeated alert
-    }
-    if (enviados[chave] === hoje) return "repetido";
-    const idioma = idiomaDoDono(), assunto = alertaNoIdioma(idioma, assuntoPt), linhas = linhasPt.map((l) => alertaNoIdioma(idioma, l));
-    const mensagem = { assunto: `[brain] ${limparFrase(assunto)}`, texto: linhas.map(limparFrase).join("\n") + "\n", agora };
-    await (enviar ?? ((m) => enviarPeloCanal(canal, m, buscar)))(mensagem);
-    // Only today's keys stay: the file does not grow.
-    const deHoje = Object.fromEntries(Object.entries(enviados).filter(([, dia]) => dia === hoje));
-    gravarAtomico(arquivo, JSON.stringify({ ...deHoje, [chave]: hoje }));
-    registrarAviso(raiz, { tipo: "alerta", titulo: limparFrase(assunto), texto: linhas.map(limparFrase).join(String.fromCharCode(10)), agora });
+    if (sentToday(arquivo, hoje)[chave]) return "repetido";
+    await (enviar ?? ((m) => enviarPeloCanal(canal, m, buscar)))({ assunto: `[brain] ${assunto}`, texto: `${texto}\n`, agora });
+    gravarAtomico(arquivo, JSON.stringify({ ...sentToday(arquivo, hoje), [chave]: hoje }));
     return "enviado";
   } catch (err) {
     console.error(`ALERTA erro: alerta não saiu: ${limparFrase(err.message)}`);

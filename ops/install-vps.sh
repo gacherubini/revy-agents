@@ -176,6 +176,8 @@ principal() {
   fala "4/4 Subindo (na primeira vez, uns 10 minutos)" "4/4 Starting (the first time takes about 10 minutes)"
   local montar=(--build)
   [ -z "$rodando_antes" ] || montar=()
+  # The image keeps which version it is, for "Check now" in the dashboard.
+  REVY_COMMIT=$(git log -1 --format='%H %cI'); export REVY_COMMIT
   quieto docker compose up -d --wait --wait-timeout 900 "${montar[@]}"
 
   case "$(criar)" in

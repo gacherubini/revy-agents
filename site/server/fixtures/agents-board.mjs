@@ -64,7 +64,7 @@ export async function subir(t, { chat = true } = {}) {
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
   const url = `http://127.0.0.1:${s.address().port}`;
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
-  return { url, cookie: e.headers.get('set-cookie').split(';')[0] };
+  return { raiz, url, cookie: e.headers.get('set-cookie').split(';')[0] };
 }
 /**
  * Opens page. `cards`: list; `detalhes`: { numero: extra } of open card; `recusar`: { route: { status, erro } }. Returns page and

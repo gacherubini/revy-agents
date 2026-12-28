@@ -2,7 +2,7 @@
 //
 //   abrirTarefa(number, { volta, aba, aoMudar, conversa, aoFechar, cartao })
 //     volta     the element getting focus when the popup closes, or a function returning it (the list may be rebuilt with it open)
-//     aba       'duvida' | 'plano' | 'tela' | 'fotos' | 'revisao' | 'arquivos' (without it, that of what the task waits from you)
+//     aba       'duvida' | 'plano' | 'tela' | 'fotos' | 'videos' | 'revisao' | 'arquivos' (without it, that of what the task waits from you)
 //     aoMudar() runs after each successful action
 //     conversa  id of the chat conversation open on the page. "Talk in chat" of its task only closes the popup and dispatches the event
 //               `tarefa-falar` on document, with { numero, titulo }; from another conversation, becomes a link to it
@@ -17,6 +17,7 @@ import { avisarEspera, motivoNaTela } from './turn-wait.mjs';
 import { anelHtml } from './waiting.mjs';
 import { tamanho } from './numbers.mjs';
 import { tempoEmPalavras } from './steps-rail.mjs';
+import { abrirVideo } from './video-player.mjs';
 import { tecnicoLigado } from './preferences.mjs';
 import { createTimeStrip } from './task-time-strip.mjs';
 import { abrirContas, abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, rosto, cssDaTarefa } from './task-actions.mjs';
@@ -260,14 +261,14 @@ function pintarAbas(c) {
   partes.abas.hidden = !t.completa;
   if (!t.completa) { trocar(partes.abas, []); trocar(partes.aba, []); return; }
   const longa = c.acao?.tipo === 'responder' && !perguntaCurta(c.acao), decide = (c.discordancias?.length ?? 0) + (c.comentarios?.length ?? 0);
-  const abas = [longa && ['duvida', tx('Dúvida'), c.acao.pergunta.perguntas.length > 1 ? c.acao.pergunta.perguntas.length : ''], ['plano', tx('Plano'), partesDaTarefa(c).length || ''], c.arquivos?.design && ['tela', tx('Tela'), ''], c.prints?.length > 0 && ['fotos', tx('Fotos'), c.prints.length],
+  const abas = [longa && ['duvida', tx('Dúvida'), c.acao.pergunta.perguntas.length > 1 ? c.acao.pergunta.perguntas.length : ''], ['plano', tx('Plano'), partesDaTarefa(c).length || ''], c.arquivos?.design && ['tela', tx('Tela'), ''], c.prints?.length > 0 && ['fotos', tx('Fotos'), c.prints.length], c.videos?.length > 0 && ['videos', tx('Vídeos'), c.videos.length],
     ['revisao', tx('Revisão'), decide || rodadas(c) || ''], ['arquivos', tx('Arquivos'), t.arquivos?.lista?.length || '']].filter(Boolean);
   const primeira = longa ? 'duvida' : (decide && ['decidir', 'comentario'].includes(c.acao?.tipo)) || temSobras(c) || c.travando || c.sozinho ? 'revisao' : 'plano';
   // The asked tab only holds while it exists: question answered, back to that of what the task waits now.
   const aba = abas.some(([id]) => id === t.aba) ? t.aba : primeira, mudou = partes.aba.dataset.aba !== aba;
   trocar(partes.abas, abas.map(([id, nome, n]) => el('button', { role: 'tab', id: `tarefa-aba-${id}`, 'data-k': `aba-${id}`, 'aria-selected': String(id === aba), 'aria-controls': 'tarefa-aba', tabindex: id === aba ? '0' : '-1', on: { click: () => { t.aba = id; pintarAbas(t.c); } } }, nome, n !== '' && el('span', {}, String(n)))));
   partes.aba.dataset.aba = aba; partes.aba.setAttribute('aria-labelledby', `tarefa-aba-${aba}`);
-  trocar(partes.aba, { duvida: abaDuvida, plano: abaPlano, tela: abaTela, fotos: abaFotos, revisao: abaRevisao, arquivos: abaArquivos }[aba](c));
+  trocar(partes.aba, { duvida: abaDuvida, plano: abaPlano, tela: abaTela, fotos: abaFotos, videos: abaVideos, revisao: abaRevisao, arquivos: abaArquivos }[aba](c));
   if (aba === 'plano') mostrou(c);
   if (mudou) partes.aba.scrollTop = 0;
 }
@@ -377,6 +378,17 @@ function verFoto(nome) {
     if (foco) visor.querySelector(`[data-k="${foco}"]`)?.focus();
   };
   mostrar(nome); visor.showModal(); visor.querySelector('.depois, .ta-ico').focus();
+}
+
+// The delivered videos. No <video> here: the task rereads every 4 s and would ask for the file again each time.
+function abaVideos(c) {
+  return [el('ul', { class: 'ta-caixa ta-videos' }, c.videos.map(({ nome, bytes }) => {
+    const baixar = `/api/esteira/video?numero=${c.numero}&nome=${encodeURIComponent(nome)}`, k = `video:${nome}`;
+    const volta = () => partes.aba.querySelector(`[data-k="${CSS.escape(k)}"]`);
+    return el('li', {}, el('span', { class: 'ta-cresce' }, nome), el('small', {}, tamanho(bytes)), el('span', { class: 'ta-videos-acoes' },
+      el('button', { class: 'ta-bt', 'data-k': k, 'aria-label': tx`Assistir ${nome}`, on: { click: () => abrirVideo({ nome, bytes, ver: `${baixar}&ver=1`, baixar, volta }) } }, icone('passar'), tx('Assistir')),
+      el('a', { class: 'ta-bt', 'data-k': `baixar:${nome}`, href: baixar, download: nome, 'aria-label': tx`Baixar ${nome}` }, icone('baixa'), tx('Baixar'))));
+  }))];
 }
 
 const SINAL = { ok: 'ok', volta: 'fecha' };

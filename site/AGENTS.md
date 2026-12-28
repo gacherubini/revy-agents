@@ -13,6 +13,7 @@ O painel web: `site/server/` (Node, sem framework) serve `site/public/` (HTML, C
 
 - Toda rota exige sessão; POST leva CSRF e checagem de origem. Rota nova segue o padrão das vizinhas no `server.mjs`.
 - CSP estrita (`script-src 'self'`): nada de script inline nem CDN. Fontes e bibliotecas ficam locais.
+- Vídeo (MP4 da tarefa e do chat) sai só por `server/send-video.mjs`, em partes (`Range`); nunca com `readFile`. Na tela, abre só por `public/video-player.mjs`; lista e cartão não criam `<video>`.
 - Tela escondida por `ocultar` ou módulo desligado responde 404 (`ops/common/client.mjs`).
 - `public/` é lido do disco a cada pedido: mudar só ali não reinicia o painel (`planejar` em `ops/operations/deploy.mjs`).
 - Cache do navegador: JS, CSS e imagem citados saem com `?v=` por arquivo (`server/static-version.mjs`) e ficam guardados; o service worker (`public/sw.js` + `sw-cache.js`) abre a página do guardado e atualiza por trás, mas só enquanto a versão dela (`data-versao`) é a que o servidor confirmou há pouco (a barra pergunta a cada 10 s e avisa o worker); depois de um deploy ele busca por trás as telas da barra, para o clique abrir uma vez só (`single-load-layout.test.mjs`). Leitura de `/api` só abre do guardado se estiver em `LEITURAS` (`public/quick-fetch.mjs`), e o guardado nunca leva o `csrf`. Página nova em `PAGINAS` entra também na lista do `sw-cache.js` (o teste confere).

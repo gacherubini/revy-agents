@@ -7,11 +7,12 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { slugDoNome } from "../agent/agents.mjs";
 import { pastaEsteira } from "../common/paths.mjs";
 import { gravarAtomico } from "../common/util.mjs";
-import { evento, mudar, vencidosParaLimpar } from "./cards.mjs";
+import { comVideosVencidos, evento, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { repoValido } from "./config.mjs";
 import { conferirDesign } from "./stages.mjs";
 import { indexar, tirarDoIndice } from "../company/indexes.mjs";
 import { ARQUIVOS_DO_PLANO, PASTA_DOS_ANEXOS, anexosDaPasta } from "./plan.mjs";
+import { PASTA_DOS_VIDEOS, videosDaTarefa } from "./videos.mjs";
 import { comFontes } from "./view-screen.mjs";
 
 const PROJETO_VALIDO = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -103,6 +104,17 @@ export function lerComandos(raiz, projeto, arquivo = undefined) {
   return { checagem: texto.match(LINHA("Checagem"))?.[1] ?? "", preparo: texto.match(LINHA("Preparo"))?.[1] ?? "" };
 }
 
+// Minutes the installation and the tests have together: the `Test time limit: 40` line of the project's INSTRUCOES.md, from 1 to 240. Missing or
+// invalid: 20. Always read from the project, never from the approved copy: a card cut by time resumes with the new limit.
+export const TEST_MINUTES = 20;
+export const MAX_TEST_MINUTES = 240;
+export function testMinutes(raiz, projeto) {
+  const file = instrucoesDoProjeto(raiz, projeto);
+  let n = NaN;
+  try { n = Number(readFileSync(file, "utf8").match(/^`?Test time limit:[ \t]*`?(\d+)`?[ \t\r]*$/m)?.[1]); } catch { /* without a file: the default */ }
+  return n >= 1 && n <= MAX_TEST_MINUTES ? n : TEST_MINUTES;
+}
+
 export function instrucoesDoProjeto(raiz, projeto) {
   if (projeto == null || typeof projeto !== "string" || !PROJETO_VALIDO.test(projeto) || projeto.includes("..")) return null;
   const arquivo = arquivoInstrucoes(raiz, projeto);
@@ -150,6 +162,25 @@ export function projetoDoRepo(raiz, slug) {
 
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 
+// Deletes the card's folder, except the delivered videos: those stay until apagarVideosVencidos.
+function apagarMenosVideos(raiz, numero, trabalho) {
+  const ficam = new Set(videosDaTarefa(raiz, numero).map((v) => v.nome));
+  if (!ficam.size) return rmSync(trabalho, { recursive: true, force: true });
+  const apagar = (pasta, fica) => { for (const n of readdirSync(pasta)) if (!fica(n)) rmSync(join(pasta, n), { recursive: true, force: true }); };
+  apagar(trabalho, (n) => n === PASTA_DOS_VIDEOS);
+  apagar(join(trabalho, PASTA_DOS_VIDEOS), (n) => ficam.has(n));
+}
+
+// 30 days after the end, what the first pass left goes too. It starts from the folders on disk: one that failed is tried again next round.
+async function apagarVideosVencidos(base, banco, agora) {
+  let nomes = [];
+  try { nomes = readdirSync(base).filter((n) => /^[1-9]\d{0,8}$/.test(n)); } catch { /* without folder */ }
+  if (!nomes.length) return;
+  for (const numero of await comVideosVencidos(banco, agora, nomes.map(Number))) {
+    try { rmSync(join(base, String(numero)), { recursive: true, force: true }); } catch (e) { console.warn(`limpeza dos vídeos do card ${numero} falhou: ${e.message}`); }
+  }
+}
+
 export async function limpar(raiz, banco, agora, { sincronizar }) {
   const base = real(pastaEsteira(raiz));
   let apagados = 0;
@@ -172,7 +203,7 @@ export async function limpar(raiz, banco, agora, { sincronizar }) {
         const rel = `Projects/${card.projeto}/esteira/${n}`, indice = tirarDoIndice(raiz, rel);
         removidos.push(`${rel}/`, ...(indice && !removidos.includes(indice) ? [indice] : []));
       }
-      rmSync(trabalho, { recursive: true, force: true });
+      apagarMenosVideos(raiz, numero, trabalho);
       await evento(banco, card.numero, "limpo", { brain: alvos });
       await mudar(banco, card.numero, { limpoEm: agora });
       apagados++;
@@ -183,5 +214,6 @@ export async function limpar(raiz, banco, agora, { sincronizar }) {
     }
   }
   if (removidos.length) await sincronizar({ raiz, mensagem: "Remove pipeline folders of finished cards", apenas: removidos });
+  await apagarVideosVencidos(base, banco, agora);
   return { apagados };
 }

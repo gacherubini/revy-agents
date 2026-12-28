@@ -416,6 +416,25 @@ test('agent files: session, owner only, inline only PDF and image, no folder esc
  assert.equal((await fetch(url+'/api/arquivos/r.pdf',{headers,method:'POST'})).status,404);
 });
 
+test('chat video: MP4 from the person folder downloads, opens in the player and answers a range', async t => {
+ const {raiz,gravar}=await fixture(t); const {symlink}=await import('node:fs/promises');
+ await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const pasta=join(raiz,'privado/ana/arquivos'), video='conteudo-do-video-20'; await mkdir(pasta,{recursive:true}); await writeFile(join(pasta,'r.mp4'),video);
+ const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao(), pedir=(q,mais={})=>fetch(url+'/api/arquivos/'+q,{...mais,headers:{...headers,...mais.headers}});
+ assert.equal((await fetch(url+'/api/arquivos/r.mp4')).status,401);
+ assert.deepEqual(await (await pedir('r.mp4?info=1')).json(),{nome:'r.mp4',bytes:20,formato:'mp4'});
+ const baixar=await pedir('r.mp4'); assert.equal(baixar.status,200); assert.equal(baixar.headers.get('content-disposition'),"attachment; filename*=UTF-8''r.mp4"); assert.equal(await baixar.text(),video);
+ const ver=await pedir('r.mp4?ver=1'); assert.match(ver.headers.get('content-disposition'),/^inline/); assert.equal(ver.headers.get('content-type'),'video/mp4'); assert.equal(await ver.text(),video);
+ for(const [range,parte,trecho] of [['bytes=0-1','co','bytes 0-1/20'],['bytes=10-',video.slice(10),'bytes 10-19/20'],['bytes=-5',video.slice(-5),'bytes 15-19/20']]) {
+  const r=await pedir('r.mp4?ver=1',{headers:{range}}); assert.deepEqual([r.status,r.headers.get('content-range'),r.headers.get('content-length'),await r.text()],[206,trecho,String(parte.length),parte],range);
+ }
+ assert.equal((await pedir('r.mp4',{headers:{range:'bytes=20-'}})).status,416);
+ const cabeca=await pedir('r.mp4',{method:'HEAD'}); assert.deepEqual([cabeca.status,cabeca.headers.get('content-length'),await cabeca.text()],[200,'20','']);
+ for(const n of ['nao.mp4','..%2Fr.mp4','a..b.mp4']) assert.equal((await pedir(n)).status,404,n);
+ if (!await linkAsyncOuPular(t, () => symlink(join(raiz,'.env'),join(pasta,'fuga.mp4')))) return;
+ assert.equal((await pedir('fuga.mp4')).status,404);
+});
+
 test('agent steps: only logged owner reads, per conversation, from asked byte', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const {registrarPasso}=await import('../../ops/agent/steps.mjs'); const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 }));
@@ -454,9 +473,9 @@ test('agent turns: only logged owner reads; finished turns come, without thinkin
 
 test('Telegram conversation turns: come from gateway session only when conversation id, remade, matches', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
- const {registrarPasso}=await import('../../ops/agent/steps.mjs'); const {idDaConversa}=await import('../../ops/channel/history.mjs');
+ const {registrarPasso}=await import('../../ops/agent/steps.mjs'); const {conversationId}=await import('../../ops/channel/history.mjs');
  const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado, { recursive:true,force:true, maxRetries: 9, retryDelay: 50 }));
- const conversa=idDaConversa('ana','sess-tg-1',0,'telegram'), outra=idDaConversa('ana','sess-tg-2',0,'telegram');
+ const conversa=conversationId('ana','sess-tg-1',0,'telegram'), outra=conversationId('ana','sess-tg-2',0,'telegram');
  const {url,sessao}=await subir(t,raiz,'uma-senha',undefined,{estadoOpenClaw:estado}); const headers=await sessao();
  for (const s of ['sess-tg-1','sess-tg-2']) { registrarPasso(estado,s,{tipo:'inicio'},{agora:1}); registrarPasso(estado,s,{tipo:'fim'},{agora:2}); }
  const ok=await (await fetch(`${url}/api/agente/turnos?conversa=${conversa}&sessao=sess-tg-1&canal=telegram`,{headers})).json();

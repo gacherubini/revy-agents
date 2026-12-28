@@ -11,7 +11,7 @@ import { GB, RESERVA, cabeMais } from "./resources.mjs";
 // Not measured: Windows with tests, and several tasks together on a bigger computer.
 const PARA_O_SISTEMA = 4; // GB: system, gateway, dashboard, database and shared browser
 export const POR_TAREFA = 1.5 * GB; // the light-task cost: 3 in 4 long sessions fit, and so does a review with both sides together (0.7 each)
-const POR_PESADA_GB = 2.5; // GB: the memory cap each check has on Linux with systemd (CLAUDE_MEMORIA_MAX)
+const POR_PESADA_GB = 2.5; // GB: the least memory cap a turn has on Linux with systemd (turnMemory may give more)
 const POR_GRUPO = 6; // GB beyond the system's for each heavy turn: its own 2.5, and the rest for light tasks
 const NUCLEOS_POR_PESADA = 2; // each check already runs 2 test files together
 const MAX_TAREFAS = 10;
@@ -39,6 +39,15 @@ export function limitesDaMaquina(medida, { teto, duasCom8 = DUAS_TAREFAS_COM_8_G
   }
   if (Number.isInteger(teto) && teto >= 1) tarefas = Math.min(tarefas, teto);
   return { tarefas, pesadas, processos: tarefas + VAGAS_A_MAIS };
+}
+
+// The memory cap of each turn, as systemd reads it ("2500M"): what is left after the system and the light tasks, split between the heavy turns that
+// run together, so all of them at the cap still fit. Any `claude` may hold a heavy turn, so all get the same cap. Never below 2.5 GB, which is what
+// an 8 GB computer gives. Fewer cores means fewer heavy turns, and more memory for each. Without a reading, 2.5 GB.
+export function turnMemory(medida) {
+  const { tarefas, pesadas } = limitesDaMaquina(medida);
+  const each = (medida?.total / GB - PARA_O_SISTEMA - (tarefas * POR_TAREFA) / GB) / pesadas;
+  return `${Math.floor(Math.max(POR_PESADA_GB, medida?.nucleos > 0 && Number.isFinite(each) ? each : 0) * 1000)}M`;
 }
 
 const POR_PESADA = POR_PESADA_GB * GB;

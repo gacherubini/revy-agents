@@ -27,6 +27,7 @@ const TRACOS = {
   pausa: '<path d="M9 5v14M15 5v14"/>', ajuste: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', abre: '<path d="M7 17 17 7M9 7h8v8"/>',
   lixo: '<path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7"/>', pr: '<circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="18" r="2.2"/><path d="M7 8.2v7.6M17 15.8V10a3 3 0 0 0-3-3h-2.5M13.5 4.5 11 7l2.5 2.5"/>',
   esforco: '<path d="M4 18a8 8 0 1 1 16 0M12 18l4-6"/>',
+  baixa: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
   conta: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
 };
 const GITHUB = '<path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>';
@@ -64,16 +65,21 @@ export const conversaDaTarefa = (c) => (c.conversa ? enderecoDe(c.agente, c.conv
 export const chatDaTarefa = (c) => (c.origem ? `${enderecoDe(c.agente, c.origem)}&tarefa=${c.numero}` : null);
 
 // ---- Style ----
-// That of the popup and menu: enters when the first of the two is needed (the chat does not load it at start).
-let estilo = null;
-export function cssDaTarefa() {
+// A style that only enters when needed, once per page.
+const estilos = new Map();
+export function carregarCss(href) {
   if (typeof document === 'undefined') return Promise.resolve();
-  if (estilo) return estilo;
-  const jaTem = [...document.querySelectorAll('link[rel=stylesheet]')].find((l) => new URL(l.href).pathname === '/task-popup.css');
-  const link = jaTem ?? el('link', { rel: 'stylesheet', href: '/task-popup.css' });
+  // The server adds `?v=` to the address.
+  const { pathname } = new URL(href, location.href);
+  if (estilos.has(pathname)) return estilos.get(pathname);
+  const jaTem = [...document.querySelectorAll('link[rel=stylesheet]')].find((l) => new URL(l.href).pathname === pathname);
+  const link = jaTem ?? el('link', { rel: 'stylesheet', href });
   if (!jaTem) document.head.append(link);
-  return (estilo = link.sheet ? Promise.resolve() : new Promise((ok) => { link.addEventListener('load', ok); link.addEventListener('error', ok); }));
+  estilos.set(pathname, link.sheet ? Promise.resolve() : new Promise((ok) => { link.addEventListener('load', ok); link.addEventListener('error', ok); }));
+  return estilos.get(pathname);
 }
+// That of the popup and menu: enters when the first of the two is needed (the chat does not load it at start).
+export const cssDaTarefa = () => carregarCss('/task-popup.css');
 
 // ---- Menu ----
 let aberto = null; // { menu, botao, fora }

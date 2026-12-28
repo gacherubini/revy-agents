@@ -25,6 +25,9 @@ atualizar() {
   git pull -q --ff-only || parar "não consegui trazer o código novo; nada mudou. Se você editou arquivos do motor, veja com git status" \
       "couldn't bring the new code; nothing changed. If you edited files in the engine, check with git status"
 
+  # The image keeps which version it is, for "Check now" in the dashboard.
+  REVY_COMMIT=$(git log -1 --format='%H %cI'); export REVY_COMMIT
+
   imagem=$(docker compose config --images preparar)
   if [ "$imagem" = revy:local ]; then docker compose build -q || parar "a imagem nova não montou; o Revy Agents segue na versão de antes" \
       "the new image did not build; Revy Agents stays on the previous version"

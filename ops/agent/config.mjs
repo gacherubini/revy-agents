@@ -29,7 +29,7 @@ import { toolsLiberadas } from "../approval/permissions.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
 import { lerCliente } from "../common/client.mjs";
 import { idiomaDaPessoa } from "./language.mjs";
-import { CONTA_PADRAO, contasDeAgente as contasZapDeAgente, formasDoNumero, pessoasComWhatsapp } from "../channel/whatsapp.mjs";
+import { DEFAULT_ACCOUNT, agentAccounts as contasZapDeAgente, numberForms, peopleWithWhatsapp } from "../channel/whatsapp.mjs";
 import { aprendeLigado } from "../company/preferences.mjs";
 import { REVY, botDoAgente, contaDoBot, entradaDaRevyChamada, idDaEntrada, lerAgentes, tipoDoAgente, variavelDoBot } from "./agents.mjs";
 import { lerDonas } from "../connections/composio-owners.mjs";
@@ -479,10 +479,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // WhatsApp (piece 3 of phase 2): the owner talks over Telegram; WhatsApp is for people with a number. It only goes in with
   // the module on and someone with a number: without that none of these keys exists and the config is the usual one.
   // Who is speaking is number -> profile, with both forms of the Brazilian mobile (with and without the ninth digit).
-  const comZap = modulos?.whatsapp === true ? nomes.filter((p) => pessoasComWhatsapp(pessoas).includes(p)) : [];
+  const comZap = modulos?.whatsapp === true ? nomes.filter((p) => peopleWithWhatsapp(pessoas).includes(p)) : [];
   const zap = comZap.length > 0;
   const numeros = [];
-  for (const p of comZap) for (const id of formasDoNumero(pessoas[p].numero)) {
+  for (const p of comZap) for (const id of numberForms(pessoas[p].numero)) {
     numeros.push(id);
     bindings.push({ agentId: p, match: { channel: "whatsapp", peer: { kind: "direct", id } } });
   }
@@ -500,8 +500,8 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   const zapDeAgente = contasZapDeAgente(pessoas, registroAgentes);
   const contasZap = {};
   for (const { agente, conta, usam } of zapDeAgente) {
-    contasZap[conta] = { dmPolicy: "allowlist", allowFrom: usam.flatMap((p) => formasDoNumero(pessoas[p].numero)), groupPolicy: "allowlist", groups: {} };
-    for (const p of usam) for (const id of formasDoNumero(pessoas[p].numero)) bindings.push({ agentId: idDaEntrada(p, agente), match: { channel: "whatsapp", accountId: conta, peer: { kind: "direct", id } } });
+    contasZap[conta] = { dmPolicy: "allowlist", allowFrom: usam.flatMap((p) => numberForms(pessoas[p].numero)), groupPolicy: "allowlist", groups: {} };
+    for (const p of usam) for (const id of numberForms(pessoas[p].numero)) bindings.push({ agentId: idDaEntrada(p, agente), match: { channel: "whatsapp", accountId: conta, peer: { kind: "direct", id } } });
     bindings.push({ agentId: idDaEntrada(dono, agente), match: { channel: "whatsapp", accountId: conta } });
   }
   const comZapDeAgente = zapDeAgente.length > 0;
@@ -618,7 +618,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       ...(algumZap ? { whatsapp: {
         ...(zap ? { dmPolicy: "allowlist", allowFrom: numeros } : {}),
         groupPolicy: "allowlist",
-        ...(comZapDeAgente ? { ...(zap ? { defaultAccount: CONTA_PADRAO } : {}), accounts: { ...(zap ? { [CONTA_PADRAO]: {} } : {}), ...contasZap } } : {}),
+        ...(comZapDeAgente ? { ...(zap ? { defaultAccount: DEFAULT_ACCOUNT } : {}), accounts: { ...(zap ? { [DEFAULT_ACCOUNT]: {} } : {}), ...contasZap } } : {}),
       } } : {}),
     } } : {}),
 

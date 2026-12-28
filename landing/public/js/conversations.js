@@ -31,6 +31,13 @@ export const AGENTES = {
       { passo: "Abriu a PR 43" }, { diz: "A <b>PR 43</b> está aberta, com 18 linhas a mais e 4 a menos." }] },
     { pede: "Revisa a PR 42", chaves: /revis|pr\b|42/i, faz: [
       { passo: "Leu 9 arquivos" }, { diz: "Está boa. Só um ponto: em <b>pedido.js</b> o desconto é aplicado duas vezes quando o cupom repete. Quer que eu comente lá?" }] }] },
+  designer: { nome: "Lia", papel: "Design", oi: "Oi, eu sou a Lia. Conta a ideia e eu volto com o desenho.", conversas: [
+    { pede: "Cria um post para a promoção de sexta", chaves: /post|promo|sexta|arte|cria/i, faz: [
+      { passo: "Leu as cores e as fontes da sua marca" }, { passo: "Desenhou 3 opções" },
+      { diz: "Fiz três. A minha preferida é a <b>segunda</b>: o desconto aparece antes do nome da loja." },
+      { passo: "Exportou para o feed e para os stories" }, { diz: "Os arquivos estão na pasta <b>promo-sexta</b>, nos dois tamanhos." }] },
+    { pede: "O nosso logo funciona pequeno?", chaves: /logo|pequen|marca|[ií]cone/i, faz: [
+      { passo: "Testou o logo em 5 tamanhos" }, { diz: "Até 32 px, sim. Abaixo disso o nome some. Para o ícone do site, use <b>só o símbolo</b>." }] }] },
   prospeccao: { nome: "Nina", papel: "Prospecção", oi: "Eu acho empresas que combinam com o que você vende e faço o primeiro contato.", conversas: [
     { pede: "Ache cafeterias sem site em Porto Alegre", chaves: /caf|site|ach|porto|empresa/i, faz: [
       { passo: "Procurou no mapa" }, { passo: "Abriu 27 páginas" },
@@ -72,7 +79,7 @@ export const RIVAIS = {
 };
 // The companies block: what each person reaches. Rules are the engine's (docs/arquitetura.md, "Modelo de permissões").
 export const PESSOAS = [
-  { nome: "Paula", papel: "Dona", agentes: ["revy", "financas", "agenda", "trabalho", "prospeccao", "atendimento"], regras: [["Contas", "Todas, também o email pessoal dela"], ["Autonomia", "As rotinas e os agentes que ela liberou agem sozinhos"], ["Limite por dia", "US$ 5"]] },
+  { nome: "Paula", papel: "Dona", agentes: ["revy", "financas", "agenda", "trabalho", "designer", "prospeccao", "atendimento"], regras: [["Contas", "Todas, também o email pessoal dela"], ["Autonomia", "As rotinas e os agentes que ela liberou agem sozinhos"], ["Limite por dia", "US$ 5"]] },
   { nome: "Rafa", papel: "Vendas", agentes: ["revy", "agenda", "prospeccao", "atendimento"], regras: [["Contas", "Email da loja e agenda da equipe"], ["Autonomia", "O que sai da empresa passa pela Paula"], ["Limite por dia", "US$ 1"]] },
   { nome: "Carol", papel: "Financeiro", agentes: ["revy", "financas", "agenda"], regras: [["Contas", "Planilha de contas e agenda da equipe"], ["Autonomia", "Decide sem esperar a Paula"], ["Limite por dia", "US$ 2"]] },
 ];

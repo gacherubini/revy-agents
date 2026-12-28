@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The whole product, on one turning ring</title>
+<link rel="stylesheet" href="orbit.css">
+<body>
+<div id="tint"></div>
+<canvas id="far" width="120" height="68"></canvas><canvas id="near" width="384" height="216"></canvas><canvas id="sharp" width="1920" height="1080"></canvas>
+<div id="world">
+  <div class="panel ring" id="team"><div class="job"></div></div>
+  <div class="panel" id="p-chat"><img id="you" src="../assets/app/bubble-you.webp"><img id="revy" src="../assets/app/bubble-revy.webp"><div class="who dark"><img src="../assets/team/revy.webp"></div></div>
+  <div class="panel" id="p-help"><div class="who"><img src="../assets/team/atendimento.webp"></div><div class="who"><img src="../assets/team/trabalho.webp"></div>
+    <div class="say" id="q">Why did Renata's<br>sales tax go up?</div><div class="say" id="r">Better sales month.<br>It's not a penalty.</div></div>
+  <div class="panel" id="p-yes" style="--light:#5790ff"><div class="who"><img src="../assets/team/atendimento.webp"></div><div class="card station" style="height:560px"><h2 style="font-size:72px;top:64px">Reply for Renata<br>is ready. Send it?</h2><div class="button" id="yes" style="left:60px;right:60px;bottom:60px">Yes, send it</div></div></div>
+  <div class="panel" id="p-ask"><div id="ask"><div id="typed"><span id="text"></span><span id="caret"></span></div>
+    <svg id="send" viewBox="0 0 88 88"><circle cx="44" cy="44" r="44" fill="#fff"/><path d="M44 63V27M28 42l16-16 16 16" fill="none" stroke="#000" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div>
+  <div class="panel" style="--light:#5790ff"><div class="who"><img src="../assets/team/carreira.webp"></div><div class="card station" id="plan"><h2>Plan: Sales CRM</h2><div class="button" id="approve" style="left:60px;right:60px;bottom:44px">Approve</div></div></div>
+  <div class="panel" style="--light:#ff6fae"><div class="who"><img src="../assets/team/designer.webp"></div><div class="card station"><svg id="sketch" width="1006" height="636" viewBox="0 0 1006 616" fill="none"></svg></div></div>
+  <div class="panel" style="--light:#ff8426"><div class="who"><img src="../assets/team/trabalho.webp"></div><div class="card station" id="dev"></div></div>
+  <div class="panel" style="--light:#b277ff"><div class="who"><img src="../assets/team/prospeccao.webp"></div><div class="card station" id="review" style="height:520px"></div><div id="note"></div></div>
+  <div class="panel" style="--light:#4be38c"><div class="who"><img src="../assets/team/vendas.webp"></div><div class="card station" id="qa" style="height:560px"></div></div>
+  <div class="panel" id="p-board" style="--light:#ff8426"><div class="window"><div class="lens"><img class="full" src="../assets/app/board-dev.webp"><img class="full" src="../assets/app/board-review.webp"><img class="full" src="../assets/app/board-qa.webp"><img class="full" src="../assets/app/board-ready.webp">
+    <img class="move" src="../assets/app/card-dev.webp"><img class="move" src="../assets/app/card-review.webp"><img class="move" src="../assets/app/card-qa.webp"><img class="move" src="../assets/app/card-ready.webp"></div></div></div>
+  <div class="panel" id="p-crm" style="--light:#5790ff"><div class="window" style="background:#f4f5f7"><div class="lens"><img class="full" id="before" src="../assets/crm/pipeline.webp"><img class="full" id="empty" src="../assets/crm/pipeline-empty.webp"><img class="full" id="after" src="../assets/crm/pipeline-after.webp"><img class="full" id="reports" src="../assets/crm/reports.webp"><img id="deal" src="../assets/crm/card.webp"></div></div></div>
+  <div class="panel" id="p-week" style="--light:#2fdcd8"><div class="window"><div class="lens"><img class="full" src="../assets/app/week-empty.webp"></div></div></div>
+  <div class="panel ring" id="p-apps"></div>
+</div>
+<div id="name" class="left">Revy Agents</div><div id="free" class="left">Free and open source</div><div id="link" class="left">github.com/gacherubini/revy-agents</div>
+<div id="cast" style="left:0;top:0"></div>
+<svg id="cursor" viewBox="0 0 24 24"><path d="M5 2l14 11-6 .8L16.500 20l-3 1.500-3.300-6.600L6 19z" fill="#fff" stroke="#000" stroke-width="1.300" stroke-linejoin="round"/></svg>
+<script src="shared.js"></script>
+<script src="orbit-data.js"></script>
+<script src="orbit.js"></script>

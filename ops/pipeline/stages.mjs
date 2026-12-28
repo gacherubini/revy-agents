@@ -7,6 +7,7 @@ import { nasceuNoChat } from "./cards.mjs";
 import { ESTEIRA_PADRAO } from "./config.mjs";
 import { NIVEIS, enxuto, nivelDo } from "./level.mjs";
 import { caminhosDoPlano } from "./plan.mjs";
+import { PASTA_DOS_VIDEOS } from "./videos.mjs";
 import { FONTES } from "./view-screen.mjs";
 
 export const SKILLS_DA_ETAPA = Object.freeze({
@@ -295,6 +296,8 @@ const JA_DESCARTADOS = (descartados) => {
   const desc = (descartados ?? []).map(textoDoItem).filter(Boolean);
   return desc.length ? [`O dono já descartou estes achados; não repita: ${desc.join("; ")}.`] : [];
 };
+const VIDEO_PARA_O_DONO = (pasta) =>
+  `Se gravar um vídeo para o dono, o arquivo final vai em ${join(pasta, PASTA_DOS_VIDEOS)}, em MP4, com nome simples e sem acento (letras, números, \`_\`, \`-\` e \`.\`). Rascunho e quadro solto não vão ali.`;
 // `extras`: preparo (QA), descartados (Review and Security), diff ({ completo, novo? }: the files the server prepared for the
 // reviewer), segurancaAParte and codigoAParte (the other side of the review also runs on this card), cardInteiro (Dev answering QA, Review or the owner: no single ticket), testes
 // (Dev: the files the check will run, linhaDosTestes),
@@ -390,6 +393,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
           tela,
           `No fim, suba a app numa porta livre que não seja 8787, 18789 nem 6080, abra no navegador com 390px de largura e tire um print só, da parte que mudou, com browser_take_screenshot sem \`filename\`: ele cai em ${join(pasta, "prints")}; renomeie com mv para rapida-<curto>.png, feche o navegador e pare o que você subiu. Se não der, diga em uma frase e siga.`,
         ] : []),
+        VIDEO_PARA_O_DONO(pasta),
         NADA_DEPOIS,
         CONTE_O_QUE_FAZ(L),
         LINHA_DO_COMMIT,
@@ -406,6 +410,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       VEZ_DE_TESTAR,
       SEM_COMMIT,
       SEM_ATALHO,
+      VIDEO_PARA_O_DONO(pasta),
       NADA_DEPOIS,
       CONTE_O_QUE_FAZ(L),
       LINHA_DO_COMMIT,
@@ -430,6 +435,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Critério que só vale em parte é `[fail]`: se você achou um caso em que ele não acontece como o spec diz, não o aprove com ressalva. Defeito que nenhum critério cobre vai no Summary.",
       "Quando algo falhar, veja primeiro se a falha é da app ou do seu próprio teste. Se for do teste, refaça uma vez; se ainda houver dúvida, confira de outro jeito, como um usuário faria, diga na evidence o que ficou sem prova e siga. Não passe de uns 5 minutos num critério só.",
       ...(card.tela || extras.abrirApp ? [pedirReceita(pasta)] : []),
+      VIDEO_PARA_O_DONO(pasta),
       "Antes de terminar, pare o que você subiu.",
       NADA_DEPOIS,
       CONTE_O_QUE_FAZ(L),

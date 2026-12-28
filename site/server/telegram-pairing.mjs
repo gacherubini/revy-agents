@@ -11,7 +11,7 @@
 // the pairing is refused. An agent's bot comes from TELEGRAM_BOT_TOKEN_<ID> (variavelDoBot), Revy's from TELEGRAM_BOT_TOKEN.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { donoDoTelegram, lerAtualizacoes, lerBot } from '../../ops/channel/telegram.mjs';
+import { telegramOwner, readUpdates, readBot } from '../../ops/channel/telegram.mjs';
 import { arquivoPessoas, relativo } from '../../ops/common/paths.mjs';
 import { lerCliente } from '../../ops/common/client.mjs';
 import { lerVariaveis } from '../../ops/common/env-file.mjs';
@@ -51,7 +51,7 @@ function precondicoes(raiz, agente) {
   }
   const token = tokenDoBot(raiz, agente);
   if (!token) throw erro(400, 'Conecte o bot da Revy antes de ligar a sua conta.');
-  const dono = donoDoTelegram(lerPessoas(raiz));
+  const dono = telegramOwner(lerPessoas(raiz));
   if (!dono) throw erro(409, 'Não há dono cadastrado neste servidor.');
   if (Number.isSafeInteger(dono[1].telegram?.id) && dono[1].telegram.id > 0) throw erro(409, 'A conta do dono já está ligada ao Telegram. Para trocar de conta, mude o telegram do dono em config/pessoas.json.');
   return { token, dono: dono[0] };
@@ -61,7 +61,7 @@ export async function iniciarPareamento({ raiz, sessao, buscar, agora = () => Da
   const { token } = precondicoes(raiz, agente);
   const atual = vivo(raiz, agora());
   if (atual && atual.sessao !== sessao) throw erro(409, OCUPADO);
-  const lido = await lerBot(token, { buscar });
+  const lido = await readBot(token, { buscar });
   if (!lido.ok) throw lido.motivo === 'rede' ? erro(502, SEM_TELEGRAM) : erro(400, 'O token do bot não funciona mais. Conecte o bot de novo.');
   if (!lido.usuario) throw erro(400, 'O token do bot não funciona mais. Conecte o bot de novo.');
   // Head to head between two sessions that passed getMe at the same time: whoever enters after the other loses.
@@ -102,7 +102,7 @@ async function esperar({ raiz, sessao, buscar, agora = () => Date.now(), sinal, 
   let achou = null;
   do {
     const inicio = Date.now();
-    const r = await lerAtualizacoes(token, { offset: p.offset, esperaS: Math.min(20, Math.max(0, Math.ceil((fim - Date.now()) / 1000))), buscar, sinal });
+    const r = await readUpdates(token, { offset: p.offset, esperaS: Math.min(20, Math.max(0, Math.ceil((fim - Date.now()) / 1000))), buscar, sinal });
     if (!r.ok) {
       if (sinal?.aborted) throw erro(499, 'Pedido cancelado.');
       if (r.motivo === 'conflito') throw erro(409, 'Outro serviço está lendo este bot agora. Tente de novo em instantes.');
@@ -123,7 +123,7 @@ async function esperar({ raiz, sessao, buscar, agora = () => Date.now(), sinal, 
 
   // Single use: the code dies before any write. Confirms the offset so the message does not come back to the gateway.
   vivos.delete(raiz);
-  await lerAtualizacoes(token, { offset: p.offset, esperaS: 0, buscar }).catch(() => {});
+  await readUpdates(token, { offset: p.offset, esperaS: 0, buscar }).catch(() => {});
   return gravarConta({ raiz, id: achou, regenerar, reiniciar, env, aoMudar });
 }
 
@@ -131,7 +131,7 @@ async function esperar({ raiz, sessao, buscar, agora = () => Date.now(), sinal, 
 function gravarConta({ raiz, id, regenerar, reiniciar, aoMudar = () => {} }) {
   return naFila(raiz, async () => {
     const arquivo = arquivoPessoas(raiz), antes = readFileSync(arquivo, 'utf8');
-    const pessoas = lerPessoas(raiz), dono = donoDoTelegram(pessoas);
+    const pessoas = lerPessoas(raiz), dono = telegramOwner(pessoas);
     if (!dono) throw erro(409, 'Não há dono cadastrado neste servidor.');
     const outra = Object.keys(pessoas).find((p) => p !== dono[0] && pessoas[p]?.telegram?.id === id);
     if (outra) throw erro(409, 'Essa conta do Telegram já está ligada a outra pessoa do cadastro.');
