@@ -8,6 +8,10 @@ import { bancoDeTeste, semBanco } from "./database-fixture.mjs";
 import { criarCard as novoCard, eventos, lerCard, mudar } from "../pipeline/cards.mjs";
 import { criarEsteira, sobrasDaPR } from "../pipeline/pipeline.mjs";
 import { pastaDeTrabalho } from "../pipeline/folder.mjs";
+import { overText, remoteCards } from "../pipeline/link/operations.mjs";
+
+// LINK=1: the pipeline of every test reaches the cards as from another computer.
+export const cardsOf = (banco) => (process.env.LINK && banco?.consultar ? remoteCards(overText(banco)) : banco);
 
 export const GB = 1024 ** 3;
 export const SPEC = "# Spec\n\nExporta.\n\n## Critérios de aceite\n\n1. CSV. Como verificar: clicar.\n";
@@ -44,7 +48,7 @@ export function montar(t, banco, { etapas = {}, rodar = {}, ciclo = {}, freios =
   };
   const conversa = [];
   const esteira = criarEsteira({
-    raiz, banco, home, claudeCode: { rodarEtapa },
+    raiz, banco: cardsOf(banco), home, claudeCode: { rodarEtapa },
     ciclo: {
       alcancaRepo: async () => ({ ok: true }), estadoDe: () => ({ worktree: "/wt" }), salvarWip: async () => ({}), naoRastreados: async () => [],
       commitarCard: async () => { if (git.mudou === false) return { mudou: false }; if (commits++) git.cabeca = `a00000${commits}`; return { mudou: true }; },
@@ -74,4 +78,4 @@ export function montar(t, banco, { etapas = {}, rodar = {}, ciclo = {}, freios =
   m.arquivo = (c, nome) => readFileSync(join(pastaDeTrabalho(raiz, c.numero), nome), "utf8");
   return m;
 }
-export const comBanco = (nome, fn) => test(nome, { skip: semBanco }, async (t) => fn(t, await bancoDeTeste(t, { migrado: true })));
+export const comBanco = (nome, o, fn = o) => test(nome, { ...(fn === o ? {} : o), skip: semBanco }, async (t) => fn(t, await bancoDeTeste(t, { migrado: true })));

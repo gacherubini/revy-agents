@@ -1,4 +1,5 @@
 // The whole fake pipeline of ops/pipeline/esteira-*.test.mjs tests: root, home, git, check and fake `claude`, with test database.
+import { cardsOf } from "./pipeline-fixture.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -88,7 +89,7 @@ export function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = {}, c
   const git = { cabeca: "c0ffee", historia: ["c0ffee"], entre: ["src/a.mjs"], naBranch: true, mudados: ["src/a.mjs"], novos: [], sujo: false, foto: true, descartar: null };
   const resultado = (o) => { checagens.push(o); return fila.length ? fila.shift() : { ok: true, saida: "ok", assinatura: "" }; };
   const e = criarEsteira({
-    raiz, banco, home, claudeCode: { rodarEtapa },
+    raiz, banco: cardsOf(banco), home, claudeCode: { rodarEtapa },
     ciclo: {
       alcancaRepo: async (r) => { alcances.push(r); return alcanca; },
       estadoDe: () => ({ worktree: "/wt", escrita: true }),
