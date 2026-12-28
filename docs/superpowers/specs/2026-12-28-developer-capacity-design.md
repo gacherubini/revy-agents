@@ -1,6 +1,6 @@
 # More Developer tasks at the same time
 
-Status: draft, waiting for the owner's approval. Three deliveries, in this order, each with its own plan and PRs:
+Status: approved. Step 1 of the first delivery is built. Three deliveries, in this order, each with its own plan and PRs:
 
 1. **Slots by real memory** (this document)
 2. **Last check on GitHub** (this document)

@@ -1,12 +1,12 @@
 # The Developer on your own computer
 
-Status: draft, waiting for the owner's approval. Delivery 3 of [More Developer tasks at the same time](2026-12-28-developer-capacity-design.md).
+Status: approved. Not built yet. Delivery 3 of [More Developer tasks at the same time](2026-12-28-developer-capacity-design.md).
 
 ## Why
 
 Someone who keeps Revy on a small server has agents that never sleep, but little memory for code, tests and a browser. Their computer at home has more. Today the desktop app
-offers one or the other: a window to the server, or a whole Revy on the computer, separate from it. The owner wants the agents to stay on the server and the
-Developer to work only on the Windows PC or the Mac.
+offers one or the other: a window to the server, or a whole Revy on the computer, separate from it. This design keeps the agents on the server and lets
+the Developer work only on the Windows PC or the Mac.
 
 ## What the person sees
 
