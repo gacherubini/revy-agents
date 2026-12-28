@@ -34,7 +34,7 @@ export function pipelineByPlace({ raiz, banco, local, link, computers, placeOf }
     const [first, ...rest] = args;
     // The attachment goes to the card's folder here, and from there down with the other files (files.mjs); only its name crosses.
     const given = Array.isArray(first?.anexos) && first.anexos.length ? [{ ...first, anexos: guardarAnexos(raiz, card.numero, first.anexos).map((p) => basename(p)) }, ...rest] : args;
-    const r = await link.ask(card.computer, name, given, { card: card.numero, later: !NOW.includes(name) });
+    const r = await link.ask(card.computer, name, given, { card: card.numero, later: !NOW.includes(name), once: NOW.includes(name) });
     if (!r?.waiting) return r;
     return DELIVERY.has(name) ? { entregue: false, guardada: true, waiting: true } : { ...(await lerCard(banco, card.numero)), waiting: true };
   }

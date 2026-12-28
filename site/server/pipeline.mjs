@@ -684,7 +684,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
       // Opening the app also runs a command on this computer; closing is always allowed.
       if (caminho === "/api/esteira/computador/pedir") { if (!atHome) return undefined; return { ticket: atHome.computers.newTicket() }; }
       if (caminho === "/api/esteira/computador/remover") { if (!atHome) return undefined; return { removido: await atHome.remove(String(d.id ?? "")) }; }
-      const longe = emCasa(d.agente) || (Number.isSafeInteger(d.numero) && Boolean((await lerCard(banco, d.numero))?.computer));
+      const longe = Number.isSafeInteger(d.numero) ? Boolean((await lerCard(banco, d.numero))?.computer) : emCasa(d.agente);
       if (!comAcesso(raiz) && !longe && caminho !== "/api/esteira/app/parar") throw erro(409, semAcesso(raiz, env));
       // The code is on the other computer, and so is the app.
       if (caminho === "/api/esteira/app/abrir" && longe) throw erro(409, "O código desta tarefa está no seu computador, não no servidor. Abra o projeto por lá.");

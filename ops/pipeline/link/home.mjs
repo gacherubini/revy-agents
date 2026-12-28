@@ -6,7 +6,10 @@ import { LINK_VERSION, decode, decodeError, encode, encodeError, remoteCards } f
 // The server is updating or the network fell: worth asking again. Anything else is an answer.
 const PASSES = (status) => status === 429 || status >= 500;
 
-export function connectHome({ url, key, fetch: get = fetch, onAction, headers = () => ({}), retryMs = (n) => Math.min(30_000, 500 * 2 ** n), onState = () => {} }) {
+// `before(name, args)`: what an action needs before it starts. The actions of one card start in the order they were asked; Stop and a look wait for nobody.
+const AT_ONCE = /^(look\..*|parar|arquivosMudados)$/, HALFWAY = "O seu computador parou no meio. Confira a tarefa e tente de novo.";
+
+export function connectHome({ url, key, fetch: get = fetch, onAction, before = async () => {}, headers = () => ({}), retryMs = (n) => Math.min(30_000, 500 * 2 ** n), onState = () => {} }) {
   const end = new AbortController(), state = { status: "connecting", update: null, retries: 0 };
   // connecting, connected, away (no answer), signin (a sign-in page answers in its place), update (`update`: which side), removed.
   const turn = (status, update = null) => { if (state.status !== status) { Object.assign(state, { status, update }); onState({ ...state }); } };
@@ -42,17 +45,27 @@ export function connectHome({ url, key, fetch: get = fetch, onAction, headers = 
     return decode(result);
   }
   // The actions being done here: the server does not send them again while this process lives. If it dies midway, they come back in the next one.
-  const have = new Set();
+  const have = new Set(), lines = new Map(), run = randomUUID();
+  async function act({ id, name, args, once }) {
+    const given = decode(args), one = Number(given[0]?.numero ?? given[0]);
+    if (!AT_ONCE.test(name)) {
+      const ready = (lines.get(one) ?? Promise.resolve()).then(() => before(name, given)), line = ready.catch(() => {});
+      lines.set(one, line); line.then(() => { if (lines.get(one) === line) lines.delete(one); });
+      await ready;
+    }
+    if (once && !(await ask("action-take", [id, run]))) throw Object.assign(new Error(HALFWAY), { status: 409 });
+    return onAction(name, given);
+  }
   async function listen() {
     while (!end.signal.aborted && state.status !== "removed") {
       const body = await request(`/link/next?have=${[...have].join(",")}`).catch(() => null);
       if (!body) { await pause(retryMs(3)); continue; }
-      for (const { id, name, args } of body.actions) {
+      for (const action of body.actions) {
+        const { id } = action;
         if (have.has(id)) continue;
         have.add(id);
         // Not waited for: a long one must not hold the Stop that comes after it.
-        const doing = (async () => onAction(name, decode(args)))();
-        doing.then((result) => ask("action-done", [{ id, result }]), (e) => ask("action-done", [{ id, error: encodeError(e) }])).then(() => have.delete(id), () => {});
+        act(action).then((result) => ask("action-done", [{ id, result }]), (e) => ask("action-done", [{ id, error: encodeError(e) }])).then(() => have.delete(id), () => {});
       }
     }
   }

@@ -351,7 +351,7 @@ async function ligarLocal({ continuar = false } = {}) {
   if (!continuar) abrirPagina("preparing");
   try {
     // Local mode sweeps every program of the app when it starts, and this computer is a Revy of its own then.
-    await homeDeveloper?.close();
+    await homeDeveloper?.close(); await homeDeveloper?.settled();
     await limpando;
     const { origem } = await modoLocal().ligar({ workspace }, avisarProgresso);
     await new Promise((r) => setTimeout(r, 600)); // 100% stays on screen an instant before dashboard
@@ -410,14 +410,14 @@ function developerHere() {
     folder: join(app.getPath("userData"), "desenvolvedor"), name: thisComputer(), motor: recursos().motor, log: registrar, killTree: matarArvore,
     store: { read: () => lerConfig().developer ?? null, write: (developer) => gravarConfig({ developer }) },
     lock: (key) => safeStorage.encryptString(key).toString("base64"), unlock: (key) => safeStorage.decryptString(Buffer.from(key, "base64")),
-    headers: async () => doorCookies(await session.defaultSession.cookies.get({ url: lerConfig().developer?.url ?? lerConfig().endereco })),
+    headers: async (url) => doorCookies(await session.defaultSession.cookies.get({ url })),
     prepare: async () => { await limpando; return toolsHere().prepararSoODesenvolvedor(); },
     awake: (on) => { if (on === (sleepBlock !== null)) return; if (on) sleepBlock = powerSaveBlocker.start("prevent-app-suspension"); else { powerSaveBlocker.stop(sleepBlock); sleepBlock = null; } },
     onChange: () => { if (bandeja && !saindo) montarMenu(); },
   });
 }
 function openHomeDeveloper() {
-  if (lerConfig().modo === "local" || !lerConfig().developer) return;
+  if (lerConfig().modo === "local" || !lerConfig().developer?.key) return;
   developerHere().open();
   session.defaultSession.cookies.removeListener("changed", renewDoor);
   session.defaultSession.cookies.on("changed", renewDoor);
@@ -454,7 +454,7 @@ async function disconnectHere() {
   if (r.response === 0) await developerHere().remove();
 }
 function developerMenu() {
-  if (lerConfig().modo === "local" || !lerConfig().developer) return [];
+  if (lerConfig().modo === "local" || !lerConfig().developer?.key) return [];
   const s = developerHere().state();
   return [
     { type: "separator" },
@@ -468,7 +468,7 @@ function developerMenu() {
 // Quit: services and database stop before app closes.
 async function desligarTudo() {
   if (desligado) return;
-  await homeDeveloper?.close();
+  await homeDeveloper?.close(); homeTools?.pararPreparo();
   if (local) try { await local.desligar(); } catch (e) { registrar(`desligar: ${e.message}`); }
   desligado = true;
 }

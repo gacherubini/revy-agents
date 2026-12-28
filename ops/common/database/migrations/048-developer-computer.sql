@@ -8,6 +8,7 @@ create table developer_computers (
   link_version integer not null,
   created timestamptz not null default now(),
   last_seen timestamptz,
+  paused boolean not null default false,
   removed timestamptz
 );
 alter table esteira_cards add column computer uuid references developer_computers (id);
@@ -27,6 +28,8 @@ create table developer_link_actions (
   card bigint references esteira_cards (numero) on delete cascade,
   name text not null,
   args jsonb not null,
+  once boolean not null default false, -- now or never: home takes it (taken_by: that run of the program) before doing it
+  taken_by uuid,
   asked timestamptz not null default now(),
   done timestamptz,
   result jsonb

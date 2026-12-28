@@ -104,6 +104,7 @@ export function perguntaDeDesfazer(card, lidos) {
 }
 const REPO_INVALIDO = "Escreva o repo como dono/nome.";
 const REPO_NAO_ACHEI = "Não achei esse repo. Escreva o nome dele, dono/nome ou o link do GitHub. Para um repo novo, escreva criar e o nome.";
+const BRAIN_NEEDS_ACCESS = "Mudanças na pasta do próprio Revy rodam no servidor, e lá o Acesso completo está desligado.";
 const BRAIN_ON_SERVER = "Mudanças na pasta do próprio Revy rodam no servidor, não no seu computador.";
 const REPO_REPETIDO = (slugs) => `Há mais de um repo com esse nome: ${slugs.join(", ")}. Escreva dono/nome.`;
 // A loose name in the answer ("meu-app"): searched in the card's and GitHub repos, never sent to gh.
@@ -3307,7 +3308,8 @@ export function criarEsteira({
       }
     }
     if (slug && !sozinho) slug = await conferirRepo(slug, olhos);
-    if (slug && ehOBrain(slug)) at = null;
+    // It runs on the server, whose Full access counts again.
+    if (at && slug && ehOBrain(slug)) { if (lerCliente(raiz).terminal !== true) throw erro(409, BRAIN_NEEDS_ACCESS); at = null; }
     // At home it is the Claude login of that computer, not an account or a model key kept here.
     const escolha = escolhaDoCard({ modelo, esforco }, at ? {} : env), semConta = Boolean(at) || ehClaudeCodeOpencode(escolha.modelo);
     const { projeto, outros } = slug ? projetoDoRepo(raiz, slug) : { projeto: null, outros: [] };

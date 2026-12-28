@@ -14,6 +14,7 @@ const AWAY = "Esperando o seu computador ligar.", PAUSED = "Pausado no seu compu
 const KEPT = "Guardei. Faço assim que o seu computador ligar.", CLOSED = ["feito", "cancelado"];
 const OLD_APP = "Esperando você atualizar o aplicativo do Revy no seu computador.", OLD_SERVER = "Esperando você atualizar o Revy do servidor.";
 const AWAY_NOTICE = (n) => (n === 1 ? "O seu computador está desligado ou sem internet, e uma tarefa do Desenvolvedor espera por ele:" : `O seu computador está desligado ou sem internet, e ${n} tarefas do Desenvolvedor esperam por ele:`);
+const FAILED = (why) => `Não consegui fazer o que você pediu: ${why}`;
 const refuse = () => Object.assign(new Error("this card does not run here"), { status: 404 });
 const brief = (v, max = 400) => (typeof v === "string" ? v.slice(0, max) : v === null || typeof v === "boolean" || Number.isFinite(v) ? v : undefined);
 
@@ -21,7 +22,6 @@ const brief = (v, max = 400) => (typeof v === "string" ? v.slice(0, max) : v ===
 export function developerAtHome({ raiz, banco, local, conversas, avisos = null, writeStep = () => {}, sincronizar, placeOf, waitMs }) {
   const computers = createComputers({ banco }), files = serverFiles({ raiz, banco }), talks = new Map();
   let running = [], one = null, now = null;
-  const paused = new Set();
 
   const cardOf = async (c, numero) => { const card = Number.isSafeInteger(numero) && numero > 0 ? await lerCard(banco, numero) : null; if (card?.computer !== c.id) throw refuse(); return card; };
   // The conversation of a card of that computer: { pessoa, card }. Asked at every step, so kept.
@@ -61,8 +61,8 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
     alive: async (c, { cards = {}, talks: list = [], now: theirs = Date.now(), pause = false } = {}) => {
       const own = [];
       for (const t of (Array.isArray(list) ? list : []).slice(0, 50)) { try { const card = await talkOf(c, t?.conversa); own.push({ ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, brief(v)]).filter(([, v]) => v !== undefined)), dono: card.pessoa, card: card.numero }); } catch { /* not of that computer */ } }
-      if (pause) paused.add(c.id); else paused.delete(c.id);
       running = own; one.alive(c, cards, theirs);
+      if (c.paused !== (pause === true)) { await computers.pause(c.id, pause === true); await look(); }
       return null;
     },
   };
@@ -72,7 +72,14 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
     const card = await lerCard(banco, args[0]), { removidos } = apagarPastas(raiz, card);
     if (removidos.length) await sincronizar({ raiz, mensagem: "Remove old card folders", apenas: removidos });
   }
-  const link = createLink({ banco, computers, services, files, written: (...a) => written(...a).catch((e) => console.warn(`developer at home: cleaning failed: ${e?.message ?? e}`)), ...(waitMs && { waitMs }) });
+  // Whoever asked is no longer waiting for the answer: the card says it, and the notice reaches the phone.
+  async function late(c, { card: numero }, error) {
+    if (!numero) return;
+    const card = await cardOf(c, numero), texto = FAILED(brief(error.message));
+    await evento(banco, numero, "aviso", { texto });
+    await avisos?.dizer(texto, card.conversa);
+  }
+  const link = createLink({ banco, computers, services, files, late: (...a) => late(...a).catch((e) => console.warn(`developer at home: notice failed: ${e?.message ?? e}`)), written: (...a) => written(...a).catch((e) => console.warn(`developer at home: cleaning failed: ${e?.message ?? e}`)), ...(waitMs && { waitMs }) });
   // What was kept for later shows at once, without waiting for the next look.
   const asking = { ...link, ask: async (...a) => { const r = await link.ask(...a); if (r?.waiting) await look(); return r; } };
   one = pipelineByPlace({ raiz, banco, local, link: asking, computers, placeOf });
@@ -87,7 +94,7 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
   async function tell() {
     await look();
     const c = now.computer;
-    if (!c || link.online(c.id) || paused.has(c.id) || Date.now() - new Date(c.lastSeen ?? c.created) < TELL_AFTER_MS) return;
+    if (!c || link.online(c.id) || c.paused || Date.now() - new Date(c.lastSeen ?? c.created) < TELL_AFTER_MS) return;
     const since = new Date(c.lastSeen ?? c.created).toISOString();
     const waiting = (await listarCards(atPlace(banco, c.id), { estados: WORKS }));
     if (!waiting.length) return;
@@ -112,14 +119,14 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
       const c = now.computer, since = new Date(c?.lastSeen ?? card.atualizado ?? 0).getTime(), wait = (frase) => ({ frase, tipo: "computador", desde: since });
       if (c?.id !== card.computer) return wait(GONE);
       if (link.updateOf(c.id)) return wait(link.updateOf(c.id) === "computer" ? OLD_APP : OLD_SERVER);
-      if (paused.has(c.id)) return wait(PAUSED);
+      if (c.paused) return wait(PAUSED);
       return link.online(c.id) ? null : wait(kept ? KEPT : AWAY);
     },
     // The conversations running there, as claudeCode.andamento lists those here.
     andamento: (pessoa) => running.filter((t) => t.dono === pessoa),
     async status() {
       const c = await computers.current();
-      return c && { id: c.id, name: c.name, platform: c.platform, connected: link.online(c.id), update: link.updateOf(c.id), paused: paused.has(c.id), lastSeen: c.lastSeen };
+      return c && { id: c.id, name: c.name, platform: c.platform, connected: link.online(c.id), update: link.updateOf(c.id), paused: c.paused, lastSeen: c.lastSeen };
     },
     remove: (id) => drop(id),
     close() { for (const x of clocks) clearInterval(x); link.close(); },

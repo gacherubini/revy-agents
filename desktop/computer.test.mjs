@@ -40,7 +40,7 @@ test("connects with the ticket, keeps the key locked, and hands it to the progra
   assert.deepEqual([p.asked[0].url, p.asked[0].body, p.asked[0].headers.cookie], ["/link/connect", { ticket: "T", name: "PC de casa", platform: "win32", version: 7 }, "CF_Authorization=door"]);
   assert.equal(JSON.stringify(p.kept()).includes("the-key"), false);
   const [born, first] = p.lines();
-  assert.deepEqual([born.argv, born.leaks, born.folder.endsWith("developer")], [[], false, true]);
+  assert.deepEqual([born.argv, born.leaks, born.folder.includes("developer")], [[], false, true]);
   assert.deepEqual(first, { url: p.url, key: "the-key", headers: { cookie: "CF_Authorization=door" } });
   await p.until(() => p.one.state().working === 1); assert.equal(p.awake.at(-1), true);
   await p.one.renew(); await p.until(() => p.lines().length === 3); assert.deepEqual(Object.keys(p.lines()[2]), ["headers"]);
@@ -73,16 +73,48 @@ test("a program that does not end is ended with all it opened", async (t) => {
 test("removed there or here: the key leaves this computer and nothing opens again", async (t) => {
   const p = await open(t); writeFileSync(`${p.notes}.removed`, "");
   await p.one.connect({ url: p.url, ticket: "T" }); await p.until(() => p.one.state().status === "removed");
-  assert.equal(p.kept(), null); await new Promise((ok) => setTimeout(ok, 120)); assert.equal(p.lines().filter((l) => l.argv).length, 1);
+  assert.equal(p.one.state().url, null); await new Promise((ok) => setTimeout(ok, 120)); assert.equal(p.lines().filter((l) => l.argv).length, 1);
   rmSync(`${p.notes}.removed`); await p.one.connect({ url: p.url, ticket: "T2" }); await p.until(() => p.one.state().status === "connected");
   await p.one.remove(); const last = p.asked.at(-1);
-  assert.deepEqual([p.kept(), last.url, last.body.name, last.headers.authorization, last.headers["x-revy-link"]], [null, "/link/do", "leave", "Bearer the-key", "7"]);
+  assert.deepEqual([p.one.state().url, last.url, last.body.name, last.headers.authorization, last.headers["x-revy-link"]], [null, "/link/do", "leave", "Bearer the-key", "7"]);
 });
 
 test("the same computer connecting again shows its old key, so its tasks stay its own; to another server it does not", async (t) => {
   const p = await open(t); await p.one.connect({ url: p.url, ticket: "T" }); await p.one.connect({ url: p.url, ticket: "T2" });
   assert.equal(p.asked.at(-1).body.previous, "the-key");
   await p.one.connect({ url: p.url.replace("127.0.0.1", "localhost"), ticket: "T3" }).catch(() => {}); assert.equal(p.asked.at(-1).body.ticket === "T3" ? p.asked.at(-1).body.previous : undefined, undefined);
+});
+
+test("removed there or here and connected again: the old key goes along, so its tasks come back; each server gets only its own", async (t) => {
+  const p = await open(t), q = await open(t), last = () => p.asked.filter((a) => a.url === "/link/connect").at(-1).body;
+  await p.one.connect({ url: p.url, ticket: "T" }); await p.one.remove();
+  assert.deepEqual([p.one.state().url, JSON.stringify(p.kept()).includes("the-key")], [null, false]);
+  await p.one.connect({ url: p.url, ticket: "T2" }); assert.equal(last().previous, "the-key");
+  // To another server, and back.
+  await p.one.connect({ url: q.url, ticket: "T3" }); assert.equal(q.asked.at(-1).body.previous, undefined);
+  await p.one.connect({ url: p.url, ticket: "T4" }); assert.equal(last().previous, "the-key");
+  // Another computer took its place: the server refuses the key.
+  await p.until(() => p.one.state().status === "connected"); await p.one.close(); writeFileSync(`${p.notes}.removed`, ""); await p.one.open();
+  await p.until(() => p.one.state().status === "removed"); rmSync(`${p.notes}.removed`);
+  await p.one.connect({ url: p.url, ticket: "T5" }); assert.equal(last().previous, "the-key");
+});
+
+test("each server has a folder of its own, and is asked for with the cookie of its own door", async (t) => {
+  const doors = [], p = await open(t, { more: { headers: async (url) => { doors.push(url); return {}; } } }), q = await open(t), born = () => p.lines().filter((l) => l.argv).map((l) => l.folder);
+  await p.one.connect({ url: p.url, ticket: "T" }); await p.until(() => born().length === 1); await p.one.connect({ url: p.url, ticket: "T" }); await p.until(() => born().length === 2);
+  doors.length = 0; await p.one.connect({ url: q.url, ticket: "T" }); await p.until(() => born().length === 3);
+  const [a, again, b] = born(); assert.equal(a, again, "the same computer of the same server"); assert.notEqual(a, b, "the numbers of the cards start again on each server");
+  assert.deepEqual([...new Set(doors)], [q.url]);
+});
+
+test("connecting, pausing and closing do not wait for the download, and what was closed does not open when it ends", async (t) => {
+  let ready, asked = 0; const down = new Promise((ok) => { ready = ok; });
+  const p = await open(t, { more: { prepare: async () => { asked++; await down; return { node: process.execPath, env: { ...process.env, NOTES: p.notes } }; } } }), quick = async (x) => { const since = Date.now(); await x; assert.ok(Date.now() - since < 1000, `${Date.now() - since} ms`); };
+  await quick(p.one.connect({ url: p.url, ticket: "T" })); assert.equal(p.one.state().status, "starting");
+  await quick(p.one.pause()); await quick(p.one.resume()); assert.equal(asked, 1, "one download at a time");
+  await quick(p.one.close()); ready(); await p.one.settled(); await new Promise((ok) => setTimeout(ok, 150));
+  assert.deepEqual([p.lines(), p.one.state().status], [[], "off"]);
+  await p.one.open(); await p.until(() => p.one.state().status === "connected");
 });
 
 test("only the cookie of the door in front of the server goes along, never the session", () => {

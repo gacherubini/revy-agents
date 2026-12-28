@@ -7,7 +7,7 @@ import { LINK_VERSION } from "./operations.mjs";
 export const hashOf = (key) => createHash("sha256").update(String(key)).digest("hex");
 const TICKET_MS = 5 * 60_000, MAX_NAME = 60;
 const clean = (name) => String(name ?? "").replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
-const shown = (r) => ({ id: r.id, name: r.name, platform: r.platform, version: r.link_version, created: r.created, lastSeen: r.last_seen });
+const shown = (r) => ({ id: r.id, name: r.name, platform: r.platform, version: r.link_version, created: r.created, lastSeen: r.last_seen, paused: r.paused === true });
 
 export function createComputers({ banco, now = () => Date.now() }) {
   const tickets = new Map();
@@ -31,7 +31,7 @@ export function createComputers({ banco, now = () => Date.now() }) {
       const id = await banco.transacao(async (q) => {
         await q("update developer_computers set removed = now() where removed is null");
         const label = clean(name) || (platform === "darwin" ? "Mac" : "Windows");
-        const { rows: [again] } = typeof previous === "string" && previous ? await q("update developer_computers set removed = null, name = $2, platform = $3, key_hash = $4, link_version = $5 where key_hash = $1 returning id", [hashOf(previous), label, platform, hashOf(key), version]) : { rows: [] };
+        const { rows: [again] } = typeof previous === "string" && previous ? await q("update developer_computers set removed = null, paused = false, name = $2, platform = $3, key_hash = $4, link_version = $5 where key_hash = $1 returning id", [hashOf(previous), label, platform, hashOf(key), version]) : { rows: [] };
         if (again) return again.id;
         return (await q("insert into developer_computers (name, platform, key_hash, link_version) values ($1, $2, $3, $4) returning id",
           [label, platform, hashOf(key), version])).rows[0].id;
@@ -48,6 +48,7 @@ export function createComputers({ banco, now = () => Date.now() }) {
       return r ? shown(r) : null;
     },
     remove: async (id) => (await banco.consultar("update developer_computers set removed = now() where id = $1 and removed is null returning id", [id])).rows.length === 1,
+    pause: (id, on) => banco.consultar("update developer_computers set paused = $2 where id = $1", [id, on]),
     touch: (id, version) => banco.consultar("update developer_computers set last_seen = now(), link_version = $2 where id = $1", [id, version]),
   };
 }

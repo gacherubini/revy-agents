@@ -11,7 +11,7 @@ import { createLink } from "./server.mjs";
 
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 export const connected = async (banco, name = "Mac de teste") => { const cs = createComputers({ banco }); return { computers: cs, ...(await cs.connect({ ticket: cs.newTicket(), name, platform: "darwin", version: LINK_VERSION })) }; };
-async function pair(t, banco, { cut = () => null, services = {}, key, onAction = () => {}, change = (o) => o, waitMs = 300, on, ...extra } = {}) {
+async function pair(t, banco, { cut = () => null, services = {}, key, onAction = () => {}, before, change = (o) => o, waitMs = 300, on, ...extra } = {}) {
   const c = on ?? (await connected(banco));
   let link = createLink({ banco, computers: c.computers, services, waitMs, ...extra });
   const server = createServer((q, r) => link.handle(q, r));
@@ -25,9 +25,9 @@ async function pair(t, banco, { cut = () => null, services = {}, key, onAction =
     if (how === "after") { await r.arrayBuffer(); throw new TypeError("terminated"); }
     return r;
   };
-  const start = () => connectHome({ url: `http://127.0.0.1:${server.address().port}`, key: key ?? c.key, fetch: get, onAction, retryMs: () => 5 }), homes = [start()];
+  const start = () => connectHome({ url: `http://127.0.0.1:${server.address().port}`, key: key ?? c.key, fetch: get, onAction, before, retryMs: () => 5 }), homes = [start()];
   t.after(async () => { for (const h of homes) h.close(); link.close(); server.closeAllConnections(); await new Promise((ok) => server.close(ok)); });
-  return { ...c, home: homes[0], again: () => { homes.push(start()); return homes.at(-1); }, get link() { return link; },
+  return { ...c, url: `http://127.0.0.1:${server.address().port}`, home: homes[0], again: () => { homes.push(start()); return homes.at(-1); }, get link() { return link; },
     // The dashboard restarted: what was only in memory is gone.
     restart() { link.close(); link = createLink({ banco, computers: createComputers({ banco }), services, waitMs, ...extra }); } };
 }
@@ -143,6 +143,49 @@ comBanco("what had to be now and nobody answered does not happen later", async (
   assert.deepEqual(done, []);
 });
 
+comBanco("what had to be now and is already being done there is not refused, and a failure after that is told", async (t, banco) => {
+  const late = []; let finish;
+  const p = await pair(t, banco, { late: (c, a, e) => late.push([a.name, a.card, e.message]), onAction: () => new Promise((ok, no) => { finish = no; }) }), c = await aCard(banco, p.id);
+  await ate(() => p.link.online(p.id));
+  assert.deepEqual(await p.link.ask(p.id, "mandarNaMain", [{ numero: c.numero }], { card: c.numero, later: false, once: true, ms: 150 }), { waiting: true });
+  finish(Object.assign(new Error("deu conflito"), { status: 409 })); await ate(() => late.length === 1);
+  assert.deepEqual([late, await p.link.waitingFor(c.numero)], [[["mandarNaMain", c.numero, "deu conflito"]], []]);
+});
+
+comBanco("what had to be now and home only got to after the refusal does not happen; nor again when home died doing it", async (t, banco) => {
+  const done = [], late = []; let open; const opened = new Promise((ok) => { open = ok; });
+  const p = await pair(t, banco, { late: (c, a, e) => late.push(e.message), before: () => opened, onAction: (name) => { done.push(name); return new Promise(() => {}); } }), c = await aCard(banco, p.id), ask = () => p.link.ask(p.id, "mandarNaMain", [{ numero: c.numero }], { card: c.numero, later: false, once: true, ms: 100 });
+  await ate(() => p.link.online(p.id));
+  await assert.rejects(ask(), (e) => e.status === 504); open(); await wait(100); assert.deepEqual([done, late], [[], []]);
+  await ask(); assert.deepEqual(done, ["mandarNaMain"]);
+  p.home.close(); p.again(); await ate(() => late.length === 1); assert.equal(done.length, 1);
+});
+
+comBanco("home came back before the server saw the old connection fall: the new wait is woken at once", async (t, banco) => {
+  const p = await pair(t, banco, { waitMs: 5000 }); p.home.close(); await wait(50);
+  const next = () => fetch(`${p.url}/link/next`, { headers: { authorization: `Bearer ${p.key}`, "x-revy-link": String(LINK_VERSION) } }).then((r) => r.json());
+  const old = next(); await wait(50); const now = next(); await old; await wait(50);
+  const since = Date.now(); assert.deepEqual(await p.link.ask(p.id, "aprovar", [1], { ms: 0 }), { waiting: true });
+  assert.deepEqual((await now).actions.map((a) => a.name), ["aprovar"]); assert.ok(Date.now() - since < 1500, `${Date.now() - since} ms`);
+});
+
+comBanco("two things said with the computer off arrive in the order they were said, however long the first takes to get ready", async (t, banco) => {
+  const done = []; let down = true;
+  const p = await pair(t, banco, { cut: () => (down ? "before" : null), before: (name, args) => wait(args[0].texto === "a" ? 80 : 0), onAction: (name, args) => { done.push(args[0].texto); return new Promise(() => {}); } }), c = await aCard(banco, p.id);
+  for (const texto of ["a", "b"]) await p.link.ask(p.id, "mensagem", [{ numero: c.numero, texto }], { card: c.numero });
+  down = false; await ate(() => done.length === 2); assert.deepEqual(done, ["a", "b"]);
+});
+
+comBanco("home does not create cards nor gives one to another person or agent, and what it repeats all the time is not kept", async (t, banco) => {
+  const p = await pair(t, banco, { services: { alive: async () => null, steps: async () => null, "conversas.registrar": async () => null } }), c = await aCard(banco, p.id);
+  await assert.rejects(p.home.ask("criarCard", [{ agente: "dev", pessoa: "ana", titulo: "x", pedido: "x", conversa: randomUUID() }]), (e) => e.status === 400);
+  for (const o of [{ pessoa: "bia" }, { agente: "outro" }]) for (const name of ["mudar", "mudarComAntes"]) await assert.rejects(p.home.ask(name, [c.numero, o]), (e) => e.status === 400, name);
+  assert.equal((await listarCards(banco)).length, 1);
+  const kept = async () => Number((await banco.consultar("select count(*) as n from developer_link_answers")).rows[0].n), before = await kept();
+  await p.home.ask("alive", [{}]); await p.home.ask("steps", [[]]); assert.equal(await kept(), before);
+  await p.home.ask("conversas.registrar", []); assert.equal(await kept(), before + 1);
+});
+
 comBanco("home that dies in the middle of an action gets it again when it is back", async (t, banco) => {
   const got = []; let stuck = true;
   const p = await pair(t, banco, { onAction: (name) => { got.push(name); return stuck ? new Promise(() => {}) : "ok"; } });
@@ -157,7 +200,9 @@ comBanco("home that dies in the middle of an action gets it again when it is bac
 comBanco("a whole card runs at home over the link, with cuts, and Stop on the server ends its stage", async (t, banco) => {
   let hold = null, esteira;
   const p = await pair(t, banco, { cut: (n, path) => (path === "/link/do" && n % 5 === 0 ? (n % 2 ? "before" : "after") : null), onAction: (name, args) => esteira[name](...args) });
-  const m = montar(t, p.home.banco, { etapas: { qa: true, review: true, seguranca: false }, rodar: { dev: () => hold ?? fala("feito\nCommit: Add x") } });
+  // Cards are born on the server.
+  const far = { call: (name, args) => (name === "criarCard" ? criarCard(atPlace(banco, p.id), ...args) : p.home.banco.call(name, args)) };
+  const m = montar(t, far, { etapas: { qa: true, review: true, seguranca: false }, rodar: { dev: () => hold ?? fala("feito\nCommit: Add x") } });
   esteira = m.esteira;
   const c = await m.card({ nivel: "normal" });
   await ate(async () => { await m.rodada(Date.now()); return (await lerCard(banco, c.numero)).estado === "pr-pronta"; });

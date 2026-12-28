@@ -14,9 +14,14 @@ export const SERVER_ONLY = Object.freeze(["cardsDaOrigem", "ultimosNaMain", "car
 // The ones about one card, whose number comes first.
 const ABOUT_ONE = new Set(["lerCard", "mudar", "mudarComAntes", "evento", "eventos", "desfazerResposta"]);
 
+// A card is born on the server, and stays with the person and the agent it was born with: they say whose conversation it writes in and who hears of it.
+const FIXED = ["pessoa", "agente"];
+const refused = (name, args) => name === "criarCard" || (["mudar", "mudarComAntes"].includes(name) && FIXED.some((f) => Object.hasOwn(args[1] ?? {}, f)));
+
 // `banco` at the place of the computer that asks (atPlace): a card of another place does not exist for it.
 export async function runOperation(banco, name, args) {
   if (!OPERATIONS.includes(name)) throw Object.assign(new Error(`not an operation of the cards: ${name}`), { status: 400 });
+  if (banco.place && refused(name, args)) throw Object.assign(new Error(`not from a computer: ${name}`), { status: 400 });
   if (banco.place !== undefined && ABOUT_ONE.has(name)) {
     const c = Number.isSafeInteger(args[0]) ? await cards.lerCard(banco, args[0]) : null;
     if (!c || c.computer !== banco.place) throw Object.assign(new Error("this card does not run here"), { status: 404 });

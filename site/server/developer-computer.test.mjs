@@ -96,6 +96,32 @@ dbTest('away for more than ten minutes with a task waiting: one notice, not one 
   assert.equal((await listarCards(banco)).length, 1); assert.equal((await lerCard(banco, card.numero)).computer, id);
 });
 
+dbTest('paused is remembered by a server that starts again, and is not told as being off', async (t) => {
+  const { developerAtHome } = await import('../../ops/pipeline/link/developer.mjs'), banco = await bancoDeTeste(t, { migrado: true }), said = [];
+  const make = () => { const one = developerAtHome({ raiz: tmpdir(), banco, local: {}, conversas: { registrar: async () => {} }, placeOf: () => true, sincronizar: async () => ({}), avisos: { dizer: async (texto) => { said.push(texto); } } }); t.after(() => one.close()); return one; };
+  const one = make(), { id, key } = await one.computers.connect({ ticket: one.computers.newTicket(), name: 'PC', platform: 'win32', version: LINK_VERSION });
+  const card = await criarCard(atPlace(banco, id), { agente: 'dev', pessoa: 'ana', titulo: 'x', pedido: 'x', conversa: randomUUID() });
+  const server = (await import('node:http')).createServer((q, r) => one.link.handle(q, r)); await new Promise((ok) => server.listen(0, '127.0.0.1', ok)); t.after(() => { server.closeAllConnections(); server.close(); });
+  let fails = true; const home = connectHome({ url: `http://127.0.0.1:${server.address().port}`, key, onAction: async () => { await new Promise((ok) => setTimeout(ok, 200)); if (fails) throw Object.assign(new Error('Este card não está com a PR pronta.'), { status: 409 }); } }); t.after(() => home.close());
+  await ate(() => one.link.online(id));
+  assert.equal((await one.link.ask(id, 'aprovar', [card.numero], { card: card.numero, ms: 20 })).waiting, true);
+  await ate(() => said.length === 1); const why = 'Não consegui fazer o que você pediu: Este card não está com a PR pronta.';
+  assert.deepEqual([said, (await eventos(banco, card.numero)).filter((e) => e.tipo === 'aviso').map((e) => e.dados.texto)], [[why], [why]]);
+  await home.ask('alive', [{ cards: {}, talks: [], pause: true }]); home.close();
+  await banco.consultar("update developer_computers set last_seen = now() - interval '11 minutes'");
+  const other = make(); await other.tell();
+  assert.deepEqual([said.length, other.waitOf(await lerCard(banco, card.numero)).frase, (await other.status()).paused], [1, 'Pausado no seu computador.', true]);
+});
+
+dbTest('a task about the folder of Revy itself still needs Full access: it runs on the server', async (t) => {
+  const p = await open(t), { setBrain } = await import('../../ops/pipeline/config.mjs'); setBrain('acme/brain'); t.after(() => setBrain(null));
+  await p.connect({ ticket: (await p.ana.post('/api/esteira/computador/pedir', {})).body.ticket });
+  const r = await p.ana.post('/api/esteira/criar', { agente: 'dev', repo: 'acme/brain', pedido: 'arruma a rotina' });
+  assert.equal(r.status, 409, JSON.stringify(r.body)); assert.match(r.body.erro, /Acesso completo|terminal/);
+  const here = await criarCard(atPlace(p.banco, null), { agente: 'dev', pessoa: 'ana', titulo: 'x', pedido: 'x', conversa: randomUUID() });
+  assert.equal((await p.ana.post('/api/esteira/mensagem', { numero: here.numero, texto: 'oi', agente: 'dev' })).status, 409, 'the agent in the request does not open a card of the server');
+});
+
 dbTest('with the setting on the server nothing changes: no computer is needed', async (t) => {
   const p = await open(t, { place: null });
   const r = await p.ana.post('/api/esteira/criar', { agente: 'dev', repo: 'acme/x', pedido: 'x' });

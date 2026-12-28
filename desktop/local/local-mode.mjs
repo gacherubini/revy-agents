@@ -47,9 +47,10 @@ export function garantirNode(exe, plataforma = process.platform) {
 }
 
 // A task.mjs step. Resolves with the last line { ok, ... }; rejects with the { erro } sentence.
-export function rodarTarefa(passo, pedido, { node, env, aoProgresso = () => {} }) {
+export function rodarTarefa(passo, pedido, { node, env, aoProgresso = () => {}, onStart = () => {} }) {
   return new Promise((ok, falha) => {
     const filho = spawn(node, [TAREFA, passo], { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    onStart(filho);
     let resto = "", fim = null, erros = "";
     filho.stdout.on("data", (p) => {
       resto += p;
@@ -251,6 +252,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     const base = { ...process.env, ...(casa ? { HOME: casa, USERPROFILE: casa } : {}) };
     return ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe, bin: pastas.bin, gh: join(pastas.gh, "bin"), ghConfig: pastas.ghConfig, navegadores: pastas.navegadores, perfilNavegador: pastas.perfilNavegador, pgDump: join(recursos.postgres, MAC ? "pg_dump" : "pg_dump.exe") });
   }
+  let preparo = null;
   const tarefa = (passo, pedido, aoProgresso) => rodarTarefa(passo, { motor, ...pedido }, { node, env: ambiente(), aoProgresso });
   // node.exe only enters the sweep when it is the app's copy (in test with system node it would be the whole computer's).
   const daVarredura = () => ({ node: node && node !== exe ? node : null, mingit, dados, motor, workspace, log });
@@ -370,10 +372,12 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     },
 
     // For the Developer that works for a server (../computer.mjs): Node and Claude Code, without the rest of the local mode.
+    // The app is closing: the download does not go on without it.
+    pararPreparo() { if (preparo && preparo.exitCode === null) matarArvore(preparo); },
     async prepararSoODesenvolvedor(aoProgresso) {
       prepararNode();
       mkdirSync(workspace, { recursive: true });
-      await tarefa("baixar", { runtime: pastas.runtime, claude: pastas.claude, claudeCode, node, npm, soClaude: true }, aoProgresso);
+      await rodarTarefa("baixar", { motor, runtime: pastas.runtime, claude: pastas.claude, claudeCode, node, npm, soClaude: true }, { node, env: ambiente(), aoProgresso, onStart: (p) => { preparo = p; } });
       return { node, motor, env: ambiente() };
     },
 
