@@ -545,6 +545,7 @@ export default {
   "Falhou: não rodou, o servidor estava parado": "Failed: did not run, the server was down",
   "Rotinas que não rodaram": "Routines that did not run",
   "O servidor ficou parado na hora destas rotinas: {0}. Elas não rodam atrasadas. Se ainda precisar, peça na conversa.": "The server was down when these routines were due: {0}. They don't run late. If you still need them, ask in the chat.",
+  "A rotina \"{0}\" não rodou, porque o agente estava fora do ar. Tentei {1} vezes. Se ainda precisar, peça na conversa.": "The routine \"{0}\" didn't run because the agent was down. I tried {1} times. If you still need it, ask in the chat.",
   "A rotina \"{0}\" parou no meio, porque o servidor reiniciou. Ela não rodou de novo: veja se o que ela ia fazer ficou pronto.": "The routine \"{0}\" stopped halfway because the server restarted. It did not run again: check whether what it was doing got done.",
   "Mensagem entregue": "Message delivered",
   "Rodou, mas não tinha nada a avisar": "Ran, but had nothing to report",

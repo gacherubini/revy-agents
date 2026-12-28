@@ -1012,6 +1012,37 @@ test("gateway cutting routine by time and saying so on stdout becomes 'passou do
   await assert.rejects(perguntarAoGateway(pc, { executar })("gustavo", "rotina"), /^Error: passou do tempo: a rotina não terminou em 30 min$/);
 });
 
+// What OpenClaw 2026.9.6 writes when nothing listens on the port, and when the gateway goes down after taking the request (28 Dec 2026).
+const WHERE = "Gateway target: ws://127.0.0.1:18789\nSource: local loopback\nConfig: /x/openclaw.json\nBind: loopback";
+const REFUSED = `Gateway agent call connection closed; the Gateway may still be running this turn. Check \`openclaw gateway status\`.\nGateway not reachable at ws://127.0.0.1:18789 (ECONNREFUSED).\nStart it with \`openclaw gateway run\` or check \`openclaw gateway status\`.\n${WHERE}\n`;
+const DROPPED = `Gateway agent call connection closed; the Gateway may still be running this turn.\ngateway closed (1012): service restart\n${WHERE}\n\nThe request was already sent to the gateway, so the operation may have been applied.\n`;
+
+test("only a refused connection says the gateway never got the routine; dropped, timed out or not started don't", async () => {
+  const { pc } = montar();
+  const failure = (r) => perguntarAoGateway(pc, { executar: () => ({ status: 1, stdout: "", stderr: "", ...r }) })("ana", "rotina").then(() => assert.fail("did not fail"), (e) => e);
+  const refused = await failure({ stderr: REFUSED });
+  assert.equal(refused.neverReached, true);
+  assert.match(refused.message, /^o gateway não respondeu: Gateway not reachable at ws:\/\/127\.0\.0\.1:18789 \(ECONNREFUSED\)\.$/);
+  for (const r of [{ stderr: DROPPED }, { stderr: REFUSED.replace("ECONNREFUSED", "ETIMEDOUT") }, { stderr: REFUSED.replace("ECONNREFUSED", "ECONNRESET") }, { stderr: "Error: connect ECONNREFUSED 10.0.0.9:443" },
+    { stderr: "Gateway agent call timed out; the Gateway may still be running this turn." }, { status: null, error: { code: "ETIMEDOUT" }, stderr: REFUSED }, { stderr: "falta config gerada do gateway" }]) {
+    assert.equal((await failure(r)).neverReached, undefined, JSON.stringify(r));
+  }
+});
+
+test("gateway down at the routine's time: quiet while it tries again, and the notice when it gives up has only the name", async () => {
+  const { pc } = montar(), MINUTE = 60_000, t0 = Date.parse("2026-10-12T11:00:00Z"), sent = [];
+  escrever(pc, relativo.pessoas, JSON.stringify({ ana: {} }));
+  escrever(pc, relativo.crons, JSON.stringify([{ id: "c1", nome: "Resumo", pessoa: "ana", horario: "0 8 * * *", pedido: "x", enviaPara: [] }]));
+  const perguntar = perguntarAoGateway(pc, { executar: () => ({ status: 1, stdout: "", stderr: REFUSED }) });
+  const at = async (m) => { const agora = t0 + m * MINUTE, r = await rodada({ raiz: pc, agora, parte: "rapida", perguntar }); await avisarPorEmail(pc, r, { agora, enviar: async (x) => { sent.push(x.assunto); } }); return r; };
+  await at(-30);
+  const first = await at(0);
+  assert.deepEqual([first.alertas, first.crons.retrying], [[], ["c1"]]);
+  for (let m = 1; m <= 20; m++) await at(m);
+  assert.deepEqual(sent, ["[brain] erro: cron c1: consulta ao gateway falhou"], "the alert channel gets it once");
+  assert.deepEqual(lerAvisos(pc).avisos.map((a) => a.titulo), ["Resumo"], "and the bell only by name");
+});
+
 // One number per agent: notice of an agent's WhatsApp session goes by its account, never Revy's number.
 function raizComNumeroDoAgente({ ligado = true } = {}) {
   const r = raizTg({ whatsapp: true });

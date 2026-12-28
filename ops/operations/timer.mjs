@@ -90,6 +90,9 @@ const GATEWAY = () => scriptDoMotor("ops/agent/gateway.sh", { barra: true });
 // recruiting one at the end (15 Dec). The routine gets 15 min through --timeout (which only applies on this call); the process, 1 min more.
 // Cap of a routine on the gateway (owner's request, 17 Dec 2026: 15 min cut the Work routine; 30 min).
 export const TEMPO_DA_ROTINA_S = 1800;
+// What the OpenClaw CLI writes when nothing listens on the port. It only comes from opening the connection, before the request goes out: a
+// gateway that goes down later says "gateway closed". A timeout (ETIMEDOUT) and a reset stay out, because someone may have been there.
+const REFUSED = /^Gateway not reachable at \S+ \(ECONNREFUSED\)\.$/m;
 export function perguntarAoGateway(raiz, { executar = spawnSync } = {}) {
   return async (pessoa, pedido, sessao = randomUUID(), agente = REVY) => {
     const r = executar("bash", [GATEWAY(), "agent", "--agent", idDaEntrada(pessoa, agente), "--session-id", sessao, "--message", pedido, "--timeout", String(TEMPO_DA_ROTINA_S), "--json"], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: (TEMPO_DA_ROTINA_S + 60) * 1000, maxBuffer: 16 * 1024 * 1024 });
@@ -98,6 +101,9 @@ export function perguntarAoGateway(raiz, { executar = spawnSync } = {}) {
       const linhas = (r.stderr || "").trim().split("\n");
       // The gateway announces the cut on stderr or stdout ("Request timed out before a response was generated", 17 Dec 2026).
       if (r.error?.code === "ETIMEDOUT" || /timed out/i.test(`${r.stderr || ""}\n${r.stdout || ""}`)) throw new Error(`passou do tempo: a rotina não terminou em ${TEMPO_DA_ROTINA_S / 60} min`);
+      // `neverReached`: the routine did not start, so rodarDevidos (ops/approval/crons.mjs) may try it again.
+      const refused = REFUSED.exec(r.stderr || "")?.[0];
+      if (refused) throw Object.assign(new Error(`o gateway não respondeu: ${refused}`), { neverReached: true });
       throw new Error("o gateway não respondeu: " + (linhas.find((l) => l.includes("Reason:")) ?? linhas.pop()));
     }
     return textoDaResposta(JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))));
@@ -556,7 +562,8 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   // The error log already received the failure from the executor itself (origin cron).
   for (const f of crons.falhas) {
     const id = /^[\w-]{1,40}$/.test(f.id) ? f.id : "?";
-    erros.push({ tipo: "erro", detalhe: `cron ${id}: ${f.causa}`, novo: true });
+    // `inBell`: the executor already wrote the notice, with the routine's name. This one only goes to the channel.
+    erros.push({ tipo: "erro", detalhe: `cron ${id}: ${f.causa}`, novo: true, ...(f.inBell && { bell: false }) });
   }
   // The alert repeats on every run while it lasts: the log keeps it once a day.
   for (const a of resultado.alertas ?? []) registrarErro(raiz, { origem: "timer", tipo: a.tipo, frase: ({ segredo: "git segredo", conflito: "git conflito", "sem-push": "git sem-push" })[a.tipo] ?? "git falhou", agora, unico: true });
@@ -573,7 +580,7 @@ export async function avisarPorEmail(raiz, r, { agora = Date.now(), enviar, ambi
   const resultados = [];
   for (const a of r.alertas) {
     const chave = `timer:${a.tipo}:${a.tipo === "erro" ? a.detalhe.split(": ")[0] : a.detalhe}`;
-    resultados.push(await alertar(raiz, { chave, assunto: `${a.tipo}: ${a.detalhe}`, linhas: [`${a.tipo}: ${a.detalhe}`, "Um aviso por dia enquanto durar. Detalhe: node ops/common/errors.mjs listar"], agora, enviar, ambiente }));
+    resultados.push(await alertar(raiz, { chave, assunto: `${a.tipo}: ${a.detalhe}`, linhas: [`${a.tipo}: ${a.detalhe}`, "Um aviso por dia enquanto durar. Detalhe: node ops/common/errors.mjs listar"], agora, enviar, ambiente, bell: a.bell }));
   }
   return resultados;
 }

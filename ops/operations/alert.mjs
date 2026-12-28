@@ -170,8 +170,8 @@ const enviarPeloCanal = (canal, mensagem, buscar) =>
 // Sends at most one alert per key per day (São Paulo day). Returns "enviado",
 // "repetido", "sem-canal" or "falhou"; never throws. Only marks the key when sending worked,
 // so the next run tries again. The text goes through the same filter as the error log.
-// `enviar` (test) swaps the channel; `buscar` swaps Telegram's fetch.
-export async function alertar(raiz, { chave, assunto: assuntoPt, linhas: linhasPt, agora = Date.now(), ambiente = process.env, enviar, buscar }) {
+// `bell: false` leaves the dashboard bell out. `enviar` (test) swaps the channel; `buscar` swaps Telegram's fetch.
+export async function alertar(raiz, { chave, assunto: assuntoPt, linhas: linhasPt, agora = Date.now(), ambiente = process.env, bell = true, enviar, buscar }) {
   try {
     const canal = enviar ? {} : canalDoAlerta(raiz, ambiente);
     if (!canal) return "sem-canal";
@@ -190,7 +190,7 @@ export async function alertar(raiz, { chave, assunto: assuntoPt, linhas: linhasP
     // Only today's keys stay: the file does not grow.
     const deHoje = Object.fromEntries(Object.entries(enviados).filter(([, dia]) => dia === hoje));
     gravarAtomico(arquivo, JSON.stringify({ ...deHoje, [chave]: hoje }));
-    registrarAviso(raiz, { tipo: "alerta", titulo: limparFrase(assunto), texto: linhas.map(limparFrase).join(String.fromCharCode(10)), agora });
+    if (bell) registrarAviso(raiz, { tipo: "alerta", titulo: limparFrase(assunto), texto: linhas.map(limparFrase).join(String.fromCharCode(10)), agora });
     return "enviado";
   } catch (err) {
     console.error(`ALERTA erro: alerta não saiu: ${limparFrase(err.message)}`);
