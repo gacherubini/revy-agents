@@ -1,7 +1,7 @@
 // Preferences: tabs live in the address (#geral, #notificacoes). Each tab reads what it needs on opening and shows only what
 // works; what does not exist on this installation does not show. A non-owner sees General and Notifications, and the server refuses the
 // rest anyway. Monitor left here for its own page: the old address (#monitor/saude) takes there.
-import { idioma, recarregarNoIdioma, tx } from './language.mjs';
+import { idioma, locale, recarregarNoIdioma, tx } from './language.mjs';
 import { cidadeDe, fusoDoAparelho, listaDeFusos } from './timezone.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { inscreverPush, pushPossivel } from '/push.js';
@@ -169,7 +169,37 @@ async function skills(lugar) {
 // ---- Updates ----
 async function atualizacoes(lugar) {
   const aqui = await window.revyApp?.esteComputador?.ler().catch(() => null);
-  lugar.innerHTML = cartao((aqui ? linha(selo('pc', 'verde'), tx('Versão do app'), esc(aqui.versao), aqui.busca ? botao('pc:atualizacao', tx('Procurar atualização')) : '') : '') + linha(selo('volta', 'amarelo'), tx('Versão do painel'), tx`Você está usando a ${S.dados.versao}. Quando sai uma nova, o Revy Agents avisa.`, botao('versao', tx('Procurar versão nova'))));
+  lugar.innerHTML = cartao((aqui ? linha(selo('pc', 'verde'), tx('Versão do app'), esc(aqui.versao), aqui.busca ? botao('pc:atualizacao', tx('Procurar atualização')) : '') : '') + linha(selo('volta', 'amarelo'), tx('Versão do painel'), `${usingVersion(S.dados.build)} ${tx('O GitHub só é consultado quando você clica.')}`, botao('versao', tx('Procurar versão nova')), { id: 'aj-version-line', classe: 'larga' }) + '<div id="aj-version" class="aj-version" role="status"></div>');
+}
+const versionDate = (iso) => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
+const usingVersion = (build) => (build ? tx`Você está usando a ${build.commit.slice(0, 7)}, de ${versionDate(build.date)}.` : tx`Você está usando a ${S.dados.versao}.`);
+// What the check answered (site/server/version-check.mjs). "Newest" only when GitHub confirmed it. `before` and `after`: around the command.
+const RUN_IT = () => tx('Para atualizar, rode este comando na pasta do motor, no computador onde o Revy Agents está instalado:');
+const ON_WINDOWS = () => tx('No Windows, siga a parte Atualizar de docs/docker.md.');
+function versionAnswer({ state, reason, kind, latest }) {
+  if (state === 'current') return { tone: 'ok', says: tx('Você está na versão mais nova.') };
+  if (state === 'behind') {
+    const says = tx`Saiu uma versão mais nova, de ${versionDate(latest)}.`;
+    if (kind === 'registry') return { tone: 'atencao', says, before: tx('A sua imagem vem de um registro. Monte e envie a nova para ele e depois rode este comando na pasta do motor, no computador onde o Revy Agents está instalado:'), after: tx('No Windows, siga a parte A imagem pronta de docs/docker.md.') };
+    return { tone: 'atencao', says, before: RUN_IT(), after: kind === 'docker' ? ON_WINDOWS() : kind === 'checkout' && tx('Depois, pare o painel e abra de novo: até lá ele segue na versão antiga.') };
+  }
+  if (reason === 'refused') return { tone: 'problema', says: tx('Não consegui conferir: o GitHub recusou o pedido agora. Tente de novo mais tarde.') };
+  if (state === 'unavailable') return { tone: 'problema', says: tx('Não consegui conferir: o GitHub não respondeu. Veja se o computador do Revy Agents está com internet e tente de novo.') };
+  if (kind === 'app') return { says: tx('Não dá para saber por aqui: esta versão veio com o app e muda quando ele atualiza.') };
+  if (reason === 'no-build') {
+    const says = tx('Não dá para saber: esta instalação não guarda de que versão ela é.');
+    if (kind === 'docker') return { says, before: tx('Rode este comando na pasta do motor, no computador onde o Revy Agents está instalado. Ele atualiza e passa a guardar:'), after: ON_WINDOWS() };
+    return { says, after: kind === 'registry' && tx('A sua imagem vem de um registro e foi montada sem o REVY_COMMIT. Veja A imagem pronta, em docs/docker.md.') };
+  }
+  if (reason === 'no-release') return { says: tx('Não dá para saber: ainda não há uma versão estável publicada.') };
+  return { says: tx('Não dá para saber: a versão daqui não está entre as publicadas no GitHub. Pode ser uma cópia com mudanças próprias.') };
+}
+function paintVersion(r) {
+  const place = $('aj-version'); if (!place) return; // left the tab while it asked
+  const { tone = '', says, before, after } = versionAnswer(r);
+  place.innerHTML = `<p class="aj-estado ${tone}"><i></i><span>${esc(says)}</span></p>`
+    + (before ? `<p>${esc(before)}</p><div class="aj-command"><code>${esc(r.command)}</code>${botao('copy-command', tx('Copiar'))}</div>` : '')
+    + (after ? `<p>${esc(after)}</p>` : '');
 }
 
 const PAINEIS = { geral, notificacoes: avisos, computador, modelos, agentes, skills, atualizacoes };
@@ -234,8 +264,13 @@ $('aj-painel').addEventListener('click', async (e) => {
   else if (a.startsWith('sozinho:')) mudarSozinho(a.slice(8), b.closest('.aj-folha'));
   else if (a === 'versao') {
     b.disabled = true;
-    try { const { versao } = await ler('/api/versao-painel'); if (versao.slice(0, 7) === S.dados.versao) mostrarAviso(tx('Você está na versão mais nova.')); else location.reload(); }
-    catch (x) { dizer(x); } finally { b.disabled = false; }
+    $('aj-version').innerHTML = `<p>${tx('Perguntando ao GitHub…')}</p>`;
+    try { paintVersion(await pedir('/api/version/check')); }
+    catch (x) { $('aj-version')?.replaceChildren(); dizer(x); } finally { b.disabled = false; }
+  }
+  else if (a === 'copy-command') {
+    try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = tx('Copiado'); setTimeout(() => { b.textContent = tx('Copiar'); }, 1600); }
+    catch { /* no clipboard: the command is in view to copy by hand */ }
   }
 });
 

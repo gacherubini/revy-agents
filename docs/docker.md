@@ -256,13 +256,20 @@ está no volume `backups`, e a rodada seguinte instala o conserto assim que ele 
 estiverem fazendo.
 
 Para atualizar sozinha toda madrugada, rode `crontab -e` e ponha esta linha, com a pasta certa. Sem versão nova, nada
-reinicia; com o Revy Agents parado, ele não mexe em nada.
+reinicia; com o Revy Agents parado, ele não mexe em nada. Qualquer versão nova reinicia, mesmo uma que só mude textos ou testes.
 
 ```
 30 4 * * * /home/voce/revy/ops/docker/update.sh >> "$HOME/revy-atualizar.log" 2>&1
 ```
 
-No Windows, faça à mão: `docker compose exec revy revy backup` e depois `git pull` e `docker compose up -d --build`.
+No Windows, faça à mão: `docker compose exec revy revy backup` e depois `git pull` e, no PowerShell:
+
+```powershell
+$env:REVY_COMMIT = git log -1 --format="%H %cI"; docker compose up -d --build
+```
+
+O `REVY_COMMIT` grava na imagem de que versão ela é. O `update.sh` já faz isso. Sem ele, em **Ajustes › Atualizações**, o "Procurar versão nova" responde
+que não dá para saber.
 
 Montar a imagem a cada versão ocupa disco. De vez em quando, `docker builder prune` apaga as sobras de montagem, inclusive
 as de outros projetos seus.
@@ -309,4 +316,12 @@ baixarem de lá em vez de montar:
 REVY_IMAGEM=<o seu registro>/revy:latest
 ```
 
-Com ela, no Windows, a atualização é `git pull`, `docker compose pull` e `docker compose up -d`.
+Ao montar, diga de que versão a imagem é. Sem isso, o "Procurar versão nova" não consegue conferir, e o `update.sh` não resolve, porque
+só baixa a imagem:
+
+```sh
+REVY_COMMIT="$(git log -1 --format='%H %cI')" docker compose build
+docker compose push preparar
+```
+
+Com o `REVY_IMAGEM`, no Windows, a atualização é `git pull`, `docker compose pull` e `docker compose up -d`.

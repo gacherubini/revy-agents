@@ -11,13 +11,13 @@ import { emMemoria } from '../../ops/approval/autonomy-database.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 
-async function subir(t) {
+async function subir(t, extra = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'ajustes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: { revy: { nome: 'Revy' }, horta: { nome: 'Horta', personagem: 'financas' }, obra: { nome: 'Obra', personagem: 'trabalho' } } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  const s = criarServidor({ raiz, senha: 'x', autonomia: emMemoria(), env: {}, agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] } });
+  const s = criarServidor({ raiz, senha: 'x', autonomia: emMemoria(), env: {}, agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, ...extra });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); return new Promise((r) => s.close(r)); });
   const url = `http://127.0.0.1:${s.address().port}`;
   const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -87,4 +87,22 @@ test('agent limit and quiet: owner writes, crooked value refused and /api/ajuste
 test('provider reasons server sends to Consumption have English', async () => {
   const { traduzirFrase } = await import('./language.mjs');
   for (const frase of ['provedor não informa saldo', 'provedor sem conferência', 'ainda não medido', 'sem saldo ou cota esgotada', 'chave recusada', 'conferência com erro', 'sem resposta', 'chave ausente']) assert.notEqual(traduzirFrase('en', frase), frase, frase);
+});
+
+test('version check: only the owner, only by POST with the page key, and reading Settings does not trigger it', async (t) => {
+  let asked = 0;
+  const build = { commit: 'a'.repeat(40), date: '2026-12-01T00:00:00Z' }, answer = { build, kind: 'docker', command: 'ops/docker/update.sh', state: 'current' };
+  const { url, ler, escrever, virarColaborador } = await subir(t, { version: { build: async () => build, check: async () => { asked++; return answer; } } });
+  const settings = await (await ler('/api/ajustes')).json();
+  assert.deepEqual(settings.build, build);
+  assert.equal((await ler('/api/versao-painel')).status, 200);
+  assert.equal((await ler('/api/version/check')).status, 405);
+  assert.equal((await escrever('/api/version/check', 'wrong', {})).status, 403);
+  assert.equal((await fetch(url + '/api/version/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
+  assert.equal(asked, 0);
+  const r = await escrever('/api/version/check', settings.csrf, {});
+  assert.equal(r.status, 200); assert.deepEqual(await r.json(), answer); assert.equal(asked, 1);
+  await virarColaborador();
+  assert.equal((await escrever('/api/version/check', settings.csrf, {})).status, 401);
+  assert.equal(asked, 1);
 });

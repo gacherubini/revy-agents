@@ -51,7 +51,11 @@ COPY ops/docker/Caddyfile /etc/caddy/Caddyfile
 # No --chown: this folder is root's, and its being in it proves the ticket to the dashboard (site/server/ticket.mjs).
 COPY ops/docker/signin.mjs /var/lib/revy/
 
-ENV NODE_ENV=production \
+# "<commit> <date>" of the code in here, from who builds (compose.yml): .git stays out of the image. Empty, "Check now" in
+# Settings > Updates says it can't tell (site/server/version-check.mjs). At the end, so a new commit rebuilds nothing above.
+ARG REVY_COMMIT=
+ENV REVY_COMMIT=${REVY_COMMIT} \
+    NODE_ENV=production \
     BRAIN_MOTOR=/app \
     BRAIN_WORKSPACE=/home/revy/brain \
     BRAIN_SUPERVISOR=docker \
