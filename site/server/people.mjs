@@ -1,10 +1,10 @@
 // HTTP adapter of the People screen -> ops/people/person.mjs and ops/approval/permissions.mjs: role, developer mark,
 // exceptions per tool, team accounts and "act without approval". Only the owner gets here (the server checks first). Number does not go out:
-// the screen only says whether the person has Telegram connected.
-import { agentesDaPessoa, definirAgentesDaPessoa, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, registrar, sincronizar } from '../../ops/people/person.mjs';
+// the screen only gets its last 4 digits and whether the person has Telegram connected.
+import { agentesDaPessoa, definirAgentesDaPessoa, definirPermissoes, definirTelegram, dropAccess, gravarPessoas, lerPessoas, registrar, routinesOf, setNumber, sincronizar } from '../../ops/people/person.mjs';
 import { slugDaPessoa, variavelDoToken } from '../../ops/people/person-base.mjs';
 import { definirVariavel, lerVariaveis } from '../../ops/common/env-file.mjs';
-import { fotoDe, nomeDe, preferenciasDe, salvarNome } from './profile.mjs';
+import { fotoDe, nomeDe, preferenciasDe, salvarNome, validName } from './profile.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/approval/permissions.mjs';
 import { lerIntegracoesAtivas } from '../../ops/connections/integrations.mjs';
 import { erro } from './skills.mjs';
@@ -48,6 +48,7 @@ const daPessoa = (raiz, id, perfil, agora, registro) => ({
   timesheetAcoes: perfil.timesheetAcoes === true,
   agirSemAprovacao: perfil.agirSemAprovacao === true,
   contas: perfil.dono === true ? null : contasDaFicha(raiz, perfil),
+  phoneEnd: typeof perfil.numero === 'string' ? perfil.numero.slice(-4) : null,
   telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
   // Only with the channel active (read on each request); the number itself never goes out.
   ...(isAnyWhatsappOn(raiz) && { whatsapp: peopleWithWhatsapp({ [id]: perfil }).length === 1 }),
@@ -126,6 +127,57 @@ export function adicionarPessoa(raiz, { nome, celular }, agora = Date.now()) {
   salvarNome(raiz, pessoa, limpo);
   const todos = lerPessoas(raiz);
   return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas, relativo.perfis + '/'] };
+}
+
+// The same, waiting its turn in the queue: a number that `editPerson` may still give back is not free for someone new.
+export const addPerson = (raiz, dados, agora) => naFila(raiz, () => adicionarPessoa(raiz, dados, agora));
+
+// Asks the gateway for the config of the registry just written. If it refuses, `undo` takes only this change out of the current file:
+// what other screens wrote in the meantime stays.
+async function regenerateOrUndo(raiz, regenerar, undo) {
+  try { await regenerar(); }
+  catch {
+    const current = lerPessoas(raiz); undo(current); gravarPessoas(raiz, current);
+    // gateway.sh already swapped the config for the refused one before validating: generates again, now with the previous registry.
+    await regenerar().catch(() => {});
+    throw erro(500, 'O gateway recusou a mudança; nada foi salvo.');
+  }
+}
+
+// Name and phone of who is already registered; the profile (slug) stays. An empty phone keeps the saved one, which the screen does not know.
+// WhatsApp takes who may talk from the number, so a new one asks for the new config, in the same queue as the agent screens.
+export function editPerson({ raiz, pessoa, nome, celular, regenerar, agora = Date.now() }) {
+  return naFila(raiz, async () => {
+    pessoaValida(raiz, pessoa);
+    const name = validName(nome), before = lerPessoas(raiz)[pessoa].numero;
+    const number = String(celular ?? '').trim() ? celularBr(celular) : before;
+    if (number !== before) {
+      try { setNumber(raiz, pessoa, number); }
+      catch (e) { throw erro(409, e.message.replace(/^[^:]+ já é de /, 'Este celular já é de ')); }
+      await regenerateOrUndo(raiz, regenerar, (current) => {
+        if (!current[pessoa]) return;
+        if (before === undefined) delete current[pessoa].numero; else current[pessoa].numero = before;
+      });
+    }
+    salvarNome(raiz, pessoa, name);
+    const todos = lerPessoas(raiz);
+    return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos), mexidos: [relativo.pessoas, relativo.perfis + '/'] };
+  });
+}
+
+// Out of the registry, and without password or timesheet token. The private folder and the routines stay; `routines` says how many.
+// Password and token only go after the gateway accepted: they do not come back.
+export function removePerson({ raiz, pessoa, regenerar }) {
+  return naFila(raiz, async () => {
+    pessoaValida(raiz, pessoa);
+    const { [pessoa]: removed, ...rest } = lerPessoas(raiz);
+    if (removed.dono === true) throw erro(409, 'O dono não pode ser removido.');
+    const routines = routinesOf(raiz, pessoa).length;
+    gravarPessoas(raiz, rest);
+    await regenerateOrUndo(raiz, regenerar, (current) => { current[pessoa] ??= removed; });
+    dropAccess(raiz, pessoa);
+    return { removed: pessoa, routines, mexidos: [relativo.pessoas] };
+  });
 }
 
 // Telegram id through the dashboard (piece 4): digits-only text or null to remove. Becomes Number (up to 15 digits fit exactly).

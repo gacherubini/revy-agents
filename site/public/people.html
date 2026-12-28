@@ -51,6 +51,11 @@
 <div class="duas">
 <section class="cartao" id="permissoes" aria-labelledby="perm-titulo">
 <h3 id="perm-titulo">Permissões</h3>
+<div class="lin" id="record">
+<span class="ic tom-revy"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/></svg></span>
+<div class="txt"><b>Nome e celular</b><span id="record-phone"></span></div>
+<div class="record-buttons"><button id="edit-open" type="button" aria-haspopup="dialog">Editar</button><button id="remove-open" class="danger" type="button" aria-haspopup="dialog">Remover</button></div>
+</div>
 <div class="lin" id="lin-papel">
 <span class="ic tom-revy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-2 11H5Z"/></svg></span>
 <div class="txt"><b id="papel-titulo">Papel</b><span id="papel-desc"></span></div>
@@ -116,6 +121,26 @@
 <div id="novo-agentes" hidden></div>
 <p id="novo-msg" class="msg" role="status"></p>
 <div class="botoes"><button id="novo-cancelar" class="text-button" type="button">Cancelar</button><button class="primary-button" type="submit">Adicionar</button></div>
+</form>
+</dialog>
+<dialog id="edit-window" class="janela" aria-labelledby="edit-title">
+<form id="edit" novalidate>
+<div class="janela-topo"><h2 id="edit-title">Editar pessoa</h2><button id="edit-close" class="fechar" type="button" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<div class="novo-campos">
+<label>Nome<input id="edit-name" maxlength="60" autocomplete="off" placeholder="Como a pessoa é chamada" required></label>
+<label>Celular<input id="edit-phone" type="tel" inputmode="tel" autocomplete="off" placeholder="(51) 98000-0000" aria-describedby="edit-hint"></label>
+</div>
+<p id="edit-hint" class="dica"></p>
+<p id="edit-msg" class="msg" role="status"></p>
+<div class="botoes"><button id="edit-cancel" class="text-button" type="button">Cancelar</button><button class="primary-button" type="submit">Salvar</button></div>
+</form>
+</dialog>
+<dialog id="remove-window" class="janela" aria-labelledby="remove-title" aria-describedby="remove-text">
+<form id="remove" novalidate>
+<div class="janela-topo"><h2 id="remove-title"></h2><button id="remove-close" class="fechar" type="button" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<div id="remove-text" class="remove-text"><p>Esta pessoa deixa de falar com o agente.</p><p>A pasta privada e as rotinas dela continuam guardadas. As rotinas não rodam enquanto ela estiver fora.</p></div>
+<p id="remove-msg" class="msg" role="status"></p>
+<div class="botoes"><button id="remove-cancel" class="text-button" type="button">Cancelar</button><button class="danger" type="submit">Remover</button></div>
 </form>
 </dialog>
 </body>

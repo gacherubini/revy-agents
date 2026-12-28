@@ -88,10 +88,15 @@ export function salvarPreferencias(raiz, id, dados) {
 
 export const lerPerfil = (raiz, id) => ({ id: conferir(id), nome: nomeDe(raiz, id), foto: Boolean(fotoDe(raiz, id)) });
 
-export function salvarNome(raiz, id, nome) {
-  conferir(id);
+export function validName(nome) {
   const limpo = String(nome ?? '').trim();
   if (!limpo || limpo.length > 60 || CONTROLE.test(limpo)) throw erro(400, 'Escreva um nome de até 60 letras.');
+  return limpo;
+}
+
+export function salvarNome(raiz, id, nome) {
+  conferir(id);
+  const limpo = validName(nome);
   mkdirSync(pasta(raiz), { recursive: true });
   writeFileSync(join(pasta(raiz), id + '.json'), JSON.stringify({ ...lerPerfilJson(raiz, id), nome: limpo }, null, 2) + '\n');
   return lerPerfil(raiz, id);

@@ -33,7 +33,7 @@ const USO = [
   { tipo: 'tool', alvo: 'brain__ler', modo: 'leitura', resultado: 'ok', quando: iso('03', '12:00') },
 ];
 
-async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana', aba = 'acesso', aprovacoes, pessoas } = {}) {
+async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana', aba = 'acesso', aprovacoes, pessoas, regenerarConfig } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'pessoas-ficha-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
@@ -50,7 +50,7 @@ async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana', aba = 
     return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } });
   };
   const uso = { listar: async () => USO };
-  const s = criarServidor({ raiz, senha: 'x', env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env }, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), ...(aprovacoes && { aprovacoes }) });
+  const s = criarServidor({ raiz, senha: 'x', env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env }, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), ...(aprovacoes && { aprovacoes }), ...(regenerarConfig && { regenerarConfig }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -276,4 +276,45 @@ test('Activity: line starts with agent face, in its color, badge says type; unno
   assert.equal(await linhas.first().locator('.tipo-escrita').count(), 1);
   assert.match(await linhas.first().textContent(), /Fez algo em Gmail/);
   assert.equal(await linhas.nth(1).locator('.brand-chip').count(), 1);
+});
+
+test('edit: window shows only the end of the phone, empty name stays in the form, new name and phone show on the sheet', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'ana', regenerarConfig: async () => {} });
+  assert.equal(await p.textContent('#record-phone'), 'Celular terminado em 0001');
+  await p.click('#edit-open');
+  assert.deepEqual([await p.inputValue('#edit-name'), await p.inputValue('#edit-phone')], ['Ana', '']);
+  assert.equal(await p.textContent('#edit-hint'), 'O celular salvo termina em 0001. Deixe em branco para manter.');
+  await p.fill('#edit-name', ''); await p.click('#edit [type=submit]');
+  assert.equal(await p.textContent('#edit-msg'), 'Preencha o nome.');
+  await p.fill('#edit-name', 'Ana Lima'); await p.fill('#edit-phone', '(51) 98000-1234'); await p.click('#edit [type=submit]');
+  await p.waitForSelector('#edit-window', { state: 'hidden' });
+  assert.equal(await p.textContent('#elenco [aria-current] b'), 'Ana Lima');
+  assert.equal(await p.textContent('#record-phone'), 'Celular terminado em 1234');
+  assert.equal(JSON.parse(await readFile(arquivoPessoas(p.raiz), 'utf8')).ana.numero, '+5551980001234');
+});
+
+test('remove: confirmation says what stays, a refusal shows in it, then the person leaves the screen; owner has no button', { skip: !CHROME, timeout: 60000 }, async t => {
+  let calls = 0; // the first removal is refused; the second call is the config of the registry put back
+  const p = await subir(t, { pessoa: 'ana', regenerarConfig: async () => { if (++calls === 1) throw new Error('não'); } });
+  await p.click('#remove-open');
+  assert.equal(await p.textContent('#remove-title'), 'Remover Ana?');
+  assert.match(await p.textContent('#remove-text'), /pasta privada e as rotinas dela continuam guardadas/);
+  await p.click('#remove-cancel'); assert.equal(calls, 0);
+  await p.click('#remove-open'); await p.click('#remove [type=submit]');
+  await p.waitForFunction(() => document.getElementById('remove-msg').classList.contains('erro'));
+  assert.equal(await p.textContent('#remove-msg'), 'O gateway recusou a mudança; nada foi salvo.');
+  await p.click('#remove [type=submit]');
+  await p.waitForSelector('#remove-window', { state: 'hidden' });
+  assert.deepEqual(await p.locator('#elenco b').allTextContents(), ['Chefe']);
+  assert.equal(await p.textContent('#ficha-nome'), 'Chefe');
+  assert.equal(await p.isVisible('#remove-open'), false); assert.equal(await p.isVisible('#edit-open'), true);
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(arquivoPessoas(p.raiz), 'utf8'))), ['chefe']);
+});
+
+test('390 px phone: name and phone line and its windows do not scroll sideways', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'ana', largura: 390 });
+  const fits = (id) => p.evaluate(i => { const e = document.getElementById(i); return e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth; }, id);
+  assert.equal(await fits('record'), true);
+  await p.click('#edit-open'); assert.equal(await fits('edit-window'), true); await p.click('#edit-cancel');
+  await p.click('#remove-open'); assert.equal(await fits('remove-window'), true);
 });

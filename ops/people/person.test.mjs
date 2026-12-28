@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COPIAS, juntarDiario, adicionar, agentesDaPessoa, definirAgentesDaPessoa, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor, nomeDoDono } from "./person.mjs";
+import { COPIAS, juntarDiario, adicionar, agentesDaPessoa, definirAgentesDaPessoa, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, setNumber, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor, nomeDoDono } from "./person.mjs";
 import { arquivoCrons, arquivoPessoas } from "../common/paths.mjs";
 import { apagarAgente, criarAgente } from "../agent/agents.mjs";
 import { usarSkillsDoMotor } from "../skills/engine-skills.mjs";
@@ -154,6 +154,19 @@ test("remover: takes from registry and keeps folder", () => {
   assert.deepEqual(remover(r, { pessoa: "joao-pedro" }), { pessoa: "joao-pedro", crons: [] });
   assert.deepEqual(lerPessoas(r), {});
   assert.equal(readFileSync(join(r, "privado", "joao-pedro", "MEMORY.md"), "utf8"), "- 2026-10-09: histórico\n");
+});
+
+test("setNumber: swaps the number and keeps the rest; refuses outsider, bad format and another's number", () => {
+  const r = raiz();
+  gravarPessoas(r, { ana: { numero: "+5551900000001", telegram: { id: 5 } }, bia: { numero: "+5551900000002" }, caio: {} });
+  setNumber(r, "ana", "+5551900000003");
+  setNumber(r, "caio", "+5551900000004");
+  setNumber(r, "bia", "+5551900000002");
+  assert.deepEqual(lerPessoas(r), { ana: { numero: "+5551900000003", telegram: { id: 5 } }, bia: { numero: "+5551900000002" }, caio: { numero: "+5551900000004" } });
+  assert.throws(() => setNumber(r, "ze", "+5551900000005"), /ze não está cadastrada/);
+  assert.throws(() => setNumber(r, "ana", "51900000005"), /número inválido/);
+  assert.throws(() => setNumber(r, "ana", "+5551900000002"), /já é de bia/);
+  assert.equal(lerPessoas(r).ana.numero, "+5551900000003");
 });
 
 test("remover: who is not in registry throws", () => {
