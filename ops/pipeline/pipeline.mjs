@@ -846,9 +846,9 @@ export function criarEsteira({
   // The free `claude` slots, less one for each other card that has a place and is between two processes: it will ask for it.
   const vagasDeSobra = (menos) => vagas.livres() - emSegundoPlano(menos).filter((v) => occupies(v) && !fechando(v.numero)).length;
 
-  // Slots: in the background, the cards this computer takes (occupies), or fewer with `freios.processos` written by hand, which counts every live card, waiting or not; with the owner, 1,
-  // which the background does not take (written by hand as 1, it is one card and nothing beside it). The other stage with the owner stopped on a
-  // question gives up the slot (returned for the caller to close); working, refuses. Synchronous: the caller takes the slot without await.
+  // Slots: in the background, the cards this computer takes (occupies), or fewer with `freios.processos` written by hand, which counts every live
+  // card, waiting or not (1 is one card and nothing beside it); with the owner, 1, which the background does not take. The other stage with the owner
+  // stopped on a question gives up the slot (returned for the caller to close); working, refuses. Synchronous: the caller takes the slot without await.
   function conferirVaga(numero, comDono, freios) {
     const outras = [...vivas.values()].filter((v) => v.numero !== numero);
     let ceder = [];

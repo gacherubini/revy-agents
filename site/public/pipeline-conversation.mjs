@@ -25,7 +25,7 @@ export function ondeDoCard({ repo, projeto } = {}) {
 // the account limit ends. `trabalhando` uses the work card; `volta` is a speech with the time (the device's); `vez` is the wait for its turn to test,
 // with the time since `desde`. Plain text.
 const DEMOROU = 90_000; // the queue moves every minute: past that, another card is ahead
-/** The card's wait for its turn to test, { frase, tipo: 'vez' | 'folga', desde }, or null. The wait of a card in the queue brings no `tipo`. */
+/** The card's wait for its turn to test, { frase, tipo: 'vez' | 'folga' | 'lugar', desde }, or null. The wait of a card in the queue brings no `tipo`. */
 export const esperaDaVez = (card) => (card?.espera?.tipo && card.espera.frase ? card.espera : null);
 /** The sentence of a wait in two: up to the colon, which the screen makes stand out, and the rest. */
 export function partesDaEspera(frase) { const i = String(frase).indexOf(':') + 1; return [String(frase).slice(0, i), String(frase).slice(i)]; }

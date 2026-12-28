@@ -28,7 +28,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   também os processadores e o uso da CPU.
 - `machine-limits.mjs`: quanto este computador aguenta (`limitesDaMaquina`): tarefas escrevendo código, vezes pesadas (testes e navegador) e processos
   `claude`. É a única conta, e a fila, a vez pesada e as vagas (`ops/claude-code/slots.mjs`) leem dela. Os números vêm da medição anotada ao lado das constantes. Função pura.
-- `heavy-turn.mjs`: a vez pesada, uma fila só por instalação para testes e navegador (`criarVezPesada`: `pedir`, `situacao`, `largar`), as frases da
+- `heavy-turn.mjs`: a vez pesada, uma fila só por instalação para testes e navegador (`criarVezPesada`: `pedir`, `review`, `situacao`, `largar`), as frases da
   espera (`FRASE_DA_ESPERA`) e o diário dela (`criarDiarioDaVez`). Não conhece banco, processo nem tela.
 - `capacity.mjs`: liga as duas ao painel (`criarCapacidade`): uma vez pesada e um conjunto de vagas para o processo inteiro, com a mesma medida.
 - `place.mjs`: se há memória agora para mais um card (`cabeOutroCard`) e quais mexem nos mesmos arquivos (`arquivosDoPlano`, `arquivoEmComum`). Funções puras.
@@ -167,6 +167,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - **Vez pesada**: ocupam a vez a checagem (com o portão do brain), o QA inteiro, a foto do Design e os testes e o navegador da sessão do Dev
   (`heavy-hook.mjs`, em `ops/claude-code/`). Escrever código, Review, Segurança, commit e PR não. Vale a ordem de chegada; só a foto do Design passa na frente. A primeira
   vez sempre sai, mesmo com pouca memória; as outras pedem folga na hora. Coisa nova que rode teste ou navegador pede a vez antes de abrir processo e a devolve em todo fim.
+- What takes one of the computer's places (`occupies`, `pipeline.mjs`): a background card with a `claude` open, or between two of them. Waiting for the heavy turn, or in
+  the server's tests, it takes none. On a computer that takes 1 card, every live card does. QA gets the heavy turn and a place together (`fits`): without a place it waits as
+  `lugar`, no new card starts before it, and the turn goes to the next one that can use it. Live cards stop at twice the number of places. `freios.processos` counts every live card.
 - Quem espera a vez continua na etapa em que está. O diário abre a espera com `ESPEROU` (de novo se o motivo muda) e fecha com `SAIU`; o que uma queda ou um
   Parar deixou aberto fecha no evento seguinte (`esperasDaVez`, `time.mjs`). A tela lê `espera: { frase, tipo, desde }` de `vez.situacao`, na hora, e `progresso.frase` diz o mesmo.
 - Commit, checagem, PR e ida para a main (`naFase`) seguram o deploy com `cede`: o que já espera há 2 h passa (`TETO_ESPERA_CARD_MS`, `deploy.mjs`).
