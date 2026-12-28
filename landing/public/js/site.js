@@ -166,26 +166,26 @@ function animacao(v, barra, botao) {
   // Downloads whole before playing: so one can jump between stages on any server.
   const carregar = () => carregado ??= fetch(v.getAttribute("src")).then((r) => { if (!r.ok) throw r.status; return r.blob(); }).then((b) => new Promise((ok) => { const onde = v.currentTime; v.addEventListener("loadedmetadata", () => { v.currentTime = onde; ok(); }, { once: true }); v.src = URL.createObjectURL(b); v.load(); })).catch(() => {});
   // If the browser does not allow playing with sound, plays muted.
-  const tocarFilme = () => v.play().catch(() => { if (v.muted) return; v.muted = true; v.play().catch(() => {}); });
-  const alternar = () => {
-    const id = ++pedido;
-    if (!v.paused || esperando) { parado = true; esperando = false; v.pause(); return; }
-    parado = false; esperando = true;
-    carregar().then(() => { if (id === pedido && !parado) { esperando = false; tocarFilme(); } });
-  };
+  const tocarFilme = () => v.play().catch(() => { if (v.muted) return; v.muted = true; return v.play().catch(() => {}); });
   const pintarBotao = () => {
-    const pausado = v.paused;
+    const pausado = v.paused && !esperando;
     if (botao.dataset.pausado === String(pausado)) return;
     botao.dataset.pausado = String(pausado);
     botao.innerHTML = `${pausado ? ICONES.tocar : ICONES.pausar}<span>${pausado ? T.verVideo : T.pausarVideo}</span>`;
   };
+  const alternar = () => {
+    const id = ++pedido;
+    if (!v.paused || esperando) { parado = true; esperando = false; pintarBotao(); v.pause(); return; }
+    parado = false; esperando = true; pintarBotao();
+    carregar().then(() => { if (id === pedido && !parado) { esperando = false; tocarFilme().then(pintarBotao); } });
+  };
   for (const ev of ["play", "pause"]) v.addEventListener(ev, pintarBotao);
   botao.addEventListener("click", alternar);
   botao.hidden = false; pintarBotao();
-  caps.forEach((b, i) => b.addEventListener("click", async () => { const id = ++pedido; esperando = false; await carregar(); if (id !== pedido) return; v.currentTime = ini[i]; marcar(); if (!calmo) { parado = false; tocarFilme(); } }));
+  caps.forEach((b, i) => b.addEventListener("click", async () => { const id = ++pedido, querTocar = esperando; await carregar(); if (id !== pedido) return; esperando = false; v.currentTime = ini[i]; marcar(); if (querTocar || !calmo) { parado = false; tocarFilme().then(pintarBotao); } else pintarBotao(); }));
   v.addEventListener("click", alternar);
-  let aparece; new IntersectionObserver(async (e) => { aparece = e.at(-1).isIntersecting; if (!aparece) { esperando = false; pedido++; return v.pause(); } if (parado) return; await carregar(); if (aparece && !parado) tocarFilme(); }, { threshold: .3 }).observe(v);
-  return (doComeco) => { if (doComeco) v.currentTime = 0; parado = false; esperando = false; pedido++; tocarFilme(); };
+  let aparece; new IntersectionObserver(async (e) => { aparece = e.at(-1).isIntersecting; if (!aparece) { esperando = false; pedido++; pintarBotao(); return v.pause(); } if (parado) return; await carregar(); if (aparece && !parado) tocarFilme().then(pintarBotao); }, { threshold: .3 }).observe(v);
+  return (doComeco) => { if (doComeco) v.currentTime = 0; parado = false; esperando = false; pedido++; pintarBotao(); tocarFilme().then(pintarBotao); };
 }
 animacao($("filme"), $("capitulos"), $("filme-ver"));
 // The CRM case has a vertical cut for phones, with the screen at a readable size.
