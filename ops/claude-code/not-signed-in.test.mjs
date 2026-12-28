@@ -34,6 +34,8 @@ test("technical line fits any language: stage, files and branch", () => {
 
 test("agent note only exists for what it fixes, and cause is error key, not line number", () => {
   assert.equal(notaDoQueNaoEntrou({ etapa: "merge", erro: "conflito" }), null); assert.equal(notaDoQueNaoEntrou({ etapa: "git lock", erro: "x" }), null);
+  assert.equal(notaDoQueNaoEntrou({ etapa: "out of time", erro: "x" }), null, "nothing the agent can fix");
+  assert.match(fraseDoQueNaoEntrou({ etapa: "out of time" }), /a conferência demorou demais/);
   assert.match(notaDoQueNaoEntrou({ etapa: "npm test", erro: "npm test falhou:\n✖ x" }), /npm test falhou/);
   assert.match(notaDoQueNaoEntrou({ etapa: "lint", novos: [] }, 1), /fora do seu alcance/); assert.equal(notaDoQueNaoEntrou({ etapa: "lint", novos: [] }), null);
   assert.deepEqual(causasDoQueNaoEntrou({ etapa: "lint", novos: [erroDe("memoria")] }), ["memoria|a.md|x"]);

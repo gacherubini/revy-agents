@@ -134,14 +134,14 @@ function comandoDaBase(comando, pasta) {
 }
 
 // The run is shared between cards: it takes its own signal (`sinal`), which only aborts when no card is waiting any more (esperar).
-async function montarEMedir({ repoDir, sha, comando, preparo, rodar, sinal }) {
+async function montarEMedir({ repoDir, sha, comando, preparo, rodar, sinal, tempoMs }) {
   const temporaria = criarTemporaria();
   try {
     const pasta = join(temporaria.pasta, "wt");
     await git("git", ["worktree", "add", "--detach", pasta, sha], { cwd: repoDir });
     const da = comandoDaBase(comando, pasta);
     if (da == null || sinal?.aborted) return null;
-    const r = await rodar({ cwd: pasta, preparo, checagem: da, tempoMs: TETO_DA_BASE_MS, sinal });
+    const r = await rodar({ cwd: pasta, preparo, checagem: da, tempoMs, sinal });
     if (sinal?.aborted) return null; // stopped: not a result, does not go into the cache
     if (naoTerminou(r)) return null; // no result, no excuse
     return { ok: r.ok, saida: r.saida, assinatura: r.assinatura, fase: r.fase, ...(r.linhasDeFalha && { linhasDeFalha: r.linhasDeFalha }) };
@@ -159,13 +159,13 @@ async function tirarWorktree(repoDir, { pasta, apagar }) {
 
 // Each test file alone on the base, one after another, in a single worktree; preparation runs once. Returns, per file, the
 // result, `{ ausente: true }` (the file does not exist in the base) or nothing (did not run: error, cap, preparation broke before it).
-async function medirArquivos({ repoDir, sha, prefixo, arquivos, preparo, rodar, sinal }) {
+async function medirArquivos({ repoDir, sha, prefixo, arquivos, preparo, rodar, sinal, tempoMs: limitMs }) {
   const medidos = new Map();
   const temporaria = criarTemporaria();
   try {
     const pasta = join(temporaria.pasta, "wt");
     await git("git", ["worktree", "add", "--detach", pasta, sha], { cwd: repoDir });
-    const fim = Date.now() + TETO_DA_BASE_MS;
+    const fim = Date.now() + limitMs;
     let preparado = !preparo;
     for (const arquivo of arquivos) {
       if (!existsSync(join(pasta, arquivo))) { medidos.set(arquivo, { ausente: true }); continue; }
@@ -230,8 +230,9 @@ const guardar = (chave, p) => {
 
 // `buscar`: does `git fetch origin <branch>` of the `ref` (origin/<default branch>) first (60 s cap, respects `sinal`). `arquivos`: the test files in which the
 // card failed (arquivosQueFalharam); with them, in a `node --test`, the base runs only those, one at a time, and keeps each one's result
-// per base commit while the process lives: the same old failure does not run again every loop.
-export async function rodarNaBase({ repoDir, ref, comando, preparo, sinal, rodar, buscar = false, arquivos = [] }) {
+// per base commit while the process lives: the same old failure does not run again every loop. `tempoMs`: the cap of the run; it is part of what makes
+// two runs equal, so a card with a longer one never gets the null of a shorter one.
+export async function rodarNaBase({ repoDir, ref, comando, preparo, sinal, rodar, buscar = false, arquivos = [], tempoMs = TETO_DA_BASE_MS }) {
   let sha;
   try {
     if (buscar) await git("git", ["fetch", "origin", ref.replace(/^origin\//, "")], { cwd: repoDir, timeout: TETO_DO_FETCH_MS, ...(sinal && { signal: sinal }) }).catch(() => {});
@@ -242,11 +243,11 @@ export async function rodarNaBase({ repoDir, ref, comando, preparo, sinal, rodar
   let execucao;
   const prefixo = String(comando).split(/\s+/).filter((p) => !ARQUIVO_DE_TESTE.test(p)).join(" ");
   if (arquivos.length && /^node --test\b/.test(prefixo)) {
-    const chaveDe = (a) => `${sha}|${preparo ?? ""}|${prefixo}|${a}`;
+    const chaveDe = (a) => `${sha}|${tempoMs}|${preparo ?? ""}|${prefixo}|${a}`;
     const faltam = arquivos.filter((a) => !cache.has(chaveDe(a)));
     if (faltam.length) {
       const parar = new AbortController();
-      const lote = medirArquivos({ repoDir, sha, prefixo, arquivos: faltam, preparo, rodar, sinal: parar.signal });
+      const lote = medirArquivos({ repoDir, sha, prefixo, arquivos: faltam, preparo, rodar, sinal: parar.signal, tempoMs });
       const reg = { parar, esperando: 0 };
       for (const a of faltam) { const p = lote.then((m) => m.get(a) ?? null); execucoes.set(p, reg); guardar(chaveDe(a), p); }
     }
@@ -254,8 +255,8 @@ export async function rodarNaBase({ repoDir, ref, comando, preparo, sinal, rodar
     esperar(daqui.filter(Boolean), sinal);
     execucao = Promise.all(daqui).then(juntar, () => null);
   } else {
-    const chave = `${sha}|${comando}`;
-    if (!cache.has(chave)) guardar(chave, compartilhar((s) => montarEMedir({ repoDir, sha, comando, preparo, rodar, sinal: s })));
+    const chave = `${sha}|${tempoMs}|${comando}`;
+    if (!cache.has(chave)) guardar(chave, compartilhar((s) => montarEMedir({ repoDir, sha, comando, preparo, rodar, sinal: s, tempoMs })));
     execucao = cache.get(chave);
     esperar([execucao], sinal);
   }

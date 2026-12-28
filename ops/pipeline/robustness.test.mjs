@@ -275,6 +275,67 @@ test("check killed by out of memory: card says so, without returning to Dev as f
   assert.equal((await tipos(banco, c.numero, "wip")).length, 1);
 });
 
+test("check cut by time: neither Dev nor main runs, and card names the limit and the last lines", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const pedidos = [];
+  let naMain = 0;
+  const m = montar(t, banco, {
+    base: { rodarNaBase: async () => { naMain++; return null; } },
+    checagem: { rodarChecagem: async (o) => { pedidos.push(o); return { ok: false, semTempo: true, saida: "ok 1 - a\nok 2 - b\ntempo esgotado", assinatura: "tempo esgotado", fase: "checagem" }; } },
+  });
+  mkdirSync(join(m.raiz, "Projects", "lento"), { recursive: true });
+  const ficha = join(m.raiz, "Projects", "lento", "INSTRUCOES.md");
+  for (const [linha, minutos] of [["", 20], ["Test time limit: `45`\n", 45]]) {
+    writeFileSync(ficha, `# lento\n\nRepo: gustavocardoso/x\n${linha}`);
+    const c = await cardEm(m, banco, { projeto: "lento" });
+    const antes = m.chamadas.length;
+    await m.esteira.tique(); await m.esteira.ocioso();
+    const depois = await lerCard(banco, c.numero);
+    assert.equal(depois.estado, "travou");
+    assert.match(depois.motivo, new RegExp(`^Os testes não terminaram em ${minutos} minutos\\.`));
+    assert.match(depois.motivo, /ok 1 - a\nok 2 - b$/);
+    assert.equal(m.chamadas.length - antes, 1, "o Dev não foi chamado de novo");
+    assert.equal(pedidos.at(-1).tempoMs, minutos * 60_000);
+    assert.equal((await tipos(banco, c.numero, "wip")).length, 1, "o Retomar roda a checagem de novo");
+  }
+  assert.equal(pedidos.length, 2, "uma checagem por card");
+  assert.equal(naMain, 0, "a main não foi testada");
+});
+
+test("cut by time: the advice only shows when the project's limit can go up; the brain gate says its own", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const cut = { ok: false, semTempo: true, saida: "ok 1 - a", assinatura: "tempo esgotado" };
+  const m = montar(t, banco, { checagem: { rodarChecagem: async () => ({ ...cut, fase: "checagem" }), checagemDoBrain: async () => ({ ...cut, minutes: 10, fase: "checagem" }) } });
+  mkdirSync(join(m.raiz, "Projects", "lento"), { recursive: true });
+  const reason = async (minutes, campos) => {
+    writeFileSync(join(m.raiz, "Projects", "lento", "INSTRUCOES.md"), `# lento\n\nTest time limit: ${minutes}\n`);
+    const c = await cardEm(m, banco, campos);
+    await m.esteira.tique(); await m.esteira.ocioso();
+    const { estado, motivo } = await lerCard(banco, c.numero);
+    assert.equal(estado, "travou");
+    return motivo;
+  };
+  assert.match(await reason(200, { projeto: "lento" }), /em 200 minutos\..*Test time limit: 240 nas/);
+  const without = (minutes) => `Os testes não terminaram em ${minutes} minutos. Isso não é um teste que falhou. Retome o card para tentar de novo. Últimas linhas da saída: ok 1 - a`;
+  assert.equal(await reason(240, { projeto: "lento" }), without(240));
+  assert.equal(await reason(45, { projeto: null }), without(20));
+  assert.equal(await reason(45, { projeto: "lento", repo: "gustavocardoso/gustavo-brain" }), without(10));
+});
+
+test("the run on main gets the project's limit when it was raised, and the usual one otherwise", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const asked = [];
+  const red = { ok: false, saida: "not ok 1 - velho", assinatura: "a", fase: "checagem" };
+  const m = montar(t, banco, { checagem: { rodarChecagem: async () => ({ ...red }) }, base: { rodarNaBase: async (o) => { asked.push(o.tempoMs); return red; } } });
+  mkdirSync(join(m.raiz, "Projects", "lento"), { recursive: true });
+  for (const line of ["", "Test time limit: 40\n"]) {
+    writeFileSync(join(m.raiz, "Projects", "lento", "INSTRUCOES.md"), `# lento\n\n${line}`);
+    await cardEm(m, banco, { projeto: "lento" });
+    await m.esteira.tique(); await m.esteira.ocioso();
+  }
+  assert.deepEqual(asked, [undefined, 40 * 60_000]);
+});
+
 test("repo with default branch master: failure it already has does not return to Dev", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const refs = [], falha = { ok: false, saida: "not ok 1 - velha", assinatura: "v", fase: "checagem" };

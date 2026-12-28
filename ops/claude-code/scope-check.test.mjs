@@ -73,6 +73,19 @@ test("brain gate: each step in scope, stopped at end; out of memory returns in w
   assert.equal(r.ok, false); assert.equal(r.semMemoria, true); assert.match(r.erro, /memória/); assert.doesNotMatch(r.erro, /npm test falhou/);
 });
 
+test("brain gate: a step cut by time returns as out of time, with its limit; the comparison lint on main does not", async () => {
+  const cutAt = (which) => ({ cwd: process.cwd(), escopo: { teto: "0" }, executar: async (cmd, args) => (args.some((a) => a.includes(which)) ? { status: null, stdout: "ok 1 - a", stderr: "", timeout: true } : { status: 0, stdout: "", stderr: "" }) });
+  for (const [which, minutes, fase] of [["lint.mjs", 5, "lint"], ["skills-quality.mjs", 5, "checagem"], ["--test", 10, "checagem"]]) {
+    const r = await portaoPadrao(cutAt(which));
+    assert.deepEqual([r.ok, r.semTempo, r.minutes, r.fase, r.saida, r.etapa], [false, true, minutes, fase, "ok 1 - a", "out of time"], which);
+    assert.match(r.erro, new RegExp(`não terminou em ${minutes} minutos`));
+  }
+  const lint = JSON.stringify({ x: 1 });
+  let n = 0;
+  const r = await portaoPadrao({ cwd: process.cwd(), escopo: { teto: "0" }, soLint: true, naBase: (fn) => fn(process.cwd()), executar: async () => (++n === 1 ? { status: 1, stdout: lint.slice(1), stderr: "" } : { status: null, stdout: "", stderr: "", timeout: true }) });
+  assert.equal(n, 2); assert.equal(r.etapa, "lint"); assert.equal(r.semTempo, undefined);
+});
+
 test("brain gate with Stop: running scope is stopped at once", async (t) => {
   zerar(t);
   const paradas = [], parar = new AbortController();

@@ -1,4 +1,4 @@
-// Runs the repo's check command after each Dev loop. Time cap: past it, kills the tree and counts as a failure.
+// Runs the repo's check command after each Dev loop. Time cap: past it, kills the tree and returns `semTempo` ("out of time").
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -82,7 +82,9 @@ function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null, marc
     const c = comandoNoEscopo({ bin: "/bin/sh", args: ["-c", comando], ambiente: env, ...escopo });
     let saida = "", passou = false, acabou = false, filho, sobra;
     const cortar = (s) => (s.length > MAX_SAIDA ? s.slice(-MAX_SAIDA) : s);
-    const aoAbortar = () => { matarArvore(filho); concluir({ codigo: null, saida, passou: false, abortado: true }); };
+    // Outside a scope, a browser the test opened leads its own group and would outlive the cut.
+    const cortarTudo = () => matarArvore(filho, { detached: !c.escopo });
+    const aoAbortar = () => { cortarTudo(); concluir({ codigo: null, saida, passou: false, abortado: true }); };
     const concluir = (r) => {
       if (acabou) return;
       acabou = true;
@@ -97,7 +99,7 @@ function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null, marc
     try { filho = c.escopo ? (escopo.spawn ?? spawn)(c.comando, c.args, opcoes) : spawn(comandoComMarca(comando, marca), { ...opcoes, shell: true }); }
     catch (e) { return fim({ codigo: 1, saida: String(e.message), passou: false }); }
     if (filho.pid && !c.escopo) aoProcesso?.({ pid: filho.pid });
-    const relogio = setTimeout(() => { passou = true; matarArvore(filho); concluir({ codigo: null, saida, passou: true }); }, Math.max(1, limiteMs));
+    const relogio = setTimeout(() => { passou = true; cortarTudo(); concluir({ codigo: null, saida, passou: true }); }, Math.max(1, limiteMs));
     sinal?.addEventListener("abort", aoAbortar, { once: true });
     filho.stdout.setEncoding("utf8"); // the ✖ does not split between two chunks
     filho.stdout.on("data", (d) => { coletor?.escrever(d); saida = cortar(saida + d); });
@@ -144,7 +146,7 @@ async function rodarNaTemporaria({ cwd, preparo, checagem, tempoMs = 20 * 60_000
     }
     r.saida = semSenha(r.saida);
     if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA, interrompida: true };
-    if (r.passou) return { ok: false, saida: `${acumulado}${r.saida}\n${TEMPO_ESGOTADO}`.trim().slice(-MAX_SAIDA), assinatura: TEMPO_ESGOTADO, fase };
+    if (r.passou) return { ok: false, semTempo: true, saida: `${acumulado}${r.saida}\n${TEMPO_ESGOTADO}`.trim().slice(-MAX_SAIDA), assinatura: TEMPO_ESGOTADO, fase };
     acumulado = (acumulado + r.saida).slice(-MAX_SAIDA);
     if (r.semMemoria) return { ok: false, semMemoria: true, saida: `${acumulado}\n${FALTOU_MEMORIA}`.trim().slice(-MAX_SAIDA), assinatura: SEM_MEMORIA, fase };
     const linhasDeFalha = coletor && semSenha(coletor.texto());
@@ -160,6 +162,7 @@ export async function checagemDoBrain({ cwd, raiz, portao = portaoPadrao, sinal 
   const r = await portao({ cwd, raiz, ...(sinal && { sinal }) });
   if (r.ok) return { ok: true, saida: "", assinatura: "" };
   if (r.parado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA, interrompida: true };
+  if (r.semTempo) return { ok: false, semTempo: true, minutes: r.minutes, fase: r.fase, saida: r.saida, assinatura: TEMPO_ESGOTADO };
   const saida = String(r.erro ?? "").slice(-MAX_SAIDA);
   return { ok: false, saida, assinatura: assinaturaDaFalha(saida), ...(r.semMemoria && { semMemoria: true }) };
 }
