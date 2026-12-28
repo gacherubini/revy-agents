@@ -23,7 +23,7 @@ import { lerCliente } from "../common/client.mjs";
 import { mascarar, segredosPadrao } from "../common/mask.mjs";
 import { fraseEm, motivoEm, perguntaEm, tx, txPergunta } from "../common/text.mjs";
 import { erro, ehObjeto as objeto, gravarAtomico } from "../common/util.mjs";
-import { cardsWithDraft, comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, lugarNaFila, mudarComAntes, nasceuNoChat, githubRests, reposUsados } from "./cards.mjs";
+import { atPlace, cardsWithDraft, comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, lugarNaFila, mudarComAntes, nasceuNoChat, githubRests, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./notices.mjs";
 import { criarNoAr } from "./live.mjs";
 import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
@@ -104,6 +104,7 @@ export function perguntaDeDesfazer(card, lidos) {
 }
 const REPO_INVALIDO = "Escreva o repo como dono/nome.";
 const REPO_NAO_ACHEI = "Não achei esse repo. Escreva o nome dele, dono/nome ou o link do GitHub. Para um repo novo, escreva criar e o nome.";
+const BRAIN_ON_SERVER = "Mudanças na pasta do próprio Revy rodam no servidor, não no seu computador..";
 const REPO_REPETIDO = (slugs) => `Há mais de um repo com esse nome: ${slugs.join(", ")}. Escreva dono/nome.`;
 // A loose name in the answer ("meu-app"): searched in the card's and GitHub repos, never sent to gh.
 const NOME_SOLTO = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
@@ -544,6 +545,8 @@ export function criarEsteira({
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, base = { rodarNaBase }, env = process.env, home = homedir(),
   segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO, deploy = null,
   detectar = detectarComandos, fotografar = verTela, vagas = null, vez = null, recursos = medirRecursos, skillsDoMotor = PASTA_SKILLS_DO_MOTOR, matarOrfao = null,
+  // This pipeline runs on the person's own computer, away from the server (link/computer.mjs).
+  atHome = false,
   waitForGithub = (ms, signal) => sleep(ms, undefined, { signal }).catch(() => {}),
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
@@ -3248,9 +3251,12 @@ export function criarEsteira({
 
   // The repo the owner named (already through repoValido) against the server gh: it reaches and can push. The brain does not
   // consult. Returns the name gh gives the repo (nameWithOwner): that is what stays on the card.
-  async function conferirRepo(slug) {
-    if (ehOBrain(slug)) return slug;
-    const a = await ciclo.alcancaRepo(slug);
+  async function conferirRepo(slug, olhos = ciclo) {
+    // The knowledge folder lives on the server: its cards never run at home (link/).
+    if (ehOBrain(slug)) { if (atHome) throw erro(400, BRAIN_ON_SERVER); return slug; }
+    // The person's computer is off: it looks when it takes the card.
+    if (!olhos.alcancaRepo) return slug;
+    const a = await olhos.alcancaRepo(slug);
     if (!a?.ok) throw erro(400, a?.dica ?? `O gh da VPS não alcança ${slug}. Sem isso não sai PR.`);
     if (!repoRecebePush(a)) throw erro(400, MSG_REPO_RECUSADO(slug, a));
     return a.slug ?? slug;
@@ -3268,7 +3274,10 @@ export function criarEsteira({
   // in the log, without a slot and without grill. `conta`, `modelo` and `esforco` stay on the card to the end; DeepSeek uses no account.
   // `origem`: the chat conversation that asked for the task (tasks.mjs). Several requests in one message become several cards: without the slot with the owner,
   // the card is born anyway and its Grill starts when it frees up. `nivel`: the mode the owner asked; Grill does not change it.
-  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null, exigePlano = null, marca = null }) {
+  // `at`: { computer, ciclo }, the card is of the person's computer (link/router.mjs): born here, but nothing of it runs here, and GitHub is looked at by the login of
+  // that computer (`ciclo` null: it is off).
+  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null, exigePlano = null, marca = null, at = null }) {
+    const olhos = at ? (at.ciclo ?? {}) : ciclo;
     if (typeof pessoa !== "string" || !pessoa) throw erro(400, "Pessoa inválida.");
     const esteira = typeof agente === "string" ? esteiraDe(agente) : null;
     if (!esteira) throw erro(400, "Este agente não tem esteira.");
@@ -3276,8 +3285,7 @@ export function criarEsteira({
     if (conta !== null && conta !== undefined && (typeof conta !== "string" || !conta.trim())) throw erro(400, "Conta inválida.");
     if (origem !== null && (typeof origem !== "string" || !UUID.test(origem))) throw erro(400, "Conversa inválida.");
     if (nivel !== null && !NIVEIS.includes(nivel)) throw erro(400, "Nível inválido.");
-    const escolha = escolhaDoCard({ modelo, esforco }, env);
-    const semConta = ehClaudeCodeOpencode(escolha.modelo);
+    escolhaDoCard({ modelo, esforco }, env);
     let slug = null, opcoes = [], sozinho = false;
     if (repo !== null && repo !== undefined && !(typeof repo === "string" && !repo.trim())) {
       slug = repoValido(repo);
@@ -3288,20 +3296,23 @@ export function criarEsteira({
       const conhecidos = [...usados.map((r) => r.split("/")[0]), ...(lerCliente(raiz).esteira?.donosMain ?? [])];
       const candidatos = reposDoPedido(pedido, { conhecidos });
       // New project: the first option is to create the repo, with the name in view. "New project like x/y" does not end up in x/y.
-      const criar = await opcaoDoPedido(pedido, ciclo);
+      const criar = await opcaoDoPedido(pedido, olhos);
       if (candidatos.length === 1 && !(criar.length && pedeRepoNovo(pedido))) slug = candidatos[0];
       else {
-        const recentes = await reposRecentes();
+        const recentes = await reposRecentes(olhos);
         opcoes = [...criar, ...usados, ...candidatos, ...recentes.slice(0, MAX_REPOS_NA_PERGUNTA)];
         // Only one possible repo: starts in it and says which. A gh that does not reach it goes back to the question.
         const unico = criar.length ? null : repoUnico({ pedido, usados, candidatos, recentes, projetos: projetosComRepos(raiz) });
-        if (unico) try { slug = await conferirRepo(unico); sozinho = true; } catch { /* the question shows the options */ }
+        if (unico) try { slug = await conferirRepo(unico, olhos); sozinho = true; } catch { /* the question shows the options */ }
       }
     }
-    if (slug && !sozinho) slug = await conferirRepo(slug);
+    if (slug && !sozinho) slug = await conferirRepo(slug, olhos);
+    if (slug && ehOBrain(slug)) at = null;
+    // At home it is the Claude login of that computer, not an account or a model key kept here.
+    const escolha = escolhaDoCard({ modelo, esforco }, at ? {} : env), semConta = Boolean(at) || ehClaudeCodeOpencode(escolha.modelo);
     const { projeto, outros } = slug ? projetoDoRepo(raiz, slug) : { projeto: null, outros: [] };
     // With a repo, the slot is checked before creating and stays reserved until grill occupies it: no loose card or conversation on the 409.
-    let chave = slug ? Symbol("reserva") : null;
+    let chave = slug && !at ? Symbol("reserva") : null;
     if (chave) {
       try { conferirVaga(chave, true, esteira.freios); }
       catch (e) { if (!origem || e?.status !== 409 || !ESPERA_A_VAGA.includes(e.message)) throw e; chave = null; }
@@ -3317,7 +3328,7 @@ export function criarEsteira({
       const conversa = randomUUID();
       await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido, ...nomesDe(anexos) }] }, { titulo });
       // With a repo, it is born with a dispatch: without it, a Grill that does not open would have nobody to lock or recover it.
-      card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }), ...(origem && { origem: origem.toLowerCase() }), ...(nivel && { nivel }), ...(exigePlano === true && { exigePlano }), ...(marca && { marca }) });
+      card = await novoCard(at ? atPlace(banco, at.computer) : banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa, ...(slug && { despacho: randomUUID() }), ...(origem && { origem: origem.toLowerCase() }), ...(nivel && { nivel }), ...(exigePlano === true && { exigePlano }), ...(marca && { marca }) });
       guardarAnexos(raiz, card.numero, anexos);
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
       if (sozinho) await dizer(card.numero, "unico-repo", LINHAS.unicoRepo(slug));
@@ -3327,6 +3338,7 @@ export function criarEsteira({
       if (chave) vivas.delete(chave);
       throw e;
     }
+    if (at) return card;
     if (!chave) {
       if (slug) { presos.add(card.numero); reabrirAgora(); }
       return card;
@@ -3343,7 +3355,7 @@ export function criarEsteira({
     }
   }
 
-  const reposRecentes = async () => { try { return (await ciclo.reposRecentes?.()) ?? []; } catch { return []; } };
+  const reposRecentes = async (olhos = ciclo) => { try { return (await olhos.reposRecentes?.()) ?? []; } catch { return []; } };
   // "meu-app" → "dono/meu-app": the name, case-insensitive, in the repos already used and those gh reaches. A single one counts.
   async function repoPeloNome(card, escrito) {
     const nome = typeof escrito === "string" ? escrito.trim().toLowerCase() : "";
@@ -4115,10 +4127,24 @@ export function criarEsteira({
   // The dashboard wires the immediate queue after recuperar (site/server/pipeline.mjs, ligarDespachante); `pode` says whether it may
   // dispatch now (module on, Full access). null turns off: only the clock dispatches.
   const naHora = (pode) => { podeNaHora = typeof pode === "function" ? pode : null; if (podeNaHora) despertar(); };
+  // A card born outside this process (the server created it for this computer): its stage opens as soon as there is a slot.
+  async function adotar(numero) {
+    const card = await lerCard(banco, numeroDoCard(numero));
+    if (card?.repo != null && card.estado === "grill" && semDono(card.numero)) { presos.add(card.numero); reabrirAgora(); }
+    return null;
+  }
+  // What the screens ask about the cards alive here, for whoever shows them on another computer: { number: { fase, ocupado, espera } }.
+  function retrato() {
+    const numeros = [...fases.keys(), ...vivas.keys(), ...respostasVivas.keys()].filter((n) => typeof n === "number");
+    return Object.fromEntries([...new Set(numeros)].map((n) => {
+      const { parar, ...f } = fase(n) ?? {};
+      return [n, { fase: parar ? f : null, ocupado: podeParar(n), espera: vez?.situacao(n) ?? null }];
+    }));
+  }
   const perguntaAberta = (numero) => [...(perguntas.get(Number(numero))?.keys() ?? [])];
 
   return {
     githubRepos, criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, reordenar, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados,
+    mandarNaMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados, adotar, retrato,
   };
 }

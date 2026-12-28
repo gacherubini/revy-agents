@@ -40,7 +40,7 @@ export function guardarAnexos(raiz, numero, arquivos = []) {
   if (!arquivos?.length) return [];
   const pasta = pastaDosAnexos(raiz, numero);
   mkdirSync(pasta, { recursive: true });
-  return arquivos.map((de) => { const para = join(pasta, basename(de)); copyFileSync(de, para); return para; });
+  return arquivos.map((de) => { const para = join(pasta, basename(de)); if (resolve(de) !== resolve(para)) copyFileSync(de, para); return para; });
 }
 export const anexosDoCard = (raiz, numero) => anexosDaPasta(join(pastaEsteira(raiz), String(exigirNumero(numero))));
 
