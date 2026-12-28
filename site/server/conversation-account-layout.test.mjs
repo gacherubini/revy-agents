@@ -8,7 +8,7 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limits.mjs';
@@ -21,7 +21,7 @@ const escolherNoMenu = async (p, tipo, valor) => {
   if ((await p.locator('#seletor').getAttribute('aria-expanded')) === 'true') await p.keyboard.press('Escape');
 };
 const escolherConta = async (p, valor) => { await abrirSeletor(p); await p.locator(`#lista-contas [data-conta="${valor}"]`).click(); await p.keyboard.press('Escape'); };
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const FOTOS = process.env.CONTAS_FOTOS;
 const sem = { skip: !CHROME, timeout: 90_000 };
 const T = Date.parse('2026-12-07T15:00:00Z');

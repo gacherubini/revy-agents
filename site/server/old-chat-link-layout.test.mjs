@@ -7,14 +7,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { criarConversas } from '../../ops/company/conversations.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { bancoDeTeste, semBanco } from '../../ops/tests/database-fixture.mjs';
 import { criarServidor } from './server.mjs';
 
-const CHROME = encontrarChrome(), PHOTOS = process.env.OLD_CHAT_PHOTOS;
+const CHROME = findChrome(), PHOTOS = process.env.OLD_CHAT_PHOTOS;
 const onScreen = { skip: semBanco || !CHROME, timeout: 120_000 };
 const ID = (group, n) => `${String(group).repeat(8)}-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const NOT_FOUND = 'Não achei essa conversa. Ela foi apagada ou não é sua.';

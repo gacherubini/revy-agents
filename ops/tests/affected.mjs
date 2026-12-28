@@ -72,7 +72,7 @@ export function mapaDosTestes(raiz) {
     const texto = [...usa].filter((x) => /\.test\.mjs$|ops\/tests\/|-fixture\.mjs$|ajuda/.test(x)).map(grafo.texto).join("\n");
     for (const [, n] of texto.matchAll(/["'`/]([\w-]+\.m?js)["'`]/g)) if (nomes.get(n)) for (const x of grafo.de([nomes.get(n)])) usa.add(x);
     for (const [nome, arquivos] of paginas) {
-      if (texto.includes(nome) || rotasDe(nome).some((rota) => new RegExp(`/${rota}(?=[?#"'\`$])`).test(texto)) || (nome === "index.html" && /playwright|encontrarChrome/.test(texto) && /goto\(/.test(texto))) for (const a of arquivos) usa.add(a);
+      if (texto.includes(nome) || rotasDe(nome).some((rota) => new RegExp(`/${rota}(?=[?#"'\`$])`).test(texto)) || (nome === "index.html" && /playwright|findChrome/.test(texto) && /goto\(/.test(texto))) for (const a of arquivos) usa.add(a);
     }
     return { teste, usa, texto, varre: VARRE.test(texto) };
   });

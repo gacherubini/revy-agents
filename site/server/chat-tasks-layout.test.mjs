@@ -7,12 +7,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { criarServidor } from './server.mjs';
 
-const CHROME = encontrarChrome(), FOTOS = process.env.CHAT_TAREFAS_FOTOS, sem = { skip: !CHROME, timeout: 180_000 };
+const CHROME = findChrome(), FOTOS = process.env.CHAT_TAREFAS_FOTOS, sem = { skip: !CHROME, timeout: 180_000 };
 const MIN = 60_000, AGORA = Date.now(), em = (min) => new Date(AGORA + min * MIN).toISOString();
 const CHAT = '11111111-1111-4111-8111-111111111111', OUTRA = '22222222-2222-4222-8222-222222222222', DO_CARD = '33333333-3333-4333-8333-333333333333', DA_TAREFA = '44444444-4444-4444-8444-000000000001';
 const PAPEL = { pm: 'PM', designer: 'Designer', dev: 'Dev', reviewer: 'Reviewer', seguranca: 'Segurança', qa: 'QA' };

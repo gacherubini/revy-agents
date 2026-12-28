@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { arquivoAgentes, relativo } from '../../ops/common/paths.mjs';
 import { PERSONAGENS } from '../../ops/agent/agents.mjs';
 import { seletoresDosTipos } from '../../ops/agent/model.mjs';
@@ -13,7 +13,7 @@ import { PROSPECCAO_PADRAO } from '../../ops/prospecting/config.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { criarServidor } from './server.mjs';
 
-export const CHROME = encontrarChrome();
+export const CHROME = findChrome();
 const conta = (toolkit, apelido, endereco) => ({ id: `${toolkit}_${apelido.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '')}`, toolkit, apelido, endereco, marca: ['gmail', 'googlecalendar', 'googledrive', 'googlesheets', 'notion', 'instagram', 'outlook', 'github', 'slack'].includes(toolkit) ? `/marcas/composio/${toolkit}.svg` : null });
 export const CONTAS = [
   conta('gmail', 'Pessoal', 'ana@example.com'), conta('gmail', 'Trabalho', 'ana@northwind.example'), conta('gmail', 'Estúdio', 'oi@anastudio.example'), conta('googlecalendar', 'Pessoal', 'ana@example.com'), conta('googlecalendar', 'Trabalho', 'ana@northwind.example'),

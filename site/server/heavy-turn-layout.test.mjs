@@ -6,14 +6,14 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { FRASE_DA_ESPERA } from '../../ops/pipeline/heavy-turn.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { abrirQuadro, navegar, tarefa } from './fixtures/agents-board.mjs';
 import { criarServidor } from './server.mjs';
 
-const CHROME = encontrarChrome(), sem = { skip: !CHROME, timeout: 180_000 }, SHOTS = process.env.QUEUE_SHOTS, MIN = 60_000;
+const CHROME = findChrome(), sem = { skip: !CHROME, timeout: 180_000 }, SHOTS = process.env.QUEUE_SHOTS, MIN = 60_000;
 const SIZES = [[1280, 800], [390, 844]], PEDIDO = 'Desenhos do README passam a mostrar o app de verdade', OUTRO = 'Login com Google na tela de entrada';
 let nav; test.after(() => nav?.close());
 const shot = async (p, nome) => { if (!SHOTS) return; await mkdir(SHOTS, { recursive: true }); await p.waitForTimeout(400); await p.screenshot({ path: join(SHOTS, `${nome}.png`) }); };

@@ -8,12 +8,12 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const FOTOS = process.env.MEMORIA_FOTOS;
 const sem = { skip: !CHROME, timeout: 90_000 };
 const AGORA = Date.parse('2026-12-12T15:00:00Z');

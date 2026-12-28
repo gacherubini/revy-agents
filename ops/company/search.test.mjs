@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import ExcelJS from "exceljs";
 import { migrar, MIGRACOES } from "../common/database.mjs";
-import { lerDocumento, MAX_SEARCH_TEXT } from "../files/documents.mjs";
+import { readDocument, MAX_SEARCH_TEXT } from "../files/documents.mjs";
 import { SEARCH_TABLES } from "../operations/backup.mjs";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 import { SEM_BANCO, arquivosIndexaveis, atualizarIndice, buscar } from "./search.mjs";
@@ -250,7 +250,7 @@ test("buscar: finds a word that is only at the end of a long file, and says wher
   assert.match(await find("axolote"), /^- Resources\/uma-linha\.txt \(linha 1\): .*axolote no fim$/);
   assert.match(await find("quokka"), /\(linha 1\): ….*quokka no meio.*…$/);
   // The limit that protects a chat stays for whoever reads the file.
-  assert.match(await lerDocumento({ raiz: r, pessoa: "ana", caminho: "Resources/longo.md" }), /\(cortado: vieram 60000 caracteres de \d+\)$/);
+  assert.match(await readDocument({ raiz: r, pessoa: "ana", caminho: "Resources/longo.md" }), /\(cortado: vieram 60000 caracteres de \d+\)$/);
 });
 
 test("buscar: finds row 3,000 of a spreadsheet and counts blank rows as the sheet does", { skip: semBanco }, async (t) => {
@@ -261,7 +261,7 @@ test("buscar: finds row 3,000 of a spreadsheet and counts blank rows as the shee
   assert.match(await find("vendas zebrafish"), /linha 3000\): zebrafish 12$/); // the name of the sheet counts
   assert.match(await find("capivara"), /\(planilha Vendas, linha 3003\): capivara$/);
   assert.match(await find("tamandua"), /\(planilha Vendas, linha 90000\): tamandua$/);
-  assert.match(await lerDocumento({ raiz: r, pessoa: "ana", caminho: "Resources/vendas.xlsx" }), /vieram 2000 linhas de 3002/);
+  assert.match(await readDocument({ raiz: r, pessoa: "ana", caminho: "Resources/vendas.xlsx" }), /vieram 2000 linhas de 3002/);
 });
 
 test("buscar: words far apart in one file still find it, one line per file, the place with all of them first", { skip: semBanco }, async (t) => {

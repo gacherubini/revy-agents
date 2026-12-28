@@ -9,12 +9,12 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { criarServidor } from './server.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const sem = { skip: !CHROME, timeout: 60_000 };
 const T = Date.parse('2026-12-21T17:00:00Z');
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;

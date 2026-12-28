@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { encontrarChrome } from "../../ops/files/files.mjs";
+import { findChrome } from "../../ops/files/files.mjs";
 import { arquivoAgentes, arquivoPessoas } from "../../ops/common/paths.mjs";
 import { salvar as salvarConversa } from "../../ops/company/conversations.mjs";
 import { definirSenha } from "../../ops/people/password.mjs";
@@ -18,7 +18,7 @@ import { lerTexto, novaVersao } from "../../ops/prospecting/texts.mjs";
 import { bancoDeTeste, semBanco } from "../../ops/tests/database-fixture.mjs";
 import { criarServidor } from "./server.mjs";
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 // Chat measured in text size (default 17px, designed for 15px, since 7afd0ba): previous measures times U.
 const U = 17 / 15;
 const sem = { skip: semBanco || (!CHROME && "sem Chrome"), timeout: 60_000 };

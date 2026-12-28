@@ -4,14 +4,14 @@ import test from 'node:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoCrons } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { memoryQueue } from '../../ops/routines/queue.mjs';
 import { AGORA, LOG, montarWorkspace } from './routines-fixture.mjs';
 
-export const CHROME = encontrarChrome();
+export const CHROME = findChrome();
 // One Chrome per file and one context per test: opening Chrome on each test was a good part of the check time.
 let navegador;
 test.after(async () => { await navegador?.close(); });

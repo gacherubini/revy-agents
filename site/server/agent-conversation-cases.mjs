@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas, pastaEsteira } from '../../ops/common/paths.mjs';
 import { GRAVADOR, analisarQuadros } from './frame-recorder.mjs';
@@ -25,7 +25,7 @@ const escolherNoMenu = async (p, tipo, valor) => {
 const escolherConta = async (p, valor) => { await abrirSeletor(p); await p.locator(`#lista-contas [data-conta="${valor}"]`).click(); await p.keyboard.press('Escape'); };
 // The cases run split across conversa-agente-layout-N.test.mjs, so they do not run one by one.
 const test = testeDaParte(import.meta.url);
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const FOTOS = process.env.AGENTE_FOTOS;
 const sem = { skip: !CHROME, timeout: 60_000 };
 // The chat is measured at the text size (default 17px, designed for 15px): the old measures times U.

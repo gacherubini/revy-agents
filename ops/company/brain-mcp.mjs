@@ -5,13 +5,13 @@
 //
 // No dependency: the protocol the tools use fits here.
 import { randomUUID } from "node:crypto";
-import { gerarArquivo } from "../files/files.mjs";
-import { designDoExemplo, guardarDesign } from "../files/design.mjs";
+import { generateFile } from "../files/files.mjs";
+import { designFromSample, saveDesign } from "../files/design.mjs";
 import { bancoPreguicoso } from "../common/database.mjs";
 import { moduloLigado } from "../common/client.mjs";
 import { aCadaLinha } from "../common/lines.mjs";
 import { buscar } from "./search.mjs";
-import { lerDocumento } from "../files/documents.mjs";
+import { readDocument } from "../files/documents.mjs";
 import { descreverHorario, ultimasExecucoes } from "../approval/crons.mjs";
 import { describeDelivery, describeExecutor, describeTrigger, isEventRoutine } from "../routines/event.mjs";
 import { cronsDe, ehDono, filaDe, gravarDireto, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
@@ -144,7 +144,7 @@ const TOOLS = [
     name: "ler_documento",
     description: "Lê o texto de um PDF, docx, xlsx, pptx, csv, txt ou md (até 20 MB, saída cortada em ~60 mil caracteres). Caminho que começa com `arquivos/` é da sua pasta privada, por exemplo arquivos/recebido-2026-10-18-rel.pdf; qualquer outro é da pasta do brain, por exemplo Resources/documentos/x.pptx. Para imagem, use a ferramenta de leitura.",
     inputSchema: { type: "object", properties: { caminho: texto("arquivos/<nome> (privado) ou caminho da pasta do brain") }, required: ["caminho"] },
-    rodar: (a) => lerDocumento({ raiz: RAIZ, pessoa: PESSOA, caminho: a.caminho }),
+    rodar: (a) => readDocument({ raiz: RAIZ, pessoa: PESSOA, caminho: a.caminho }),
   },
   {
     name: "listar",
@@ -368,7 +368,7 @@ const TOOLS = [
       required: ["formato", "conteudo"],
     },
     rodar: async (a) => {
-      const r = await gerarArquivo({ raiz: RAIZ, pessoa: PESSOA, formato: a.formato, conteudo: a.conteudo, nome: a.nome });
+      const r = await generateFile({ raiz: RAIZ, pessoa: PESSOA, formato: a.formato, conteudo: a.conteudo, nome: a.nome });
       return `Arquivo gerado: ${r.relativo} (${r.formato}, ${r.bytes} bytes). Para entregar, termine a resposta com uma linha contendo só:\nMEDIA:${r.caminho}`;
     },
   },
@@ -376,7 +376,7 @@ const TOOLS = [
     name: "design_do_exemplo",
     description: "Mostra o design em uso (o seu, o da instalação ou o padrão) e os exemplos que você guardou. Com `caminho` (arquivos/<nome> que a pessoa mandou no chat), lê o exemplo: de um PPTX tira cores e fontes do tema, e o logo se for óbvio; de PDF ou imagem diz o que dá para tirar. Só lê, não grava nada.",
     inputSchema: { type: "object", properties: { caminho: texto("arquivos/<nome> do exemplo ou da imagem; vazio para ver o design em uso") } },
-    rodar: (a) => designDoExemplo({ raiz: RAIZ, pessoa: PESSOA, caminho: a.caminho }),
+    rodar: (a) => designFromSample({ raiz: RAIZ, pessoa: PESSOA, caminho: a.caminho }),
   },
   {
     name: "guardar_design",
@@ -392,7 +392,7 @@ const TOOLS = [
         confirmado: { type: "boolean", description: "true só depois de a pessoa dizer sim ao resumo" },
       },
     },
-    rodar: (a) => guardarDesign({ raiz: RAIZ, pessoa: PESSOA, exemplo: a.exemplo, cores: a.cores, fontes: a.fontes, marca: a.marca, logo: a.logo, confirmado: a.confirmado }),
+    rodar: (a) => saveDesign({ raiz: RAIZ, pessoa: PESSOA, exemplo: a.exemplo, cores: a.cores, fontes: a.fontes, marca: a.marca, logo: a.logo, confirmado: a.confirmado }),
   },
   {
     name: "registrar_falha",

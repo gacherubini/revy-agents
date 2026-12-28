@@ -3,13 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { AGORA, ORIGEM, PLANO, TAREFAS, TODAS, abrirQuadro, navegar, tarefa } from './fixtures/agents-board.mjs';
 import { etapasDoCard } from './pipeline.mjs';
 import { pastaEsteira } from '../../ops/common/paths.mjs';
 import { acaoDe, papeisDe } from '../../ops/pipeline/chat-conversation.mjs';
 
-const CHROME = encontrarChrome(), sem = { skip: !CHROME, timeout: 120_000 };
+const CHROME = findChrome(), sem = { skip: !CHROME, timeout: 120_000 };
 let nav; test.after(() => nav?.close());
 const FOTOS = process.env.CHAT_TAREFAS_FOTOS, foto = (p, nome) => (FOTOS ? p.screenshot({ path: join(FOTOS, `${nome}.png`) }) : null);
 const abrir = async (t, o) => abrirQuadro(t, nav ??= await navegar(CHROME), o);

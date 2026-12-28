@@ -8,9 +8,9 @@ import { chromium } from 'playwright';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas, arquivoIntegracoes } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 // One Chrome per file and one context per test: opening Chrome per test was good part of check time.
 let navegador;
 test.after(async () => { await navegador?.close(); });

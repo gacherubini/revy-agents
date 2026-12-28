@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { encontrarChrome } from "../files/files.mjs";
+import { findChrome } from "../files/files.mjs";
 import { CSP_DA_TELA, comFontes, telasDoHtml } from "./view-screen.mjs";
 
 const [arquivo, saida, prazo] = process.argv.slice(2);
@@ -22,7 +22,7 @@ function responder(motivo) {
 }
 
 async function abrirNavegador() {
-  const executavel = [process.env.BRAIN_PRINT_CHROMIUM, chromium.executablePath(), encontrarChrome()].find((p) => p && existsSync(p));
+  const executavel = [process.env.BRAIN_PRINT_CHROMIUM, chromium.executablePath(), findChrome()].find((p) => p && existsSync(p));
   return chromium.launch({
     ...(executavel && { executablePath: executavel }),
     chromiumSandbox: process.platform !== "linux",

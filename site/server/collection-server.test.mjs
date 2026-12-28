@@ -8,9 +8,9 @@ import { chromium } from 'playwright';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const AGORA = Date.parse('2026-12-04T15:00:00Z');
 const DICA = 'Falta escolher a conta da Empresa que a coleta lê.';
 const TODOS = { pessoas: true, memoriaProjetos: true, coletaFontes: true };

@@ -4,9 +4,9 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 // Photos of setup item: FOTOS_CONFIG=<folder> (light and dark, 1440 and 390).
 const FOTOS_CONFIG = process.env.FOTOS_CONFIG;
 async function foto(p, nome) {

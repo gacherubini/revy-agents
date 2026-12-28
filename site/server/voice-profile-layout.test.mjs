@@ -7,13 +7,13 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { resumoDaVoz } from '../public/voice-profile.js';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const FOTOS = process.env.VOZ_FOTOS;
 const T = Date.parse('2026-11-11T15:00:00Z');
 const sem = { skip: !CHROME, timeout: 90_000 };

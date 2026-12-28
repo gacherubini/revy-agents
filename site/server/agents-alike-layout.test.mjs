@@ -10,14 +10,14 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { criarAgente } from './agent.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { AVISO_SEM_CHAVE_DOS_DOIS } from '../../ops/agent/model.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const FOTOS = process.env.SELETOR_FOTOS;
 const sem = { skip: !CHROME, timeout: 90_000 };
 const NOMES = ['DeepSeek', 'Ember', 'Claude'];

@@ -4,7 +4,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { chromium } from 'playwright';
 import { criarTela } from './vps-screen.mjs';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; sandbox";
 
@@ -73,7 +73,7 @@ test('screen: GET /tela/vnc.html passes status, type and body, with screen CSP',
 });
 
 // Who listens on noVNC port (screen off and another program there) does not gain a dashboard page, with owner session.
-test('screen: page served by that port runs no script on dashboard origin; noVNC module stays importable', { skip: !encontrarChrome(), timeout: 60000 }, async (t) => {
+test('screen: page served by that port runs no script on dashboard origin; noVNC module stays importable', { skip: !findChrome(), timeout: 60000 }, async (t) => {
   const alvo = http.createServer((q, s) => {
     const js = q.url.endsWith('.js');
     s.writeHead(200, { 'Content-Type': js ? 'text/javascript' : 'text/html' });
@@ -82,7 +82,7 @@ test('screen: page served by that port runs no script on dashboard origin; noVNC
   const tela = criarTela({ porta: await ouvir(alvo) }); t.after(() => fechar(alvo));
   const painel = http.createServer((q, s) => { if (q.url.startsWith('/tela/')) return tela.http(q, s, q.url); s.writeHead(200, { 'Content-Type': 'text/html' }); s.end('<title>painel</title>'); });
   const url = `http://127.0.0.1:${await ouvir(painel)}`; t.after(() => fechar(painel));
-  const navegador = await chromium.launch({ executablePath: encontrarChrome(), headless: true }); t.after(() => navegador.close());
+  const navegador = await chromium.launch({ executablePath: findChrome(), headless: true }); t.after(() => navegador.close());
   const p = await navegador.newPage();
   await p.goto(`${url}/tela/x.html`, { waitUntil: 'networkidle' });
   assert.equal(await p.title(), 'parada');

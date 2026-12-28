@@ -10,9 +10,9 @@ import { chromium } from 'playwright';
 import { criarServidor } from './server.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const HSTS = 'max-age=15552000';
 
 async function subir(t) {
