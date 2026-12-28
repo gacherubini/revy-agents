@@ -858,8 +858,8 @@ const alerts = (r) => lerAvisos(r).avisos.filter((a) => a.tipo === "alerta");
 const savedState = (r) => JSON.parse(readFileSync(join(r, ".git/brain-crons-estado.json"), "utf8"));
 
 test("gateway refused twice and then answers: the routine runs once, some minutes later, and the owner hears nothing", async () => {
-  const r = repo(), turnos = turnosEmMemoria(), gw = fakeGateway(r, [refused, refused, () => "feito"]);
-  usarTurnos(r, turnos);
+  const r = repo(), turnos = memoryTurns(), gw = fakeGateway(r, [refused, refused, () => "feito"]);
+  useTurns(r, turnos);
   gravar(r, [cron({ nome: "Resumo" })]);
   await gw.round(-30);
   const results = [];
