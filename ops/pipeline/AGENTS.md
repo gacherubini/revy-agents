@@ -167,9 +167,11 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - **Vez pesada**: ocupam a vez a checagem (com o portão do brain), o QA inteiro, a foto do Design e os testes e o navegador da sessão do Dev
   (`heavy-hook.mjs`, em `ops/claude-code/`). Escrever código, Review, Segurança, commit e PR não. Vale a ordem de chegada; só a foto do Design passa na frente. A primeira
   vez sempre sai, mesmo com pouca memória; as outras pedem folga na hora. Coisa nova que rode teste ou navegador pede a vez antes de abrir processo e a devolve em todo fim.
-- What takes one of the computer's places (`occupies`, `pipeline.mjs`): a background card with a `claude` open, or between two of them. Waiting for the heavy turn, or in
-  the server's tests, it takes none. On a computer that takes 1 card, every live card does. QA gets the heavy turn and a place together (`fits`): without a place it waits as
-  `lugar`, no new card starts before it, and the turn goes to the next one that can use it. Live cards stop at twice the number of places. `freios.processos` counts every live card.
+- What takes one of the computer's places (`occupies`, `pipeline.mjs`): a background card, until it asks for the heavy turn with no `claude` open (`noPlace`). It takes one again
+  when a stage opens (`conferirVaga`); one that goes on in its own place is not refused. On a computer that takes 1 card, every live card has a place. QA gets the heavy turn,
+  a place and a `claude` slot together (`fits`); without them it waits as `lugar`, and the turn goes to the next one that can use it. New cards leave places for the QAs that wait
+  (`keptForQa`). Live cards stop at twice the number of places. `freios.processos` counts every live card. Tests ended with every place taken: the card waits in the queue for its
+  next stage, and who has not started does not touch its files first.
 - Quem espera a vez continua na etapa em que está. O diário abre a espera com `ESPEROU` (de novo se o motivo muda) e fecha com `SAIU`; o que uma queda ou um
   Parar deixou aberto fecha no evento seguinte (`esperasDaVez`, `time.mjs`). A tela lê `espera: { frase, tipo, desde }` de `vez.situacao`, na hora, e `progresso.frase` diz o mesmo.
 - Commit, checagem, PR e ida para a main (`naFase`) seguram o deploy com `cede`: o que já espera há 2 h passa (`TETO_ESPERA_CARD_MS`, `deploy.mjs`).

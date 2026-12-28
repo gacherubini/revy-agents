@@ -44,10 +44,11 @@ It ships in two steps, so the first does not wait for the measure.
   not count: the calculation already keeps separate memory for each heavy turn.
 - A computer that takes 1 card is the exception: nothing runs beside it, not even while it tests. An 8 GB server already had processes killed with 1.
 - A Dev session waiting inside its own test still has a `claude` open, so it still counts.
-- QA needs the heavy turn and a slot at the same moment. It gets both together, or waits, and no new card starts before it. While it has no slot, the turn
+- QA needs the heavy turn and a slot at the same moment. It gets both together, or waits, and new cards leave a place for it. While it has no slot, the turn
   goes to the next one that can use it, so sessions waiting inside their own tests never stop the queue.
 - The first heavy turn keeps going out without measuring memory, as today. Otherwise two sessions waiting inside their tests with little memory would stop each other.
 - A card whose tests pass with every slot taken goes back to the queue at its next stage. The queue's order stays: the older card first, or the owner's order.
+  A card that has not started does not touch its files before it.
 - Live cards stop at twice the computer's number, so tests do not pile up without end.
 - `freios.processos` counts every live card, waiting or not. 1 keeps its meaning: one card, and nothing beside it.
 - Two cards that change the same files still do not run together, even while one of them waits.

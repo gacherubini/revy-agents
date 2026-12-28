@@ -13,6 +13,8 @@ export function maximoDeProcessos(env = process.env, medida = null) {
 export function criarVagas({ maximo: dado }) {
   let ocupadas = 0;
   let reservadas = 0;
+  const listeners = [];
+  const freed = () => { for (const f of listeners) try { f(); } catch { /* a listener does not hold the slot */ } };
   const maximo = typeof dado === "function" ? dado : () => dado;
   const livres = () => Math.max(0, maximo() - ocupadas - reservadas);
   // `prioritaria` ignores the reserve of those waiting (it is the one waiting).
@@ -20,11 +22,13 @@ export function criarVagas({ maximo: dado }) {
     if ((prioritaria ? maximo() - ocupadas : livres()) < 1) return null;
     ocupadas += 1;
     let solta = false;
-    return () => { if (solta) return; solta = true; ocupadas -= 1; };
+    return () => { if (solta) return; solta = true; ocupadas -= 1; freed(); };
   }
   // Sets (does not add) how many slots are held for the waiting priority one: esperar(0) undoes.
-  function esperar(n) { reservadas = Number.isInteger(n) && n > 0 ? n : 0; }
-  return { tentar, livres, esperar };
+  function esperar(n) { const before = reservadas; reservadas = Number.isInteger(n) && n > 0 ? n : 0; if (reservadas < before) freed(); }
+  // Calls `fn` each time a slot frees, whoever had it.
+  const onFree = (fn) => { listeners.push(fn); };
+  return { tentar, livres, esperar, onFree };
 }
 
 // Tries every `passo` until it gets one; an aborted signal rejects with `cancelado`, without leaving a slot taken.

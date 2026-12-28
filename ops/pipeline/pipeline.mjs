@@ -697,8 +697,10 @@ export function criarEsteira({
   }
   // The part of the phase that needs the heavy turn: the phase clock, and any time cap inside `fn`, start when it comes.
   async function naVez(numero, sinal, fn) {
+    const entrada = vivas.get(numero);
+    if (vez && entrada) entrada.noPlace = true;
     const asked = pedirVez(numero, { sinal });
-    vagaLiberou(); // from here to the end of the tests the card takes no slot (occupies)
+    vagaLiberou();
     const soltar = await asked;
     const f = fases.get(numero);
     if (f) f.desde = agora();
@@ -832,19 +834,21 @@ export function criarEsteira({
   const fechandoFora = (menos) => [...rodando.keys()].filter((n) => n !== menos && !vivas.has(n)).length;
   // How many cards this computer takes, by its last measure; never measured, 1.
   const cardLimit = () => limitesDaMaquina(maquina).tarefas;
-  // Does this background card take one of those places? Not while it has no `claude` open because it waits for the heavy turn, or the server runs its
-  // tests: the calculation keeps separate memory for each heavy turn. QA with the turn is about to open its `claude`. On a computer that takes 1 card
-  // every live one does: nothing runs beside it, not even while it tests (machine-limits.mjs).
-  const occupies = (v) => {
-    if (cardLimit() < 2 || fechando(v.numero)) return true;
-    const turn = vez?.situacao(v.numero);
-    return !turn || (turn.com === true && v.etapa === "qa");
-  };
+  // Does this background card take one of those places? It gives its place up (`noPlace`) when it asks for the heavy turn with no `claude` open: the
+  // calculation keeps separate memory for each heavy turn. It takes one again when a stage opens (conferirVaga), or, in QA, together with the turn.
+  // On a computer that takes 1 card every live one does: nothing runs beside it, not even while it tests (machine-limits.mjs).
+  const qaWithTurn = (v) => v.etapa === "qa" && vez?.situacao(v.numero)?.com === true;
+  const occupies = (v) => cardLimit() < 2 || fechando(v.numero) || !v.noPlace || qaWithTurn(v);
   const occupying = (menos) => emSegundoPlano(menos).filter(occupies).length + fechandoFora(menos);
-  // Is some other card held only by the lack of a place? No new card starts before it.
-  const someoneNeedsPlace = (menos) => emSegundoPlano(menos).some((v) => !fechando(v.numero) && vez?.situacao(v.numero)?.espera === "lugar");
-  // The free `claude` slots, less one for each other card that has a place and is between two processes: it will ask for it.
-  const vagasDeSobra = (menos) => vagas.livres() - emSegundoPlano(menos).filter((v) => occupies(v) && !fechando(v.numero)).length;
+  // The places kept for the QAs that wait for the turn: as many as may get it next, and at least one. No new card takes them.
+  const keptForQa = (menos) => {
+    const qas = emSegundoPlano(menos).filter((v) => v.etapa === "qa"), waiting = qas.filter((v) => !occupies(v)).length;
+    return Math.min(waiting, Math.max(1, limitesDaMaquina(maquina).pesadas - qas.filter(qaWithTurn).length));
+  };
+  // The free `claude` slots, less one for each other card that has a place, or one kept for it, and is between two processes: it will ask for it.
+  const vagasDeSobra = (menos) => vagas.livres() - emSegundoPlano(menos).filter((v) => occupies(v) && !fechando(v.numero)).length - keptForQa(menos);
+  // A chat that closes frees a slot too, and a QA may be waiting only for that.
+  vagas?.onFree?.(() => vez?.review?.());
 
   // Slots: in the background, the cards this computer takes (occupies), or fewer with `freios.processos` written by hand, which counts every live
   // card, waiting or not (1 is one card and nothing beside it); with the owner, 1, which the background does not take. The other stage with the owner
@@ -860,8 +864,9 @@ export function criarEsteira({
     // Without a global slot the refusal exits before returning `ceder`: the caller only preempts with the return value, so it never kills another run.
     if (vagas && vagas.livres() < 1) throw erro(409, SEM_VAGA);
     const soUm = freios.processos < 2 && resto.length > 0;
-    const background = resto.filter((v) => !v.comDono);
-    if (soUm || (!comDono && (background.length >= (freios.processos ?? Infinity) || background.filter(occupies).length >= cardLimit()))) throw erro(409, SEM_VAGA);
+    // A card that goes on in the place it already has is not refused by the computer's limit.
+    const background = resto.filter((v) => !v.comDono), own = vivas.get(numero), hasPlace = Boolean(own && !own.comDono && occupies(own));
+    if (soUm || (!comDono && (background.length >= (freios.processos ?? Infinity) || (!hasPlace && background.filter(occupies).length >= cardLimit())))) throw erro(409, SEM_VAGA);
     return ceder;
   }
 
@@ -1022,12 +1027,14 @@ export function criarEsteira({
   // Each process with reported tokens (the result, or the error of one that failed) saves the `gasto` event, with the duration.
   async function umProcesso(card, etapa, entrada, { texto, sessao, primeira, pasta }) {
     // QA tests and opens the browser from start to end: the heavy turn comes before the slot, so who waits holds neither. It only gets the turn with a
-    // place on the computer for its `claude` (`fits`): with the turn and no place, it would hold back whoever tests inside their own session.
+    // place on the computer and a slot for its `claude` (`fits`): with the turn and nowhere to run, it would hold back whoever tests inside their own session.
     let soltarVez = null;
     if (etapa === "qa") {
-      const asked = pedirVez(card.numero, { sinal: entrada.parar.signal, fits: () => cardLimit() < 2 || occupying(card.numero) < cardLimit() });
+      entrada.noPlace = Boolean(vez);
+      const asked = pedirVez(card.numero, { sinal: entrada.parar.signal, fits: () => cardLimit() < 2 || (occupying(card.numero) < cardLimit() && !(vagas && vagas.livres() < 1)) });
       vagaLiberou();
       soltarVez = await asked;
+      entrada.noPlace = false;
     }
     // The global slot belongs to the process: taken before counting the run and released when rodarEtapa returns (process closed).
     let soltarVaga = null;
@@ -2499,13 +2506,15 @@ export function criarEsteira({
   async function despacharFila(t, { naHora = false } = {}) {
     const ms = t.getTime();
     const parados = [], arquivos = new Map();
+    // Cards back in the queue with their code written, waiting for a check: who has not started does not touch their files first.
+    const waiting = await listarCards(banco, { estados: ["na-fila"], fila: true }), written = waiting.filter((c) => CONFERENCIAS.includes(c.etapa)).map((c) => c.numero);
     let cheio = null, medida; // cheio: why no other background card gets in on this pass (ESPERA)
     const esperar = async (card, motivo) => {
       if (card.motivo !== motivo) await mudar(banco, card.numero, { motivo }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
     };
     // The expired login and the limit explain more than the queue: they stay.
     const segurar = (card) => (card.motivo == null || ehEspera(card.motivo) ? esperar(card, cheio) : null);
-    for (const card of await listarCards(banco, { estados: ["na-fila"], fila: true })) {
+    for (const card of waiting) {
       if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
       if (naHora && voltaram.has(card.numero)) continue;
       if (vagas && vagas.livres() < 1) return;
@@ -2530,7 +2539,7 @@ export function criarEsteira({
       const emFundo = () => [...vivas.values()].filter((v) => !v.comDono && v.numero !== card.numero).map((v) => v.numero);
       const andando = comDono ? [] : emFundo();
       if (!comDono) {
-        const outro = await quemEstaNoCaminho(card, [...andando, ...parados], arquivos);
+        const outro = await quemEstaNoCaminho(card, written.includes(card.numero) ? andando : [...andando, ...parados, ...written.filter((n) => !andando.includes(n) && !parados.includes(n))], arquivos);
         if (outro) { await esperar(card, motivoDaEspera(outro)); parados.push(card.numero); continue; }
         if (andando.length) {
           if (medida === undefined) { medida = await Promise.resolve(recursos({ cpu: true })).catch(() => null); if (medida?.total > 0 && medida.nucleos > 0) maquina = medida; }
@@ -2539,7 +2548,7 @@ export function criarEsteira({
           const acabouDePartir = partida && partida.numero !== card.numero && ms - partida.em < ENTRE_PARTIDAS;
           // Live cards stop at twice what the computer takes: past that, they would only pile up at the tests.
           const { tarefas } = limitesDaMaquina(medida);
-          if (occupying(card.numero) >= tarefas || andando.length >= 2 * tarefas || someoneNeedsPlace(card.numero)
+          if (occupying(card.numero) + keptForQa(card.numero) >= tarefas || andando.length >= 2 * tarefas
             || andando.length + fechandoFora(card.numero) >= (freios.processos ?? Infinity)
             || (vagas && vagasDeSobra(card.numero) < 2 + emSegundoPlano(card.numero).filter(ehDupla).length)) cheio = ESPERA.lugar;
           else if (acabouDePartir) { cheio = ESPERA.partida; despertarEm(ENTRE_PARTIDAS - (ms - partida.em)); }
@@ -2553,7 +2562,7 @@ export function criarEsteira({
       if (!comDono && emFundo().some((n) => !andando.includes(n))) { cheio = ESPERA.partida; await segurar(card); continue; }
       const soUm = freios.processos < 2 && vivos.length > 0;
       // Asked again: during the measure, a card that only waited may have taken its place.
-      const taken = andando.length > 0 && (occupying(card.numero) >= cardLimit() || someoneNeedsPlace(card.numero));
+      const taken = andando.length > 0 && occupying(card.numero) + keptForQa(card.numero) >= cardLimit();
       if (soUm || (!comDono && (taken || emFundo().length + fechandoFora(card.numero) >= (freios.processos ?? Infinity)))) { if (!comDono) { cheio = ESPERA.lugar; await segurar(card); } continue; }
       if (vivas.has(card.numero) || fechando(card.numero) || respondendoAgora.has(card.numero)) continue;
       // A stage with the owner only gets in with their slot free: the tick never takes the owner off another card.

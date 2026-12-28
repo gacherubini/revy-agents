@@ -58,3 +58,14 @@ test("esperarVaga: aborted signal rejects with cancelled and leaves no slot take
   await assert.rejects(esperarVaga(v, parar.signal, { passo: 5 }), (e) => e.cancelado === true);
   assert.equal(v.livres(), 1);
 });
+
+test("onFree tells each slot that frees, once, and a listener that throws changes nothing", () => {
+  const vagas = criarVagas({ maximo: 1 }), seen = [];
+  vagas.onFree(() => { throw new Error("x"); });
+  vagas.onFree(() => seen.push(vagas.livres()));
+  const release = vagas.tentar();
+  release(); release();
+  assert.deepEqual(seen, [1]);
+  vagas.esperar(1); vagas.esperar(1); vagas.esperar(0);
+  assert.deepEqual(seen, [1, 1]);
+});
