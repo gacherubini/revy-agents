@@ -12,8 +12,9 @@ export const FALLBACK = Object.freeze({
   cancelled: "Os testes no GitHub foram cancelados. Vou testar no computador.",
   approval: "O GitHub está esperando uma aprovação para rodar os testes. Vou testar no computador.",
   noRun: "O GitHub não começou nenhum teste em 10 minutos. Vou testar no computador.",
-  skipped: "O GitHub pulou todos os testes desta PR. Vou testar no computador.",
+  skipped: "O GitHub pulou testes desta PR. Vou testar no computador.",
   tooLong: "Os testes no GitHub passaram do tempo. Vou testar no computador.",
+  noMain: "Os testes falharam no GitHub, e não achei testes da main para comparar. Vou conferir no computador.",
   push: "Não consegui abrir a PR de rascunho no GitHub. Vou testar no computador.",
 });
 
@@ -61,6 +62,15 @@ export function testWorkflows(files) {
   for (const { path, text } of files ?? []) {
     const all = entries(text), on = under(all, "on");
     if (!/\bpull_request\b/.test(on.value) && !on.direct.some((e) => (e.key ?? e.value) === "pull_request")) continue;
+    // With `types`, the ones of a draft that opens and gets new commits have to be there: otherwise the tests never start.
+    const pr = on.inside.findIndex((e) => e.key === "pull_request" && on.direct.includes(e)), own = [];
+    for (let i = pr + 1; pr >= 0 && i < on.inside.length && on.inside[i].indent > on.inside[pr].indent; i++) own.push(on.inside[i]);
+    const at = own.findIndex((e) => e.key === "types");
+    if (at >= 0) {
+      const types = [own[at].value];
+      for (let i = at + 1; i < own.length && own[i].key === null; i++) types.push(own[i].value);
+      if (!["opened", "synchronize"].every((t) => types.some((x) => x.split(/[^\w]+/).includes(t)))) continue;
+    }
     const jobs = under(all, "jobs"), tests = [];
     let job = null, inJob = 0;
     for (const e of jobs.inside) {
@@ -75,22 +85,25 @@ export function testWorkflows(files) {
   return found;
 }
 
-// Of the jobs GitHub shows for a run of `workflow`, the ones that test. A matrix shows one per part: `part (1)`. When the names cannot be matched, all of them.
+// Of the jobs GitHub shows for a run of `workflow`, the ones that test. A matrix shows one per part: `part (1)`; a `${{ }}` in the name can become anything.
+// A name that matches nothing proves nothing: another job never stands for the tests. All of them only in a file of the owner's with no test recognised.
 export function onlyTests(workflow, jobs) {
-  const names = workflow.jobs.map((j) => j.name);
-  if (names.some((n) => n.includes("${{"))) return jobs;
-  const tests = jobs.filter((j) => names.some((n) => j.name === n || j.name.startsWith(`${n} (`)));
-  return tests.length ? tests : jobs;
+  if (!workflow.jobs.length) return jobs;
+  const names = workflow.jobs.map((j) => new RegExp(`^${j.name.split(/\$\{\{.*?\}\}/).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".+")}(?: \\(.*)?$`, "s"));
+  return jobs.filter((j) => names.some((n) => n.test(j.name)));
 }
 
 // --- What the test jobs of a commit say.
 const APPROVAL = ["waiting", "action_required"];
 const failed = (j) => FALHAS_DE_CI.includes(j.conclusion);
-// jobs: { run, id, name, status, conclusion, steps, attempt } of the commit's test workflows, latest attempt; null: could not read. `steps`: how many the job started.
-// onMain: Map(job name -> conclusion) of main's last finished run, or null. rerun: Map(run -> did GitHub accept the new attempt).
+// The key of a job in `onMain`: two workflows may have a job with the same name.
+export const jobKey = (j) => `${j.path} ${j.name}`;
+// jobs: { run, path, id, name, status, conclusion, steps, attempt, otherRed?, whole? } of the commit's test workflows, latest attempt; null: could not read. `steps`: how many the job started.
+// `otherRed`: a job of that run that is not a test failed. `whole`: from a file of the owner's where no test was recognised (onlyTests).
+// onMain: Map(jobKey -> conclusion) of main's last finished run; null: nothing to compare with; undefined: not read yet. rerun: Map(run -> did GitHub accept the new attempt).
 // sentAt: when the commit was pushed. readAt: the last time GitHub answered. Returns { do }:
-//   "wait"   "rerun" (ids: runs)   "green" (excused: jobs also red on main, ids: their runs)   "red" (failed: job names, ids: runs)   "computer" (reason: a key of FALLBACK)
-export function verdict({ jobs, onMain = null, rerun = new Map(), sentAt, readAt = sentAt, now, limitMs }) {
+//   "wait"   "rerun" (ids: runs)   "green" (passed: [{ path, jobs }], skipped: job names; excused: jobs also red on main, ids: their runs with nothing else red)   "red" (failed: job names, ids: runs)   "computer" (reason: a key of FALLBACK)
+export function verdict({ jobs, onMain, rerun = new Map(), sentAt, readAt = sentAt, now, limitMs }) {
   const computer = (reason) => ({ do: "computer", reason }), wait = () => (now - sentAt >= limitMs ? computer("tooLong") : { do: "wait" });
   if (!Array.isArray(jobs)) return now - readAt >= ESPERA_DOS_TESTES ? computer("internet") : wait();
   if (!jobs.length) return now - sentAt >= ESPERA_DOS_TESTES ? computer("noRun") : wait();
@@ -102,13 +115,16 @@ export function verdict({ jobs, onMain = null, rerun = new Map(), sentAt, readAt
     const ask = [...new Set(again.map((j) => j.run))].filter((r) => !rerun.has(r));
     if (ask.length) return { do: "rerun", ids: ask };
     if (again.length) return wait();
-    const mine = red.filter((j) => !FALHAS_DE_CI.includes(onMain?.get(j.name)));
+    if (onMain === null) return computer("noMain");
+    const mine = red.filter((j) => !FALHAS_DE_CI.includes(onMain?.get(jobKey(j))));
     if (mine.length) return { do: "red", failed: mine.map((j) => j.name), ids: [...new Set(mine.map((j) => j.run))] };
   }
   if (jobs.some((j) => APPROVAL.includes(j.status) || APPROVAL.includes(j.conclusion))) return computer("approval");
   if (jobs.some((j) => j.conclusion === "cancelled" || j.conclusion === "stale")) return computer("cancelled");
-  if (red.length) return { do: "green", excused: red.map((j) => j.name), ids: [...new Set(red.map((j) => j.run))] };
-  return jobs.some((j) => j.conclusion === "success") ? { do: "green" } : computer("skipped");
+  const good = jobs.filter((j) => j.conclusion === "success"), rest = jobs.filter((j) => !failed(j) && j.conclusion !== "success");
+  if ((!good.length && !red.length) || rest.some((j) => j.whole)) return computer("skipped");
+  const passed = [...new Set(good.map((j) => j.path))].map((path) => ({ path, jobs: good.filter((j) => j.path === path).map((j) => j.name) }));
+  return { do: "green", passed, skipped: rest.map((j) => j.name), ...(red.length && { excused: red.map((j) => j.name), ids: [...new Set(red.filter((j) => !j.otherRed).map((j) => j.run))] }) };
 }
 
 // The workflows a card waits for: the owner's (`chosen`, paths), or those that test. A chosen one where no test was recognised counts whole.
@@ -121,6 +137,9 @@ export function workflowsToWait(files, chosen = null) {
 export const lastTested = (lidos) => lidos.findLast((e) => e.tipo === "last-check" || (e.tipo === "checagem" && !e.dados?.deferred))?.dados ?? null;
 // Dev closed with its check left for the end (`deferred`), and the code at `cabeca` was not tested yet.
 export const owesLastCheck = (lidos, cabeca) => Boolean(lidos.findLast((e) => e.tipo === "checagem" && e.dados?.ok === true)?.dados.deferred) && lastCheckDue(lidos, cabeca);
+
+// The draft of this card that is not ready yet: { pr, commit }, or null. A finished card that goes back to work has the old PR in `card.pr`.
+export const openDraft = (lidos) => lidos.slice(lidos.findLastIndex((e) => e.tipo === "pr") + 1).findLast((e) => e.tipo === "draft-pr")?.dados ?? null;
 
 // Does the code at `cabeca` still owe its last check? A check that ran whole on the computer, as before this one existed, counts.
 export const lastCheckDue = (lidos, cabeca) => !cabeca || !lidos.some((e) => e.dados?.ok === true && e.dados.cabeca === cabeca

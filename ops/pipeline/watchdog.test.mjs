@@ -1,4 +1,5 @@
 import test from "node:test";
+import { verdict } from "./github-check.mjs";
 import assert from "node:assert/strict";
 import { criarLeitorGitHub, numeroDaPR } from "./watchdog.mjs";
 import { AMBIENTE_GIT } from "../claude-code/safe-git.mjs";
@@ -224,16 +225,26 @@ test("testJobs reads only the test jobs of the newest run of each test workflow"
   const { executar, chamadas } = falso({ [LIST]: listed(aRun(5), aRun(9), aRun(10, { path: ".github/workflows/labels.yml" })),
     "actions/runs/9/jobs": listed(aJob(1, "part (1)"), aJob(2, "part (2)", { status: "in_progress", conclusion: null }), aJob(3, "lint", { conclusion: "failure" })) });
   assert.deepEqual(await criarLeitorGitHub({ executar }).testJobs({ slug: SLUG, sha: "abc", workflows: [CI] }), [
-    { run: 9, id: 1, name: "part (1)", status: "completed", conclusion: "success", steps: 4, attempt: 1 },
-    { run: 9, id: 2, name: "part (2)", status: "in_progress", conclusion: null, steps: 4, attempt: 1 }]);
+    { run: 9, path: CI.path, id: 1, name: "part (1)", status: "completed", conclusion: "success", steps: 4, attempt: 1, otherRed: true },
+    { run: 9, path: CI.path, id: 2, name: "part (2)", status: "in_progress", conclusion: null, steps: 4, attempt: 1, otherRed: true }]);
   assert.equal(chamadas.length, 2);
   assert.ok(chamadas[1].args.includes("--paginate") && chamadas[1].args.some((a) => a.includes("filter=latest")));
 });
 
 test("testJobs: a run with no jobs speaks for itself; no run is an empty list", async () => {
   const waiting = falso({ [LIST]: listed(aRun(9, { status: "waiting", conclusion: null })), "actions/runs/9/jobs": ok("") });
-  assert.deepEqual(await criarLeitorGitHub(waiting).testJobs({ slug: SLUG, sha: "abc", workflows: [CI] }), [{ run: 9, id: "run-9", name: "CI", status: "waiting", conclusion: null, steps: 0, attempt: 1 }]);
+  assert.deepEqual(await criarLeitorGitHub(waiting).testJobs({ slug: SLUG, sha: "abc", workflows: [CI] }), [{ run: 9, path: CI.path, id: "run-9", name: "CI", status: "waiting", conclusion: null, steps: 0, attempt: 1 }]);
   assert.deepEqual(await criarLeitorGitHub(falso({ [LIST]: ok("") })).testJobs({ slug: SLUG, sha: "abc", workflows: [CI] }), []);
+});
+
+test("testJobs: while the run goes on, a job GitHub does not list yet keeps the check waiting", async () => {
+  const read = async (run, ...jobs) => criarLeitorGitHub(falso({ [LIST]: listed(aRun(9, run)), "actions/runs/9/jobs": listed(...jobs) })).testJobs({ slug: SLUG, sha: "abc", workflows: [CI] });
+  const say = (jobs) => verdict({ jobs, sentAt: 0, now: 60_000, limitMs: 3_600_000 }).do;
+  const running = { status: "in_progress", conclusion: null };
+  assert.equal(say(await read(running, aJob(1, "part (1)"))), "wait", "part (2) needs part (1)");
+  assert.equal(say(await read(running, aJob(1, "lint"))), "wait", "the tests need lint");
+  assert.equal(say(await read({}, aJob(1, "part (1)"))), "green");
+  assert.equal(say(await read({}, aJob(1, "lint"))), "computer", "no test ran");
 });
 
 test("testJobs: gh failing, or a list that came cut, is null and never an empty list", async () => {
@@ -245,7 +256,7 @@ test("mainJobs: the last finished run of the default branch, never one of a pull
   const route = `repos/${SLUG}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=20`;
   const f = falso({ [route]: listed(aRun(9, { event: "pull_request" }), aRun(8, { event: "push", conclusion: "cancelled" }), aRun(7, { event: "push", conclusion: "failure" }), aRun(6, { event: "push" })),
     "actions/runs/7/jobs": listed(aJob(1, "part (1)", { conclusion: "failure" }), aJob(2, "part (2)")) });
-  assert.deepEqual([...await criarLeitorGitHub(f).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] })], [["part (1)", "failure"], ["part (2)", "success"]]);
+  assert.deepEqual([...await criarLeitorGitHub(f).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] })], [[`${CI.path} part (1)`, "failure"], [`${CI.path} part (2)`, "success"]]);
   assert.equal(await criarLeitorGitHub(falso({ [route]: listed(aRun(9)) })).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] }), null);
   assert.equal(await criarLeitorGitHub(falso({})).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] }), null);
 });

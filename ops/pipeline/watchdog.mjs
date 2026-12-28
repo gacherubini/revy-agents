@@ -2,7 +2,7 @@
 // Every failure becomes null (or { erro }): the watcher tries again on the next pass, nothing here throws.
 import { executar as executarPadrao } from "../claude-code/proc.mjs";
 import { ambienteGit } from "../claude-code/safe-git.mjs";
-import { onlyTests } from "./github-check.mjs";
+import { jobKey, onlyTests } from "./github-check.mjs";
 import { FALHAS_DE_CI, semSuperados } from "./watchdog-rules.mjs";
 
 const UMA_HORA = 3_600_000;
@@ -87,8 +87,9 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     return prs.some((pr) => (pr.statusCheckRollup ?? []).some((c) => c.__typename === "StatusContext" || !c.workflowName));
   }
 
-  async function rodarDeNovo({ slug, id }) {
-    const r = await gh(["run", "rerun", String(id), "--failed", "--repo", slug]);
+  // `whole`: every job, for a run that was cancelled.
+  async function rodarDeNovo({ slug, id, whole = false }) {
+    const r = await gh(["run", "rerun", String(id), ...(whole ? [] : ["--failed"]), "--repo", slug]);
     return r ? { ok: true } : { erro: `não consegui rodar de novo o run ${id}` };
   }
 
@@ -140,12 +141,17 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     // The newest run of each workflow: GitHub starts another one when the PR changes state.
     return runs && workflows.map((w) => ({ w, run: runs.filter((r) => r.path === w.path).sort((a, b) => b.id - a.id)[0] })).filter((x) => x.run);
   }
+  // While the run goes on, GitHub does not list a job that waits for another one (`needs`): the run's own line (`run-<id>`) keeps the check waiting.
   async function jobsOf(slug, { w, run }) {
     const jobs = whole(await itens(`repos/${slug}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`, `.jobs[] | ${JOB}`));
     if (!jobs) return null;
     // Waiting for approval, or refused before starting: the run has no job, and speaks for itself.
-    if (!jobs.length) return [{ run: run.id, id: `run-${run.id}`, name: w.name, status: run.status, conclusion: run.conclusion || null, steps: 0, attempt: run.attempt ?? 1 }];
-    return onlyTests(w, jobs).map((j) => ({ run: run.id, id: j.id, name: j.name, status: j.status, conclusion: j.conclusion || null, steps: j.steps ?? 0, attempt: run.attempt ?? 1 }));
+    const same = { run: run.id, path: w.path, attempt: run.attempt ?? 1 }, itself = { ...same, id: `run-${run.id}`, name: w.name, status: run.status, conclusion: run.conclusion || null, steps: 0 };
+    if (!jobs.length) return [itself];
+    const tests = onlyTests(w, jobs), otherRed = jobs.some((j) => !tests.includes(j) && FALHAS_DE_CI.includes(j.conclusion));
+    const list = tests.map((j) => ({ ...same, id: j.id, name: j.name, status: j.status, conclusion: j.conclusion || null, steps: j.steps ?? 0, ...(otherRed && { otherRed }), ...(!w.jobs.length && { whole: true }) }));
+    if (!list.length && run.status === "completed") return [{ ...itself, conclusion: "skipped" }]; // it ended, and no test was in it
+    return run.status !== "completed" && list.every((j) => j.status === "completed") ? [...list, itself] : list;
   }
   async function testJobs({ slug, sha, workflows }) {
     const runs = await runsAt({ slug, sha, workflows });
@@ -153,7 +159,7 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     const all = await Promise.all(runs.map((x) => jobsOf(slug, x)));
     return all.includes(null) ? null : all.flat();
   }
-  // How each test job ended in the last finished run of `branch`: Map(name -> conclusion), or null with nothing to compare.
+  // How each test job ended in the last finished run of `branch`: Map(jobKey -> conclusion), or null with nothing to compare.
   async function mainJobs({ slug, branch, workflows }) {
     const found = new Map();
     for (const w of workflows) {
@@ -163,7 +169,7 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
       try { runs = r && !r.cortado ? linhas(r.stdout).map((l) => JSON.parse(l)) : []; } catch { /* nothing to compare */ }
       // A pull request from a fork may come from a branch with the same name.
       const run = runs.find((x) => x.event !== "pull_request" && x.event !== "pull_request_target" && ["success", ...FALHAS_DE_CI].includes(x.conclusion));
-      for (const j of (run && await jobsOf(slug, { w, run })) || []) found.set(j.name, j.conclusion);
+      for (const j of (run && await jobsOf(slug, { w, run })) || []) found.set(jobKey(j), j.conclusion);
     }
     return found.size ? found : null;
   }

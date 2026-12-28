@@ -2856,6 +2856,7 @@ export default {
   "Privado: gasta a cota de testes da sua conta no GitHub.": "Private: uses your GitHub account's test quota.",
   "Se for privado, gasta a cota de testes da sua conta no GitHub.": "If it's private, it uses your GitHub account's test quota.",
   "Arquivo dos testes de {0}": "Test file for {0}",
+  "O GitHub não testou as últimas PRs daqui. Por um dia, os testes rodam no computador.": "GitHub didn't test the latest PRs here. For one day, the tests run on the computer.",
   "Escolher arquivo": "Choose file",
   "Esperando lugar para testar: outras tarefas estão usando o computador.": "Waiting for room to test: other tasks are using the computer.",
   "Esperou a vez de testar": "Waited for its turn to test",

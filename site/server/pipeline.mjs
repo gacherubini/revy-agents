@@ -479,7 +479,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const vistos = new Set();
     // "Could not run the tests of X" leaves the screen when QA passes after it: it tested by another path, and the PR still says so.
     const doQa = todos.findLastIndex((e) => e.tipo === "qa");
-    const naoRodou = new Set(todos.slice(0, doQa + 1).filter((e) => e.tipo === "checagem").flatMap((e) => (e.dados?.avisos ?? []).map(fraseDoAviso)));
+    const naoRodou = new Set(todos.slice(0, doQa + 1).filter((e) => e.tipo === "checagem" || e.tipo === "last-check").flatMap((e) => (e.dados?.avisos ?? []).map(fraseDoAviso)));
     const avisos = todos.filter((e, i) => e.tipo === "aviso" && typeof e.dados?.texto === "string" && !(i < doQa && naoRodou.has(e.dados.texto))).reverse()
       .filter((e) => !vistos.has(e.dados.texto) && vistos.add(e.dados.texto)).slice(0, MAX_AVISOS);
     const segredos = avisos.length ? segredosPadrao() : [];

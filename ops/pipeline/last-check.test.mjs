@@ -21,17 +21,17 @@ comBanco("the settings list each repository once, with what tests it and what th
   choose(m.raiz, { "acme/bare": { on: true, workflows: [LINT.path] }, "acme/old": { on: false } });
   const list = Object.fromEntries((await m.esteira.githubRepos("dev")).map((r) => [r.repo, r]));
   assert.deepEqual(Object.keys(list).sort(), ["acme/app", "acme/bare", "acme/gone", "acme/old"]);
-  assert.deepEqual(list["acme/app"], { repo: "acme/app", privado: false, on: false, chosen: false, tests: [CI.path], asked: false, workflows: [CI.path, LINT.path] });
-  assert.deepEqual(list["acme/bare"], { repo: "acme/bare", privado: true, on: true, chosen: true, tests: [LINT.path], asked: true, workflows: [LINT.path] });
+  assert.deepEqual(list["acme/app"], { repo: "acme/app", privado: false, resting: false, on: false, chosen: false, tests: [CI.path], asked: false, workflows: [CI.path, LINT.path] });
+  assert.deepEqual(list["acme/bare"], { repo: "acme/bare", privado: true, resting: false, on: true, chosen: true, tests: [LINT.path], asked: true, workflows: [LINT.path] });
   assert.deepEqual([list["acme/gone"].tests, list["acme/old"].tests, list["acme/old"].chosen], [null, null, true]);
 });
 
 // --- The path of a card. A fake GitHub answers the jobs of each reading; its clock only moves when the pipeline waits.
 const MIN = 60_000, PR = "https://github.com/acme/x/pull/1", QA_OK = (o) => writeFileSync(`${o.extraDirs[0]}/qa.md`, "## Summary\nOk.\n## Criteria\n- C1 [pass] CSV — evidence: vi\n");
-const job = (conclusion, extra = {}) => ({ run: 7, id: 1, name: "unit", status: conclusion ? "completed" : "in_progress", conclusion, steps: 3, attempt: 1, ...extra });
+const job = (conclusion, extra = {}) => ({ run: 7, path: CI.path, id: 1, name: "unit", status: conclusion ? "completed" : "in_progress", conclusion, steps: 3, attempt: 1, ...extra });
 const RED = [job("failure", { attempt: 2 })], GREEN = [job("success")];
 function world(t, banco, { on = true, readings = [], etapas = {}, privado = false, ...extra } = {}) {
-  const w = { log: [], now: Date.now(), readings, state: "OPEN", ready: [], reruns: [], onMain: null, checks: 0, waits: 0 };
+  const w = { log: [], now: Date.now(), readings, state: "OPEN", ready: [], reruns: [], onMain: new Map([[`${CI.path} unit`, "success"]]), checks: 0, waits: 0 };
   const github = {
     testJobs: async ({ sha }) => { w.log.push("read"); w.sha = sha; return typeof w.readings === "function" ? w.readings(sha) : w.readings.length > 1 ? w.readings.shift() : w.readings[0] ?? null; },
     mainJobs: async () => w.onMain, cancelRuns: async () => { w.log.push("cancel"); w.cancelled = true; }, rodarDeNovo: async ({ id }) => { w.reruns.push(id); return { ok: true }; },
@@ -70,8 +70,8 @@ comBanco("on: review, conflict check, draft, GitHub, QA, ready; the computer run
   assert.equal(w.path(), "dev review conflict draft read qa conflict deliver ready");
   assert.equal(w.checks, 0);
   assert.equal((await w.m.tipos(c, "checagem"))[0].deferred, true);
-  const { ok, where, workflows, cabeca } = await w.last(c);
-  assert.deepEqual([ok, where, workflows], [true, "github", [CI.path]]);
+  const { ok, where, passed, cabeca } = await w.last(c);
+  assert.deepEqual([ok, where, passed], [true, "github", [{ path: CI.path, jobs: ["unit"] }]]);
   assert.equal(cabeca, w.sha);
 });
 
@@ -106,7 +106,7 @@ comBanco("the same failure again and again stops at the brakes", async (t, banco
 
 comBanco("red on main too is not the card's: it goes on, and the watcher does not send it back for that", async (t, banco) => {
   const w = world(t, banco, { readings: [RED], github: { runsDoCommit: async () => [{ id: 7, nome: "CI", status: "completed", conclusao: "failure", tentativa: 2, inicio: null }] } }), c = await w.card();
-  w.onMain = new Map([["unit", "failure"]]);
+  w.onMain = new Map([[`${CI.path} unit`, "failure"]]);
   assert.equal((await w.run(c)).estado, "pr-pronta");
   assert.deepEqual((await w.last(c)).excused, ["unit"]);
   await w.m.esteira.vigiarPRs(w.now += 10 * MIN);
@@ -116,10 +116,11 @@ comBanco("red on main too is not the card's: it goes on, and the watcher does no
 });
 
 comBanco("without an answer from GitHub the whole card is tested on the computer, in the heavy turn, and the card says why", async (t, banco) => {
-  const cases = { cancelled: [[job("cancelled")]], approval: [[job(null, { status: "waiting" })]], quota: [[job("failure", { steps: 0 })]], skipped: [[job("skipped")]], noRun: [[]], internet: [null], tooLong: [[job(null)]] };
+  const cases = { cancelled: [[job("cancelled")]], approval: [[job(null, { status: "waiting" })]], quota: [[job("failure", { steps: 0 })]], skipped: [[job("skipped")]], noRun: [[]], internet: [null], tooLong: [[job(null)]], noMain: [RED] };
   for (const [reason, readings] of Object.entries(cases)) {
     const turns = [], line = criarVezPesada({ limite: () => 1, medir: async () => null }), vez = { ...line, pedir: (n, o) => { turns.push(n); return line.pedir(n, o); } };
     const w = world(t, banco, { readings, etapas: { qa: false }, montar: { vez } }), c = await w.card();
+    if (reason === "noMain") w.onMain = null;
     assert.equal((await w.run(c)).estado, "pr-pronta", reason);
     assert.deepEqual([w.checks, turns.length], [1, 1], reason);
     const { ok, where, reason: said } = await w.last(c);
@@ -129,14 +130,20 @@ comBanco("without an answer from GitHub the whole card is tested on the computer
   }
 });
 
-comBanco("a repository that skips drafts is remembered: the next check goes straight to the computer", async (t, banco) => {
-  const w = world(t, banco, { readings: [[job("skipped")]] }), a = await w.card();
-  await w.run(a);
-  await w.m.esteira.cancelar(a.numero);
-  w.log.length = 0;
-  const b = await w.card();
-  assert.equal((await w.run(b)).estado, "pr-pronta");
-  assert.equal(w.path(), "dev computer review qa conflict deliver");
+comBanco("after two cards in a row that GitHub did not test, the repository rests for a day; one alone does not count", async (t, banco) => {
+  const w = world(t, banco, { readings: [[]] }), one = async () => { w.log.length = 0; w.waits = 0; const c = await w.card(); assert.equal((await w.run(c)).estado, "pr-pronta"); await w.m.esteira.cancelar(c.numero); return c; };
+  await one();
+  await one();
+  assert.ok(w.log.includes("draft") && w.waits > 10, "the second still asked GitHub");
+  const c = await one();
+  assert.deepEqual([w.log.includes("draft"), w.waits, w.log.filter((x) => x === "computer").length], [false, 0, 1]);
+  assert.ok((await w.m.tipos(c, "aviso")).some((a) => /Por um dia/.test(a.texto)));
+  assert.equal((await w.m.esteira.githubRepos("dev")).find((r) => r.repo === "acme/x").resting, true);
+  w.now += 25 * 60 * MIN; w.readings = [GREEN];
+  await one();
+  assert.ok(w.log.includes("draft"), "a day later it asks again");
+  await one();
+  assert.ok(w.log.includes("draft"));
 });
 
 comBanco("a push that fails also falls back, and the PR step tries again", async (t, banco) => {
@@ -164,7 +171,7 @@ comBanco("the PR says where the tests ran, and does not say that everything was 
   await w.run(c);
   const draft = w.deliveries.find((d) => d.draft), final = w.deliveries.at(-1);
   assert.match(draft.corpo, /still being tested/);
-  assert.match(final.corpo, /GitHub.*\.github\/workflows\/ci\.yml/);
+  assert.match(final.corpo, /Passed on GitHub: unit \(`\.github\/workflows\/ci\.yml`\)/);
   assert.doesNotMatch(final.corpo, /all tests|still being tested/i);
 });
 
@@ -256,4 +263,56 @@ comBanco("a comment on the draft waits for the PR to be ready, and then goes to 
   assert.equal((await w.run(c)).estado, "pr-pronta");
   await w.m.esteira.vigiarPRs(w.now += 10 * MIN);
   assert.deepEqual((await w.m.tipos(c, "volta")).map((v) => v.origem), ["comentario"]);
+});
+
+comBanco("a finished card that goes back to work: its new draft is closed by Cancel, and seen when merged by hand", async (t, banco) => {
+  for (const how of ["cancel", "merged"]) {
+    let now = "aberta", n = 0;
+    const w = world(t, banco, { still: true, readings: () => (n < 2 ? GREEN : [job(null)]), deliver: () => ({ pr: PR.replace(/1$/, String(Math.max(1, n))) }), ciclo: { estadoDaPR: async (pr) => (pr.endsWith("/1") ? "mergeada" : now), mergeDaPR: async () => ({ commit: "m9" }) } });
+    n = 1;
+    const c = await w.card();
+    // The first PR was open while its card worked.
+    const first = w.m.esteira; now = "aberta";
+    await evento(banco, c.numero, "draft-pr", { pr: PR, commit: "old" });
+    await evento(banco, c.numero, "pr", { pr: PR, commit: "old" });
+    await banco.consultar("update esteira_cards set pr = $2 where numero = $1", [c.numero, PR]);
+    n = 2;
+    const running = first.tique(w.now);
+    await ate(() => first.fase(c.numero)?.nome === "github" && w.waits > 0);
+    if (how === "cancel") {
+      await first.cancelar(c.numero);
+      await running; await first.ocioso();
+      assert.deepEqual([w.log.includes("cancel"), w.log.includes("close")], [true, true]);
+    } else {
+      now = "mergeada";
+      await ate(async () => { await first.tique(w.now += 6 * MIN); return (await w.m.ler(c)).estado === "feito"; });
+      await running;
+      assert.equal((await w.m.ler(c)).pr, PR.replace(/1$/, "2"));
+    }
+  }
+});
+
+comBanco("the owner closed the draft and the watcher did not see it yet: the card ends, and no other PR opens", async (t, banco) => {
+  let now = "aberta";
+  const w = world(t, banco, { readings: [GREEN], qa: (o) => { now = "fechada"; QA_OK(o); }, ciclo: { estadoDaPR: async () => now, entrouNaPadrao: async () => null } }), c = await w.card();
+  w.m.esteira.vigiarFechadas?.(w.now);
+  assert.equal((await w.run(c)).estado, "cancelado");
+  assert.deepEqual([w.log.includes("deliver"), w.log.includes("ready")], [false, false]);
+});
+
+comBanco("with the commit unreadable the card stops and says so, instead of testing forever", async (t, banco) => {
+  const w = world(t, banco, { readings: [GREEN], etapas: { qa: false, review: false } }), c = await w.card();
+  w.m.git.cabeca = null; w.m.git.mudou = false;
+  await evento(banco, c.numero, "wip", { etapa: "dev" });
+  const end = await w.run(c);
+  assert.equal(end.estado, "travou");
+  assert.match(end.motivo, /ler o commit/);
+  assert.equal(w.checks, 0);
+});
+
+comBanco("turned off, closing Dev reads nothing from GitHub", async (t, banco) => {
+  const w = world(t, banco, { on: false, ciclo: { alcancaRepo: async () => { w.log.push("reach"); return { ok: true, privado: false, permissao: "WRITE", dono: "acme" }; } } }), c = await w.card();
+  await w.run(c);
+  const until = w.log.slice(w.log.indexOf("dev"), w.log.indexOf("review"));
+  assert.deepEqual(until, ["dev", "computer"]);
 });

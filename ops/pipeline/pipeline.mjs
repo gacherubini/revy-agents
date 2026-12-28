@@ -23,7 +23,7 @@ import { lerCliente } from "../common/client.mjs";
 import { mascarar, segredosPadrao } from "../common/mask.mjs";
 import { fraseEm, motivoEm, perguntaEm, tx, txPergunta } from "../common/text.mjs";
 import { erro, ehObjeto as objeto, gravarAtomico } from "../common/util.mjs";
-import { cardsWithDraft, comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, lugarNaFila, mudarComAntes, nasceuNoChat, reposUsados, skipsDrafts } from "./cards.mjs";
+import { cardsWithDraft, comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, lugarNaFila, mudarComAntes, nasceuNoChat, githubRests, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./notices.mjs";
 import { criarNoAr } from "./live.mjs";
 import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
@@ -47,7 +47,7 @@ import { guardarReceita, pedidoDoRepo } from "./app-recipe.mjs";
 import { caminhosDoPlano, limparPlano, versaoDoPlano } from "./plan.mjs";
 import { copiarFontes, verTela } from "./view-screen.mjs";
 import { ABRA_O_PLANO, PLANO_MUDOU, instrucoesDaEtapa, planoDoDono, textoDaEtapa, versaoVista } from "./owner-plan.mjs";
-import { FALLBACK, lastTested, owesLastCheck, testWorkflows, verdict, workflowsToWait } from "./github-check.mjs";
+import { FALLBACK, lastTested, openDraft, owesLastCheck, testWorkflows, verdict, workflowsToWait } from "./github-check.mjs";
 import { numeroDaPR } from "./watchdog.mjs";
 import { avaliarCI, estadoDosTestes, separarComentarios } from "./watchdog-rules.mjs";
 import { cabeMais, medirRecursos } from "./resources.mjs";
@@ -202,8 +202,9 @@ const LIMITE_MENSAGEM = 4000;
 const TETO_DA_REPETICAO_MS = 5 * 60_000;
 // The VPS gh reruns CI (`gh run rerun --failed`, workflow scope): checked on the VPS on 11 Dec, delivery 4 gate.
 export const RODAR_CI_DE_NOVO = true;
-// The last check on GitHub: the shortest cap of the wait, how long it reads more often, and how long a repository is known to skip the tests of drafts.
-const MIN_GITHUB_WAIT = 60 * 60_000, GITHUB_SOON = 10 * 60_000, SKIPS_DRAFTS_MS = 7 * 86_400_000;
+// The last check on GitHub: the shortest cap of the wait, how long it reads more often, and how long a repository whose tests GitHub does not start stays on the computer.
+const GITHUB_RESTS = "O GitHub não testou as últimas PRs deste repositório. Por um dia, testo no computador.";
+const MIN_GITHUB_WAIT = 60 * 60_000, GITHUB_SOON = 10 * 60_000, GITHUB_RESTS_MS = 86_400_000;
 const SEM_RERUN = "O gh da VPS não tem permissão para rodar o CI de novo; a falha voltou direto ao Dev.";
 const JA_DECIDIDO = "Esse comentário já foi decidido.";
 const SEM_PR_PRONTA = "O card não está com a PR pronta. O comentário continua aqui; mande atender quando ele voltar.";
@@ -380,11 +381,11 @@ export function comentariosAbertos(lidos) {
 // What the last green check did not run on this computer, in the sentences the owner already read on the card.
 const oQueNaoRodouNaChecagem = (lidos) => (lidos.findLast((e) => ((e.tipo === "checagem" && !e.dados?.deferred) || e.tipo === "last-check") && e.dados?.ok === true)?.dados.avisos ?? []).map(fraseDoAviso);
 // The tests the check ran at this `commit`, with a green result: { comando, falhas, pulados } (the failures are those of the default branch and those
-// that only passed the second time), or null if nothing ran at it. On GitHub: { github: the workflows, falhas: the jobs already red on main }.
+// that only passed the second time), or null if nothing ran at it. On GitHub: { github: [{ path, jobs }] that passed, skipped, falhas: the jobs already red on main }.
 export function passouNaChecagem(lidos, commit) {
   const d = lastTested(lidos);
   if (!d?.ok || !commit || d.cabeca !== commit) return null;
-  if (d.where === "github") return { github: d.workflows, falhas: d.excused ?? [] };
+  if (d.where === "github") return { github: d.passed, skipped: d.skipped ?? [], falhas: d.excused ?? [] };
   if (!d.comando) return null;
   return { comando: d.comando, falhas: [...(d.base?.falhas ?? []), ...(d.instaveis ?? [])], pulados: d.pulados ?? 0 };
 }
@@ -1799,19 +1800,26 @@ export function criarEsteira({
     if (f.semCommit) return travar(card.numero, "Não consegui ler o commit do worktree do card para conferir o código.", despacho);
     if (f.revisao.length) return abrirOuEsperar(card, f.revisao[0], despacho, entrada, { daFila, retomar, abrir: (o) => iniciarRevisao(card, { ...o, lados: f.revisao, retomar }) });
     if (f.reprovados.length) return devolverRevisao(card, f.reprovados, levesEmAberto(card, lidos, ligadasDe(card.agente), f.cabeca), despacho);
-    if (await owesCheck(card, lidos, f)) return lastCheck(card, despacho, entrada, f.cabeca ?? (await cabecaDe(card)));
+    if (await owesCheck(card, lidos, f)) {
+      const cabeca = f.cabeca ?? (await cabecaDe(card));
+      return cabeca ? lastCheck(card, despacho, entrada, cabeca) : travar(card.numero, "Não consegui ler o commit do worktree do card para conferir o código.", despacho);
+    }
     if (f.qa) return abrirOuEsperar(card, "qa", despacho, entrada, { daFila });
     return abrirPR(card, despacho, entrada);
   }
 
   const owesCheck = async (card, lidos, f) => owesLastCheck(lidos, f.cabeca ?? (await cabecaDe(card)));
-  // The workflows that test this card on GitHub, or null: the setting is off, the server cannot push, there is no test there, or GitHub skips its drafts.
+  const rests = (repo) => githubRests(banco, { repo, since: new Date(agora() - GITHUB_RESTS_MS) });
+  // The workflows that test this card on GitHub, or null: the setting is off, the server cannot push, there is no test there, or GitHub did not test the last ones.
   async function githubTests(card) {
     if (!github?.testJobs || !ciclo.workflowFiles || !card.repo || ehOBrain(card.repo)) return null;
+    // Turned off, nothing is read from GitHub here.
+    const block = lerAgentes(raiz)[card.agente]?.esteira, could = [true, false].some((privado) => githubCheck(block, card.repo, { privado }).on);
+    if (!could) return null;
     const alcance = await alcanceDoRepo(card.repo, agora());
-    if (!repoRecebePush(alcance)) return null;
-    const choice = githubCheck(lerAgentes(raiz)[card.agente]?.esteira, card.repo, { privado: alcance.privado });
-    if (!choice.on || (await skipsDrafts(banco, { repo: card.repo, since: new Date(agora() - SKIPS_DRAFTS_MS) }))) return null;
+    const choice = githubCheck(block, card.repo, { privado: alcance?.privado });
+    if (!repoRecebePush(alcance) || !choice.on) return null;
+    if (await rests(card.repo)) { await avisarSoNoCard(card.numero, GITHUB_RESTS, { interno: true }); return null; }
     const files = await Promise.resolve(ciclo.workflowFiles({ conversa: card.conversa })).catch(() => []);
     const workflows = workflowsToWait(files, choice.workflows);
     return workflows.length ? workflows : null;
@@ -1832,12 +1840,12 @@ export function criarEsteira({
       catch (e) { if (e?.cancelado) return null; throw e; }
     }
     if (g.do === "end") return g.card;
-    const save = (dados) => anotar(numero, "last-check", { ...(cabeca && { cabeca }), ...dados });
+    const save = (dados) => anotar(numero, "last-check", { cabeca, ...dados });
     let red = null;
-    if (g.do === "green") await save({ ok: true, where: "github", pr: g.pr, workflows: workflows.map((w) => w.path), ...(g.excused && { excused: g.excused, excusedRuns: g.ids }) });
+    if (g.do === "green") await save({ ok: true, where: "github", pr: g.pr, passed: g.passed, ...(g.skipped.length && { skipped: g.skipped }), ...(g.excused && { excused: g.excused, excusedRuns: g.ids }) });
     else if (g.do === "red") {
       red = { saida: g.saida, assinatura: assinaturaDaEtapa("ci", [g.saida]) };
-      await save({ ok: false, where: "github", pr: g.pr, workflows: workflows.map((w) => w.path), failed: g.failed });
+      await save({ ok: false, where: "github", pr: g.pr, failed: g.failed });
     } else {
       if (g.reason) await avisarSoNoCard(numero, FALLBACK[g.reason], { interno: true });
       const ran = await runCheck(atual, despacho, entrada, null);
@@ -1859,14 +1867,22 @@ export function criarEsteira({
     return seguir(atual, despacho, entrada);
   }
 
+  // The owner merged or closed the draft: the card ends, instead of opening another PR (entregarCard would): { card }. null: it is open, or could not be read.
+  // `card` null: the end could not be saved now, and the watcher tries again (vigiarFechadas).
+  async function draftClosed(card, lidos) {
+    const draft = openDraft(lidos), estado = draft && (await Promise.resolve(ciclo.estadoDaPR(draft.pr)).catch(() => null));
+    if (estado !== "mergeada" && estado !== "fechada") return null;
+    return { card: await fecharPelaPR({ ...card, pr: draft.pr }, estado, new Date(agora()), { draft: true }) };
+  }
+
   // Stop or Cancel: the tests of the draft stop on GitHub and, with `close`, the draft closes (its branch stays). A PR already ready is the owner's.
   // `f`: the phase being cut, which may still be pushing.
   async function leaveGithub(card, f, { close = false } = {}) {
-    if (card.pr || !github?.cancelRuns) return;
+    if (!github?.cancelRuns) return;
     for (let i = 0; i < 1200 && f && fases.get(card.numero) === f; i++) await sleep(100);
-    const draft = (await eventos(banco, card.numero)).findLast((e) => e.tipo === "draft-pr")?.dados, now = await lerCard(banco, card.numero);
+    const draft = openDraft(await eventos(banco, card.numero)), now = await lerCard(banco, card.numero);
     // Resumed meanwhile: the tests are needed again.
-    if (!draft || now?.pr || !["travou", "cancelado"].includes(now?.estado)) return;
+    if (!draft || !["travou", "cancelado"].includes(now?.estado)) return;
     const { slug } = numeroDaPR(draft.pr) ?? {}, choice = githubCheck(lerAgentes(raiz)[card.agente]?.esteira, card.repo);
     const workflows = workflowsToWait((await ciclo.workflowFiles({ conversa: card.conversa })) ?? [], choice.workflows);
     if (slug && draft.commit && workflows.length) await github.cancelRuns({ slug, sha: draft.commit, workflows });
@@ -1884,6 +1900,8 @@ export function criarEsteira({
     const j = await conferirConflito(card, cabeca);
     if (j.estado === "conflito") return { do: "end", card: await devolverConflito(card, j, { despacho }) };
     const lidos = await eventos(banco, numero), before = lidos.findLast((e) => e.tipo === "draft-pr");
+    const closed = await draftClosed(card, lidos);
+    if (closed) return { do: "end", card: closed.card };
     let pr = before?.dados.commit === cabeca ? before.dados.pr : null, sentAt = pr ? new Date(before.quando).getTime() : agora();
     const reused = Boolean(pr);
     if (!pr) {
@@ -1921,7 +1939,7 @@ export function criarEsteira({
       // Stopped before (leaveGithub) and resumed on the same commit: the cancelled runs start again, once.
       if (v.reason === "cancelled" && revive) {
         revive = false;
-        for (const { run, attempt } of new Map(jobs.filter((x) => x.conclusion === "cancelled").map((x) => [x.run, x])).values()) if ((await github.rodarDeNovo({ slug, id: run }))?.ok) revived.set(run, attempt);
+        for (const { run, attempt } of new Map(jobs.filter((x) => x.conclusion === "cancelled").map((x) => [x.run, x])).values()) if ((await github.rodarDeNovo({ slug, id: run, whole: true }))?.ok) revived.set(run, attempt);
         if (revived.size) { sentAt = agora(); v = { do: "wait" }; }
       }
       if (v.do === "rerun") for (const id of v.ids) rerun.set(id, (await github.rodarDeNovo({ slug, id }))?.ok === true);
@@ -1993,6 +2011,8 @@ export function criarEsteira({
     const comQa = !testing && ligada(ligadas, "qa") && (nivelDo(card) !== "rapida" || desdeODev(lidos).some((e) => e.tipo === "qa"));
     // The dashboard address (Card: line and screenshot links) only goes to a private repo of a donosMain owner: on a public repo
     // or another org it would publish the dashboard domain and the card id. Without knowing (gh failed), it does not go.
+    // The draft goes up earlier, and the repository may have become public since the last read.
+    if (testing || openDraft(lidos)) alcances.delete(card.repo);
     const painel = await soDoDono(card.repo);
     // Spec, qa.md and review.md come from the model: no dashboard secret in the public PR body.
     const corpo = mascarar(corpoDaPR(card, {
@@ -2015,6 +2035,8 @@ export function criarEsteira({
   async function entregarPR(card, despacho, lidos, cabeca = null) {
     const numero = card.numero;
     const pasta = pastaDeTrabalho(raiz, numero);
+    const closed = await draftClosed(card, lidos);
+    if (closed) return closed.card;
     const e = await ciclo.entregarCard({ conversa: card.conversa, ...(await prText(card, lidos)), ...(cabeca && { cabeca }) });
     // Delivery in the card folder (example site, report): nothing changed in the repo, so there is no PR or merge to wait for.
     if (e?.semMudanca) {
@@ -2681,7 +2703,7 @@ export function criarEsteira({
       const files = last ? await Promise.resolve(ciclo.workflowFiles?.({ conversa: last.conversa })).catch(() => null) : null;
       const choice = githubCheck(block, repo, { privado }), found = files?.length ? testWorkflows(files) : null;
       const tests = choice.workflows ?? found?.map((w) => w.path) ?? null;
-      return { repo, privado, on: choice.on, chosen: choice.chosen, tests, asked: Boolean(choice.workflows), workflows: (files ?? []).map((f) => f.path) };
+      return { repo, privado, resting: choice.on && (await rests(repo)), on: choice.on, chosen: choice.chosen, tests, asked: Boolean(choice.workflows), workflows: (files ?? []).map((f) => f.path) };
     }));
   }
 

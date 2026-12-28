@@ -660,10 +660,10 @@ export function pedidoDeContinuacao({ card, motivo, retorno, ticket, tickets, at
 const oQueNaoRodou = (frases) => `Nem todos os testes rodaram neste computador:\n${frases.map((f) => `- ${f}`).join("\n")}\nNão conte com eles, olhe com mais cuidado o que eles cobririam e não trate isso como achado nem como falha do card.`;
 
 // What the green check already proved on this same commit, so QA does not run everything again: the verification-before-completion skill asks
-// for fresh proof, and the server's is. `passaram`: { comando, falhas, pulados }, or { github: paths, falhas } (passouNaChecagem).
+// for fresh proof, and the server's is. `passaram`: { comando, falhas, pulados }, or { github: [{ path, jobs }], skipped, falhas } (passouNaChecagem).
 const MAX_COMANDO = 1500;
-const oQueJaPassou = ({ comando, falhas = [], pulados = 0, github = null }) => [
-  github ? `Os testes automáticos acabaram de rodar no GitHub neste mesmo commit, e passaram. Rodou só o que está nestes arquivos do repo:\n${github.map((w) => `- ${w}`).join("\n")}`
+const oQueJaPassou = ({ comando, falhas = [], pulados = 0, github = null, skipped = [] }) => [
+  github ? `Os testes automáticos acabaram de rodar no GitHub neste mesmo commit, e passaram. Rodou só isto:\n${github.map((w) => `- ${w.path}: ${w.jobs.join(", ")}`).join("\n")}${skipped.length ? `\nO GitHub pulou, e não prova nada: ${skipped.join(", ")}.` : ""}`
     : `O servidor acabou de rodar os testes automáticos neste mesmo commit, e ${!pulados ? "eles passaram" : pulados > 1 ? `nenhum falhou, mas ${pulados} foram pulados` : "nenhum falhou, mas 1 foi pulado"}:\n\`${comando.length > MAX_COMANDO ? `${comando.slice(0, MAX_COMANDO)}…` : comando}\``,
   "Essa é a prova fresca que a skill pede: não rode de novo esses arquivos nem a suíte, porque só atrasa e não prova nada novo. Se o \"Como verificar\" de um critério é um desses testes, abra o teste, veja se ele cobre mesmo o critério e cite-o na evidence. " +
     "Gaste o tempo no que o teste não vê: use o que mudou como o dono usaria.",

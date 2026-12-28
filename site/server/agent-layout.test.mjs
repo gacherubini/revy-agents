@@ -215,6 +215,24 @@ test('Configure Developer: where each repository tests, with the quota warning, 
   await assert.doesNotReject(async () => { for (let i = 0; i < 50 && partes(posts).at(-1).esteira.github['acme/tool']?.on !== true; i++) await p.waitForTimeout(100); assert.deepEqual(partes(posts).at(-1).esteira.github['acme/tool'], { on: true, workflows: [ci] }); });
 });
 
+test('Configure Developer: only the repository that changed is sent, a refused save turns it back, and one that is on can always be turned off', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ci = '.github/workflows/ci.yml', row = (repo, on, tests = [ci]) => ({ repo, privado: false, on, chosen: on, tests, asked: false, workflows: tests ?? [] });
+  const repos = [row('acme/a', true), row('acme/b', false), row('acme/unread', true, null), { ...row('acme/rests', true), resting: true }];
+  const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor', rotas: ctx => ctx.route('**/api/esteira/github?*', r => r.fulfill({ json: { repos } })) });
+  await p.locator('#abre-esteira').click();
+  const toggle = (name) => p.locator('.es-github li', { hasText: name }).locator('[role=switch]'), checked = (name) => toggle(name).getAttribute('aria-checked');
+  await toggle('acme/b').waitFor();
+  assert.match(await p.locator('.es-github li', { hasText: 'acme/rests' }).textContent(), /Por um dia/);
+  await toggle('acme/b').click();
+  await aviso(p, 'Salvo');
+  assert.deepEqual(partes(posts).at(-1).esteira.github, { 'acme/b': { on: true } });
+  assert.deepEqual([await toggle('acme/unread').isDisabled(), await checked('acme/unread')], [false, 'true']);
+  await p.route((u) => /\/api\/agentes\//.test(u.pathname), (r) => r.fulfill({ status: 400, json: { erro: 'Não deu.' } }));
+  await toggle('acme/a').click();
+  await aviso(p, 'Não deu.');
+  assert.deepEqual([await checked('acme/a'), await checked('acme/b')], ['true', 'true']);
+});
+
 test('Configure: Prospecting shows four lines and closed Advanced, only with module, and Developer keeps "Como ele trabalha"', { skip: !CHROME, timeout: 90000 }, async t => {
   const rotas = ctx => ctx.route('**/api/prospeccao/vendas/config', r => r.fulfill({ json: { nichos: [], listas: { franquias: [], regiao: [], cidades: [], ignorar: [], persona: null }, textos: [], csrf: 'x' } }));
   const { p, posts } = await subir(t, { caminho: '/agente?id=vendas', prospeccao: true, rotas });

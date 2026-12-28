@@ -1062,12 +1062,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // The PR this card opened (`prAberta`), never one the owner brought (`e.pr`): { url, repo } or null.
   function ownPR(conversa) {
-    const url = ler(conversa)?.prAberta, m = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+$/.exec(url ?? "");
+    const e = ler(conversa), url = e?.pr ? null : e?.prAberta, m = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+$/.exec(url ?? "");
     return m ? { url, repo: m[1] } : null;
   }
   const NO_PR = "Este card não tem uma PR aberta por ele.";
   async function markReady({ conversa }) {
     const pr = ownPR(conversa);
+    // One the owner brought: whether it is a draft is up to them.
+    if (ler(conversa)?.pr) return { ok: true };
     if (!pr) return { erro: NO_PR };
     const r = await gh(["pr", "ready", pr.url, "--repo", pr.repo], { cwd: raiz, ambiente: GH });
     return r.status === 0 ? { ok: true } : { erro: `Não consegui marcar a PR como pronta: ${fim(r.stderr || r.stdout, 300)}` };
