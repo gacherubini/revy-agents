@@ -1,6 +1,6 @@
 # More Developer tasks at the same time
 
-Status: approved. Step 1 of the first delivery is built. Three deliveries, in this order, each with its own plan and PRs:
+Status: approved. Step 1 of the first delivery and the last check on GitHub are built. Three deliveries, in this order, each with its own plan and PRs:
 
 1. **Slots by real memory** (this document)
 2. **Last check on GitHub** (this document)
@@ -135,3 +135,15 @@ A workflow can leave tests out, such as the browser ones. The card names the wor
 - Names of the new states and of the setting, and where the switch goes on the Developer's screen.
 - How often to ask GitHub for the result.
 - How to tell that the quota ended, from what GitHub returns.
+
+## The last check with real cards
+
+28 Dec 2026, on a Mac, with the real `claude`, git and GitHub, on a public repository made for this. 12 small cards, all ended with a PR ready to merge.
+
+- Green: from the draft to the result, 32 to 67 seconds. The computer ran no test in the last check, and QA did not repeat them.
+- A workflow with a matrix (Node 20 and 24) was read right: both jobs appear in the PR.
+- Red: a rule that only runs on GitHub failed the card. It was compared with `main`, went back to Dev with the end of the log, Dev fixed it, and the second check passed on the same PR.
+- 8 cards in one queue: no draft was lost, and each PR ended with its own result.
+- Not seen with real cards: a private repository, a quota that ran out, and an approval asked by GitHub. The tests cover them with a fake GitHub.
+
+So the check is on for public repositories nobody chose for, and off for private ones.

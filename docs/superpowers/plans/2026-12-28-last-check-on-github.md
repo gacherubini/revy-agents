@@ -149,6 +149,6 @@ already has a way to save and check it. An invalid entry is dropped, so a typo d
 
 Needs the owner's yes: it spends their subscription and pushes to a repository of theirs.
 
-- [ ] **Step 1:** run one small card on a public repository with the switch on. Write down, in the spec, what happened at each step and how long it took.
-- [ ] **Step 2:** failing test: a public repository nobody chose for is on, a private one is off. Set `GITHUB_CHECK_DEFAULT.public = true`. Run → PASS
-- [ ] **Step 3:** commit `Turn the GitHub check on for public repositories`
+- [x] **Step 1:** run one small card on a public repository with the switch on. Write down, in the spec, what happened at each step and how long it took.
+- [x] **Step 2:** failing test: a public repository nobody chose for is on, a private one is off. Set `GITHUB_CHECK_DEFAULT.public = true`. Run → PASS
+- [x] **Step 3:** commit `Turn the GitHub check on for public repositories`
