@@ -42,6 +42,8 @@ import { filaMultipessoa } from '../../ops/company/multiperson-queue.mjs';
 import { isRevyWhatsappOn, isAgentWhatsappOn, isAnyWhatsappOn } from '../../ops/channel/whatsapp.mjs';
 import { chamarGateway, criarCanalWhatsapp, TEXTOS as TEXTOS_ZAP } from './whatsapp-channel.mjs';
 import { estadoDoOpenClaw } from '../../ops/operations/spending.mjs';
+import { developerAtHome } from '../../ops/pipeline/link/developer.mjs';
+import { atPlace } from '../../ops/pipeline/cards.mjs';
 import { lerPassos, lerTurnoAtual, lerTurnos, registrarPasso as gravarPasso } from '../../ops/agent/steps.mjs';
 import { fimDaSaida } from '../public/steps.mjs';
 import { mascarar, segredosPadrao } from '../../ops/common/mask.mjs';
@@ -517,9 +519,9 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
     // The card events also go to push and bell, like any agent's.
     avisarAgente: avisoDeAgente.avisar, caminhoDe: (card) => caminhoDaTarefa({ raiz, banco: bancoEsteira }, card),
   });
-  const esteira = moduloLigado('desenvolvedor', raiz)
+  const localPipeline = moduloLigado('desenvolvedor', raiz)
     ? (esteiraInjetada ?? criarEsteira({
-        raiz, banco: bancoEsteira, claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude, vagas: claudeCode.vagas ?? null, vez, matarOrfao: matarClaudeOrfao,
+        raiz, banco: atPlace(bancoEsteira, null), claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude, vagas: claudeCode.vagas ?? null, vez, matarOrfao: matarClaudeOrfao,
         avisos: avisosDaEsteira(),
         // The ready PRs watcher reads CI and comments with the server's gh (ops/pipeline/watchdog.mjs).
         github: criarLeitorGitHub(),
@@ -529,9 +531,17 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
         registrarPasso: (conversa, evento) => gravarPasso(estadoOpenClaw ?? estadoDoOpenClaw(), conversa, evento, { agora: agora(), segredos: segredosPadrao() }),
       }))
     : null;
+  // The Developer on the person's own computer: from here on `esteira` is one, wherever each card runs (ops/pipeline/link).
+  const atHome = localPipeline ? developerAtHome({
+    raiz, local: localPipeline, conversas, sincronizar, avisos: avisosDaEsteira(),
+    banco: typeof banco === 'function' ? { ...bancoEsteira, transacao: async (...a) => (await banco()).transacao(...a) } : banco,
+    writeStep: (conversa, evento, t) => gravarPasso(estadoOpenClaw ?? estadoDoOpenClaw(), conversa, evento, { agora: t, segredos: segredosPadrao() }),
+    placeOf: (id) => lerAgentes(raiz)[id]?.esteira?.place === 'computer',
+  }) : null;
+  const esteira = atHome?.esteira ?? null;
   // The "Open the app" of the card on main: runs the app and shows it on another port, with another origin (apps-port.mjs).
   const appsDoPainel = esteira ? ligarApps({ raiz, banco: bancoEsteira, env: env ?? process.env, agora, estadoDe: (c) => claudeCode.ciclo?.estadoDe?.(c), portaDoPainel: () => servidor.address()?.port }) : null;
-  const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco: bancoEsteira, esteira, claudeCode, vez, deploy, env: env ?? process.env, apps: appsDoPainel.apps, sino }) : null;
+  const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco: bancoEsteira, esteira, atHome, claudeCode, vez: esteira.turn(vez), deploy, env: env ?? process.env, apps: appsDoPainel.apps, sino }) : null;
   const esteiraLigada = () => rotasEsteira !== null && moduloLigado('desenvolvedor', raiz);
   // The Developer chat that creates and follows tasks (on unless esteira.chat is false in the agent config).
   const tarefasDoChat = rotasEsteira ? criarTarefasDoChat({
@@ -902,6 +912,16 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
         try { body = JSON.parse(await corpo(pedido, OPEN_SOURCE_TOOL_LIMIT)); } catch (e) { if (e.status) throw e; throw erro(400,'Envie JSON.'); }
         try { return json(200,await servidor.openSource[openSourceTool[1] === 'talk' ? 'talkTool' : 'tool'](openSourceTool[2],bearer,body)); }
         catch (e) { return json(e?.status >= 400 && e.status < 600 ? e.status : 500,{erro:e?.status ? e.message : 'the tool failed'}); }
+      }
+      // The person's own computer, where the Developer works (ops/pipeline/link): no cookie; its key counts, or the ticket the owner's screen gave it.
+      if (caminho.startsWith('/link/')) {
+        if (!atHome || !esteiraLigada()) return json(404,{error:{message:'not found',status:404}});
+        if (caminho !== '/link/connect') return await atHome.link.handle(pedido, resposta);
+        if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
+        let asked;
+        try { asked = JSON.parse(await corpo(pedido, 4096)); } catch (e) { if (e.status) throw e; throw erro(400,'Envie JSON.'); }
+        try { return json(200, await atHome.computers.connect({ ticket: asked?.ticket, name: asked?.name, platform: asked?.platform, version: asked?.version, previous: asked?.previous })); }
+        catch (e) { if (!e?.status) throw e; return json(e.status,{erro:e.message,...(e.update && {update:e.update})}); }
       }
       if (!aberta) return caminho.startsWith('/api/') ? json(401,{erro:'Sessão encerrada. Entre novamente no painel.'}) : ir(302, '/entrar');
       if (leitura && Object.hasOwn(PAGINAS, caminho) && primeiraVez()) { resposta.setHeader('Set-Cookie', cookieDoDestino(caminho, publico())); return ir(302, COMECAR); }
@@ -1321,7 +1341,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
           // Turns the agent is still answering: whoever returns to the page redraws the question and bubble.
           if (caminho === '/api/agente/andamento') {
             resposta.setHeader('Cache-Control','no-store');
-            const vivos = [...agente.andamento(sessaoAtual.pessoa ?? undefined),...(ehDono() ? claudeCode.andamento(dono()).map(a => ({...a,claudeCode:true})) : [])];
+            const vivos = [...agente.andamento(sessaoAtual.pessoa ?? undefined),...(ehDono() ? [...claudeCode.andamento(dono()), ...(atHome?.andamento(dono()) ?? [])].map(a => ({...a,claudeCode:true})) : [])];
             // A turn the previous dashboard left midway and this start is resuming: stays in progress for the page that returned.
             let retomando = [];
             try { const ja = new Set(vivos.map(a => a.conversa)); retomando = retomada.andamento(dono()).filter(a => !ja.has(a.conversa)); } catch { /* without owner: nothing to resume */ }
@@ -2314,7 +2334,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   });
   servidor.on('close', () => clearInterval(varrerTelas));
   servidor.apps = appsDoPainel;
-  servidor.on('close', () => appsDoPainel?.encerrar());
+  servidor.on('close', () => { appsDoPainel?.encerrar(); atHome?.close(); });
   servidor.esteira = esteira;
   servidor.telegramNoPainel = telegramNoPainel;
   // The tasks chat routine queries and creates; the rest waits for the owner in the conversation. Only the owner's, like the chat.

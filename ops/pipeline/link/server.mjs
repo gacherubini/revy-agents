@@ -10,7 +10,7 @@ import { LINK_VERSION, OPERATIONS, READS, decode, decodeError, encode, encodeErr
 
 const MAX_BODY = 8 * 1024 * 1024, WRITTEN_EVERY = 60_000;
 // Longer than one wait of `next`: past it the computer is off, asleep or without internet.
-export const AWAY_MS = 45_000;
+export const AWAY_MS = 45_000, BACK_MS = 3000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const refuse = (status, message, extra) => Object.assign(new Error(message), { status, ...extra });
 // What a person reads: the others are for the app.
@@ -88,7 +88,8 @@ export function createLink({ banco, computers, services = {}, files = null, writ
     if (!list.length && !closed && !signal.aborted) {
       wake(computer); // one wait per computer: an older one, of a connection that fell, ends
       await new Promise((ok) => { const t = setTimeout(ok, waitMs), end = () => { clearTimeout(t); ok(); }; sleeping.set(computer, end); signal.addEventListener("abort", end, { once: true }); });
-      if (!signal.aborted) seen.set(computer, now());
+      // The connection fell while waiting: unless it comes back in a moment, nobody is there, and who asks for something must not wait for an answer.
+      seen.set(computer, signal.aborted ? Math.min(seen.get(computer) ?? 0, now() - AWAY_MS + BACK_MS) : now());
       sleeping.delete(computer);
       list = await toDo(computer, have);
     }
@@ -126,9 +127,14 @@ export function createLink({ banco, computers, services = {}, files = null, writ
       answered.catch(() => {});
       await banco.consultar("insert into developer_link_actions (id, computer, card, name, args) values ($1, $2, $3, $4, $5)", [id, computer, card, name, JSON.stringify(encode(args))]);
       wake(computer);
-      let t;
-      const late = new Promise((ok) => { t = setTimeout(ok, online(computer) ? ms : 0, { waiting: true }); });
-      const r = await Promise.race([answered, late]).finally(() => { clearTimeout(t); waiting.delete(id); });
+      let t, left;
+      const late = new Promise((ok) => {
+        const end = () => ok({ waiting: true });
+        t = setTimeout(end, online(computer) ? ms : 0);
+        // The computer left in the middle: no answer is coming, and who asked does not wait for the rest of the time.
+        left = setInterval(() => { if (!online(computer)) end(); }, 500);
+      });
+      const r = await Promise.race([answered, late]).finally(() => { clearTimeout(t); clearInterval(left); waiting.delete(id); });
       // Asked to happen only now and nobody answered: it must not happen by itself hours later.
       if (!later && r?.waiting) {
         const { rows } = await banco.consultar("update developer_link_actions set done = now() where id = $1 and done is null returning id", [id]);

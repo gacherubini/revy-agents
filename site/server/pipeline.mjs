@@ -45,6 +45,7 @@ export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/arrumar", "/api/esteira/decidir", "/api/esteira/retomar",
   "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/conta", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto",
+  "/api/esteira/computador/pedir", "/api/esteira/computador/remover",
   ...ROTAS_POST_DO_APP,
 ]);
 const NADA_ESPERANDO = "Não há nada esperando.";
@@ -226,7 +227,10 @@ const MEDINDO_MS = 2000;
 
 // `deploy`: the engine deploy reader ({ repo, situacao, publicarAgora }, ops/operations/deploy-state.mjs); without it there is no "Publish now".
 // `vez`: the queue of the heavy turn (ops/pipeline/heavy-turn.mjs), the same the pipeline uses; without it no card waits for it.
-export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = null, env = process.env, apps = null, sino = null, vez = null }) {
+// `atHome`: the Developer on the person's own computer (ops/pipeline/link/developer.mjs), or null.
+export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeCode, deploy = null, env = process.env, apps = null, sino = null, vez = null }) {
+  // Does this agent's Developer work on the person's computer? Then neither the terminal nor the accounts of this server matter to it.
+  const emCasa = (agente) => Boolean(atHome) && lerAgentes(raiz)[agente]?.esteira?.place === "computer";
   // The wait of a card for its turn to test, read live from the queue: { frase, tipo, desde }, or null. With a question open, the question is what counts.
   // A ready PR only waits while it goes to main.
   const esperaDaVez = (c, pergunta) => {
@@ -266,9 +270,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     return { card: c, disparou: r.disparou, ...(!r.disparou && { aviso: "Pedido gravado. Sobe na próxima volta do relógio, em até 1 minuto." }) };
   };
   const publicar = (numero) => {
-    const vez = filaDoPublicar.then(() => publicarJa(numero));
-    filaDoPublicar = vez.catch(() => {});
-    return vez;
+    const publicando = filaDoPublicar.then(() => publicarJa(numero));
+    filaDoPublicar = publicando.catch(() => {});
+    return publicando;
   };
   // Dashboard attachments (already saved by /api/arquivos/enviar): only a name the server generated, in the requester's area. The pipeline receives paths.
   const comAnexos = (pessoa, nomes) => {
@@ -318,7 +322,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
   };
   // Switching the Claude account: only with more than one, on a task that uses it and has not closed. DeepSeek and Ember do not use it.
   const usaConta = (c) => !ehClaudeCodeOpencode(c.modelo);
-  const podeTrocarConta = (c) => usaConta(c) && ESTADOS_COM_ESFORCO.includes(c.estado) && lerContas(raiz).contas.length > 1;
+  const podeTrocarConta = (c) => !c.computer && usaConta(c) && ESTADOS_COM_ESFORCO.includes(c.estado) && lerContas(raiz).contas.length > 1;
   // What the "Switch account" menu shows: the accounts, each one's login and stored use, like the chat selector.
   const contasDoCard = async (numero, dono) => {
     const c = /^[1-9]\d{0,8}$/.test(numero) ? await lerCard(banco, Number(numero)) : null;
@@ -327,8 +331,10 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
   };
   // `lidos`: the card events, already read (all, or those of the list, DA_LISTA). `comentarios`: the third-party ones waiting for the owner.
   const resumo = (c, lidos, { comentarios, ...mais }) => {
-    const pergunta = perguntaDo(c, lidos), parado = c.estado === "travou" && c.motivo === PARADO_PELO_DONO, espera = esperaDaVez(c, pergunta);
+    const pergunta = perguntaDo(c, lidos), parado = c.estado === "travou" && c.motivo === PARADO_PELO_DONO, espera = (pergunta ? null : atHome?.waitOf(c)) ?? esperaDaVez(c, pergunta);
     return {
+      // Where it runs: null is this server.
+      computador: c.computer ? atHome?.nameOf(c) ?? null : null,
       numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, modeloNome: nomeDoModeloDoCard(c.modelo), esforco: c.esforco ?? null,
       // The effort changes mid-card (the model does not): those of the card model, while it has not closed.
       esforcos: esforcosDoCard(c.modelo), podeTrocarEsforco: ESTADOS_COM_ESFORCO.includes(c.estado), estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
@@ -578,7 +584,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
   async function vps(dono) {
     let rotinas = [];
     try { rotinas = (await banco.consultar("select sessao, cron, pessoa, criada from rotinas_em_execucao order by criada")).rows; } catch { /* database down: only the conversations */ }
-    return { conversas: claudeCode.andamento(dono), rotinas };
+    return { conversas: [...claudeCode.andamento(dono), ...(atHome?.andamento(dono) ?? [])], rotinas };
   }
 
   // An error without status (cycle, gh) becomes 409 with its sentence; those with status (403 of a repo without direct push) pass as they are.
@@ -661,12 +667,13 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       if (caminho === "/api/esteira/conversa") return conversa(consulta, dono);
       if (caminho === "/api/esteira/contas") return contasDoCard(consulta.get("numero") ?? "", dono);
       if (caminho === "/api/esteira/esperando") return esperando(pessoa);
+      if (caminho === "/api/esteira/computador") return { computador: await atHome?.status() ?? null };
       if (caminho === "/api/esteira/app") return apps?.ler(consulta.get("numero"), dono);
       if (caminho === "/api/esteira/github") return { repos: await esteira.githubRepos(consulta.get("agente") ?? "") };
       if (caminho === "/api/esteira/vps") return vps(dono);
       if (caminho === "/api/esteira/opcoes") {
         const registro = lerContas(raiz);
-        return { modelos: modelosDaEsteira(env), contas: registro.contas.map((c) => c.nome), semAcesso: comAcesso(raiz) ? null : semAcesso(raiz, env), padrao: { conta: registro.padrao, modelo: CLAUDE_CODE.ref, esforco: CLAUDE_CODE.padrao } };
+        return { modelos: modelosDaEsteira(env), contas: registro.contas.map((c) => c.nome), semAcesso: comAcesso(raiz) || emCasa(consulta.get("agente") ?? "") ? null : semAcesso(raiz, env), padrao: { conta: registro.padrao, modelo: CLAUDE_CODE.ref, esforco: CLAUDE_CODE.padrao } };
       }
       return undefined;
     },
@@ -674,7 +681,12 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     // `pedinte`: where the request came from, for the app address (pipeline-apps.mjs).
     async escrever(caminho, d, { dono, doChat = null, pedinte = null }) {
       // Opening the app also runs a command on this computer; closing is always allowed.
-      if (!comAcesso(raiz) && caminho !== "/api/esteira/app/parar") throw erro(409, semAcesso(raiz, env));
+      if (caminho === "/api/esteira/computador/pedir") { if (!atHome) return undefined; return { ticket: atHome.computers.newTicket() }; }
+      if (caminho === "/api/esteira/computador/remover") { if (!atHome) return undefined; return { removido: await atHome.remove(String(d.id ?? "")) }; }
+      const longe = emCasa(d.agente) || (Number.isSafeInteger(d.numero) && Boolean((await lerCard(banco, d.numero))?.computer));
+      if (!comAcesso(raiz) && !longe && caminho !== "/api/esteira/app/parar") throw erro(409, semAcesso(raiz, env));
+      // The code is on the other computer, and so is the app.
+      if (caminho === "/api/esteira/app/abrir" && longe) throw erro(409, "O código desta tarefa está no seu computador, não no servidor. Abra o projeto por lá.");
       if (ROTAS_POST_DO_APP.includes(caminho)) return pedinte ? apps?.escrever(caminho, d, { dono, pedinte }) : undefined;
       switch (caminho) {
         case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { exigePlano: true, origem: doChat.origem ?? null, nivel: doChat.nivel ?? null, marca: doChat.marca ?? null }), ...comAnexos(dono, d.anexos) }) };

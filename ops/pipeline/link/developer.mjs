@@ -1,6 +1,6 @@
 // The server's half of the Developer on the person's own computer, in one piece for the dashboard: the link, who is connected, and what home may ask besides the
 // cards: the conversation, the notices, the live steps, the published plan and the context. Everything checks that the card runs on the computer that asks.
-import { cardDaConversa, lerCard } from "../cards.mjs";
+import { atPlace, cardDaConversa, evento, eventosDosCards, lerCard, listarCards } from "../cards.mjs";
 import { apagarPastas, publicar } from "../folder.mjs";
 import { createComputers } from "./computers.mjs";
 import { contextFor } from "./context.mjs";
@@ -9,13 +9,17 @@ import { pipelineByPlace } from "./router.mjs";
 import { createLink } from "./server.mjs";
 
 const MAX_STEPS = 500, NOTICES = ["dizer", "depois", "pergunta", "plano", "resposta"];
+const TELL_AFTER_MS = 10 * 60_000;
+const AWAY = "Esperando o seu computador ligar.", PAUSED = "Pausado no seu computador.", GONE = "O computador desta tarefa foi removido.";
+const AWAY_NOTICE = (n) => (n === 1 ? "O seu computador está desligado ou sem internet, e uma tarefa do Desenvolvedor espera por ele:" : `O seu computador está desligado ou sem internet, e ${n} tarefas do Desenvolvedor esperam por ele:`);
 const refuse = () => Object.assign(new Error("this card does not run here"), { status: 404 });
 const brief = (v, max = 400) => (typeof v === "string" ? v.slice(0, max) : v === null || typeof v === "boolean" || Number.isFinite(v) ? v : undefined);
 
 // `avisos`: the dashboard's (notices.mjs). `writeStep(conversa, evento, t)`: the file the live screen reads. `placeOf(agente)`: its cards go to the person's computer.
 export function developerAtHome({ raiz, banco, local, conversas, avisos = null, writeStep = () => {}, sincronizar, placeOf, waitMs }) {
   const computers = createComputers({ banco }), files = serverFiles({ raiz, banco }), talks = new Map();
-  let running = [], paused = new Set(), one = null;
+  let running = [], one = null, now = null;
+  const paused = new Set();
 
   const cardOf = async (c, numero) => { const card = Number.isSafeInteger(numero) && numero > 0 ? await lerCard(banco, numero) : null; if (card?.computer !== c.id) throw refuse(); return card; };
   // The conversation of a card of that computer: { pessoa, card }. Asked at every step, so kept.
@@ -47,14 +51,14 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
       for (const [conversa, event, t] of (Array.isArray(list) ? list : []).slice(0, MAX_STEPS)) { try { await talkOf(c, conversa); } catch { continue; } writeStep(conversa, event, t); }
       return null;
     },
-    context: async (c, version) => { const now = contextFor(raiz); return now.version === version ? null : now; },
+    context: async (c, version) => { const all = contextFor(raiz); return all.version === version ? null : all; },
     publish: async (c, numero) => publicar(raiz, await cardOf(c, numero), { sincronizar }),
     // What is alive there, for the screens: sent when it changes, and from time to time.
-    alive: async (c, { cards = {}, talks: list = [], now = Date.now(), pause = false } = {}) => {
+    alive: async (c, { cards = {}, talks: list = [], now: theirs = Date.now(), pause = false } = {}) => {
       const own = [];
       for (const t of (Array.isArray(list) ? list : []).slice(0, 50)) { try { const card = await talkOf(c, t?.conversa); own.push({ ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, brief(v)]).filter(([, v]) => v !== undefined)), dono: card.pessoa, card: card.numero }); } catch { /* not of that computer */ } }
       if (pause) paused.add(c.id); else paused.delete(c.id);
-      running = own; one.alive(c, cards, now);
+      running = own; one.alive(c, cards, theirs);
       return null;
     },
   };
@@ -66,17 +70,44 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
   }
   const link = createLink({ banco, computers, services, files, written: (...a) => written(...a).catch((e) => console.warn(`developer at home: cleaning failed: ${e?.message ?? e}`)), ...(waitMs && { waitMs }) });
   one = pipelineByPlace({ raiz, banco, local, link, computers, placeOf });
-  const sweep = setInterval(() => { link.prune().catch(() => {}); }, 6 * 3_600_000);
-  sweep.unref?.();
+  // Who is connected, kept for the screens, which ask for every card at once. `null` before the first look.
+  const look = async () => { now = { computer: await computers.current() }; };
+  const WORKS = ["grill", "fazendo", "na-fila"];
+  // A card stopped because its computer is away: told once for each time it goes away.
+  async function tell() {
+    await look();
+    const c = now.computer;
+    if (!c || link.online(c.id) || paused.has(c.id) || Date.now() - new Date(c.lastSeen ?? c.created) < TELL_AFTER_MS) return;
+    const since = new Date(c.lastSeen ?? c.created).toISOString();
+    const waiting = (await listarCards(atPlace(banco, c.id), { estados: WORKS }));
+    if (!waiting.length) return;
+    const said = await eventosDosCards(banco, waiting.map((x) => x.numero), ["computer-away"]);
+    if ([...said.values()].flat().some((e) => e.dados.since === since)) return;
+    await evento(banco, waiting[0].numero, "computer-away", { since });
+    await avisos?.dizer(AWAY_NOTICE(waiting.length), waiting[0].conversa);
+  }
+  const quiet = (fn) => () => fn().catch(() => { /* database down: next time */ });
+  const clocks = [setInterval(quiet(look), 5000), setInterval(quiet(tell), 60_000), setInterval(quiet(() => link.prune()), 6 * 3_600_000)];
+  for (const x of clocks) x.unref?.();
+  quiet(look)();
   return {
-    esteira: one, computers, link,
+    esteira: one, computers: { ...computers, connect: async (o) => { const r = await computers.connect(o); await look(); return r; } }, link, tell,
+    nameOf: (card) => (now?.computer?.id === card.computer ? now.computer.name : null),
+    // Why a card of the person's computer is still, for the same place on screen as the wait for the turn to test: { frase, tipo, desde }, or null.
+    waitOf(card) {
+      if (!card.computer || !WORKS.includes(card.estado) || !now) return null;
+      const c = now.computer, since = new Date(c?.lastSeen ?? card.atualizado ?? 0).getTime(), wait = (frase) => ({ frase, tipo: "computador", desde: since });
+      if (c?.id !== card.computer) return wait(GONE);
+      if (paused.has(c.id)) return wait(PAUSED);
+      return link.online(c.id) ? null : wait(AWAY);
+    },
     // The conversations running there, as claudeCode.andamento lists those here.
     andamento: (pessoa) => running.filter((t) => t.dono === pessoa),
     async status() {
       const c = await computers.current();
       return c && { id: c.id, name: c.name, platform: c.platform, connected: link.online(c.id), paused: paused.has(c.id), lastSeen: c.lastSeen };
     },
-    async remove(id) { const gone = await computers.remove(id); if (gone) { running = []; one.forget({ id }); link.hangUp(id); } return gone; },
-    close() { clearInterval(sweep); link.close(); },
+    async remove(id) { const gone = await computers.remove(id); if (gone) { running = []; one.forget({ id }); link.hangUp(id); await look(); } return gone; },
+    close() { for (const x of clocks) clearInterval(x); link.close(); },
   };
 }

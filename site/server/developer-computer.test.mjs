@@ -1,0 +1,102 @@
+// The Developer on the person's own computer, through the real dashboard: connecting, choosing, and what the screens say.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { criarServidor } from './server.mjs';
+import { definirSenha } from '../../ops/people/password.mjs';
+import { bancoDeTeste, semBanco } from '../../ops/tests/database-fixture.mjs';
+import { ate } from '../../ops/tests/pipeline-fixture.mjs';
+import { atPlace, criarCard, eventos, lerCard, listarCards, mudar } from '../../ops/pipeline/cards.mjs';
+import { connectHome } from '../../ops/pipeline/link/home.mjs';
+import { LINK_VERSION } from '../../ops/pipeline/link/operations.mjs';
+
+const DEV = { nome: 'Dev', personagem: 'trabalho', faz: 'programa', instrucoes: 'x', modelo: 'claude', contas: [] };
+async function open(t, { place = 'computer', terminal = false } = {}) {
+  const banco = await bancoDeTeste(t, { migrado: true }), raiz = mkdtempSync(join(tmpdir(), 'home-dash-')); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  for (const d of ['config', 'estado']) mkdirSync(join(raiz, d)); writeFileSync(join(raiz, '.env'), '');
+  const put = (n, v) => writeFileSync(join(raiz, 'config', n), JSON.stringify(v));
+  put('cliente.json', { modulos: { desenvolvedor: true }, terminal, esteira: { donosMain: [], orgsBarradas: [] } }); const people = (bia) => put('pessoas.json', { ana: { dono: true }, bia }); people({ dono: true });
+  put('agentes.json', { agentes: { dev: { ...DEV, esteira: { place } } } });
+  definirSenha(raiz, 'ana', 'senha-da-ana-123'); definirSenha(raiz, 'bia', 'senha-da-bia-123');
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {}, banco: async () => banco, agora: () => Date.now() });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => { s.closeAllConnections(); s.close(r); }));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const enter = async (usuario, senha) => {
+    const cookie = (await fetch(`${url}/entrar`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const get = async (path) => { const r = await fetch(url + path, { headers: { cookie } }); return { status: r.status, body: await r.json().catch(() => null) }; }, { csrf } = (await get('/api/agentes')).body;
+    return { get, post: async (path, body) => { const r = await fetch(url + path, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; } };
+  };
+  const connect = async (body) => { const r = await fetch(`${url}/link/connect`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Mac de casa', platform: 'darwin', version: LINK_VERSION, ...body }) }); return { status: r.status, body: await r.json() }; };
+  return { banco, url, raiz, connect, ana: await enter('ana', 'senha-da-ana-123'), // Someone of the team, who is no longer an owner.
+    bia: async () => { const b = await enter('bia', 'senha-da-bia-123'); people({ agentes: ['dev'] }); return b; } };
+}
+const dbTest = (name, fn) => test(name, { skip: semBanco }, fn);
+
+dbTest('only the owner connects and removes a computer; without a key the link answers nothing', async (t) => {
+  const p = await open(t), bia = await p.bia();
+  for (const path of ['/api/esteira/computador/pedir', '/api/esteira/computador/remover']) assert.ok([401, 403].includes((await bia.post(path, {})).status), 'no longer an owner');
+  assert.ok([401, 403].includes((await bia.get('/api/esteira/computador')).status));
+  assert.equal((await fetch(`${p.url}/api/esteira/computador/pedir`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
+  for (const path of ['/link/do', '/link/next', '/link/file?card=1&path=spec.md', '/link/x']) for (const headers of [{}, { authorization: 'Bearer x' }]) assert.equal((await fetch(p.url + path, { headers, method: path === '/link/do' ? 'POST' : 'GET' })).status, 401, path);
+  assert.equal((await p.connect({ ticket: 'made up' })).status, 401);
+  assert.deepEqual((await p.ana.get('/api/esteira/computador')).body.computador, null);
+  const { ticket } = (await p.ana.post('/api/esteira/computador/pedir', {})).body, old = await p.connect({ ticket, version: LINK_VERSION - 1 });
+  assert.deepEqual([old.status, old.body.update], [426, 'computer']);
+  assert.equal((await p.connect({ ticket })).status, 401, 'used once');
+  const again = (await p.ana.post('/api/esteira/computador/pedir', {})).body.ticket, { id, key } = (await p.connect({ ticket: again })).body;
+  const c = (await p.ana.get('/api/esteira/computador')).body.computador;
+  assert.deepEqual([c.id, c.name, c.connected, JSON.stringify(c).includes(key)], [id, 'Mac de casa', false, false]);
+  assert.deepEqual((await p.ana.post('/api/esteira/computador/remover', { id })).body, { removido: true });
+  assert.equal((await fetch(`${p.url}/link/next`, { headers: { authorization: `Bearer ${key}`, 'x-revy-link': String(LINK_VERSION) } })).status, 401);
+});
+
+dbTest('a task goes to the computer, the screens say what it waits for, and it works there without a terminal on the server', async (t) => {
+  const p = await open(t);
+  const ask = () => p.ana.post('/api/esteira/criar', { agente: 'dev', repo: 'acme/x', pedido: 'Exporta CSV' });
+  const none = await ask(); assert.equal(none.status, 409); assert.match(none.body.erro, /nenhum está conectado/);
+  const { ticket } = (await p.ana.post('/api/esteira/computador/pedir', {})).body, { id, key } = (await p.connect({ ticket })).body;
+  const made = await ask(); assert.equal(made.status, 200, JSON.stringify(made.body));
+  const { numero } = made.body.card, shown = async () => (await p.ana.get('/api/esteira/cards?agente=dev')).body.cards.find((c) => c.numero === numero);
+  let c = await shown();
+  assert.deepEqual([c.computador, c.espera.frase, c.espera.tipo, c.conta], ['Mac de casa', 'Esperando o seu computador ligar.', 'computador', null]);
+  assert.equal((await p.ana.post('/api/esteira/mensagem', { numero, texto: 'com cabeçalho' })).body.waiting, true);
+  assert.equal((await p.ana.get('/api/esteira/opcoes?agente=dev')).body.semAcesso, null);
+  const done = [], home = connectHome({ url: p.url, key, onAction: async (name, args) => { done.push([name, args[0]?.texto ?? args[0]]); return { entregue: true }; } }); t.after(() => home.close());
+  await ate(async () => (await shown()).espera === null && done.length === 2);
+  assert.deepEqual(done, [['adotar', numero], ['mensagem', 'com cabeçalho']]);
+  await home.ask('alive', [{ cards: { [numero]: { fase: { nome: 'checagem', texto: 'Rodando os testes', desde: Date.now() }, ocupado: true, espera: null } }, talks: [{ conversa: c.conversa, texto: 'Lendo', etapa: 'dev', dono: 'bia' }, { conversa: randomUUID(), texto: 'x' }], now: Date.now() }]);
+  const one = (await p.ana.get(`/api/esteira/card?conversa=${c.conversa}`)).body;
+  assert.deepEqual([one.fase.texto, one.podeParar], ['Rodando os testes', true]);
+  assert.deepEqual((await p.ana.get('/api/esteira/vps')).body.conversas.map((x) => [x.conversa, x.dono, x.card]), [[c.conversa, 'ana', numero]]);
+  assert.equal((await p.ana.post('/api/esteira/app/abrir', { numero })).status, 409);
+  await home.ask('alive', [{ cards: {}, talks: [], pause: true }]);
+  assert.equal((await shown()).espera.frase, 'Pausado no seu computador.');
+  home.close();
+  await p.ana.post('/api/esteira/computador/remover', { id });
+  c = await shown(); assert.equal(c.espera.frase, 'O computador desta tarefa foi removido.');
+  const back = (await p.connect({ ticket: (await p.ana.post('/api/esteira/computador/pedir', {})).body.ticket, previous: key })).body;
+  assert.equal(back.id, id, 'the same computer comes back to its tasks'); assert.notEqual(back.key, key);
+  assert.equal((await p.ana.post('/api/esteira/cancelar', { numero })).status, 200);
+});
+
+dbTest('away for more than ten minutes with a task waiting: one notice, not one per check', async (t) => {
+  const { developerAtHome } = await import('../../ops/pipeline/link/developer.mjs'), banco = await bancoDeTeste(t, { migrado: true }), said = [];
+  const make = () => developerAtHome({ raiz: tmpdir(), banco, local: {}, conversas: {}, placeOf: () => true, sincronizar: async () => ({}), avisos: { dizer: async (texto, conversa) => { said.push([texto, conversa]); } } }), one = make(); t.after(() => one.close());
+  const { id } = await one.computers.connect({ ticket: one.computers.newTicket(), name: 'PC', platform: 'win32', version: LINK_VERSION });
+  const card = await criarCard(atPlace(banco, id), { agente: 'dev', pessoa: 'ana', titulo: 'x', pedido: 'x', conversa: randomUUID() });
+  await one.tell(); assert.equal(said.length, 0, 'it was here a moment ago');
+  await banco.consultar("update developer_computers set last_seen = now() - interval '11 minutes'");
+  await one.tell(); await one.tell(); const other = make(); t.after(() => other.close()); await other.tell();
+  assert.deepEqual(said.map((s) => s[1]), [card.conversa]);
+  assert.equal((await eventos(banco, card.numero)).length, 1); await mudar(banco, card.numero, { estado: 'cancelado' });
+  assert.equal((await listarCards(banco)).length, 1); assert.equal((await lerCard(banco, card.numero)).computer, id);
+});
+
+dbTest('with the setting on the server nothing changes: no computer is needed', async (t) => {
+  const p = await open(t, { place: null });
+  const r = await p.ana.post('/api/esteira/criar', { agente: 'dev', repo: 'acme/x', pedido: 'x' });
+  assert.equal(r.status, 409); assert.match(r.body.erro, /Acesso completo|terminal/);
+});

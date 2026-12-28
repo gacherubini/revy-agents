@@ -20,7 +20,8 @@ export function createComputers({ banco, now = () => Date.now() }) {
       return ticket;
     },
     // One computer at a time: connecting another removes the one before, whose cards wait until someone cancels them.
-    async connect({ ticket, name, platform, version }) {
+    // `previous`: the key this same computer had. It comes back as itself, with its cards.
+    async connect({ ticket, name, platform, version, previous = null }) {
       const k = hashOf(ticket), until = tickets.get(k);
       tickets.delete(k);
       if (!until || until <= now()) throw erro(401, "Esse pedido de conexão venceu. Peça de novo nas configurações do Desenvolvedor.");
@@ -29,8 +30,11 @@ export function createComputers({ banco, now = () => Date.now() }) {
       const key = randomBytes(32).toString("base64url");
       const id = await banco.transacao(async (q) => {
         await q("update developer_computers set removed = now() where removed is null");
+        const label = clean(name) || (platform === "darwin" ? "Mac" : "Windows");
+        const { rows: [again] } = typeof previous === "string" && previous ? await q("update developer_computers set removed = null, name = $2, platform = $3, key_hash = $4, link_version = $5 where key_hash = $1 returning id", [hashOf(previous), label, platform, hashOf(key), version]) : { rows: [] };
+        if (again) return again.id;
         return (await q("insert into developer_computers (name, platform, key_hash, link_version) values ($1, $2, $3, $4) returning id",
-          [clean(name) || (platform === "darwin" ? "Mac" : "Windows"), platform, hashOf(key), version])).rows[0].id;
+          [label, platform, hashOf(key), version])).rows[0].id;
       });
       return { id, key };
     },

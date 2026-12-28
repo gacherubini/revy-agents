@@ -44,8 +44,7 @@ export function pipelineByPlace({ raiz, banco, local, link, computers, placeOf }
   };
 
   const liveOf = (numero) => alive.get(Number(numero)) ?? null;
-  return {
-    ...local,
+  const one = {
     ...Object.fromEntries([...BY_NUMBER, "arquivosMudados"].map((n) => [n, placed(n, ([numero]) => numero)])),
     ...Object.fromEntries([...BY_OBJECT, ...NOW].map((n) => [n, placed(n, ([o]) => o?.numero)])),
     async trocarConta(o = {}) {
@@ -66,7 +65,7 @@ export function pipelineByPlace({ raiz, banco, local, link, computers, placeOf }
     podeParar: (numero, card = null) => local.podeParar(numero, card) || liveOf(numero)?.ocupado === true,
     vivo: (numero) => local.vivo(numero) || liveOf(numero)?.ocupado === true,
     // The heavy turn of each side: { situacao }.
-    vez: (here) => here && { ...here, situacao: (numero) => (alive.has(Number(numero)) ? liveOf(numero).espera : here.situacao(numero)) },
+    turn: (here) => here && { ...here, situacao: (numero) => (alive.has(Number(numero)) ? liveOf(numero).espera : here.situacao(numero)) },
     // Home tells what is alive there (pipeline.retrato), with its clock: the times come out in this one's.
     alive(computer, cards, theirNow, now = Date.now()) {
       const shift = (x) => (x && Number.isFinite(x.desde) ? { ...x, desde: Math.min(now, x.desde + now - theirNow) } : x ?? null);
@@ -82,4 +81,5 @@ export function pipelineByPlace({ raiz, banco, local, link, computers, placeOf }
       return { name: c.name, platform: c.platform, away: !link.online(c.id), waiting: (await link.waitingFor(card.numero)).filter((a) => a.name !== "adotar").map((a) => a.name) };
     },
   };
+  return new Proxy(one, { get: (o, k) => (Object.hasOwn(o, k) ? o[k] : local[k]) });
 }

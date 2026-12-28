@@ -77,7 +77,7 @@ comBanco("an attachment stays in the card's folder here and only its name crosse
 });
 
 comBanco("the screens see the phase and the turn of the card there, in this clock", async (t, banco) => {
-  const m = await mount(t, banco), turn = m.one.vez({ situacao: () => ({ com: true }) });
+  const m = await mount(t, banco), turn = m.one.turn({ situacao: () => ({ com: true }) });
   m.one.alive({ id: m.id }, { 7: { fase: { nome: "checagem", texto: "Testando", desde: 1_000 }, ocupado: true, espera: { espera: "vez", desde: 500 } } }, 2_000, 10_000);
   assert.deepEqual([m.one.fase(7).desde, m.one.podeParar(7), turn.situacao(7).desde, m.one.fase(8), m.one.podeParar(8), turn.situacao(8)], [9_000, true, 8_500, null, false, { com: true }]);
   m.one.forget(m.id);
