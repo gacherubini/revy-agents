@@ -408,7 +408,7 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
 // again, a few times. Any other failure may have happened with the routine already started: it does not run again.
 // `rotinas` (optional, ops/approval/routines.mjs): `marcar(sessao, c)` before calling the gateway, so the hook knows
 // the session belongs to this routine, and `encerrar(sessao, c)` after, which takes care of what was skipped.
-// `chat` (optional, chatDasRotinas from ops/routines/in-chat.mjs): every time routine becomes a new conversation in the dashboard (Revy's
+// `chat` (optional, routinesChat from ops/routines/in-chat.mjs): every time routine becomes a new conversation in the dashboard (Revy's
 // too). An agent that only runs on Claude Code (Prospecting) does not go through the gateway: it goes to the dashboard queue, which runs it
 // in the conversation.
 export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar, cadastrada, orcamentoMs = ORCAMENTO_PADRAO_MS, relogio = Date.now, rotinas, chat }) {

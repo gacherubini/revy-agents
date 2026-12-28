@@ -10,7 +10,7 @@ import { linesSince } from '../../ops/observability/log-tail.mjs';
 import { erro, ehObjeto as objeto } from '../../ops/common/util.mjs';
 import { lerAgentes, tipoDoAgente, REVY } from '../../ops/agent/agents.mjs';
 import { lerPessoas } from '../../ops/people/person.mjs';
-import { descreverExecutor, descreverGatilho, ehDeEvento } from '../../ops/routines/event.mjs';
+import { describeExecutor, describeTrigger, isEventRoutine } from '../../ops/routines/event.mjs';
 import { horarioCron } from '../public/create.mjs';
 import { CONTROLE, proximaExecucao } from './state.mjs';
 import { fuso } from '../../ops/common/timezone.mjs';
@@ -155,8 +155,8 @@ function eventoDaTela(cron, agentes) {
     pessoa: cron.pessoa,
     agente: agenteDe(cron),
     nome: nomeDaRotina(cron),
-    quando: descreverGatilho(cron.gatilho),
-    quem: descreverExecutor(cron, agentes),
+    quando: describeTrigger(cron.gatilho),
+    quem: describeExecutor(cron, agentes),
     ligada: rotinaLigada(cron),
     ...origemDe(cron),
     olhou: null,
@@ -197,7 +197,7 @@ async function eventoComFila(cron, { log, agentes, fila }) {
 
 export async function estadoEventos(raiz, { fila, agora = Date.now() } = {}) {
   const todos = lerLista(raiz).filter(valida);
-  const deEvento = moduloLigado('rotinasEvento', raiz) ? todos.filter(ehDeEvento) : [];
+  const deEvento = moduloLigado('rotinasEvento', raiz) ? todos.filter(isEventRoutine) : [];
   if (!deEvento.length) return [];
   const log = gruposDoLog(raiz);
   const agentes = agentesDoWorkspace(raiz);
@@ -206,8 +206,8 @@ export async function estadoEventos(raiz, { fila, agora = Date.now() } = {}) {
 
 export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
   const todos = lerLista(raiz).filter(valida);
-  const crons = todos.filter((c) => !ehDeEvento(c));
-  const deEvento = moduloLigado('rotinasEvento', raiz) ? todos.filter(ehDeEvento) : [];
+  const crons = todos.filter((c) => !isEventRoutine(c));
+  const deEvento = moduloLigado('rotinasEvento', raiz) ? todos.filter(isEventRoutine) : [];
   const registro = lerPessoas(raiz);
   const log = gruposDoLog(raiz);
   const dia = new Intl.DateTimeFormat('en-CA', { timeZone: fuso() }).format(new Date(agora));
@@ -251,11 +251,11 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
  * the open conversation not yet finished and the postponed item stay out. An unreadable list counts as no routine. */
 export function rotinasEExecucoes(raiz, desde) {
   let existentes = [];
-  try { existentes = lerLista(raiz).filter(valida).filter((c) => !ehDeEvento(c) || moduloLigado('rotinasEvento', raiz)); } catch { /* the routines screen is what shows the broken file */ }
+  try { existentes = lerLista(raiz).filter(valida).filter((c) => !isEventRoutine(c) || moduloLigado('rotinasEvento', raiz)); } catch { /* the routines screen is what shows the broken file */ }
   const execucoes = new Map([...gruposDoLog(raiz, linesSince(arquivoCronsLog(raiz), desde))].map(([id, grupos]) => [id, grupos.filter((g) => g.linhas.some((l) => Object.hasOwn(l, 'erro') || typeof l.entregue === 'boolean')).map((g) => ({
     instante: g.instante, fim: Math.max(...g.linhas.map((l) => Date.parse(l.quando))), linhas: g.linhas, conversa: conversaDe(g).conversa ?? null, ...resultadoDaExecucao(g.linhas),
   }))]));
-  return { rotinas: rotinasLigado(raiz) ? existentes.map((c) => ({ id: c.id, nome: nomeDaRotina(c), agente: agenteDe(c) ?? REVY, ligada: rotinaLigada(c), deUmaVez: !ehDeEvento(c) && eDeUmaVez(c) })) : [], execucoes };
+  return { rotinas: rotinasLigado(raiz) ? existentes.map((c) => ({ id: c.id, nome: nomeDaRotina(c), agente: agenteDe(c) ?? REVY, ligada: rotinaLigada(c), deUmaVez: !isEventRoutine(c) && eDeUmaVez(c) })) : [], execucoes };
 }
 
 // Turn on or change a routine's time. The order of checks: routine, value, one-time reminder.
@@ -268,7 +268,7 @@ export function acaoRotina(raiz, acao, dados, { agora = Date.now() } = {}) {
     gravarRotina(() => ligarRotina(raiz, id, dados.ligada));
   } else if (acao === 'horario') {
     const cron = lista.find((c) => c.id === id);
-    if (ehDeEvento(cron)) throw erro(409, 'Rotina por evento não tem horário.');
+    if (isEventRoutine(cron)) throw erro(409, 'Rotina por evento não tem horário.');
     const horario = horarioCron(dados.hora, dados.dias);
     if (horario === null) throw erro(400, 'Horário inválido.');
     // A time outside the form formats only changes through conversation; a broken time can be fixed here.
@@ -279,7 +279,7 @@ export function acaoRotina(raiz, acao, dados, { agora = Date.now() } = {}) {
   } else {
     throw erro(404, 'Página não encontrada.');
   }
-  if (ehDeEvento(lista.find((c) => c.id === id))) {
+  if (isEventRoutine(lista.find((c) => c.id === id))) {
     const atual = lerLista(raiz).find((c) => c.id === id);
     return { rotina: eventoDaTela(atual, agentesDoWorkspace(raiz)), mexidos: [relativo.crons] };
   }

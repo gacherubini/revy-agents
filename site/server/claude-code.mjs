@@ -55,8 +55,8 @@ import { partesDoTurno, semRespostaAoParar } from '../public/turn-parts.mjs';
 import { criarMeioDoTurno, CONTINUE_O_TRABALHO, CUTUCADA, MAX_CONTINUACOES, OUVIU_NO_MEIO, paraContinuar, RESPONDA_O_MEIO, soNadaAFazer } from './midturn.mjs';
 import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_ALONE, TOOLS_CONFERENCIA, TOOLS_DO_PLANO, TOOLS_LEITURA, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execution.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/environment.mjs';
-import { TEMPO_MAX_CLAUDE_MS } from '../../ops/routines/constants.mjs';
-import { TOKEN_GH } from '../../ops/routines/github.mjs';
+import { CLAUDE_TIMEOUT_MS } from '../../ops/routines/constants.mjs';
+import { GH_TOKEN_SHAPE } from '../../ops/routines/github.mjs';
 import { raizDoMotor } from '../../ops/common/roots.mjs';
 import { fraseDoLimite, criarFluxo } from '../../ops/claude-code/stream.mjs';
 import { criarVagas } from '../../ops/claude-code/slots.mjs';
@@ -1246,7 +1246,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const fora = Object.keys(pedido).find((k) => !CAMPOS_DA_ROTINA.includes(k));
     if (fora) throw new Error(`rodarRotina: campo desconhecido ${fora}`);
     const { conta = 'pessoal', cwd, texto, sistema = null, hookArgs, extraDirs = [], ghToken, sinal } = pedido;
-    if (typeof ghToken !== 'string' || !TOKEN_GH.test(ghToken)) throw new Error('rodarRotina: token do gh ausente ou inválido');
+    if (typeof ghToken !== 'string' || !GH_TOKEN_SHAPE.test(ghToken)) throw new Error('rodarRotina: token do gh ausente ou inválido');
     if (typeof texto !== 'string' || !texto.trim()) throw new Error('rodarRotina: pedido vazio');
     if (sistema !== null && typeof sistema !== 'string') throw new Error('rodarRotina: sistema precisa ser texto');
     if (typeof conta !== 'string' || !contas(raiz).contas.some((c) => c.nome === conta)) throw new Error('Conta do Claude desconhecida.');
@@ -1266,7 +1266,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     turno.abrir();
     try {
       const r = await rodar({ bin, binArgs, cwd: base, texto, sessao, aoEvento: turno.evento, primeira: true, settings, leitura: false, livre: false, esteira: false, ferramentas: TOOLS_ROTINA, sistema,
-        mcpConfig: null, provedor: null, modelo: null, ajudantes: false, pluginDirs: [PASTA_SUPERPOWERS], extraDirs: cabecas, tempoMax: TEMPO_MAX_CLAUDE_MS, sinal,
+        mcpConfig: null, provedor: null, modelo: null, ajudantes: false, pluginDirs: [PASTA_SUPERPOWERS], extraDirs: cabecas, tempoMax: CLAUDE_TIMEOUT_MS, sinal,
         env: somarConfigGit({ ...envConta, GH_TOKEN: ghToken }, [['safe.bareRepository', 'explicit'], ['core.symlinks', 'false']]) });
       turno.gastou(r);
       guardarUso(r?.janelas);

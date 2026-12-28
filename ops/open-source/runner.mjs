@@ -18,7 +18,7 @@ import { noIdiomaDe } from "../common/text.mjs";
 import { erro } from "../common/util.mjs";
 import { createClaudeTurn } from "../observability/claude-turns.mjs";
 import { lerPessoas } from "../people/person.mjs";
-import { tokenDoServidor } from "../routines/github.mjs";
+import { serverToken } from "../routines/github.mjs";
 import { MODULE } from "./config.mjs";
 import { problemOf } from "./check.mjs";
 import { detect } from "./events.mjs";
@@ -47,7 +47,7 @@ const NOTICES_A_CHECK = 5, NOTICES_AN_HOUR = 10, HOUR_MS = 3600_000;
 
 export function createRunner({
   raiz, store, conversations, slots, port, run, notify, sendTelegram, bin, binArgs = [], home = homedir(), now = Date.now, say = () => {}, checkMs = CHECK_MS,
-  githubToken = tokenDoServidor, createClient = createGithub, createPublisher = createWriter, keyLogin = loginOfKey, createActions = createOwner, approvals = null, secrets = segredosPadrao, accounts = lerContas, accountFolder = (name) => prepararPasta(name, home),
+  githubToken = serverToken, createClient = createGithub, createPublisher = createWriter, keyLogin = loginOfKey, createActions = createOwner, approvals = null, secrets = segredosPadrao, accounts = lerContas, accountFolder = (name) => prepararPasta(name, home),
   roundFolder = (id) => join(home, lerCliente(raiz).pastaDados, "open-source", "rounds", String(id)), readLimits = () => lerLimites(raiz), saveLimits = (account, windows) => gravarLimites(raiz, account, windows),
 }) {
   let stopped = false, recovered = false, checking = null, working = null, again = false, clock = null, known = null;

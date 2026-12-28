@@ -304,7 +304,7 @@ export default {
     }));
     // propor_cron: the agent the routine runs in (the entry) comes from the context, never from the model. Without the hook the tool is blocked.
     api.on("before_tool_call", comSelo(async (ev, ctx) => {
-      try { return (await modulo("routines/routine-owner.mjs")).paramsComEntradaDaRotina(ev ?? {}, ctx ?? {}); } catch {
+      try { return (await modulo("routines/routine-owner.mjs")).paramsWithRoutineEntry(ev ?? {}, ctx ?? {}); } catch {
         return /^brain_[a-z0-9-]+__propor_cron$/.test(String(ev?.toolName ?? "")) ? { block: true, blockReason: "Não consegui identificar o agente desta conversa, então não criei a rotina." } : undefined;
       }
     }));
@@ -319,7 +319,7 @@ export default {
       try {
         const sk = await modulo("company/skill-in-conversation.mjs");
         const c = await contextoDaConversa(ctx ?? {}, { emDuvida: "ligar" });
-        const params = (await modulo("routines/routine-owner.mjs")).paramsComEntradaDaRotina(ev, ctx ?? {})?.params ?? ev.params;
+        const params = (await modulo("routines/routine-owner.mjs")).paramsWithRoutineEntry(ev, ctx ?? {})?.params ?? ev.params;
         return sk.paramsComConversa({ ...ev, params }, ctx ?? {}, { ligado: !!c, delegada: false, rotina: false });
       } catch { return { params: { ...(ev?.params ?? {}), entrada: null, conversa: null, sessao: null } }; }
     }));

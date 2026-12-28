@@ -13,7 +13,7 @@ import { contextoDaTela } from './screen.mjs';
 import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { executorDe } from '../../ops/routines/event.mjs';
+import { executorOf } from '../../ops/routines/event.mjs';
 import { filaDe, pendentes, aprovar, recusar, mensagemDaProposta, linhasDoEvento, ler as lerDaEmpresa } from '../../ops/company/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/approval/routines.mjs';
 import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/approval/crons.mjs';
@@ -27,7 +27,7 @@ import { snapshot } from './state.mjs';
 import { ROW_PREFIX, blockForScreen, openSourceBlock, ownersGithub, removeAgentKey, routineRows, saveAgentKey, stateOfSwitch, openSourceOn } from './open-source-screen.mjs';
 import { acaoRotina, canalDaRotina, estadoEventos, estadoRotinas, rotinasLigado } from './routines-screen.mjs';
 import { monitor } from './monitor.mjs';
-import { ehDeEvento } from '../../ops/routines/event.mjs';
+import { isEventRoutine } from '../../ops/routines/event.mjs';
 import { pastaMarcas, salvarContas, baixarMarcas } from '../../ops/connections/composio.mjs';
 import { lerApps, appDoCatalogo } from '../../ops/connections/composio-apps.mjs';
 import { ligarComposio } from './composio-connect.mjs';
@@ -49,9 +49,9 @@ import { criarRetomada, criarTurnosEmCurso, matarClaudeOrfao, notaDoContinuar, P
 import { comHora, trocaDoTurno } from './turn-switch.mjs';
 import { gastoNoGateway, turnoNoGateway } from '../../ops/agent/gateway-turn.mjs';
 import { criarEsteira } from '../../ops/pipeline/pipeline.mjs';
-import { criarExecutorDeRotinas } from '../../ops/routines/claude-executor.mjs';
-import { filaNoBanco } from '../../ops/routines/queue.mjs';
-import { criarGitHub } from '../../ops/routines/github.mjs';
+import { createRoutineExecutor } from '../../ops/routines/claude-executor.mjs';
+import { databaseQueue } from '../../ops/routines/queue.mjs';
+import { createGitHub } from '../../ops/routines/github.mjs';
 import { criarAvisos } from '../../ops/pipeline/notices.mjs';
 import { caminhoDaTarefa } from '../../ops/pipeline/path.mjs';
 import { criarLeitorDoDeploy } from '../../ops/operations/deploy-state.mjs';
@@ -137,7 +137,7 @@ import { definirCor, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, REVY, r
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './presentation.mjs';
 import { cuidarDasSessoesPeloGateway, entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operations/timer.mjs';
 import { criarValidador } from '../../ops/operations/validator.mjs';
-import { criarRotinasNoChat } from '../../ops/routines/in-chat.mjs';
+import { createChatRoutines } from '../../ops/routines/in-chat.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, definirTimesheet, estadoPessoas, pessoaValida, salvarAgentesDaPessoa, salvarPessoa } from './people.mjs';
 import { telegramAccountOfEntry, isMultiPersonTelegramOn } from '../../ops/channel/telegram-people.mjs';
 import { CHANNEL_LIMIT, TELEGRAM_CHANNEL_ROUTE, openInternalChannel } from '../../ops/channel/telegram-dashboard.mjs';
@@ -386,7 +386,7 @@ export function origemDoPainel({ host, dominio, doTunel, portas = null }) {
 }
 
 // `doRoot`: where the owner's terminal leaves the ticket and code in the container, and whose the file must be (ticket.mjs).
-export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, uid: 0 }, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, version = createVersionCheck({ root: raiz, env: env ?? process.env }), prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, buscarGithub = fetch, ownersLogin = ownersGithub, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
+export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, uid: 0 }, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, version = createVersionCheck({ root: raiz, env: env ?? process.env }), prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, buscarGithub = fetch, ownersLogin = ownersGithub, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = databaseQueue(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
   conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, preferenciasDeAviso: preferenciasInjetadas = null, recomecarSessoes = null, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, abortarNoGateway = (t) => abortarTurnoNoGateway({ raiz, entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), env: env ?? process.env }), matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {}, vez = null }) {
   // Telegram state for the Health block. Asking the bot costs a network trip, so it stays
   // kept for one minute and is renewed in the background: the dashboard read never waits for it.
@@ -1457,7 +1457,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             let agentes = {};
             try { agentes = lerAgentes(raiz); } catch { /* unreadable registry: the card shows the agent id */ }
             // The time in words goes in both modes; `personalizado` tells the screen the raw cron goes in the tip.
-            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; if (p.gatilho) return {...p,evento:linhasDoEvento(p,agentes),executorTipo:executorDe(p).tipo}; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(p.agente && p.agente !== 'revy' && {agenteNome:agentes[p.agente]?.nome ?? p.agente}),...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
+            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; if (p.gatilho) return {...p,evento:linhasDoEvento(p,agentes),executorTipo:executorOf(p).tipo}; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(p.agente && p.agente !== 'revy' && {agenteNome:agentes[p.agente]?.nome ?? p.agente}),...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
             if (!filaMultipessoa(raiz)) return json(200,{pendentes:comHorario});
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
@@ -1598,7 +1598,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
           const quando = agora(), r = acaoRotina(raiz,caminho.slice(13),dados,{agora:quando});
           let rotina = r.rotina;
           const cron = caminho === '/api/rotinas/ligar' && rotina ? lerCrons(raiz).find((c) => c.id === rotina.id) : null;
-          if (cron && ehDeEvento(cron)) {
+          if (cron && isEventRoutine(cron)) {
             try {
               const atual = (await estadoEventos(raiz,{fila,agora:quando})).find((e) => e.id === rotina.id);
               if (atual) rotina = atual;
@@ -2435,8 +2435,8 @@ function iniciar() {
       // queues the item; here it runs on Claude Code, in that conversation, like a chat message (ops/routines/in-chat.mjs).
       // One item at a time, every 30 s. Without routines of these agents, the tick does not query the database.
       {
-        const rotinasNoChat = criarRotinasNoChat({
-          raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
+        const rotinasNoChat = createChatRoutines({
+          raiz: raizDoPainel, fila: databaseQueue(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
           enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()), avisar: servidor.avisarAgente, tarefas: servidor.tarefasDaRotina,
         });
         let relogioNoChat = null, noChatFechado = false;
@@ -2454,8 +2454,8 @@ function iniciar() {
       // Event routines with the claude-code executor: only with the module on at start; off, nothing is created. recuperar
       // returns to the queue what died with the previous process and only then the 60 s clock starts. One item at a time.
       if (moduloLigado('rotinasEvento', raizDoPainel)) {
-        const executorRotinas = criarExecutorDeRotinas({
-          raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), claudeCode, esteira: servidor.esteira, registro: servidor.aprovacoes, github: criarGitHub(),
+        const executorRotinas = createRoutineExecutor({
+          raiz: raizDoPainel, fila: databaseQueue(servidor.abrirBanco), claudeCode, esteira: servidor.esteira, registro: servidor.aprovacoes, github: createGitHub(),
           enviarAoDono: (texto, opcoes) => enviosDoMotor(raizDoPainel, { ambiente: process.env }).enviarAoDono(texto, opcoes),
         });
         let relogioRotinas = null, rotinasFechadas = false;

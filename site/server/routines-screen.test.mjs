@@ -7,8 +7,8 @@ import { snapshot } from './state.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoCrons, arquivoPessoas, relativo } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
-import { consultarFontes } from '../../ops/routines/run.mjs';
-import { filaEmMemoria } from '../../ops/routines/queue.mjs';
+import { querySources } from '../../ops/routines/run.mjs';
+import { memoryQueue } from '../../ops/routines/queue.mjs';
 import { temporarioDe } from '../../ops/common/util.mjs';
 
 const CRU = JSON.stringify(CRONS, null, 2) + '\n';
@@ -243,7 +243,7 @@ test('map (/api/estado): disabled routine comes disabled without next; enabled a
   assert.ok(!('ligada' in r1) && !('ligada' in r5));
 });
 
-async function servidor(t, raiz, fila = filaEmMemoria()) {
+async function servidor(t, raiz, fila = memoryQueue()) {
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const sincronizados = [];
   const s = criarServidor({ raiz, fila, senha: 'x', agora: () => AGORA, sincronizar: (o) => { sincronizados.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, env: {} });
@@ -394,7 +394,7 @@ test('estadoEventos: separates event ones with trigger and executor in words; ol
     { quando: '2026-12-07T13:00:00.000Z', id: 'ev', pessoa: 'ana', erro: 'leitura da fonte falhou' },
   ];
   const raiz = ws(t, { modulos: MOD_EVENTO, crons: [...CRONS, EVENTO], log });
-  const fila = filaEmMemoria();
+  const fila = memoryQueue();
   await fila.gravarFonte('ev', { consultada: AGORA - 2 * 60000 });
   await fila.registrar('ev', [
     { id: 'AcmeLabs/caixa-de-ferramentas#519', titulo: "recruiters can edit a candidate's source", url: 'https://github.com/AcmeLabs/caixa-de-ferramentas/pull/519', resumo: {}, github: { slug: 'AcmeLabs/caixa-de-ferramentas', numero: 519, autor: 'ana' } },
@@ -422,7 +422,7 @@ test('estadoEventos: separates event ones with trigger and executor in words; ol
 });
 
 test('estadoEventos: up to 7 last of event routine; empty name falls to id; disabled comes disabled', async (t) => {
-  const fila = filaEmMemoria();
+  const fila = memoryQueue();
   const cron = { ...EVENTO, nome: undefined, ligada: false };
   for (let i = 0; i < 9; i++) {
     const id = `a/b#${i}`;
@@ -439,7 +439,7 @@ test('estadoEventos: up to 7 last of event routine; empty name falls to id; disa
 });
 
 test('estadoEventos: with rotinasEvento module off, empty and screen as today', async (t) => {
-  const eventos = await estadoEventos(ws(t, { crons: [...CRONS, EVENTO] }), { fila: filaEmMemoria(), agora: AGORA });
+  const eventos = await estadoEventos(ws(t, { crons: [...CRONS, EVENTO] }), { fila: memoryQueue(), agora: AGORA });
   assert.deepEqual(eventos, []);
   assert.deepEqual(estadoRotinas(ws(t, { crons: [...CRONS, EVENTO] }), { agora: AGORA }).rotinas.map((r) => r.id), ['r1', 'r2', 'r3', 'r4', 'r5']);
 });
@@ -463,21 +463,21 @@ test('acaoRotina: enable and disable apply to event routine; time on it 409', (t
 test('disabled event routine: round stops querying; re-enabled, queries again', async (t) => {
   const raiz = ws(t, { modulos: MOD_EVENTO, crons: [...CRONS, EVENTO], log: [] });
   acaoRotina(raiz, 'ligar', { id: 'ev', ligada: false }, { agora: AGORA });
-  const fila = filaEmMemoria();
+  const fila = memoryQueue();
   let leituras = 0;
   const ler = async () => { leituras++; return []; };
-  await consultarFontes({ raiz, agora: AGORA, fila, ler });
+  await querySources({ raiz, agora: AGORA, fila, ler });
   assert.equal(leituras, 0);
   assert.equal(await fila.fonte('ev'), null);
   acaoRotina(raiz, 'ligar', { id: 'ev', ligada: true }, { agora: AGORA });
-  await consultarFontes({ raiz, agora: AGORA, fila, ler });
+  await querySources({ raiz, agora: AGORA, fila, ler });
   assert.equal(leituras, 1);
   assert.equal((await fila.fonte('ev')).baseFeita, true);
 });
 
 test('on: GET /api/rotinas brings events with queue olhou; POST ligar writes and returns full event; horario on it 409', async (t) => {
   const raiz = ws(t, { modulos: MOD_EVENTO, crons: [...CRONS, EVENTO] });
-  const fila = filaEmMemoria();
+  const fila = memoryQueue();
   await fila.gravarFonte('ev', { consultada: AGORA - 2 * 60000 });
   const { url, cookie, post } = await servidor(t, raiz, fila);
   const j = await (await fetch(url + '/api/rotinas', { headers: { cookie } })).json();

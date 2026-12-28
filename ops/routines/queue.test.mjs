@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { filaEmMemoria, filaNoBanco } from "./queue.mjs";
+import { memoryQueue, databaseQueue } from "./queue.mjs";
 import * as C from "./constants.mjs";
 import { GUARDA_MS } from "../approval/approval.mjs";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 
 const item = (id, extra = {}) => ({ id, titulo: `PR ${id}`, ...extra });
 
-const casos = {
+const cases = {
   "anotarEntrega junta campos em dados.entrega e proximo devolve": async (f) => {
     await f.registrar("r1", [item("a", { x: 1 })], { estado: "fila", agora: 1 });
     assert.equal(await f.anotarEntrega("r1", "a", { manual: true }), true);
@@ -117,7 +117,7 @@ const casos = {
   },
   "concluir tira da fila e ultimas lista do mais recente para o mais antigo": async (f) => {
     await f.registrar("r1", [item("a"), item("b"), item("c")], { estado: "fila", agora: 1 });
-    for (const [id, quando] of [["a", 10], ["b", 30], ["c", 20]]) await f.tomar("r1", id, quando - 1);
+    for (const [id, when] of [["a", 10], ["b", 30], ["c", 20]]) await f.tomar("r1", id, when - 1);
     await f.concluir("r1", "a", { estado: "feito", agora: 10 });
     await f.concluir("r1", "b", { estado: "falhou", motivo: "erro", agora: 30 });
     await f.concluir("r1", "c", { estado: "feito", agora: 20 });
@@ -140,31 +140,31 @@ const casos = {
   },
 };
 
-for (const [nome, caso] of Object.entries(casos)) {
-  test(`in memory:${nome}`, async () => { await caso(filaEmMemoria()); });
-  test(`in database:${nome}`, { skip: semBanco }, async (t) => {
-    const banco = await bancoDeTeste(t, { migrado: true });
-    await caso(filaNoBanco(async () => banco));
+for (const [name, testCase] of Object.entries(cases)) {
+  test(`in memory:${name}`, async () => { await testCase(memoryQueue()); });
+  test(`in database:${name}`, { skip: semBanco }, async (t) => {
+    const database = await bancoDeTeste(t, { migrado: true });
+    await testCase(databaseQueue(async () => database));
   });
 }
 
 test("validity constants do not duplicate existing", () => {
-  assert.equal(C.VALIDADE_REVIEW_MS, GUARDA_MS);
-  assert.equal(C.CONSULTA_MS, 15 * 60_000);
-  assert.equal(C.MAX_NOVOS_POR_LEITURA, 20);
+  assert.equal(C.REVIEW_LIFETIME_MS, GUARDA_MS);
+  assert.equal(C.QUERY_INTERVAL_MS, 15 * 60_000);
+  assert.equal(C.MAX_NEW_PER_READ, 20);
 });
 
 // Id format swap (A31): `slug#n` seen before `slug#n@momento` existed.
-const casosMigracao = {
+const migrationCases = {
   "id antigo visto: o id com momento entra como visto, sem item novo": async (f) => {
     await f.registrar("r1", [item("a/b#5")], { estado: "fila", agora: 1 });
-    const novo = item("a/b#5@T1", { herdaDe: "a/b#5" });
-    assert.deepEqual(await f.registrar("r1", [novo], { estado: "fila", agora: 2 }), []);
+    const fresh = item("a/b#5@T1", { herdaDe: "a/b#5" });
+    assert.deepEqual(await f.registrar("r1", [fresh], { estado: "fila", agora: 2 }), []);
     await f.tomar("r1", "a/b#5", 3);
     await f.concluir("r1", "a/b#5", { estado: "feito", agora: 3 });
     assert.equal((await f.proximo(["r1"], 99)), null);
     // marked: next read with same id is not news nor enters again
-    assert.deepEqual(await f.registrar("r1", [novo], { estado: "fila", agora: 4 }), []);
+    assert.deepEqual(await f.registrar("r1", [fresh], { estado: "fila", agora: 4 }), []);
     assert.equal(await f.proximo(["r1"], 99), null);
     assert.deepEqual((await f.ultimas("r1", 10)).map((x) => x.item), ["a/b#5"]);
   },
@@ -181,14 +181,14 @@ const casosMigracao = {
   },
   "o herdado não gasta o limite de novos": async (f) => {
     await f.registrar("r1", [item("a/b#5")], { estado: "fila", agora: 1 });
-    const lista = [item("a/b#5@T1", { herdaDe: "a/b#5" }), item("a/b#6@T1", { herdaDe: "a/b#6" })];
-    assert.deepEqual(await f.registrar("r1", lista, { estado: "fila", agora: 2, limite: 1 }), ["a/b#6@T1"]);
+    const list = [item("a/b#5@T1", { herdaDe: "a/b#5" }), item("a/b#6@T1", { herdaDe: "a/b#6" })];
+    assert.deepEqual(await f.registrar("r1", list, { estado: "fila", agora: 2, limite: 1 }), ["a/b#6@T1"]);
   },
 };
-for (const [nome, caso] of Object.entries(casosMigracao)) {
-  test(`in memory:${nome}`, async () => { await caso(filaEmMemoria()); });
-  test(`in database:${nome}`, { skip: semBanco }, async (t) => {
-    const banco = await bancoDeTeste(t, { migrado: true });
-    await caso(filaNoBanco(async () => banco));
+for (const [name, testCase] of Object.entries(migrationCases)) {
+  test(`in memory:${name}`, async () => { await testCase(memoryQueue()); });
+  test(`in database:${name}`, { skip: semBanco }, async (t) => {
+    const database = await bancoDeTeste(t, { migrado: true });
+    await testCase(databaseQueue(async () => database));
   });
 }

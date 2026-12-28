@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { conferir, decidir, registroEmMemoria, registroNoBanco } from "./approval.mjs";
-import { VALIDADE_ATRASADOS_MS } from "../routines/constants.mjs";
-import { filaEmMemoria } from "../routines/queue.mjs";
+import { BACKLOG_LIFETIME_MS } from "../routines/constants.mjs";
+import { memoryQueue } from "../routines/queue.mjs";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 import { EXECUCOES_COM_SIM, contarArriscada, detalheDaRotina, liberarAtrasados, pedidoDeAtrasados, perguntaDeAtrasados, decidirNaRotina, liberarAcao, liberarArriscada, ligarRotina, mudarHorarioDaRotina, nomeComum, prontasParaLiberar, validarAcoes, versaoDaRotina, vinculosEmMemoria, vinculosNoBanco } from "./routines.mjs";
 import { rotinasDoTimer } from "../operations/timer.mjs";
@@ -263,7 +263,7 @@ test("yes count does not release event routine; time one releases; manual releas
 const cronEv = { id: "r1", pessoa: "ana", nome: "Revisar PRs", pedido: "revisar", gatilho: { tipo: "github", alvo: "prs", consulta: "is:open" } };
 const itemAnt = (n) => ({ id: `a/b#${n}`, titulo: `PR ${n}`, url: null, resumo: {} });
 async function comBase(n = 5) {
-  const registro = registroEmMemoria(), fila = filaEmMemoria();
+  const registro = registroEmMemoria(), fila = memoryQueue();
   await fila.registrar("r1", Array.from({ length: n }, (_, i) => itemAnt(i + 1)), { estado: "antes", agora: 1000 });
   const pedido = pedidoDeAtrasados(cronEv, n, 1000);
   await registro.gravar(pedido);
@@ -279,7 +279,7 @@ test("pedidoDeAtrasados: log fields, 24 h validity and question in Portuguese", 
   assert.equal(p.n, 5);
   assert.equal(p.estado, "pendente");
   assert.equal(p.onde, "Rotina");
-  assert.equal(p.expira, 1000 + VALIDADE_ATRASADOS_MS);
+  assert.equal(p.expira, 1000 + BACKLOG_LIFETIME_MS);
   assert.equal(p.titulo, 'Rodar a rotina "Revisar PRs" nos 5 itens que já esperavam');
   assert.equal(p.hash, null);
   assert.match(perguntaDeAtrasados(cronEv, 5), /^A rotina "Revisar PRs" começou\. Já tem 5 esperando de antes dela\. Faço essas também\? Responda sim ou não\.$/);
@@ -310,20 +310,20 @@ test("refused, pending or expired: nothing runs, ever", async () => {
   for (const decisao of ["recusar", null, "vencer"]) {
     const { registro, fila, pedido } = await comBase(4);
     if (decisao === "recusar") await decidir(registro, { id: pedido.id, agente: "ana", decisao }, 2000);
-    const agora = decisao === "vencer" ? 1000 + VALIDADE_ATRASADOS_MS + 1 : 3000;
+    const agora = decisao === "vencer" ? 1000 + BACKLOG_LIFETIME_MS + 1 : 3000;
     if (decisao === "vencer") assert.equal((await decidir(registro, { id: pedido.id, agente: "ana", decisao: "aceitar" }, agora)).erro, "O pedido expirou.");
     assert.equal(await liberarAtrasados({ registro, fila, agora }), 0);
-    assert.equal(await fila.proximo(["r1"], agora + 10 * VALIDADE_ATRASADOS_MS), null);
-    assert.equal(await liberarAtrasados({ registro, fila, agora: agora + 10 * VALIDADE_ATRASADOS_MS }), 0);
-    assert.equal(await fila.proximo(["r1"], agora + 10 * VALIDADE_ATRASADOS_MS), null);
+    assert.equal(await fila.proximo(["r1"], agora + 10 * BACKLOG_LIFETIME_MS), null);
+    assert.equal(await liberarAtrasados({ registro, fila, agora: agora + 10 * BACKLOG_LIFETIME_MS }), 0);
+    assert.equal(await fila.proximo(["r1"], agora + 10 * BACKLOG_LIFETIME_MS), null);
   }
 });
 
 test("accepted over 24 h without timer running: does not release", async () => {
   const { registro, fila, pedido } = await comBase(2);
   await decidir(registro, { id: pedido.id, agente: "ana", decisao: "aceitar" }, 2000);
-  assert.equal(await liberarAtrasados({ registro, fila, agora: 1000 + VALIDADE_ATRASADOS_MS + 1 }), 0);
-  assert.equal(await fila.proximo(["r1"], 1000 + VALIDADE_ATRASADOS_MS + 1), null);
+  assert.equal(await liberarAtrasados({ registro, fila, agora: 1000 + BACKLOG_LIFETIME_MS + 1 }), 0);
+  assert.equal(await fila.proximo(["r1"], 1000 + BACKLOG_LIFETIME_MS + 1), null);
 });
 
 test("accepted release request does not release earlier items", async () => {
@@ -344,8 +344,8 @@ for (const [caso, primeira] of [["não", "recusar"], ["24 h sem resposta", null]
   test(`${caso}, turning on with new items and yes: only new ones run`, async () => {
     const { registro, fila, pedido } = await comBase(5);
     if (primeira) await decidir(registro, { id: pedido.id, agente: "ana", decisao: primeira }, 2000);
-    else await registro.trocar({ ...pedido, estado: "expirado", decidido: 1000 + VALIDADE_ATRASADOS_MS }, "pendente");
-    const depois = 1000 + VALIDADE_ATRASADOS_MS + 5000;
+    else await registro.trocar({ ...pedido, estado: "expirado", decidido: 1000 + BACKLOG_LIFETIME_MS }, "pendente");
+    const depois = 1000 + BACKLOG_LIFETIME_MS + 5000;
     await fila.registrar("r1", [itemAnt(6), itemAnt(7)], { estado: "antes", agora: depois });
     const novo = pedidoDeAtrasados(cronEv, 2, depois);
     await registro.gravar(novo);

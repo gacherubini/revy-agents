@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { lerAgentes } from "../agent/agents.mjs";
 import { abrir, urlDoBanco } from "../common/database.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
-import { tokenDoServidor } from "../routines/github.mjs";
+import { serverToken } from "../routines/github.mjs";
 import { createGithub } from "./github.mjs";
 import { isOpenSource } from "./guard.mjs";
 import { createStore } from "./store.mjs";
@@ -28,7 +28,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const raiz = raizDoWorkspace(), [agent, ...numbers] = process.argv.slice(2);
   const banco = abrir(urlDoBanco({ raiz, env: process.env }));
   try {
-    const token = await tokenDoServidor();
+    const token = await serverToken();
     await enqueue({ agents: lerAgentes(raiz), agent, numbers, store: createStore(banco), createClient: ({ repo }) => createGithub({ repo, token }) });
     console.log(`${numbers.length} in the queue`);
   } catch (e) { console.error(e.message); process.exitCode = 1; } finally { await banco.fechar(); }

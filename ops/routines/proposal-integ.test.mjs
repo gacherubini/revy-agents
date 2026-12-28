@@ -1,6 +1,6 @@
 // Delivery 5 end to end proof.
 // owner asks -> propor_cron by real MCP (subprocess) -> queue in Postgres -> real dashboard /api/fila (Fires/Who does/May)
-// -> "sim" (/api/fila/aprovar) -> crons.json -> real timer round (rotinas-evento step, fake gh behind real criarGitHub)
+// -> "sim" (/api/fila/aprovar) -> crons.json -> real timer round (rotinas-evento step, fake gh behind real createGitHub)
 // -> item queued -> real review executor (fake claude, real hook). Collaborator with github trigger: refused on MCP and "sim".
 // Plus: Telegram weekly harvest ("1") applies no event routine; it only shows as waiting on dashboard.
 // Second test: module off, same conversation against base 7ea1a6d (git archive in ./base); without ./base, skips.
@@ -12,11 +12,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { criarClaudeCode } from "../../site/server/claude-code.mjs";
-import { criarExecutorDeRotinas } from "./claude-executor.mjs";
-import { filaNoBanco } from "./queue.mjs";
-import { CONSULTA_MS } from "./constants.mjs";
-import { criarGitHub } from "./github.mjs";
-import { rotinasEventoDoTimer } from "./run.mjs";
+import { createRoutineExecutor } from "./claude-executor.mjs";
+import { databaseQueue } from "./queue.mjs";
+import { QUERY_INTERVAL_MS } from "./constants.mjs";
+import { createGitHub } from "./github.mjs";
+import { timerEventRoutines } from "./run.mjs";
 import { registroNoBanco } from "../approval/approval.mjs";
 import { arquivoCrons, arquivoPessoas } from "../common/paths.mjs";
 import { rodada } from "../operations/timer.mjs";
@@ -29,45 +29,45 @@ import { colherTudo, formatar } from "../company/harvest.mjs";
 import { guardarColheita } from "../company/learning.mjs";
 
 const MOTOR = fileURLToPath(new URL("../../", import.meta.url));
-const m = (p, raiz = MOTOR) => import(pathToFileURL(join(raiz, p)).href);
+const m = (p, root = MOTOR) => import(pathToFileURL(join(root, p)).href);
 
-const BASH_DO_GIT = "C:/Program Files/Git/bin/bash.exe";
-const SHELL = process.platform === "win32" ? BASH_DO_GIT : "/bin/sh";
+const GIT_BASH = "C:/Program Files/Git/bin/bash.exe";
+const SHELL = process.platform === "win32" ? GIT_BASH : "/bin/sh";
 const TOKEN = `ghp_${"a1B2".repeat(9)}`;
 const HEAD = "a".repeat(40);
-const GATILHO = { tipo: "github", alvo: "prs", consulta: "repo:acme/app is:open review-requested:@me", semRascunho: true, semBot: true };
+const TRIGGER = { tipo: "github", alvo: "prs", consulta: "repo:acme/app is:open review-requested:@me", semRascunho: true, semBot: true };
 const EXECUTOR = { tipo: "claude-code", conta: "trabalho", repo: "acme/app" };
 const PLUGIN = pathToFileURL(join(MOTOR, "ops", "agent", "plugin", "index.js")).href;
 const CTX = { agentId: "dono", channel: "telegram", sessionKey: "agent:dono:telegram:direct:555", sessionId: "s-tg" };
 const BASE_TIMER = { historico: async () => {}, sessoes: undefined, busca: async () => {}, limpeza: undefined, rotinas: undefined, permissoes: undefined, delegacoes: async () => {}, vencidos: undefined, tarefas: async () => ({ falhas: [] }), coletaFontes: async () => {}, esteiraLimpeza: undefined, whatsappPessoal: undefined, reviewsEnviar: async () => {}, reviewsVigia: async () => {} };
 
-function mcp(motor, raiz, pessoa, env) {
-  const p = spawn(process.execPath, [join(motor, "ops", "company", "brain-mcp.mjs")], { env: { ...process.env, BRAIN_RAIZ: raiz, BRAIN_PESSOA: pessoa, ...env }, stdio: ["pipe", "pipe", "inherit"] });
+function mcp(motor, root, person, env) {
+  const p = spawn(process.execPath, [join(motor, "ops", "company", "brain-mcp.mjs")], { env: { ...process.env, BRAIN_RAIZ: root, BRAIN_PESSOA: person, ...env }, stdio: ["pipe", "pipe", "inherit"] });
   let buffer = "";
-  const espera = new Map();
+  const waiting = new Map();
   p.stdout.on("data", (d) => {
     buffer += d;
     let i;
-    while ((i = buffer.indexOf("\n")) >= 0) { const msg = JSON.parse(buffer.slice(0, i)); buffer = buffer.slice(i + 1); espera.get(msg.id)?.(msg); }
+    while ((i = buffer.indexOf("\n")) >= 0) { const msg = JSON.parse(buffer.slice(0, i)); buffer = buffer.slice(i + 1); waiting.get(msg.id)?.(msg); }
   });
   let seq = 0;
-  const pedir = (method, params = {}) => new Promise((ok) => { const id = ++seq; espera.set(id, ok); p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); });
+  const pedir = (method, params = {}) => new Promise((ok) => { const id = ++seq; waiting.set(id, ok); p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); });
   const chamar = async (name, args = {}) => { const r = await pedir("tools/call", { name, arguments: args }); return { erro: Boolean(r.result?.isError), texto: r.result?.content?.[0]?.text ?? "" }; };
   return { pedir, chamar, fechar: () => p.kill() };
 }
 
-function rodarHook(command, comando, env) {
+function runHook(command, hookCommand, env) {
   return new Promise((ok) => {
     const p = spawn(SHELL, ["-c", command], { env, stdio: ["pipe", "pipe", "pipe"] });
     let err = "";
     p.stdout.on("data", () => {});
     p.stderr.on("data", (d) => { err += d; });
     p.on("close", (code) => ok({ code, err }));
-    p.stdin.end(JSON.stringify({ tool_name: "Bash", tool_input: { command: comando }, cwd: "/" }));
+    p.stdin.end(JSON.stringify({ tool_name: "Bash", tool_input: { command: hookCommand }, cwd: "/" }));
   });
 }
 
-function plugin(ws, passos, env) {
+function plugin(ws, steps, env) {
   const script = `
     const handlers = {};
     const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn(m) { console.error(m); } } };
@@ -75,7 +75,7 @@ function plugin(ws, passos, env) {
     plugin.register(api);
     await new Promise((r) => setTimeout(r, 3000));
     const saidas = [];
-    for (const [nome, ctx, ev] of ${JSON.stringify(passos)}) {
+    for (const [nome, ctx, ev] of ${JSON.stringify(steps)}) {
       let r;
       for (const f of handlers[nome] ?? []) { const x = await f(ev ?? {}, ctx); if (x !== undefined && r === undefined) r = x; }
       saidas.push(r ?? null);
@@ -90,105 +90,105 @@ function plugin(ws, passos, env) {
 }
 
 function workspace(modulos) {
-  const raiz = mkdtempSync(join(tmpdir(), "i5-raiz-"));
-  execFileSync("git", ["init", "-q", raiz]);
-  for (const d of ["config", "estado", "estado-perfil"]) mkdirSync(join(raiz, d), { recursive: true });
-  writeFileSync(join(raiz, ".env"), "");
-  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos }));
-  writeFileSync(join(raiz, "config", "contas-claude.json"), JSON.stringify({ padrao: "pessoal", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }));
-  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true }, ana: {} }));
-  return raiz;
+  const root = mkdtempSync(join(tmpdir(), "i5-raiz-"));
+  execFileSync("git", ["init", "-q", root]);
+  for (const d of ["config", "estado", "estado-perfil"]) mkdirSync(join(root, d), { recursive: true });
+  writeFileSync(join(root, ".env"), "");
+  writeFileSync(join(root, "config", "cliente.json"), JSON.stringify({ modulos }));
+  writeFileSync(join(root, "config", "contas-claude.json"), JSON.stringify({ padrao: "pessoal", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }));
+  writeFileSync(arquivoPessoas(root), JSON.stringify({ dono: { dono: true }, ana: {} }));
+  return root;
 }
 
-async function painel(t, criar, raiz, senhaDe) {
-  senhaDe(raiz, "dono", "senha-do-dono-123");
-  const s = criar({ raiz, senha: "x", agora: () => Date.now(), sincronizar: () => ({ status: "ok" }), pausaSync: 0, env: { OPENCODE_API_KEY: "x" } });
+async function dashboard(t, create, raiz, passwordOf) {
+  passwordOf(raiz, "dono", "senha-do-dono-123");
+  const s = create({ raiz, senha: "x", agora: () => Date.now(), sincronizar: () => ({ status: "ok" }), pausaSync: 0, env: { OPENCODE_API_KEY: "x" } });
   await new Promise((r) => s.listen(0, "127.0.0.1", r));
   t.after(() => new Promise((r) => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const cookie = (await fetch(url + "/entrar", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ usuario: "dono", senha: "senha-do-dono-123" }) })).headers.get("set-cookie").split(";")[0];
-  const get = (rota) => fetch(url + rota, { headers: { cookie } });
+  const get = (route) => fetch(url + route, { headers: { cookie } });
   const { csrf } = await (await get("/api/agente")).json();
-  const post = (rota, corpo) => fetch(url + rota, { method: "POST", headers: { cookie, "content-type": "application/json", "x-painel-csrf": csrf }, body: JSON.stringify(corpo) });
+  const post = (route, body) => fetch(url + route, { method: "POST", headers: { cookie, "content-type": "application/json", "x-painel-csrf": csrf }, body: JSON.stringify(body) });
   return { get, post };
 }
 
 test("delivery 5 end to end", { skip: semBanco, timeout: 300_000 }, async (t) => {
-  const banco = await bancoDeTeste(t, { migrado: true });
-  const envDoBanco = { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema };
+  const database = await bancoDeTeste(t, { migrado: true });
+  const databaseEnv = { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: database.esquema };
   const raiz = workspace({ rotinasEvento: true, contasClaude: true });
   const reposDir = mkdtempSync(join(tmpdir(), "i5-repos-"));
   t.after(() => { for (const p of [raiz, reposDir]) rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
-  brain.usarFila(raiz, criarFila(async () => banco));
+  brain.usarFila(raiz, criarFila(async () => database));
   const crons = () => (existsSync(arquivoCrons(raiz)) ? JSON.parse(readFileSync(arquivoCrons(raiz), "utf8")) : []);
 
   // ---------- 1. Owner asks in conversation: model calls brain__propor_cron by real MCP.
-  const dono = mcp(MOTOR, raiz, "dono", envDoBanco);
-  t.after(() => dono.fechar());
-  await dono.pedir("initialize", {});
-  const tool = (await dono.pedir("tools/list")).result.tools.find((x) => x.name === "propor_cron");
+  const owner = mcp(MOTOR, raiz, "dono", databaseEnv);
+  t.after(() => owner.fechar());
+  await owner.pedir("initialize", {});
+  const tool = (await owner.pedir("tools/list")).result.tools.find((x) => x.name === "propor_cron");
   assert.deepEqual(tool.inputSchema.required, ["pedido"]);
   assert.ok(tool.inputSchema.properties.gatilho && tool.inputSchema.properties.executor && tool.inputSchema.properties.entrega);
-  const r1 = await dono.chamar("propor_cron", { nome: "Review do app", gatilho: GATILHO, executor: EXECUTOR, entrega: "review", pedido: "Be thorough.", enviaPara: ["dono"], pessoa: "ana" });
+  const r1 = await owner.chamar("propor_cron", { nome: "Review do app", gatilho: TRIGGER, executor: EXECUTOR, entrega: "review", pedido: "Be thorough.", enviaPara: ["dono"], pessoa: "ana" });
   assert.equal(r1.erro, false, r1.texto);
-  const [, idProposta] = /^Proposta (\S+) enviada para aprovação no painel\. Nada foi agendado ainda\. Depois do sim, em até 1 min eu leio a fonte; se já houver itens esperando, pergunto no Telegram se rodo neles também\.$/.exec(r1.texto) ?? [];
-  assert.ok(idProposta, r1.texto);
+  const [, proposalId] = /^Proposta (\S+) enviada para aprovação no painel\. Nada foi agendado ainda\. Depois do sim, em até 1 min eu leio a fonte; se já houver itens esperando, pergunto no Telegram se rodo neles também\.$/.exec(r1.texto) ?? [];
+  assert.ok(proposalId, r1.texto);
   assert.equal(existsSync(arquivoCrons(raiz)), false, "nada aplica sem o dono");
   const [prop] = await brain.pendentes(raiz);
   assert.equal(prop.pessoa, "dono", "a pessoa vem do ambiente, não do argumento");
-  const comAcoes = await dono.chamar("propor_cron", { gatilho: GATILHO, executor: EXECUTOR, entrega: "review", acoes: ["composio__GMAIL_SEND_EMAIL"], pedido: "x" });
-  assert.equal(comAcoes.erro, true);
-  assert.match(comAcoes.texto, /acoes não valem com o executor Claude Code/);
+  const withActions = await owner.chamar("propor_cron", { gatilho: TRIGGER, executor: EXECUTOR, entrega: "review", acoes: ["composio__GMAIL_SEND_EMAIL"], pedido: "x" });
+  assert.equal(withActions.erro, true);
+  assert.match(withActions.texto, /acoes não valem com o executor Claude Code/);
   assert.equal((await brain.pendentes(raiz)).length, 1);
 
   // ---------- 2. Collaborator tries same with github trigger: refused (agent and claude-code).
-  const ana = mcp(MOTOR, raiz, "ana", envDoBanco);
+  const ana = mcp(MOTOR, raiz, "ana", databaseEnv);
   t.after(() => ana.fechar());
   await ana.pedir("initialize", {});
-  const a1 = await ana.chamar("propor_cron", { gatilho: GATILHO, pedido: "avisar das PRs" });
+  const a1 = await ana.chamar("propor_cron", { gatilho: TRIGGER, pedido: "avisar das PRs" });
   assert.equal(a1.erro, true);
   assert.match(a1.texto, /a fonte do GitHub lê com o login do dono: só o dono/);
-  const a2 = await ana.chamar("propor_cron", { gatilho: GATILHO, executor: EXECUTOR, entrega: "review", pedido: "revisar" });
+  const a2 = await ana.chamar("propor_cron", { gatilho: TRIGGER, executor: EXECUTOR, entrega: "review", pedido: "revisar" });
   assert.equal(a2.erro, true);
-  const a3 = await ana.chamar("propor_cron", { gatilho: { ...GATILHO, consulta: "org:acme is:private" }, executor: { tipo: "agente" }, pedido: "x", id: "qualquer" });
+  const a3 = await ana.chamar("propor_cron", { gatilho: { ...TRIGGER, consulta: "org:acme is:private" }, executor: { tipo: "agente" }, pedido: "x", id: "qualquer" });
   assert.equal(a3.erro, true);
   assert.equal((await brain.pendentes(raiz)).length, 1);
 
   // ---------- 3. Dashboard card: /api/fila with Fires, Reading, Who does, Delivery and May.
-  const pn = await painel(t, criarServidor, raiz, definirSenha);
-  const fila = (await (await pn.get("/api/fila")).json()).pendentes;
-  const cartao = fila.find((p) => p.id === idProposta);
-  assert.deepEqual(cartao.evento.map(([r]) => r), ["Dispara", "Leitura", "Quem faz", "Entrega", "Pode"]);
-  assert.equal(cartao.evento[0][1], "Quando pedirem seu review numa PR de acme/app (sem rascunho e sem bot)");
-  assert.equal(cartao.evento[2][1], "Claude Code, conta trabalho, repo acme/app");
-  assert.equal(cartao.evento[4][1], "ler a PR e deixar um review pendente; enviar só com o seu manda");
-  assert.equal("quandoTexto" in cartao, false);
+  const pn = await dashboard(t, criarServidor, raiz, definirSenha);
+  const queue = (await (await pn.get("/api/fila")).json()).pendentes;
+  const card = queue.find((p) => p.id === proposalId);
+  assert.deepEqual(card.evento.map(([r]) => r), ["Dispara", "Leitura", "Quem faz", "Entrega", "Pode"]);
+  assert.equal(card.evento[0][1], "Quando pedirem seu review numa PR de acme/app (sem rascunho e sem bot)");
+  assert.equal(card.evento[2][1], "Claude Code, conta trabalho, repo acme/app");
+  assert.equal(card.evento[4][1], "ler a PR e deixar um review pendente; enviar só com o seu manda");
+  assert.equal("quandoTexto" in card, false);
 
   // Proposal tampered in queue (collaborator with github trigger): dashboard "yes" refuses and nothing written.
-  const falsa = { ...prop, id: "zz-adulterada", pessoa: "ana", executor: { tipo: "agente" }, entrega: null, nome: "falsa" };
-  await brain.filaDe(raiz).inserir(falsa);
+  const fake = { ...prop, id: "zz-adulterada", pessoa: "ana", executor: { tipo: "agente" }, entrega: null, nome: "falsa" };
+  await brain.filaDe(raiz).inserir(fake);
   const rf = await pn.post("/api/fila/aprovar", { id: "zz-adulterada" });
   assert.notEqual(rf.status, 200, await rf.text());
   assert.equal(existsSync(arquivoCrons(raiz)), false);
   await pn.post("/api/fila/recusar", { id: "zz-adulterada" });
 
   // ---------- 4. Owner "sim" on dashboard: crons.json gets exactly what card showed.
-  const ra = await pn.post("/api/fila/aprovar", { id: idProposta });
+  const ra = await pn.post("/api/fila/aprovar", { id: proposalId });
   assert.equal(ra.status, 200, await ra.clone().text());
-  const [entrada] = crons();
-  assert.equal(entrada.id, idProposta);
-  assert.equal("horario" in entrada, false);
-  assert.deepEqual(entrada.gatilho, GATILHO);
-  assert.deepEqual(entrada.executor, EXECUTOR);
-  assert.equal(entrada.entrega, "review");
-  assert.deepEqual(brain.linhasDoEvento(entrada), cartao.evento, "o que o dono viu é o que foi gravado");
-  assert.equal(entrada.aprovadoPor, "dono");
+  const [entry] = crons();
+  assert.equal(entry.id, proposalId);
+  assert.equal("horario" in entry, false);
+  assert.deepEqual(entry.gatilho, TRIGGER);
+  assert.deepEqual(entry.executor, EXECUTOR);
+  assert.equal(entry.entrega, "review");
+  assert.deepEqual(brain.linhasDoEvento(entry), card.evento, "o que o dono viu é o que foi gravado");
+  assert.equal(entry.aprovadoPor, "dono");
 
-  // ---------- 5. Real timer round reads source (fake gh behind real criarGitHub).
+  // ---------- 5. Real timer round reads source (fake gh behind real createGitHub).
   const prs = new Map([[7, { estado: "OPEN", pend: null, corpo: "Looks fine overall.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Missing null check." }] }]]);
   const pr = (n) => prs.get(n);
   const st = { buscas: [], busca: [] };
-  const PRB = (n) => ({ number: n, title: `PR ${n}`, url: `https://github.com/acme/app/pull/${n}`, repository: { nameWithOwner: "acme/app" }, author: { login: "ana" }, isDraft: false });
+  const RAW_PR = (n) => ({ number: n, title: `PR ${n}`, url: `https://github.com/acme/app/pull/${n}`, repository: { nameWithOwner: "acme/app" }, author: { login: "ana" }, isDraft: false });
   const DIFF = "diff --git a/src/a.ts b/src/a.ts\nindex 111..222 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-x\n+const a = 1;\n";
   const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
   const executar = async (cmd, args) => {
@@ -213,63 +213,63 @@ test("delivery 5 end to end", { skip: semBanco, timeout: 300_000 }, async (t) =>
     if (cmd === "git" && args.includes("worktree") && args.includes("remove")) { rmSync(args[args.indexOf("--force") + 1], { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); return ok(); }
     return ok();
   };
-  const github = criarGitHub({ executar });
-  const abrirBanco = async () => banco;
-  const filaRotinas = filaNoBanco(abrirBanco);
+  const github = createGitHub({ executar });
+  const abrirBanco = async () => database;
+  const routineQueue = databaseQueue(abrirBanco);
   const registro = registroNoBanco(abrirBanco);
-  const enviados = [];
-  const enviarTimer = async (pessoa, texto) => { enviados.push({ de: "timer", pessoa, texto }); };
+  const sent = [];
+  const sendFromTimer = async (pessoa, texto) => { sent.push({ de: "timer", pessoa, texto }); };
   // Clock is real: outside business hours (night, weekend) source would not be read. Hours have
   // own test in run.test.mjs.
-  const timer = (agora) => rodada({ raiz, agora, parte: "rapida", enviar: enviarTimer, perguntar: async () => "", ...BASE_TIMER, rotinasEvento: rotinasEventoDoTimer(raiz, { enviar: enviarTimer, github, abrirBanco, horario: () => true }) });
+  const timer = (agora) => rodada({ raiz, agora, parte: "rapida", enviar: sendFromTimer, perguntar: async () => "", ...BASE_TIMER, rotinasEvento: timerEventRoutines(raiz, { enviar: sendFromTimer, github, abrirBanco, horario: () => true }) });
 
   const t0 = Date.now();
-  st.busca = [PRB(5)];
+  st.busca = [RAW_PR(5)];
   const rt1 = await timer(t0);
   assert.ok(!rt1.alertas.some((a) => /rotinas-evento/.test(a.detalhe ?? "")), JSON.stringify(rt1.alertas));
   assert.equal(st.buscas.length, 1);
   assert.match(st.buscas[0].join(" "), /repo:acme\/app/);
-  assert.ok(enviados.some((e) => e.pessoa === "dono" && /Já tem 1 esperando de antes dela/.test(e.texto)), JSON.stringify(enviados));
-  assert.equal(await filaRotinas.proximo([idProposta], t0), null, "a base não põe nada na fila");
+  assert.ok(sent.some((e) => e.pessoa === "dono" && /Já tem 1 esperando de antes dela/.test(e.texto)), JSON.stringify(sent));
+  assert.equal(await routineQueue.proximo([proposalId], t0), null, "a base não põe nada na fila");
 
-  st.busca = [PRB(5), PRB(7)];
-  await timer(t0 + CONSULTA_MS + 60_000);
+  st.busca = [RAW_PR(5), RAW_PR(7)];
+  await timer(t0 + QUERY_INTERVAL_MS + 60_000);
   assert.equal(st.buscas.length, 2);
 
   // ---------- 6. Real review executor on dashboard tick: fake claude, real hook; notice goes to owner.
-  const visto = {};
+  const seen = {};
   const rodar = async (o) => {
     const command = o.settings.hooks.PreToolUse[0].hooks[0].command;
     const env = { ...process.env, ...o.env, BRAIN_DB_URL: "postgres://ninguem@127.0.0.1:1/x" };
-    visto.pedido = o.pedido ?? o.prompt ?? null;
-    visto.criar = await rodarHook(command, `gh api -X POST repos/acme/app/pulls/7/reviews --input - <<'EOF'\n${JSON.stringify({ commit_id: HEAD, body: "Looks fine overall.", comments: [{ path: "src/a.ts", line: 1, side: "RIGHT", body: "Missing null check." }] })}\nEOF`, env);
-    visto.enviar = await rodarHook(command, "gh api -X POST repos/acme/app/pulls/7/reviews/99/events -f event=COMMENT", env);
-    if (visto.criar.code === 0) pr(7).pend = 99;
+    seen.pedido = o.pedido ?? o.prompt ?? null;
+    seen.criar = await runHook(command, `gh api -X POST repos/acme/app/pulls/7/reviews --input - <<'EOF'\n${JSON.stringify({ commit_id: HEAD, body: "Looks fine overall.", comments: [{ path: "src/a.ts", line: 1, side: "RIGHT", body: "Missing null check." }] })}\nEOF`, env);
+    seen.enviar = await runHook(command, "gh api -X POST repos/acme/app/pulls/7/reviews/99/events -f event=COMMENT", env);
+    if (seen.criar.code === 0) pr(7).pend = 99;
     return { texto: "feito" };
   };
   const claudeCode = criarClaudeCode({ raiz, env: process.env, estadoPassos: () => null, rodar, reposDir, contas: () => ({ contas: [{ nome: "trabalho" }] }), segredos: () => [] });
-  const ex = criarExecutorDeRotinas({ raiz, fila: filaRotinas, registro, github, executar, reposDir, intervaloPedidosMs: 200, segredos: () => [], claudeCode,
-    enviarAoDono: async (texto) => { enviados.push({ de: "executor", texto }); } });
+  const ex = createRoutineExecutor({ raiz, fila: routineQueue, registro, github, executar, reposDir, intervaloPedidosMs: 200, segredos: () => [], claudeCode,
+    enviarAoDono: async (texto) => { sent.push({ de: "executor", texto }); } });
   await ex.tique();
-  assert.equal(visto.criar?.code, 0, visto.criar?.err);
-  assert.equal(visto.enviar.code, 2, "o claude da rotina não envia");
-  const aviso = enviados.find((e) => e.de === "executor");
-  assert.match(aviso?.texto ?? "", /^PR #7 de ana: 1 comentário\n/, JSON.stringify(enviados));
-  const pedidoReview = (await registro.listar(0)).find((r) => r.tipo === "review");
-  assert.equal(pedidoReview?.review?.numero, 7);
-  assert.equal(pedidoReview.cron, idProposta);
+  assert.equal(seen.criar?.code, 0, seen.criar?.err);
+  assert.equal(seen.enviar.code, 2, "o claude da rotina não envia");
+  const notice = sent.find((e) => e.de === "executor");
+  assert.match(notice?.texto ?? "", /^PR #7 de ana: 1 comentário\n/, JSON.stringify(sent));
+  const reviewRequest = (await registro.listar(0)).find((r) => r.tipo === "review");
+  assert.equal(reviewRequest?.review?.numero, 7);
+  assert.equal(reviewRequest.cron, proposalId);
 
   // ---------- 7. Weekly harvest: event routine only shows as waiting on dashboard; "1" does not apply.
-  const r2 = await dono.chamar("propor_cron", { nome: "Outra", gatilho: { ...GATILHO, consulta: "repo:acme/outro is:open review-requested:@me" }, executor: { ...EXECUTOR, repo: "acme/outro" }, entrega: "review", pedido: "Review it." });
+  const r2 = await owner.chamar("propor_cron", { nome: "Outra", gatilho: { ...TRIGGER, consulta: "repo:acme/outro is:open review-requested:@me" }, executor: { ...EXECUTOR, repo: "acme/outro" }, entrega: "review", pedido: "Review it." });
   assert.equal(r2.erro, false, r2.texto);
   const c = await colherTudo(raiz, { agora: Date.now(), pendentes: () => brain.pendentes(raiz) });
   guardarColheita(raiz, c.candidatos, Date.now());
-  const textoColheita = formatar(c);
-  assert.match(textoColheita, /1\. Rotina por evento de @dono esperando no painel: Outra/);
-  assert.doesNotMatch(textoColheita, /Dispara|Claude Code|acme\/outro/, "a colheita não mostra o que a rotina faz");
-  const [resp] = plugin(raiz, [["before_agent_reply", CTX, { cleanedBody: "1" }]], envDoBanco);
+  const collectionText = formatar(c);
+  assert.match(collectionText, /1\. Rotina por evento de @dono esperando no painel: Outra/);
+  assert.doesNotMatch(collectionText, /Dispara|Claude Code|acme\/outro/, "a colheita não mostra o que a rotina faz");
+  const [resp] = plugin(raiz, [["before_agent_reply", CTX, { cleanedBody: "1" }]], databaseEnv);
   assert.match(resp?.reply?.text ?? "", /Não aprovei: 1 \(não é proposta\)\./);
-  const depois = crons();
-  assert.equal(depois.length, 1, "o '1' da colheita não aplica rotina por evento");
-  assert.equal(depois[0].executor.repo, "acme/app");
+  const cronsAfter = crons();
+  assert.equal(cronsAfter.length, 1, "o '1' da colheita não aplica rotina por evento");
+  assert.equal(cronsAfter[0].executor.repo, "acme/app");
 });

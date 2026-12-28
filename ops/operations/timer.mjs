@@ -62,12 +62,12 @@ import { usoNoBanco } from "./usage-log.mjs";
 import { databaseTurns } from "../observability/turns.mjs";
 import { sync } from "../company/git-sync.mjs";
 import { chamarComposio } from "../connections/composio.mjs";
-import { rotinasEventoDoTimer } from "../routines/run.mjs";
-import { filaNoBanco } from "../routines/queue.mjs";
-import { chatDasRotinas } from "../routines/in-chat.mjs";
+import { timerEventRoutines } from "../routines/run.mjs";
+import { databaseQueue } from "../routines/queue.mjs";
+import { routinesChat } from "../routines/in-chat.mjs";
 import { criarConversas } from "../company/conversations.mjs";
-import { criarGitHub } from "../routines/github.mjs";
-import { enviarAceitos, vigiarAbertos } from "../routines/review.mjs";
+import { createGitHub } from "../routines/github.mjs";
+import { sendAcceptedReviews, watchOpenReviews } from "../routines/review.mjs";
 import { contasDaEmpresa } from "../connections/composio-owners.mjs";
 import { FONTES, adaptadorDe, contaDaColeta, lerChaves } from "../connections/collection-sources.mjs";
 import { coletarFontes } from "../company/source-collection.mjs";
@@ -237,7 +237,7 @@ export function indexarBusca(raiz) {
 
 // An owner's agent routine becomes a conversation on the dashboard (ops/routines/in-chat.mjs): the conversations and the routine queue in the database.
 export function chatDoTimer(raiz, { abrirBanco = bancoPreguicoso({ raiz }) } = {}) {
-  return chatDasRotinas({ raiz, conversas: criarConversas(abrirBanco), fila: filaNoBanco(abrirBanco) });
+  return routinesChat({ raiz, conversas: criarConversas(abrirBanco), fila: databaseQueue(abrirBanco) });
 }
 
 const SIM_VELHO_MS = 24 * 3600_000, INSISTIR_MS = 3600_000;
@@ -489,7 +489,7 @@ export const PARTES = ["tudo", "rapida", "lenta"];
 // The event routine review steps use the same request registry and the server gh; the test injects others.
 function reviewsDoTimer(raiz, enviar, acao) {
   const registro = registroNoBanco(bancoPreguicoso({ raiz }));
-  const github = criarGitHub();
+  const github = createGitHub();
   return (agora) => acao({ registro, github, enviar, agora });
 }
 // The gateway only starts with the workspace .env and the engine gateway.sh. Without both (test folder), the run touches
@@ -501,7 +501,7 @@ export async function limparRegistros(abrirBanco) {
   if (falha) throw falha.reason;
 }
 
-export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), backup = lerCliente(raiz).local === true ? (agora) => backupLocal({ raiz, agora }) : undefined, limpeza = urlDoBanco({ raiz }) ? () => limparRegistros(bancoPreguicoso({ raiz })) : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined, whatsappPessoal = urlDoBanco({ raiz }) ? { manter: () => manterServico(raiz), limpar: limparDoTimer(bancoPreguicoso({ raiz })) } : undefined, prospeccao = urlDoBanco({ raiz }) ? { manter: () => manterProspeccao(raiz) } : undefined, chat = urlDoBanco({ raiz }) ? chatDoTimer(raiz) : undefined, rotinasEvento = urlDoBanco({ raiz }) ? rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]), chat }) : undefined, reviewsEnviar = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, enviarAceitos) : undefined, reviewsVigia = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, vigiarAbertos) : undefined, suiteNoturna = urlDoBanco({ raiz }) ? suiteNoturnaDoTimer(raiz, motor) : undefined }) {
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), backup = lerCliente(raiz).local === true ? (agora) => backupLocal({ raiz, agora }) : undefined, limpeza = urlDoBanco({ raiz }) ? () => limparRegistros(bancoPreguicoso({ raiz })) : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined, whatsappPessoal = urlDoBanco({ raiz }) ? { manter: () => manterServico(raiz), limpar: limparDoTimer(bancoPreguicoso({ raiz })) } : undefined, prospeccao = urlDoBanco({ raiz }) ? { manter: () => manterProspeccao(raiz) } : undefined, chat = urlDoBanco({ raiz }) ? chatDoTimer(raiz) : undefined, rotinasEvento = urlDoBanco({ raiz }) ? timerEventRoutines(raiz, { enviar, perguntar, rotinas, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]), chat }) : undefined, reviewsEnviar = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, sendAcceptedReviews) : undefined, reviewsVigia = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, watchOpenReviews) : undefined, suiteNoturna = urlDoBanco({ raiz }) ? suiteNoturnaDoTimer(raiz, motor) : undefined }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {

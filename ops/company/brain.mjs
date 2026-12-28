@@ -21,7 +21,7 @@ import { INVISIVEL, soVisivel, temInvisivel } from "../common/invisible.mjs";
 import { gravarAtomico } from "../common/util.mjs";
 import { lerAgentes, REVY, tipoDoAgente } from "../agent/agents.mjs";
 import { moduloLigado } from "../common/client.mjs";
-import { descreverEntrega, descreverExecutor, descreverGatilho, executorDe, validarEntrega, validarExecutor, validarGatilho } from "../routines/event.mjs";
+import { describeDelivery, describeExecutor, describeTrigger, executorOf, validateDelivery, validateExecutor, validateTrigger } from "../routines/event.mjs";
 import { acharSegredos, sync } from "./git-sync.mjs";
 import { bancoPreguicoso, urlDoBanco } from "../common/database.mjs";
 import { naTabela } from "../approval/autonomy-database.mjs";
@@ -579,10 +579,10 @@ export async function proporCron(raiz, opcoes = {}) {
   // Gatilho, executor and entrega go through the module validators; an invalid field refuses the whole proposal.
   const doEvento = temGatilho
     ? (() => {
-        const g = validarGatilho(gatilho);
+        const g = validateTrigger(gatilho);
         exigirGithubSoDoDono(raiz, g, pessoa);
-        const ex = validarExecutor(raiz, executor, pessoa);
-        const en = validarEntrega({ entrega: entrega ?? null, gatilho: g, executor: ex });
+        const ex = validateExecutor(raiz, executor, pessoa);
+        const en = validateDelivery({ entrega: entrega ?? null, gatilho: g, executor: ex });
         return { gatilho: g, executor: ex, entrega: en };
       })()
     : null;
@@ -930,10 +930,10 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   // A proposal saved before the strict validator: fails here and stays pending.
   const doEvento = temGatilho
     ? (() => {
-        const gatilho = validarGatilho(proposta.gatilho);
+        const gatilho = validateTrigger(proposta.gatilho);
         exigirGithubSoDoDono(raiz, gatilho, pessoa);
-        const executor = validarExecutor(raiz, proposta.executor, pessoa);
-        const entrega = validarEntrega({ entrega: proposta.entrega, gatilho, executor });
+        const executor = validateExecutor(raiz, proposta.executor, pessoa);
+        const entrega = validateDelivery({ entrega: proposta.entrega, gatilho, executor });
         exigirSemSegredoDeEvento(JSON.stringify({ gatilho, executor, entrega }));
         return { gatilho, executor, entrega };
       })()
@@ -1126,7 +1126,7 @@ const casoEmLinhas = (caso, titulo) => [titulo, ...linhasDoCaso(caso)].map((l) =
 const linhasDeRisco = (p) => (Array.isArray(p.riscos) && p.riscos.length ? ["    O que pode dar errado:", ...p.riscos.slice(0, 5).map((r) => `      - ${limparControle(r)}`)] : []);
 // What the event routine may do, for the owner to read before the "yes".
 export function podeFazer(p) {
-  const ex = executorDe(p);
+  const ex = executorOf(p);
   if (ex.tipo !== "claude-code") return null;
   return p.entrega === "review"
     ? "Pode: ler a PR e deixar um review pendente; enviar só com o seu manda"
@@ -1135,13 +1135,13 @@ export function podeFazer(p) {
 // The facts of an event routine for the screen: [label, text]. Third-party text (repo, query, name) stays as plain text.
 export function linhasDoEvento(p, agentes = {}) {
   const dividir = (linha) => { const i = linha.indexOf(": "); return i < 0 ? ["", linha] : [linha.slice(0, i), linha.slice(i + 2)]; };
-  const dispara = descreverGatilho(p.gatilho);
+  const dispara = describeTrigger(p.gatilho);
   const pode = podeFazer(p);
   return [
     ["Dispara", limparControle(dispara.replace(/^Dispara: /, ""))],
     ...(p.gatilho?.tipo === "github" ? [["Leitura", "usa o login do GitHub do servidor (o do dono)"]] : []),
-    dividir(limparControle(descreverExecutor(p, agentes))),
-    dividir(limparControle(descreverEntrega(p))),
+    dividir(limparControle(describeExecutor(p, agentes))),
+    dividir(limparControle(describeDelivery(p))),
     ...(pode ? [dividir(limparControle(pode))] : []),
   ];
 }
@@ -1192,17 +1192,17 @@ const RASCUNHO = {
   cron: (p) => {
     const evento = p.gatilho !== undefined && p.gatilho !== null;
     const pode = evento ? podeFazer(p) : null;
-    const claudeCode = evento && executorDe(p).tipo === "claude-code";
+    const claudeCode = evento && executorOf(p).tipo === "claude-code";
     return [
       p.muda ? `${p.id}  @${p.pessoa} pede para mudar a rotina ${p.muda}` : `${p.id}  @${p.pessoa} pede um cron`,
       ...(p.nome ? [`    Nome: ${p.nome}`] : []),
       ...(p.projeto ? [`    Projeto: ${p.projeto}`] : []),
       ...(evento
         ? [
-            `    Dispara: ${limparControle(descreverGatilho(p.gatilho))}`,
+            `    Dispara: ${limparControle(describeTrigger(p.gatilho))}`,
             ...(p.gatilho.tipo === "github" ? ["    A leitura usa o login do GitHub do servidor (o do dono)."] : []),
-            `    ${limparControle(descreverExecutor(p))}`,
-            ...(p.entrega === "review" ? [`    ${limparControle(descreverEntrega(p))}`] : []),
+            `    ${limparControle(describeExecutor(p))}`,
+            ...(p.entrega === "review" ? [`    ${limparControle(describeDelivery(p))}`] : []),
             ...(pode ? [`    ${limparControle(pode)}`] : []),
           ]
         : [`    Cron: ${p.horario}`]),

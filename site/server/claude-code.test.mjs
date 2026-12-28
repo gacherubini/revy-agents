@@ -19,7 +19,7 @@ import { mcpDaEntrada } from '../../ops/claude-code/connections-mcp.mjs';
 import { rodar as rodarReal, TOOLS, TOOLS_ROTINA } from '../../ops/claude-code/execution.mjs';
 import { configuracaoDaRotina } from '../../ops/claude-code/permissions.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
-import { TEMPO_MAX_CLAUDE_MS } from '../../ops/routines/constants.mjs';
+import { CLAUDE_TIMEOUT_MS } from '../../ops/routines/constants.mjs';
 import { raizDoMotor } from '../../ops/common/roots.mjs';
 import { salvarPreferencias } from './profile.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limits.mjs';
@@ -1684,7 +1684,7 @@ test('rodarRotina: GH_TOKEN only in child env, account by folder, no livre', asy
   assert.ok(o.env.CLAUDE_CONFIG_DIR.replace(/\\/g, '/').endsWith('.claude-contas/trabalho'), 'a pasta da conta, não a pessoal');
   assert.equal(o.livre, false); assert.equal(o.leitura, false);
   assert.equal(o.ferramentas, TOOLS_ROTINA);
-  assert.equal(o.tempoMax, TEMPO_MAX_CLAUDE_MS);
+  assert.equal(o.tempoMax, CLAUDE_TIMEOUT_MS);
   assert.deepEqual(o.pluginDirs, [PASTA_SUPERPOWERS]);
   assert.deepEqual(o.extraDirs, [r.cabeca]);
   assert.equal(o.cwd, r.cwd); assert.equal(o.texto, 'Revise a PR #530.'); assert.equal(o.sistema, 'Você revisa PRs.');

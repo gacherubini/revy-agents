@@ -4,7 +4,7 @@ import { lerAgentes, REVY } from '../../ops/agent/agents.mjs';
 import { FIM_DO_TURNO, FORMATO_DA_FALA } from '../../ops/agent/speech-format.mjs';
 import { estadoAgentes } from './agents.mjs';
 import { nomeDe } from './profile.mjs';
-import { executorDe } from '../../ops/routines/event.mjs';
+import { executorOf } from '../../ops/routines/event.mjs';
 import { proporCron, pendentes, linhasDoEvento } from '../../ops/company/brain.mjs';
 import { descreverHorario, lerCrons, validarHorario } from '../../ops/approval/crons.mjs';
 import { lerBlocos } from '../public/blocks.mjs';
@@ -64,7 +64,7 @@ export async function rotinasDoAgente(raiz, pessoa, agente) {
   const doAgente = (c) => c.pessoa === pessoa && doMesmo(c, agente);
   let agentes = {};
   try { agentes = lerAgentes(raiz); } catch { /* unreadable registry: the card shows the agent id */ }
-  const quando = (c) => (c.gatilho ? { evento: linhasDoEvento(c, agentes), executorTipo: executorDe(c).tipo } : { quandoTexto: descreverHorario(c.horario) });
+  const quando = (c) => (c.gatilho ? { evento: linhasDoEvento(c, agentes), executorTipo: executorOf(c).tipo } : { quandoTexto: descreverHorario(c.horario) });
   return {
     pendentes: (await pendentes(raiz)).filter((p) => p.tipo === 'cron' && doAgente(p)).map((p) => ({ id: p.id, nome: p.nome ?? null, horario: p.horario, pedido: p.pedido, ...quando(p) })),
     criadas: lerCrons(raiz).filter(doAgente).map((c) => ({ id: c.id, nome: c.nome ?? null, horario: c.horario, pedido: c.pedido, ...quando(c) })),

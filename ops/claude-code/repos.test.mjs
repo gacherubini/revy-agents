@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ehBaseDeRotina, acharRepo as acharRepoCru, atualizarSoLeitura, garantirClone as garantirCloneCru, pastaDoRepo as pastaDoRepoCru, permitidoNaConversa, PUSHURL_INVALIDA, prepararBase as prepararBaseCru, removerBase, REF_VALIDA } from './repos.mjs';
+import { ehBaseDeRotina, acharRepo as acharRepoCru, atualizarSoLeitura, garantirClone as garantirCloneCru, pastaDoRepo as pastaDoRepoCru, permitidoNaConversa, PUSHURL_INVALIDA, prepararBase as prepararBaseCru, removerBase, VALID_REF } from './repos.mjs';
 
 // Owner client fixture (config/cliente.json, repos): their account and caixa-de-ferramentas read only.
 const UB = 'AcmeLabs/caixa-de-ferramentas';
@@ -238,7 +238,7 @@ test('invalid base throws before calling git', async () => {
   for (const base of ['-x', 'a..b', '', 'a b', 'a;b', '$(x)', undefined, 'x'.repeat(201)])
     await assert.rejects(prepararBase({ pasta: PASTA, base, destino: DESTINO, executar }));
   assert.equal(chamadas.length, 0);
-  assert.ok(REF_VALIDA.test('feat/x-1.2'));
+  assert.ok(VALID_REF.test('feat/x-1.2'));
 });
 
 test('destination outside .worktrees/rotinas throws before git', async () => {

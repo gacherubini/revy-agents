@@ -31,7 +31,7 @@ import { linkDoCard, textoDaPergunta } from "../../ops/pipeline/notices.mjs";
 import { linkDaTarefa } from "../../ops/pipeline/path.mjs";
 import { chatLigado } from "../../ops/pipeline/tasks-tools.mjs";
 import { NOTA_DO_CARTAO } from "../../ops/prospecting/speech.mjs";
-import { escolhaDoChat } from "../../ops/routines/in-chat.mjs";
+import { chatChoice } from "../../ops/routines/in-chat.mjs";
 import { confirmsOpening, isConfirmation, validRequest } from "../../ops/channel/card-proposal.mjs";
 import { lerBlocos } from "../public/blocks.mjs";
 import { fuso } from "../../ops/common/timezone.mjs";
@@ -239,7 +239,7 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
 
   async function turnoDaProspeccao({ pessoa, agente, texto }) {
     const dia = diaDe(agora());
-    const { modelo, esforco, conta } = escolhaDoChat(raiz, agente);
+    const { modelo, esforco, conta } = chatChoice(raiz, agente);
     let conversa = conversationOfDay(raiz, agente, dia);
     const fala = { role: "user", texto, quando: agora() };
     if (!conversa || !(await conversas.registrar(pessoa, { id: conversa, agente, mensagens: [fala] }))) {

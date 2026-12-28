@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PREAMBULO } from "../approval/crons.mjs";
 import { sessaoDaDelegacao } from "../agent/delegation.mjs";
-import { mensagemDoItem, PREAMBULO_EVENTO } from "../routines/run.mjs";
+import { itemMessage, EVENT_PREAMBLE } from "../routines/run.mjs";
 import { pedidoDeMelhoria, pedidoDeMelhoriaDoAgente } from "../../site/server/agent.mjs";
 import { comFormatoDoPainel, pedidoDeApresentacao } from "../../site/server/presentation.mjs";
 import { PEDIDO_DE_RESUMO } from "../../site/server/conversation-context.mjs";
@@ -82,7 +82,7 @@ test("marks match texts dashboard and timer send, and people talk does not becom
   const system = [PEDIDO_DE_RESUMO, CONTINUE_O_TRABALHO, RESPONDA_O_MEIO(["cadê?"]), comFormatoDoPainel(pedidoDeApresentacao(raiz, "ana", AGENT)), `[Painel]\n${PEDIDO_DE_RESUMO}`];
   for (const x of system) assert.equal(requestMark(x), "sistema", x.slice(0, 80));
   for (const x of [pedidoDeMelhoria("x"), pedidoDeMelhoriaDoAgente({ nome: "x" })]) assert.equal(requestMark(x), "avulsa");
-  for (const x of [`${PREAMBULO}olá`, `[Thu 2026-12-24 08:00 GMT-3] ${PREAMBULO}olá`, PREAMBULO_EVENTO, mensagemDoItem({ pedido: "x" }, { titulo: "t" })]) assert.equal(requestMark(x), "rotina", x.slice(0, 80));
+  for (const x of [`${PREAMBULO}olá`, `[Thu 2026-12-24 08:00 GMT-3] ${PREAMBULO}olá`, EVENT_PREAMBLE, itemMessage({ pedido: "x" }, { titulo: "t" })]) assert.equal(requestMark(x), "rotina", x.slice(0, 80));
   for (const x of ["oi", "o que é uma [Painel: tarefa avulsa, fora de qualquer conversa.]?", null, comFormatoDoPainel("me ajuda com a rotina")]) assert.equal(requestMark(x), null);
 });
 

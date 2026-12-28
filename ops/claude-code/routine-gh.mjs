@@ -761,7 +761,7 @@ function classificarSimples(cmd, alvo, ctx) {
     if (r.op === "<<<") return soLer({ r: pedir("here-string: pede o sim do dono.", "rodar o comando") });
     if (r.op === "<" && (SENSIVEL.test(alvoR) || r.alvo.til || r.alvo.glob || fora(alvoR, ctx.pastas))) return soLer({ r: pedir("o comando lê arquivo de segredo ou fora das pastas da rotina.", `ler ${alvoR}`) });
   }
-  // In the review routine, writing a file denies (N11): PEDIDO_DO_REVIEW changes no file, and a written .git/config runs
+  // In the review routine, writing a file denies (N11): REVIEW_PROMPT changes no file, and a written .git/config runs
   // code on the next git. In the generic one it asks (the program, which would only ask or pass, does not change that).
   if (grava) return { r: ctx.review ? negar(`${M_SO_LER} Aqui: o comando grava arquivo (só /dev/null passa).`, grava.acao) : grava };
   return soLer(classificarPrograma(cmd, alvo, ctx));

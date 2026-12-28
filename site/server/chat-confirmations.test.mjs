@@ -9,7 +9,7 @@ import { SO_LE_NO_PAINEL, lerCrons, rodarDevidos } from "../../ops/approval/cron
 import { cardsDaOrigem, criarCard, evento, eventos, lerCard, mudar } from "../../ops/pipeline/cards.mjs";
 import { PARADO_PELO_DONO } from "../../ops/pipeline/pipeline.mjs";
 import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
-import { criarExecutorDeRotinas } from "../../ops/routines/claude-executor.mjs";
+import { createRoutineExecutor } from "../../ops/routines/claude-executor.mjs";
 import { S, SPEC, ate, comBanco, nunca } from "../../ops/tests/pipeline-fixture.mjs";
 import { painelDoChat, pedirAoMcp } from "../../ops/tests/chat-dashboard.mjs";
 
@@ -347,7 +347,7 @@ comBanco("read-only routine does not run where that lock does not exist: on Revy
   // Event one, with Claude Code: nothing leaves queue.
   writeFileSync(arq, JSON.stringify([{ ...base, id: "ev", agente: "dev", gatilho: { tipo: "github", alvo: "prs", repo: "acme/x" }, executor: { tipo: "claude-code", conta: "pessoal", repo: "acme/x" } }]));
   const fins = [], tomadas = [], fila = { proximo: async () => ({ rotina: "ev", item: "1", dados: {}, tentativas: 0, chegou: agora }), tomar: async (...a) => { tomadas.push(a); return true; }, concluir: async (_r, _i, f) => { fins.push(f); }, adiar: async () => {} };
-  const ex = criarExecutorDeRotinas({ raiz: p.raiz, fila, registro: {}, github: {}, claudeCode: { rodarRotina: async () => { throw new Error("rodou"); } }, reposDir: join(p.raiz, "repos"), enviarAoDono: async () => {} });
+  const ex = createRoutineExecutor({ raiz: p.raiz, fila, registro: {}, github: {}, claudeCode: { rodarRotina: async () => { throw new Error("rodou"); } }, reposDir: join(p.raiz, "repos"), enviarAoDono: async () => {} });
   await ex.tique();
   assert.deepEqual([tomadas, fins.map((x) => [x.estado, x.motivo])], [[], [["falhou", SO_LE_NO_PAINEL]]]);
 });

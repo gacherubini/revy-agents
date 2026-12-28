@@ -12,41 +12,41 @@ import { alvoDoSim, decidir, hashDaChamada, lerAprovacao, pendentesDaPessoa, reg
 import { arquivoCrons } from "../common/paths.mjs";
 import { bancoDeTeste, semBanco, URL_TESTE } from "../tests/database-fixture.mjs";
 import { criarClaudeCode } from "../../site/server/claude-code.mjs";
-import { criarExecutorDeRotinas } from "./claude-executor.mjs";
-import { filaEmMemoria } from "./queue.mjs";
+import { createRoutineExecutor } from "./claude-executor.mjs";
+import { memoryQueue } from "./queue.mjs";
 
 // Hook shell: `sh` on Linux; on Windows, Git bash (without it, skips).
-const BASH_DO_GIT = "C:/Program Files/Git/bin/bash.exe";
-const SHELL = process.platform === "win32" ? (existsSync(BASH_DO_GIT) ? BASH_DO_GIT : null) : "/bin/sh";
-const pular = semBanco || (SHELL ? false : "sem shell para rodar o hook");
+const GIT_BASH = "C:/Program Files/Git/bin/bash.exe";
+const SHELL = process.platform === "win32" ? (existsSync(GIT_BASH) ? GIT_BASH : null) : "/bin/sh";
+const skip = semBanco || (SHELL ? false : "sem shell para rodar o hook");
 
 const TOKEN = `ghp_${"a1B2".repeat(9)}`;
-const GATILHO = { tipo: "github", alvo: "prs", consulta: "is:open review-requested:@me" };
-const CRON = { id: "r1", pessoa: "dono1", nome: "Revisar PRs", pedido: "revisar a PR", gatilho: GATILHO, executor: { tipo: "claude-code", conta: "pessoal", repo: "acme/app" } };
+const TRIGGER = { tipo: "github", alvo: "prs", consulta: "is:open review-requested:@me" };
+const CRON = { id: "r1", pessoa: "dono1", nome: "Revisar PRs", pedido: "revisar a PR", gatilho: TRIGGER, executor: { tipo: "claude-code", conta: "pessoal", repo: "acme/app" } };
 const ITEM = { id: "acme/app#7", titulo: "Corrige login", url: "https://github.com/acme/app/pull/7", resumo: { autor: "ana" }, github: { slug: "acme/app", numero: 7, autor: "ana" } };
 
-function rodarHook(command, comando, env) {
+function runHook(command, hookCommand, env) {
   return new Promise((ok) => {
     const p = spawn(SHELL, ["-c", command], { env, stdio: ["pipe", "pipe", "pipe"] });
     let err = "";
     p.stdout.on("data", () => {});
     p.stderr.on("data", (d) => { err += d; });
     p.on("close", (code) => ok({ code, err }));
-    p.stdin.end(JSON.stringify({ tool_name: "Bash", tool_input: { command: comando }, cwd: "/" }));
+    p.stdin.end(JSON.stringify({ tool_name: "Bash", tool_input: { command: hookCommand }, cwd: "/" }));
   });
 }
 
-async function ate(cond, ms = 20_000) {
-  const fim = Date.now() + ms;
-  while (!(await cond())) {
-    if (Date.now() > fim) throw new Error("não aconteceu a tempo");
+async function until(condition, ms = 20_000) {
+  const deadline = Date.now() + ms;
+  while (!(await condition())) {
+    if (Date.now() > deadline) throw new Error("não aconteceu a tempo");
     await new Promise((r) => setTimeout(r, 50));
   }
 }
 
-test("real hook -> registry -> watchdog -> alvoDoSim -> yes releases hook", { skip: pular, timeout: 120_000 }, async (t) => {
-  const banco = await bancoDeTeste(t, { migrado: true });
-  const registro = registroNoBanco(async () => banco);
+test("real hook -> registry -> watchdog -> alvoDoSim -> yes releases hook", { skip: skip, timeout: 120_000 }, async (t) => {
+  const database = await bancoDeTeste(t, { migrado: true });
+  const registro = registroNoBanco(async () => database);
   const raiz = mkdtempSync(join(tmpdir(), "integ-raiz-")), reposDir = mkdtempSync(join(tmpdir(), "integ-repos-"));
   t.after(() => { for (const p of [raiz, reposDir]) rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
   mkdirSync(join(raiz, "config"), { recursive: true });
@@ -65,58 +65,58 @@ test("real hook -> registry -> watchdog -> alvoDoSim -> yes releases hook", { sk
   };
 
   // Fake `claude`: runs settings hook command, with child env plus test database.
-  const visto = {};
+  const seen = {};
   const rodar = async (o) => {
-    visto.opcoes = o;
-    visto.command = o.settings.hooks.PreToolUse[0].hooks[0].command;
-    const env = { ...process.env, ...o.env, BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema };
-    visto.leitura = await rodarHook(visto.command, "gh pr view 7 --repo acme/app", env);
-    visto.negar = await rodarHook(visto.command, "gh auth token", env);
-    visto.pedir = await rodarHook(visto.command, "gh pr close 7 --repo acme/app", env); // waits for yes
+    seen.opcoes = o;
+    seen.command = o.settings.hooks.PreToolUse[0].hooks[0].command;
+    const env = { ...process.env, ...o.env, BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: database.esquema };
+    seen.leitura = await runHook(seen.command, "gh pr view 7 --repo acme/app", env);
+    seen.negar = await runHook(seen.command, "gh auth token", env);
+    seen.pedir = await runHook(seen.command, "gh pr close 7 --repo acme/app", env); // waits for yes
     return { texto: "Tudo certo." };
   };
   const claudeCode = criarClaudeCode({ raiz, env: process.env, estadoPassos: () => null, rodar, reposDir, contas: () => ({ contas: [{ nome: "pessoal" }] }), segredos: () => [] });
 
-  const enviados = [];
-  const fila = filaEmMemoria();
-  const ex = criarExecutorDeRotinas({ raiz, fila, registro, github: { baseDoRepo: async () => "main" }, executar, reposDir, intervaloPedidosMs: 200, segredos: () => [], claudeCode,
-    enviarAoDono: async (texto, opcoes) => { enviados.push({ texto, opcoes }); } });
+  const sent = [];
+  const fila = memoryQueue();
+  const ex = createRoutineExecutor({ raiz, fila, registro, github: { baseDoRepo: async () => "main" }, executar, reposDir, intervaloPedidosMs: 200, segredos: () => [], claudeCode,
+    enviarAoDono: async (texto, opcoes) => { sent.push({ texto, opcoes }); } });
   await fila.registrar("r1", [ITEM], { estado: "fila", agora: Date.now() });
-  const rodando = ex.tique();
+  const running = ex.tique();
 
   // Watcher found request hook wrote and sent question.
-  await ate(() => enviados.length >= 1);
-  const pedidos = (await pendentesDaPessoa(registro, "dono1")).filter((r) => r.tool === "github__comando");
-  assert.equal(pedidos.length, 1, "o hook gravou um pedido");
-  const p = pedidos[0];
+  await until(() => sent.length >= 1);
+  const requests = (await pendentesDaPessoa(registro, "dono1")).filter((r) => r.tool === "github__comando");
+  assert.equal(requests.length, 1, "o hook gravou um pedido");
+  const p = requests[0];
   assert.equal(p.canal, "claude-code");
   assert.equal(p.cron, "r1");
   assert.equal(p.chave, `claude-code:${p.sessao}`);
   assert.equal(p.hash, hashDaChamada("github__comando", { comando: "gh pr close 7 --repo acme/app", sessao: p.sessao, cron: "r1" }));
-  assert.match(enviados[0].texto, /Responda só sim ou não/);
-  assert.deepEqual(enviados[0].opcoes, { cru: true });
-  await ate(async () => Number.isFinite((await lerAprovacao(registro, p.id))?.avisadoAoDono));
-  const marcado = await lerAprovacao(registro, p.id);
+  assert.match(sent[0].texto, /Responda só sim ou não/);
+  assert.deepEqual(sent[0].opcoes, { cru: true });
+  await until(async () => Number.isFinite((await lerAprovacao(registro, p.id))?.avisadoAoDono));
+  const marked = await lerAprovacao(registro, p.id);
 
   // The "yes" by owner Telegram: only exact "sim" and only 15 s after notice.
-  const chaveTg = "agent:main:telegram:direct:123";
-  assert.equal(await alvoDoSim(registro, "dono1", chaveTg, marcado.avisadoAoDono + 1000, "sim"), null, "antes de 15 s não decide");
-  assert.equal(await alvoDoSim(registro, "dono1", chaveTg, marcado.avisadoAoDono + 16_000, "ok"), null, "ok não decide");
-  const alvo = await alvoDoSim(registro, "dono1", chaveTg, marcado.avisadoAoDono + 16_000, "sim");
-  assert.equal(alvo?.id, p.id, "o sim acha o pedido do hook");
-  assert.equal((await decidir(registro, { id: alvo.id, agente: "dono1", decisao: "aceitar" })).aprovacao?.estado, "aceito");
+  const telegramKey = "agent:main:telegram:direct:123";
+  assert.equal(await alvoDoSim(registro, "dono1", telegramKey, marked.avisadoAoDono + 1000, "sim"), null, "antes de 15 s não decide");
+  assert.equal(await alvoDoSim(registro, "dono1", telegramKey, marked.avisadoAoDono + 16_000, "ok"), null, "ok não decide");
+  const target = await alvoDoSim(registro, "dono1", telegramKey, marked.avisadoAoDono + 16_000, "sim");
+  assert.equal(target?.id, p.id, "o sim acha o pedido do hook");
+  assert.equal((await decidir(registro, { id: target.id, agente: "dono1", decisao: "aceitar" })).aprovacao?.estado, "aceito");
 
-  await rodando;
-  assert.equal(visto.leitura.code, 0, visto.leitura.err);
-  assert.equal(visto.negar.code, 2);
-  assert.equal(visto.pedir.code, 0, `o sim libera o hook: ${visto.pedir.err}`);
+  await running;
+  assert.equal(seen.leitura.code, 0, seen.leitura.err);
+  assert.equal(seen.negar.code, 2);
+  assert.equal(seen.pedir.code, 0, `o sim libera o hook: ${seen.pedir.err}`);
   assert.equal((await lerAprovacao(registro, p.id)).estado, "usado");
   // --hook cwd/--cabeca are claude cwd and head; target comes from item; token never in command or settings.
   const q = (s) => `'${s.replaceAll("'", "'\\''")}'`;
-  assert.ok(visto.command.includes(`--cwd ${q(visto.opcoes.cwd)}`), "--cwd = cwd do claude");
-  assert.ok(visto.command.includes(`--cabeca ${q(visto.opcoes.extraDirs[0])}`), "--cabeca = extraDirs[0]");
-  assert.ok(visto.command.includes("--repo 'acme/app' --pr '7'"));
-  assert.equal(visto.opcoes.env.GH_TOKEN, TOKEN, "o token vai só ao ambiente do claude");
-  assert.ok(!visto.command.includes(TOKEN));
-  assert.ok(!JSON.stringify(visto.opcoes.settings).includes(TOKEN));
+  assert.ok(seen.command.includes(`--cwd ${q(seen.opcoes.cwd)}`), "--cwd = cwd do claude");
+  assert.ok(seen.command.includes(`--cabeca ${q(seen.opcoes.extraDirs[0])}`), "--cabeca = extraDirs[0]");
+  assert.ok(seen.command.includes("--repo 'acme/app' --pr '7'"));
+  assert.equal(seen.opcoes.env.GH_TOKEN, TOKEN, "o token vai só ao ambiente do claude");
+  assert.ok(!seen.command.includes(TOKEN));
+  assert.ok(!JSON.stringify(seen.opcoes.settings).includes(TOKEN));
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 import { avisoDoNaoFiz, lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, minutosDoPedido, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, publicaComReview, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, marcarPerguntado, todasDoAgente, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS, pedidoDeReview, nomeDoPedidoAberto, decidirPeloTexto, fonteDeAprovacoes } from "./approval.mjs";
 import { criarEscolhas, VALIDADE_ESCOLHA_MS } from "./approval-choice.mjs";
-import { ESCOLHA_MS, REVIEW_EM_PAUTA_MS } from "../routines/constants.mjs";
+import { CHOICE_LIFETIME_MS, REVIEW_CURRENT_MS } from "../routines/constants.mjs";
 import { tratarMensagem } from "./channel-approval.mjs";
 import { YES_WORDS } from "../channel/card-proposal.mjs";
 
@@ -1011,7 +1011,7 @@ test("4.2: review just announced and alone: 'não' refuses and draft stays on Gi
 });
 
 test("4.2 (I2, P7): outside 30 min of notice, 'sim'/'não' go to model and 'manda' asks one-option confirmation", async () => {
-  for (const avisado of [T - REVIEW_EM_PAUTA_MS - 1, null]) {
+  for (const avisado of [T - REVIEW_CURRENT_MS - 1, null]) {
     const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
     const rev = reviewAberto(530, T - 3_600_000, avisado);
     await e.gravar(rev);
@@ -1027,7 +1027,7 @@ test("4.2 (I2, P7): outside 30 min of notice, 'sim'/'não' go to model and 'mand
   }
   // At the 30 min limit still counts; another message after confirmation spends it.
   const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
-  const rev = reviewAberto(530, T - 3_600_000, T - REVIEW_EM_PAUTA_MS);
+  const rev = reviewAberto(530, T - 3_600_000, T - REVIEW_CURRENT_MS);
   await e.gravar(rev);
   assert.equal(texto(await falar(e, { texto: "manda", escolhas: esc }, T)), ENVIANDO);
   const outro = reviewAberto(531, T - 3_600_000, T - 3_600_000);
@@ -1172,7 +1172,7 @@ test("4.2: pick of 'qual?' lasts 10 min; then expires and number does not decide
   t += VALIDADE_ESCOLHA_MS + 1;
   assert.equal(await falar(e2, { texto: "1", escolhas: esc2 }, t), "colheita");
   assert.ok((await estados(e2)).every((x) => x === "pendente"));
-  assert.equal(ESCOLHA_MS, VALIDADE_ESCOLHA_MS);
+  assert.equal(CHOICE_LIFETIME_MS, VALIDADE_ESCOLHA_MS);
 });
 
 test("4.2 (I3, P6): on bot of an owner agent (pessoa--agente), neither 'manda' nor 'sim' decides review", async () => {
@@ -1279,7 +1279,7 @@ test("4.3: 'manda' after watcher closed request says why and is not mute", async
     assert.equal((await e.ler(rev.id)).estado, "expirado");
   }
   // expired by deadline (without reason) or notice outside window: goes as before
-  for (const extra of [{ motivo: undefined, decidido: T - 1000 }, { motivo: "PR fechada", decidido: T - 1000, avisadoAoDono: T - REVIEW_EM_PAUTA_MS - 1 }]) {
+  for (const extra of [{ motivo: undefined, decidido: T - 1000 }, { motivo: "PR fechada", decidido: T - 1000, avisadoAoDono: T - REVIEW_CURRENT_MS - 1 }]) {
     const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
     await e.gravar({ ...reviewAberto(530, T - 5000), estado: "expirado", ...extra });
     assert.equal(await falar(e, { texto: "manda", escolhas: esc }, T), undefined);
@@ -1327,7 +1327,7 @@ test("event: longer sentence, part of word and variations not in list do not dec
 
 test("event: outside window, word asks confirmation saying action, and 1 sends with its event", async () => {
   for (const [t, evento] of PALAVRAS) {
-    for (const avisado of [T - REVIEW_EM_PAUTA_MS - 1, null]) {
+    for (const avisado of [T - REVIEW_CURRENT_MS - 1, null]) {
       const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
       const rev = reviewAberto(530, T - 3_600_000, avisado);
       await e.gravar(rev);
@@ -1341,7 +1341,7 @@ test("event: outside window, word asks confirmation saying action, and 1 sends w
 });
 
 test("event: 'sim' alone never approves or asks changes, inside or outside window", async () => {
-  for (const avisado of [T - 1000, T - REVIEW_EM_PAUTA_MS - 1, null]) {
+  for (const avisado of [T - 1000, T - REVIEW_CURRENT_MS - 1, null]) {
     for (const t of ["sim", "Sim!"]) {
       const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
       const rev = reviewAberto(530, T - 3_600_000, avisado);

@@ -5,7 +5,7 @@ import { moduloLigado } from '../../ops/common/client.mjs';
 import { erro, ehObjeto } from '../../ops/common/util.mjs';
 import { repoValido } from '../../ops/pipeline/config.mjs';
 import { lerPessoas, donoDe } from '../../ops/people/person.mjs';
-import { tokenDoServidor } from '../../ops/routines/github.mjs';
+import { serverToken } from '../../ops/routines/github.mjs';
 import { MODULE, OPEN_SOURCE } from '../../ops/open-source/config.mjs';
 import { loginOfKey, readKey, removeKey, saveKey } from '../../ops/open-source/key.mjs';
 
@@ -64,7 +64,7 @@ export function stateOfSwitch(raiz, id, on) {
 }
 
 /** The owner's GitHub account: the one the server is logged in with. Null without a login. */
-export const ownersGithub = async (fetchImpl) => { let token; try { token = await tokenDoServidor(); } catch { return null; } return loginOfKey(token, fetchImpl); };
+export const ownersGithub = async (fetchImpl) => { let token; try { token = await serverToken(); } catch { return null; } return loginOfKey(token, fetchImpl); };
 
 export async function saveAgentKey(raiz, id, token, fetchImpl, login) {
   const { repo } = openSourceBlock(raiz, id);

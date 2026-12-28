@@ -10,7 +10,7 @@ import { arquivoAgentes, arquivoCrons, arquivoPessoas } from "../common/paths.mj
 import { raizDoMotor } from "../common/roots.mjs";
 import { naTabela } from "../approval/autonomy-database.mjs";
 import { ehOrdem } from "../approval/others-autonomy.mjs";
-import { paramsComEntradaDaRotina } from "../routines/routine-owner.mjs";
+import { paramsWithRoutineEntry } from "../routines/routine-owner.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 
 const ON = "zq-agente-7", OFF = "outro-9", TS = "2026-12-01T00:00:00.000Z";
@@ -32,7 +32,7 @@ async function montar(t, ligados = [ON]) {
   p.stdout.on("data", (d) => { buf += d; const l = buf.split("\n"); buf = l.pop(); for (const x of l) { const m = JSON.parse(x); espera.get(m.id)?.(m.result.content[0].text); } });
   // As the gateway calls: hook swaps model's `entrada` with context's.
   const chamar = (agente, tool, args) => new Promise((ok) => {
-    const { params } = paramsComEntradaDaRotina({ toolName: `brain_ana__${tool}`, params: { ...args, entrada: `ana--${ON}` } }, { agentId: agente === "revy" ? "ana" : `ana--${agente}` });
+    const { params } = paramsWithRoutineEntry({ toolName: `brain_ana__${tool}`, params: { ...args, entrada: `ana--${ON}` } }, { agentId: agente === "revy" ? "ana" : `ana--${agente}` });
     espera.set(++n, ok); p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: n, method: "tools/call", params: { name: tool, arguments: params } }) + "\n");
   });
   return { r, chamar, pedido: (id) => JSON.parse(readFileSync(arquivoCrons(r), "utf8")).find((c) => c.id === id).pedido };

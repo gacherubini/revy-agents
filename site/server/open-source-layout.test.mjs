@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 import { encontrarChrome } from '../../ops/files/files.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { criarServidor } from './server.mjs';
-import { filaEmMemoria } from '../../ops/routines/queue.mjs';
+import { memoryQueue } from '../../ops/routines/queue.mjs';
 
 const CHROME = encontrarChrome(), SHOTS = process.env.OPEN_SOURCE_SHOTS;
 const with_ = { skip: !CHROME, timeout: 90_000 };
@@ -32,7 +32,7 @@ async function open(t, { path, width = 1440, height = 900, theme = 'dark', lang 
   const agents = block ? { github: { nome: 'Cuida do GitHub', personagem: 'medico', faz: 'Responde issues e revisa pull requests.', instrucoes: 'Seja gentil.', contas: [], criadoEm: '2026-12-01T00:00:00.000Z', openSource: block } } : {};
   await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: agents }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  const server = criarServidor({ raiz, senha: 'x', env: {}, fila: filaEmMemoria(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: async () => {}, buscarGithub: github, ownersLogin: async () => 'ana-gh', buscar: async () => ({ json: async () => ({}) }) });
+  const server = criarServidor({ raiz, senha: 'x', env: {}, fila: memoryQueue(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: async () => {}, buscarGithub: github, ownersLogin: async () => 'ana-gh', buscar: async () => ({ json: async () => ({}) }) });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${server.address().port}`;
   const login = await fetch(`${url}/entrar`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
