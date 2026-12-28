@@ -6,13 +6,13 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { AGORA, CONTAS, ID, abrirQuadro, detalhe, navegar, tarefa } from './fixtures/agents-board.mjs';
 
-const CHROME = encontrarChrome(), sem = { skip: !CHROME, timeout: 180_000 };
+const CHROME = findChrome(), sem = { skip: !CHROME, timeout: 180_000 };
 let nav; test.after(() => nav?.close());
 const FOTOS = process.env.TROCA_CONTA_FOTOS;
 const foto = async (p, nome) => { if (!FOTOS) return; mkdirSync(FOTOS, { recursive: true }); await p.waitForTimeout(200); await p.screenshot({ path: join(FOTOS, `${nome}.png`) }); };

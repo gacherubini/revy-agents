@@ -10,13 +10,13 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { registroEmMemoria } from '../../ops/approval/approval.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 delete process.env.BRAIN_DB_URL;
 const sem = { skip: !CHROME, timeout: 150_000 };
 const TELAS = ['/mapa', '/rotinas', '/conexoes', '/conversa?agente=fin', '/conversa?agente=nut', '/'];

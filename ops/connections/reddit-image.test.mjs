@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import EN from "../../site/server/language-en.mjs";
-import { arquivoDoAgente } from "../files/agent-file.mjs";
+import { agentFile } from "../files/agent-file.mjs";
 import { buscaPublica } from "../common/public-address.mjs";
 import { atender, criarLeituras, criarServidor } from "./composio-mcp.mjs";
 import { POST_COM_IMAGEM, POST_DE_TEXTO } from "./integrations.mjs";
@@ -259,7 +259,7 @@ function casa(t) {
   por("privado/ana/agentes/com/.env", "X=1"); writeFileSync(join(fora, "fora.png"), PNG);
   return { raiz, fora, por };
 }
-const ler = (raiz, agente, pessoa = "ana") => (caminho) => arquivoDoAgente({ raiz, pessoa, agente }, caminho).then((p) => (p ? p.split(/[\\/]/).at(-1) : null));
+const ler = (raiz, agente, pessoa = "ana") => (caminho) => agentFile({ raiz, pessoa, agente }, caminho).then((p) => (p ? p.split(/[\\/]/).at(-1) : null));
 
 test("a local file: the agent's own folder and the workspace it can read, and nothing else", async (t) => {
   const { raiz, fora } = casa(t), l = ler(raiz, "com");

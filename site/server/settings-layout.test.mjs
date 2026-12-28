@@ -6,13 +6,13 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { criarServidor } from './server.mjs';
 import { emMemoria } from '../../ops/approval/autonomy-database.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const sem = { skip: CHROME ? false : 'sem Chrome nesta máquina' };
 let navegador;
 test.after(async () => { await navegador?.close(); });

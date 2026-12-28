@@ -90,6 +90,11 @@ button.boneco.fora:hover img{opacity:.6;transform:scale(.92) translateY(-4px)}
 .lin .txt span{font-size:13px;line-height:1.45;color:var(--muted)}
 .lin .txt span:empty{display:none}
 .selo{margin:0;padding:4px 12px;border-radius:999px;background:var(--tom);color:var(--sobre);font-size:13px;font-weight:700}
+.record-buttons{display:flex;gap:8px}
+:is(.pessoas,.janela) .danger{border-color:var(--perigo-linha);color:var(--perigo-txt)}
+:is(.pessoas,.janela) .danger:hover:not(:disabled){background:var(--perigo-fundo);border-color:var(--perigo-linha);color:var(--perigo-txt)}
+.remove-text{display:grid;gap:10px;font-size:15px;line-height:1.5}.remove-text p{margin:0}
+#remove-window{width:min(520px,calc(100vw - 24px))}
 .papeis{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--campo)}
 .pessoas .papel{min-height:34px;padding:0 12px;border:0;border-radius:9px;background:none;color:var(--muted)}
 .pessoas .papel:hover{color:var(--ink);background:none}
@@ -268,7 +273,7 @@ button.boneco.fora:hover img{opacity:.6;transform:scale(.92) translateY(-4px)}
   .novo-campos{grid-template-columns:minmax(0,1fr)}
   .janela form{padding:12px 16px 16px}
   .lin{flex-wrap:wrap;gap:10px 12px}.lin .txt{flex:1 1 calc(100% - 120px)}
-  #lin-papel .papeis{margin-left:48px}
+  #lin-papel .papeis,.record-buttons{margin-left:48px}
   .contas-equipe .contas-pessoa{margin-left:0}
   .segmentos{width:100%}.pessoas .segmentos button{flex:1;padding:0 4px}
   .barra-salvar{bottom:0}

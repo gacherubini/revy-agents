@@ -5,14 +5,14 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { propor, usarFila } from '../../ops/company/brain.mjs';
 import { filaEmMemoria } from '../../ops/company/queue.mjs';
 import { criarServidor } from './server.mjs';
 
-export const CHROME = encontrarChrome();
+export const CHROME = findChrome();
 export const AGORA = Date.parse('2026-12-24T15:00:00Z');
 let navegador;
 export const fecharNavegador = async () => { await navegador?.close(); navegador = null; };

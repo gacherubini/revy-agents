@@ -4,9 +4,9 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const SITE = join(import.meta.dirname, '../public');
 const COMUM = join(import.meta.dirname, '../../ops/common');
 const TIPOS = { '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8' };

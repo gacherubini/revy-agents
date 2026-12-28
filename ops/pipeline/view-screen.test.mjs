@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright-core";
-import { encontrarChrome } from "../files/files.mjs";
+import { findChrome } from "../files/files.mjs";
 import { pedidoDaEtapa, pedidoDeRevisarTela, pronta } from "./stages.mjs";
 import { FONTES, PASTA_DAS_FONTES, comFontes, copiarFontes, telasDoHtml, verTela } from "./view-screen.mjs";
 
@@ -79,7 +79,7 @@ test("spec accepts appearance criterion without new format", (t) => {
   assert.deepEqual(pronta("produto", p), { ok: true });
 });
 
-const temNavegador = [chromium.executablePath(), encontrarChrome()].some((c) => c && existsSync(c));
+const temNavegador = [chromium.executablePath(), findChrome()].some((c) => c && existsSync(c));
 const tamanho = (png) => { const b = readFileSync(png); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
 
 test("verTela photographs each screen in two sizes, without network or disk", { skip: temNavegador ? false : "sem Chromium" }, async (t) => {
@@ -109,7 +109,7 @@ Promise.all([quadro("http://${fora}/fetch"), quadro(${JSON.stringify(pathToFileU
   assert.deepEqual(tamanho(r.arquivos[2]), [390, 844]);
   assert.ok(!existsSync(join(p, "telas", "velha.png")));
   assert.deepEqual(pedidos, [], "nada saiu para a rede");
-  const navegador = await chromium.launch({ executablePath: [chromium.executablePath(), encontrarChrome()].find((c) => c && existsSync(c)) });
+  const navegador = await chromium.launch({ executablePath: [chromium.executablePath(), findChrome()].find((c) => c && existsSync(c)) });
   try {
     const pagina = await navegador.newPage();
     const cor = await pagina.evaluate(async (dados) => {

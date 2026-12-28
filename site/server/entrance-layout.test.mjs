@@ -11,9 +11,9 @@ import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { desligarGoogle, ligarGoogle } from '../../ops/people/google.mjs';
 import { CLIENTE } from './fixtures/fake-google.mjs';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 
-const CHROME = encontrarChrome(), sem = { skip: !CHROME, timeout: 60000 };
+const CHROME = findChrome(), sem = { skip: !CHROME, timeout: 60000 };
 const TELAS = [[1440, 800], [390, 844], [320, 640]];
 let navegador;
 test.after(async () => { await navegador?.close(); });

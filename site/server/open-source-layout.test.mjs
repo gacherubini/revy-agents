@@ -6,12 +6,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { criarServidor } from './server.mjs';
 import { memoryQueue } from '../../ops/routines/queue.mjs';
 
-const CHROME = encontrarChrome(), SHOTS = process.env.OPEN_SOURCE_SHOTS;
+const CHROME = findChrome(), SHOTS = process.env.OPEN_SOURCE_SHOTS;
 const with_ = { skip: !CHROME, timeout: 90_000 };
 const TOKEN = 'github_pat_abcdefghijklmnopqrstuvwxyz012345';
 const github = async (url, o) => (String(url).endsWith('/user') ? Response.json({ login: 'ana-gh' }) : { status: o.method === 'GET' ? 200 : String(url).endsWith('/comments') ? 422 : 403, body: null });

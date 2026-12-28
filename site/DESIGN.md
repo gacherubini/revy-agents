@@ -97,7 +97,7 @@ importa os tokens e define só os papéis extras do painel (`--hover`, `--poco`,
 
 **Cor de quem (23 dez 2026).** Pessoas e Meu perfil têm cor com sentido, por pedido do dono. Cada personagem tem um tom (`.tom-<personagem>` em `shell.css`): é o agente ou a pessoa. No escuro o tom é fundo, o mesmo do site, com texto branco; Revy e Ideias, que são personagens escuros, ficam num campo claro. No claro os tons são pastel, com texto quase preto. O texto em cima do tom usa `--sobre`. No nível de acesso, cinza é nada, azul é ler, verde é ler e fazer e chave ligada. Na Atividade a linha começa com o rosto do agente e um selo do tipo (ler, fazer, script, falha, bloqueio). Sobre os tons o texto é sempre quase preto, para o contraste AA nos dois temas, e a cor nunca vai sozinha: há nome, marca ou texto junto.
 
-**Pessoas.** Cartões das pessoas em cima e três abas. Agentes: um personagem por agente, de pé no campo da cor dele; fora, cinza e apagado; tocar liga e desliga. Acesso: Permissões e Aplicativos, dois cartões. Atividade: o que fez por último e o que confirmou sem o dono. Adicionar pessoa é uma janela com a escolha dos agentes.
+**Pessoas.** Cartões das pessoas em cima e três abas. Agentes: um personagem por agente, de pé no campo da cor dele; fora, cinza e apagado; tocar liga e desliga. Acesso: Permissões e Aplicativos, dois cartões. A primeira linha de Permissões mostra o fim do celular e abre as janelas de editar (nome e celular) e de remover, que diz o que fica guardado; o dono não tem Remover. Atividade: o que fez por último e o que confirmou sem o dono. Adicionar pessoa é uma janela com a escolha dos agentes.
 
 ## Typography
 

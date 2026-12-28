@@ -2,12 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { timeStrip } from '../../ops/pipeline/time-strip.mjs';
 import { CARD, EVENTS, at } from '../../ops/pipeline/time-strip.sample.mjs';
 import { abrirQuadro, navegar, tarefa } from './fixtures/agents-board.mjs';
 
-const CHROME = encontrarChrome(), sem = { skip: !CHROME, timeout: 180_000 };
+const CHROME = findChrome(), sem = { skip: !CHROME, timeout: 180_000 };
 let nav; test.after(() => nav?.close());
 const FOTOS = process.env.CHAT_TAREFAS_FOTOS, foto = async (p, nome) => { if (FOTOS) { await p.waitForTimeout(400); await p.screenshot({ path: join(FOTOS, `${nome}.png`) }); } };
 const STEPS = ['grill', 'produto', 'design', 'dev', 'review', 'seguranca', 'qa', 'pr'];

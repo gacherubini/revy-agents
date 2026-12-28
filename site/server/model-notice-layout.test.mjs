@@ -8,14 +8,14 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { criarAgente } from './agent.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { AVISO_SEM_CHAVE_DOS_DOIS, CONECTE_PELO_APP } from '../../ops/agent/model.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const FOTOS = process.env.AVISO_FOTOS;
 const sem = { skip: !CHROME, timeout: 60_000 };
 const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'];

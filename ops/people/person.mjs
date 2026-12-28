@@ -356,17 +356,22 @@ Se ${pessoa} não tiver acesso ao timesheet, responda "Você ainda não tem logi
 const SLUG = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
 const NUMERO = /^\+[1-9]\d{7,14}$/;
 
+// Format of the number and that nobody else has it.
+function checkNumber(registro, pessoa, numero) {
+  if (typeof numero !== "string" || !NUMERO.test(numero)) throw new Error(`número inválido: ${numero} (use +55... com DDD)`);
+  const dono = Object.keys(registro).find((p) => p !== pessoa && registro[p].numero === numero);
+  if (dono) throw new Error(`${numero} já é de ${dono}`);
+}
+
 // Checks name, number and repetition against the registry; returns the registry read.
 // undefined numero: a person without a number, nothing to check in it.
 function conferirNovaPessoa(raiz, pessoa, numero) {
   if (typeof pessoa !== "string" || !SLUG.test(pessoa)) throw new Error("nome inválido: use minúsculas, números e hífen");
   if (pessoa === PERFIL_REFLEXAO) throw new Error(`nome reservado: ${pessoa} (é o perfil da reflexão noturna)`);
   if (pessoa === PESSOA_COLETA) throw new Error(`nome reservado: ${pessoa} (é a coleta de fatos das fontes)`);
-  if (numero !== undefined && (typeof numero !== "string" || !NUMERO.test(numero))) throw new Error(`número inválido: ${numero} (use +55... com DDD)`);
   const registro = lerPessoas(raiz);
   if (registro[pessoa]) throw new Error(`${pessoa} já está cadastrada: remova antes`);
-  const dono = numero === undefined ? undefined : Object.keys(registro).find((p) => registro[p].numero === numero);
-  if (dono) throw new Error(`${numero} já é de ${dono}`);
+  if (numero !== undefined) checkNumber(registro, pessoa, numero);
   return registro;
 }
 
@@ -378,18 +383,33 @@ export function registrar(raiz, { pessoa, numero }) {
   return { pessoa, numero };
 }
 
+// Swaps the number of who is already registered.
+export function setNumber(raiz, pessoa, numero) {
+  const registro = lerPessoas(raiz);
+  if (!Object.hasOwn(registro, pessoa)) throw new Error(`${pessoa} não está cadastrada`);
+  checkNumber(registro, pessoa, numero);
+  gravarPessoas(raiz, { ...registro, [pessoa]: { ...registro[pessoa], numero } });
+}
+
+// Password and timesheet token of who leaves.
+export function dropAccess(raiz, pessoa) {
+  if (Object.hasOwn(lerSenhas(raiz), pessoa)) removerSenha(raiz, pessoa);
+  definirVariavel(raiz, variavelDoToken(pessoa), null); // the timesheet token does not stay in .env
+}
+
+// The ids of the person's approved routines.
+export const routinesOf = (raiz, pessoa) => lerCrons(raiz).filter((c) => c.pessoa === pessoa).map((c) => c.id);
+
 // Takes the person off the registry. The privado/<person>/ folder stays.
 export function remover(raiz, { pessoa }) {
   const registro = lerPessoas(raiz);
   if (!registro[pessoa]) throw new Error(`${pessoa} não está cadastrada`);
   // The password goes first: their open dashboard sessions fall together.
-  if (Object.hasOwn(lerSenhas(raiz), pessoa)) removerSenha(raiz, pessoa);
+  dropAccess(raiz, pessoa);
   const { [pessoa]: _, ...resto } = registro;
   gravarPessoas(raiz, resto);
-  definirVariavel(raiz, variavelDoToken(pessoa), null); // the timesheet token does not stay in .env
   // Does not delete: the operator removes the cron. Leaves the list for the CLI to tell.
-  const crons = lerCrons(raiz).filter((c) => c.pessoa === pessoa).map((c) => c.id);
-  return { pessoa, crons };
+  return { pessoa, crons: routinesOf(raiz, pessoa) };
 }
 
 // Text of the `gateway.sh agent --json` response, the same way as ops/evals/run.mjs.

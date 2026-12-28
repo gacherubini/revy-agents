@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { adicionarPessoa, salvarPessoa, salvarAgentesDaPessoa } from './people.mjs';
-import { definirSenha } from '../../ops/people/password.mjs';
+import { definirSenha, lerSenhas } from '../../ops/people/password.mjs';
 import { lerPessoas, remover } from '../../ops/people/person.mjs';
+import { montarConfig } from '../../ops/agent/config.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoIntegracoes, arquivoPessoas, relativo } from '../../ops/common/paths.mjs';
 
 const AGORA = Date.parse('2026-10-19T15:00:00Z');
@@ -608,4 +609,142 @@ test('removed person: password leaves and session falls', async t => {
  assert.equal((await fetch(url + '/api/perfil', { headers })).status, 200);
  remover(raiz, { pessoa: 'gustavo' });
  assert.equal((await fetch(url + '/api/perfil', { headers })).status, 401);
+});
+
+// The WhatsApp allowlist the gateway would get from the registry as it is now.
+const allowed = (raiz) => montarConfig(lerPessoas(raiz), {}, undefined, {}, AGORA, false, {}, [], { whatsapp: true }).channels.whatsapp.allowFrom;
+test('/api/pessoas/edit: new number gets in on WhatsApp and the old one is out; screen only gets the last 4 digits', async t => {
+  const raiz = await fixture(t), seen = []; const { url, auth, post, sync } = await subir(t, raiz, { regenerarConfig: async () => { seen.push(allowed(raiz)); } });
+  assert.ok(allowed(raiz).includes('+5551900000001'));
+  const r = await post('/api/pessoas/edit', { pessoa: 'ana', nome: ' Ana Lima ', celular: '(51) 98000-1234' });
+  assert.equal(r.status, 200);
+  const text = await r.text(), d = JSON.parse(text);
+  assert.deepEqual([d.pessoa.id, d.pessoa.nome, d.pessoa.phoneEnd, d.commit], ['ana', 'Ana Lima', '1234', 'ok']);
+  assert.equal(seen.length, 1, 'config asked for once');
+  assert.ok(seen[0].includes('+5551980001234')); assert.ok(!seen[0].includes('+5551900000001'));
+  const ana = lerPessoas(raiz).ana;
+  assert.deepEqual([ana.numero, ana.telegram.id, ana.github.tokenId, ana.liberado.length], ['+5551980001234', 1000000001, 'SECRETO_TOKEN', 2]);
+  assert.deepEqual(sync.map(s => s.apenas), [[relativo.pessoas, relativo.perfis + '/']]);
+  const list = await (await fetch(url + '/api/pessoas', { headers: auth })).text();
+  for (const answer of [text, list]) assert.ok(!answer.includes('5198000'), 'whole number never goes out');
+  assert.deepEqual(JSON.parse(list).pessoas.map(p => [p.id, p.phoneEnd]), [['ana', '1234'], ['gustavo', '0009']]);
+});
+test('/api/pessoas/edit: empty phone keeps the saved one and does not touch the gateway', async t => {
+  const raiz = await fixture(t); let n = 0; const { post } = await subir(t, raiz, { regenerarConfig: async () => { n++; } });
+  const before = await readFile(arquivoPessoas(raiz), 'utf8');
+  for (const celular of ['', '  ', undefined, '51 90000-0001']) assert.equal((await post('/api/pessoas/edit', { pessoa: 'ana', nome: 'Aninha', celular })).status, 200, String(celular));
+  assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), before);
+  assert.equal(n, 0);
+});
+test('/api/pessoas/edit refuses without writing: outsider, empty name, bad phone, another\'s phone', async t => {
+  const raiz = await fixture(t); let n = 0; const { url, auth, post, sync } = await subir(t, raiz, { regenerarConfig: async () => { n++; } });
+  const before = await readFile(arquivoPessoas(raiz), 'utf8');
+  const ok = { pessoa: 'ana', nome: 'Outra', celular: '51980001234' };
+  assert.equal((await post('/api/pessoas/edit', ok, {})).status, 403, 'without csrf');
+  assert.equal((await post('/api/pessoas/edit', { ...ok, pessoa: 'bia' })).status, 404);
+  assert.equal((await post('/api/pessoas/edit', { ...ok, nome: ' ' })).status, 400);
+  assert.equal((await post('/api/pessoas/edit', { ...ok, celular: '123' })).status, 400);
+  const taken = await post('/api/pessoas/edit', { ...ok, celular: '51 90000-0009' });
+  assert.deepEqual([taken.status, (await taken.json()).erro], [409, 'Este celular já é de gustavo']);
+  assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), before);
+  assert.equal((await (await fetch(url + '/api/pessoas', { headers: auth })).json()).pessoas[0].nome, 'Ana');
+  assert.deepEqual([n, sync.length], [0, 0]);
+});
+test('/api/pessoas/edit with gateway refusing: old number and name stay, and so does what another screen wrote', async t => {
+  const raiz = await fixture(t); let n = 0;
+  const regenerarConfig = async () => { if (++n > 1) return; const p = lerPessoas(raiz); p.ana.desenvolvedor = true; await writeFile(arquivoPessoas(raiz), JSON.stringify(p)); throw new Error('não'); };
+  const { url, auth, post } = await subir(t, raiz, { regenerarConfig });
+  const r = await post('/api/pessoas/edit', { pessoa: 'ana', nome: 'Outra', celular: '51980001234' });
+  assert.deepEqual([r.status, (await r.json()).erro], [500, 'O gateway recusou a mudança; nada foi salvo.']);
+  const { numero, desenvolvedor } = lerPessoas(raiz).ana;
+  assert.deepEqual([numero, desenvolvedor, n], ['+5551900000001', true, 2]);
+  assert.equal((await (await fetch(url + '/api/pessoas', { headers: auth })).json()).pessoas[0].nome, 'Ana');
+});
+const signIn = (url, usuario, senha) => fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) });
+// Only an owner can create a password: this one is from when ana was the owner.
+const oldPassword = async (raiz) => {
+  const before = await readFile(arquivoPessoas(raiz), 'utf8');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  await writeFile(arquivoPessoas(raiz), before);
+};
+// With a password per person the 'dono' sign-in of `subir` stops counting: gustavo signs in with his.
+const ownerPost = async (raiz, url) => {
+  definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');
+  const cookie = (await signIn(url, 'gustavo', 'senha-do-gustavo-123')).headers.get('set-cookie').split(';')[0];
+  const csrf = (await (await fetch(url + '/api/pessoas', { headers: { cookie } })).json()).csrf;
+  return (route, body) => fetch(url + route, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(body) });
+};
+test('/api/pessoas/remove: out of registry and WhatsApp, password and token gone, cannot sign in; folder and routines stay', async t => {
+  const raiz = await fixture(t), seen = []; const { url, sync } = await subir(t, raiz, { regenerarConfig: async () => { seen.push(allowed(raiz)); } });
+  await writeFile(join(raiz, '.env'), 'OUTRA=1\nTS_TOKEN_ANA=segredo\n');
+  await mkdir(join(raiz, 'privado', 'ana'), { recursive: true }); await writeFile(join(raiz, 'privado', 'ana', 'MEMORY.md'), 'nota');
+  await mkdir(dirname(arquivoCrons(raiz)), { recursive: true });
+  const crons = JSON.stringify([{ id: 'c1', pessoa: 'ana' }, { id: 'c2', pessoa: 'gustavo' }]); await writeFile(arquivoCrons(raiz), crons);
+  await oldPassword(raiz);
+  const r = await (await ownerPost(raiz, url))('/api/pessoas/remove', { pessoa: 'ana' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { removed: 'ana', routines: 1, commit: 'ok' });
+  assert.deepEqual(Object.keys(lerPessoas(raiz)), ['gustavo']);
+  assert.equal(seen.length, 1); assert.ok(!seen[0].includes('+5551900000001'));
+  assert.deepEqual(Object.keys(lerSenhas(raiz)), ['gustavo']);
+  assert.equal((await signIn(url, 'ana', 'senha-da-ana-123')).headers.get('set-cookie'), null);
+  assert.equal(await readFile(join(raiz, '.env'), 'utf8'), 'OUTRA=1\n');
+  assert.equal(await readFile(join(raiz, 'privado', 'ana', 'MEMORY.md'), 'utf8'), 'nota');
+  assert.equal(await readFile(arquivoCrons(raiz), 'utf8'), crons);
+  assert.deepEqual(sync.map(s => s.apenas), [[relativo.pessoas]]);
+});
+test('/api/pessoas/remove refuses the owner and an outsider, without writing', async t => {
+  const raiz = await fixture(t); let n = 0; const { post, sync } = await subir(t, raiz, { regenerarConfig: async () => { n++; } });
+  const before = await readFile(arquivoPessoas(raiz), 'utf8');
+  const owner = await post('/api/pessoas/remove', { pessoa: 'gustavo' });
+  assert.deepEqual([owner.status, (await owner.json()).erro], [409, 'O dono não pode ser removido.']);
+  assert.equal((await post('/api/pessoas/remove', { pessoa: 'bia' })).status, 404);
+  assert.equal((await post('/api/pessoas/remove', { pessoa: 'ana' }, {})).status, 403, 'without csrf');
+  assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), before);
+  assert.deepEqual([n, sync.length], [0, 0]);
+});
+test('/api/pessoas/remove with gateway refusing: person, password and token stay', async t => {
+  const raiz = await fixture(t); let n = 0; const { url } = await subir(t, raiz, { regenerarConfig: async () => { if (++n === 1) throw new Error('não'); } });
+  await writeFile(join(raiz, '.env'), 'TS_TOKEN_ANA=segredo\n'); await oldPassword(raiz);
+  const before = lerPessoas(raiz);
+  const r = await (await ownerPost(raiz, url))('/api/pessoas/remove', { pessoa: 'ana' });
+  assert.deepEqual([r.status, (await r.json()).erro], [500, 'O gateway recusou a mudança; nada foi salvo.']);
+  assert.deepEqual(lerPessoas(raiz), before);
+  assert.deepEqual([Object.keys(lerSenhas(raiz)), await readFile(join(raiz, '.env'), 'utf8'), n], [['ana', 'gustavo'], 'TS_TOKEN_ANA=segredo\n', 2]);
+});
+test('two changes at once: they wait their turn, one number ends up with one person, and a refused edit gives the old one back', async t => {
+  const raiz = await fixture(t); let refuse = false;
+  const { post } = await subir(t, raiz, { regenerarConfig: async () => { const no = refuse; refuse = false; await new Promise(r => setTimeout(r, 50)); if (no) throw new Error('não'); } });
+  const edit = (pessoa, celular) => post('/api/pessoas/edit', { pessoa, nome: pessoa, celular });
+  const add = (nome, celular) => post('/api/pessoas/adicionar', { nome, celular });
+  const until = async (ok) => { for (let i = 0; !ok(); i++) { assert.ok(i < 500, 'took too long'); await new Promise(r => setTimeout(r, 2)); } };
+  const status = async (...calls) => (await Promise.all(calls)).map(r => r.status);
+  assert.deepEqual((await status(edit('ana', '51980001234'), edit('gustavo', '51980001234'))).sort(), [200, 409]);
+  await edit('gustavo', '51900000009'); await edit('ana', '51900000001');
+  // The gateway refuses ana's new number while someone new asks for her old one.
+  refuse = true;
+  const refused = edit('ana', '51980001234');
+  await until(() => lerPessoas(raiz).ana.numero === '+5551980001234');
+  assert.deepEqual(await status(refused, add('Bia', '51900000001')), [500, 400]);
+  assert.deepEqual([lerPessoas(raiz).ana.numero, lerPessoas(raiz).bia], ['+5551900000001', undefined]);
+  assert.ok(allowed(raiz).includes('+5551900000001'), 'the registry still makes a valid config');
+  // Editing who is being removed does not bring them back.
+  const removing = post('/api/pessoas/remove', { pessoa: 'ana' });
+  await until(() => !lerPessoas(raiz).ana);
+  assert.deepEqual(await status(removing, edit('ana', '51980001234')), [200, 404]);
+  assert.deepEqual(Object.keys(lerPessoas(raiz)), ['gustavo']);
+});
+test('/api/pessoas/edit and /remove: who is not the owner is refused, nothing written', async t => {
+  const raiz = await fixture(t); let n = 0; const { url } = await subir(t, raiz, { regenerarConfig: async () => { n++; } });
+  const people = { gustavo: { dono: true }, ana: { numero: '+5551900000001' }, bia: { numero: '+5551900000002' } };
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ...people, ana: { ...people.ana, dono: true } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const cookie = (await signIn(url, 'ana', 'senha-da-ana-123')).headers.get('set-cookie').split(';')[0];
+  const csrf = (await (await fetch(url + '/api/pessoas', { headers: { cookie } })).json()).csrf;
+  await writeFile(arquivoPessoas(raiz), JSON.stringify(people)); // ana loses the role with the session open
+  for (const [route, body] of [['edit', { pessoa: 'bia', nome: 'Outra', celular: '51980001234' }], ['remove', { pessoa: 'bia' }]]) {
+    const r = await fetch(`${url}/api/pessoas/${route}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(body) });
+    assert.equal(r.status, 401, route);
+  }
+  assert.deepEqual([lerPessoas(raiz), n], [people, 0]);
 });

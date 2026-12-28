@@ -863,6 +863,7 @@ export default {
   "Outra sessão do painel está ligando a conta agora. Espere um pouco ou use a mesma sessão.": "Another dashboard session is connecting the account right now. Wait a bit or use the same session.",
   "Salvo, mas o gateway não subiu de novo. Confira o painel de serviços.": "Saved, but the gateway didn't start again. Check the services panel.",
   "Este celular já é de {0}": "This phone already belongs to {0}",
+  "O dono não pode ser removido.": "The owner can't be removed.",
   "Este card não tem prints.": "This card has no screenshots.",
   "Os prints deste card já foram apagados. Eles ficam guardados por 7 dias depois que o card termina.": "This card's screenshots were already deleted. They are kept for 7 days after the card ends.",
   "O painel ficou fora do ar por muito tempo.": "The dashboard was down for too long.",

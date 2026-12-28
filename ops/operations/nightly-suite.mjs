@@ -98,10 +98,10 @@ export function falhasDoTap(saida, { raiz = null } = {}) {
 }
 
 // The two workflow modes: "inteira" (Sunday and by hand) and "sem-tela" (the other nights). A screen test is the file that
-// opens a browser: imports playwright, looks for Chrome with encontrarChrome or is called *-layout (the browser may come from a shared file). The criterion lives only here; the workflow asks for
+// opens a browser: imports playwright, looks for Chrome with findChrome or is called *-layout (the browser may come from a shared file). The criterion lives only here; the workflow asks for
 // the list with `arquivos <mode>`.
 export const MODOS = Object.freeze(["sem-tela", "inteira"]);
-export const ABRE_NAVEGADOR = /from\s*['"]playwright['"]|import\(\s*['"]playwright['"]\s*\)|encontrarChrome\(/;
+export const ABRE_NAVEGADOR = /from\s*['"]playwright['"]|import\(\s*['"]playwright['"]\s*\)|findChrome\(/;
 const TESTE = /\.test\.[cm]?js$/, TELA_NO_NOME = /-layout(-\d+)?\.test\.[cm]?js$/;
 const FORA = new Set(["node_modules", ".git"]);
 

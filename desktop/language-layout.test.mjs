@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
-import { encontrarChrome } from "../ops/files/files.mjs";
+import { findChrome } from "../ops/files/files.mjs";
 
-const CHROME = encontrarChrome(), PAGINAS = join(dirname(fileURLToPath(import.meta.url)), "pages");
+const CHROME = findChrome(), PAGINAS = join(dirname(fileURLToPath(import.meta.url)), "pages");
 let navegador;
 after(() => navegador?.close());
 

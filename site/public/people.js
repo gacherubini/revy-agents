@@ -116,6 +116,8 @@ function ficha() {
   const lig = (sim, texto) => el('span', sim ? 'sim' : '', texto);
   // `whatsapp` only comes when the channel is active: without the switch, the sheet is today's.
   $('ficha-ligacoes').replaceChildren(lig(p.telegram, p.telegram ? tx('Telegram ligado') : tx('Sem Telegram')), ...('whatsapp' in p ? [lig(p.whatsapp, p.whatsapp ? tx('WhatsApp ligado') : tx('Sem WhatsApp'))] : []));
+  $('record-phone').textContent = p.phoneEnd ? tx`Celular terminado em ${p.phoneEnd}` : tx('Sem celular salvo');
+  $('remove-open').hidden = p.papel === 'dono'; // the saved role, not the draft's
   telegram(p);
   timesheet(p);
   for (const b of document.querySelectorAll('[data-papel]')) b.setAttribute('aria-checked', String(b.dataset.papel === rascunho.papel));
@@ -582,6 +584,53 @@ $('novo').addEventListener('submit', async e => {
   } catch (err) { $('novo-msg').textContent = err.message; $('novo-msg').classList.add('erro'); }
   botao.disabled = false;
 });
+
+// ---- edit and remove ----
+// The two windows of the sheet: `send` does the work and the window only closes when it worked. While it runs, it does not close.
+function sheetWindow(name, working, send) {
+  const dialog = $(`${name}-window`), form = $(name), message = $(`${name}-msg`), submit = form.querySelector('[type=submit]');
+  let busy = false;
+  const say = (text, failed) => { message.textContent = text; message.classList.toggle('erro', failed); };
+  for (const id of [`${name}-close`, `${name}-cancel`]) $(id).addEventListener('click', () => { if (!busy) dialog.close(); });
+  dialog.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
+  dialog.addEventListener('close', () => { form.reset(); say('', false); for (const i of form.querySelectorAll('[aria-invalid]')) i.removeAttribute('aria-invalid'); });
+  form.addEventListener('input', e => { if (e.target.getAttribute('aria-invalid')) { e.target.removeAttribute('aria-invalid'); say('', false); } });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (busy) return;
+    if (name === 'edit' && faltando([['edit-name', tx('Preencha o nome.')]], 'edit-msg')) return;
+    busy = true; submit.disabled = true; say(working, false);
+    try { const after = await send(sel); dialog.close(); after(); }
+    catch (err) { say(err.message, true); }
+    busy = false; submit.disabled = false;
+  });
+  return dialog;
+}
+const editWindow = sheetWindow('edit', tx('Salvando…'), async id => {
+  const d = await pedir('/api/pessoas/edit', { pessoa: id, nome: $('edit-name').value, celular: $('edit-phone').value });
+  return () => {
+    dados.pessoas = dados.pessoas.map(p => (p.id === id ? d.pessoa : p));
+    elenco(); ficha();
+    mostrarAviso(tx('Salvo.'));
+  };
+});
+const removeWindow = sheetWindow('remove', tx('Removendo…'), async id => {
+  const { nome } = pessoa(id), d = await pedir('/api/pessoas/remove', { pessoa: id });
+  return () => {
+    dados.pessoas = dados.pessoas.filter(p => p.id !== id);
+    sel = null; rascunho = null; // the draft of who left goes along
+    const next = dados.pessoas.find(p => p.papel === 'dono') ?? dados.pessoas[0];
+    if (next) escolher(next.id, true); else { elenco(); $('ficha').hidden = true; history.replaceState(null, '', '/pessoas'); }
+    mostrarAviso(d.routines ? tx`${nome} saiu. Rotinas que continuam guardadas: ${d.routines}.` : tx`${nome} saiu.`, { ms: 4000 });
+  };
+});
+$('edit-open').addEventListener('click', () => {
+  const p = pessoa(sel);
+  $('edit-name').value = p.nome;
+  $('edit-hint').textContent = p.phoneEnd ? tx`O celular salvo termina em ${p.phoneEnd}. Deixe em branco para manter.` : tx('Sem celular salvo');
+  editWindow.showModal(); $('edit-name').focus();
+});
+$('remove-open').addEventListener('click', () => { $('remove-title').textContent = tx`Remover ${pessoa(sel).nome}?`; removeWindow.showModal(); $('remove-cancel').focus(); });
 
 async function lerConexoes() {
   try { conexoes = separarConexoes((await buscar('/api/estado')).conexoes ?? []); } catch { /* without read: the list stays empty */ }

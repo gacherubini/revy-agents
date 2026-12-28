@@ -9,13 +9,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { GRAVADOR, analisarQuadros } from './frame-recorder.mjs';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { registrarPasso } from '../../ops/agent/steps.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const FOTOS = process.env.TRACE_FOTOS;
 const sem = { skip: !CHROME, timeout: 120_000 };
 const T = Date.parse('2026-12-17T15:00:00Z');
