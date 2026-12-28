@@ -1,57 +1,61 @@
-// The home end of the link (server.mjs has the messages). `banco` stands for the database in the pipeline that runs here. What cannot be delivered waits and
+// The home end of the link (server.mjs says what crosses it). `banco` stands for the database in the pipeline that runs here. What cannot be delivered waits and
 // goes again, with the same `id`, until the server answers or refuses this computer.
 import { randomUUID } from "node:crypto";
-import { decode, decodeError, encode, encodeError, remoteCards } from "./operations.mjs";
+import { LINK_VERSION, decode, decodeError, encode, encodeError, remoteCards } from "./operations.mjs";
 
 // The server is updating or the network fell: worth asking again. Anything else is an answer.
 const PASSES = (status) => status === 429 || status >= 500;
 
-export function connectHome({ url, key, fetch: get = fetch, onAction, headers = {}, retryMs = (n) => Math.min(30_000, 500 * 2 ** n), onTime = () => {} }) {
-  const end = new AbortController(), state = { refused: false, retries: 0, lastAnswer: null };
+export function connectHome({ url, key, fetch: get = fetch, onAction, headers = () => ({}), retryMs = (n) => Math.min(30_000, 500 * 2 ** n), onState = () => {} }) {
+  const end = new AbortController(), state = { status: "connecting", update: null, retries: 0 };
+  // connecting, connected, away (no answer), signin (a sign-in page answers in its place), update (`update`: which side), removed.
+  const turn = (status, update = null) => { if (state.status !== status) { Object.assign(state, { status, update }); onState({ ...state }); } };
   const pause = (ms) => new Promise((ok) => { const done = () => { clearTimeout(t); end.signal.removeEventListener("abort", done); ok(); }, t = setTimeout(done, ms); end.signal.addEventListener("abort", done, { once: true }); });
   async function request(path, options = {}) {
     for (let n = 0; ; n++) {
       if (end.signal.aborted) throw Object.assign(new Error("the link is closed"), { status: 503 });
       try {
-        const r = await get(`${url}${path}`, { ...options, signal: AbortSignal.any([end.signal, AbortSignal.timeout(60_000)]), redirect: "manual", headers: { ...headers, authorization: `Bearer ${key}`, "content-type": "application/json" } });
-        // Text that is not ours is a page in the way (a sign-in one, an error of the proxy).
+        const r = await get(`${url}${path}`, { ...options, signal: AbortSignal.any([end.signal, AbortSignal.timeout(options.timeout ?? 60_000)]), redirect: "manual",
+          headers: { ...headers(), "content-type": "application/json", ...options.headers, authorization: `Bearer ${key}`, "x-revy-link": String(LINK_VERSION) } });
+        if (options.raw && r.status === 200) { turn("connected"); return r; }
+        // Text that is not ours is a page in the way: a sign-in one, or an error of the proxy.
         const text = await r.text(); let body = null;
         try { body = JSON.parse(text); } catch { /* not an answer */ }
-        if (body && !PASSES(r.status)) {
-          state.lastAnswer = Date.now();
-          if (r.status === 401) state.refused = true;
+        if (body && r.status === 426 && body.update) turn("update", body.update);
+        else if (body && !PASSES(r.status)) {
+          turn(r.status === 401 ? "removed" : "connected");
           if (r.status !== 200) throw Object.assign(decodeError(body.error ?? { message: `HTTP ${r.status}` }), { status: r.status, answered: true });
           return body;
-        }
-      } catch (e) { if (e?.answered) throw e; }
+        } else turn(!body && (r.status < 400 || r.status === 401 || r.status === 403) ? "signin" : "away");
+      } catch (e) {
+        if (e?.answered) throw e;
+        if (!end.signal.aborted) turn("away");
+      }
       state.retries++;
       await pause(retryMs(n));
     }
   }
   async function ask(name, args) {
-    const began = performance.now(), body = JSON.stringify({ id: randomUUID(), name, args: encode(args) });
+    const body = JSON.stringify({ id: randomUUID(), name, args: encode(args) });
     const { result, error } = await request("/link/do", { method: "POST", body });
-    onTime(name, performance.now() - began);
     if (error) throw decodeError(error);
     return decode(result);
   }
-  // Each action runs once, even if the server sends it again because the answer was lost.
-  const taken = new Set();
+  // The actions being done here: the server does not send them again while this process lives. If it dies midway, they come back in the next one.
+  const have = new Set();
   async function listen() {
-    let done = [];
-    while (!end.signal.aborted && !state.refused) {
-      const body = await request(`/link/next?done=${done.join(",")}`).catch(() => null);
-      if (!body) break;
-      done = body.actions.map((a) => a.seq);
-      for (const { seq, name, args } of body.actions) {
-        if (taken.has(seq)) continue;
-        taken.add(seq);
+    while (!end.signal.aborted && state.status !== "removed") {
+      const body = await request(`/link/next?have=${[...have].join(",")}`).catch(() => null);
+      if (!body) { await pause(retryMs(3)); continue; }
+      for (const { id, name, args } of body.actions) {
+        if (have.has(id)) continue;
+        have.add(id);
         // Not waited for: a long one must not hold the Stop that comes after it.
         const doing = (async () => onAction(name, decode(args)))();
-        doing.then((result) => ask("action-done", [{ seq, result }]), (e) => ask("action-done", [{ seq, error: encodeError(e) }])).catch(() => {});
+        doing.then((result) => ask("action-done", [{ id, result }]), (e) => ask("action-done", [{ id, error: encodeError(e) }])).then(() => have.delete(id), () => {});
       }
     }
   }
   const listening = onAction ? listen() : Promise.resolve();
-  return { banco: remoteCards(ask), ask, state: () => ({ ...state }), close: () => end.abort(), closed: () => listening };
+  return { banco: remoteCards(ask), ask, request, state: () => ({ ...state }), close: () => end.abort(), closed: () => listening };
 }

@@ -2,8 +2,13 @@
 // arguments. On the server, `runOperation` runs that operation, and only one of the list: never SQL.
 import * as cards from "../cards.mjs";
 
+// Goes up when what crosses the link changes in a way the other side would not understand. The server and the app update at different times.
+export const LINK_VERSION = 1;
+
 // What a pipeline asks of the cards.
 export const OPERATIONS = Object.freeze(["criarCard", "lerCard", "listarCards", "mudar", "mudarComAntes", "evento", "eventos", "desfazerResposta", "reposUsados", "cardsWithDraft", "githubRests", "comMensagemPendente", "vencidosParaLimpar", "comVideosVencidos"]);
+// The ones that change nothing: asked again after a cut, they just run again.
+export const READS = Object.freeze(["lerCard", "listarCards", "eventos", "reposUsados", "cardsWithDraft", "githubRests", "comMensagemPendente", "vencidosParaLimpar", "comVideosVencidos"]);
 // What only the dashboard and the deploy reader ask, on the server. `esperandoDeploy` looks at every place: the deploy is watched here.
 export const SERVER_ONLY = Object.freeze(["cardsDaOrigem", "ultimosNaMain", "cardDaConversa", "eventosDosCards", "cardsTerminados", "esperandoDeploy", "proximoNaFila"]);
 

@@ -1,71 +1,142 @@
-// The server's end of the link to the person's computer. Home always opens the connection:
+// The server's end of the link to the person's computer. Home always opens the connection, with its key and the version of the link:
 //   POST /link/do { id, name, args }   an operation of the cards, or one of `services`. The same `id` again gets the first answer: home repeats what it lost.
-//   GET /link/next?done=1,2            what the person did on a card, waiting up to `waitMs` for something. `done`: the ones home already has.
-// Proof (docs/superpowers/plans/2026-12-28-developer-on-your-computer-proof.md): answers and actions live in memory, so a server restart loses them.
-import { createHash, timingSafeEqual } from "node:crypto";
-import { OPERATIONS, decode, decodeError, encode, encodeError, runOperation } from "./operations.mjs";
+//   GET /link/next?have=id,id          what the person did on a card, waiting up to `waitMs` for something. `have`: the ones home is already doing.
+//   GET and PUT /link/file             a card's file (files.mjs)
+// What must survive a restart of this server is in the database: the answer to a write goes in the same transaction as the write, so a repeated request never
+// writes twice; and an action waits there until the computer says it did it.
+import { randomUUID } from "node:crypto";
+import { atPlace } from "../cards.mjs";
+import { LINK_VERSION, OPERATIONS, READS, decode, decodeError, encode, encodeError, runOperation } from "./operations.mjs";
 
-export const hashOf = (key) => createHash("sha256").update(String(key)).digest("hex");
-const MAX_BODY = 8 * 1024 * 1024, MAX_ANSWERS = 2000;
-const refuse = (status, message) => Object.assign(new Error(message), { status });
+const MAX_BODY = 8 * 1024 * 1024, WRITTEN_EVERY = 60_000;
+// Longer than one wait of `next`: past it the computer is off, asleep or without internet.
+export const AWAY_MS = 45_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const refuse = (status, message, extra) => Object.assign(new Error(message), { status, ...extra });
+
+// The database away (restarting, too many connections) is not an answer: home asks again.
+const passing = (e) => { const code = String(e?.cause?.code ?? e?.code ?? ""); return e?.status === 503 || !e?.status && (/^(08|53|57)/.test(code) || /^E[A-Z]{3,}/.test(code)); };
 
 async function bodyOf(request) {
   const parts = []; let size = 0;
   for await (const p of request) { if ((size += p.length) > MAX_BODY) throw refuse(413, "too large"); parts.push(p); }
-  return JSON.parse(Buffer.concat(parts).toString("utf8"));
+  try { return JSON.parse(Buffer.concat(parts).toString("utf8")); } catch { throw refuse(400, "malformed"); }
 }
 
-export function createLink({ banco, keyHash, services = {}, waitMs = 25_000 }) {
-  let hash = keyHash, seq = 0, wake = () => {};
-  const answers = new Map(), actions = new Map(), seen = { at: null };
-  const allowed = (request) => {
-    const given = Buffer.from(hashOf(/^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1] ?? ""), "hex");
-    return hash !== null && timingSafeEqual(given, Buffer.from(hash, "hex"));
-  };
-  async function run(name, args) {
-    if (name === "action-done") {
-      const [{ seq: which, result, error }] = args, a = actions.get(which);
-      if (a) { actions.delete(which); if (error) a.no(decodeError(error)); else a.ok(result); }
-      return null;
-    }
-    if (OPERATIONS.includes(name)) return runOperation(banco, name, args);
-    if (!Object.hasOwn(services, name)) throw refuse(400, `not on the list: ${name}`);
-    return services[name](...args);
+// `services`: { name: (computer, ...args) => answer }. `files`: files.mjs, or null.
+export function createLink({ banco, computers, services = {}, files = null, waitMs = 25_000, now = () => Date.now() }) {
+  const seen = new Map(), written = new Map(), sleeping = new Map(), waiting = new Map(), running = new Map();
+  let closed = false;
+  const wake = (computer) => { const w = sleeping.get(computer); sleeping.delete(computer); w?.(); };
+  const online = (computer) => sleeping.has(computer) || now() - (seen.get(computer) ?? -Infinity) < AWAY_MS;
+
+  async function who(request) {
+    const c = await computers.byKey(/^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1]);
+    if (!c) throw refuse(401, "this computer is not connected");
+    const version = Number(request.headers["x-revy-link"]);
+    seen.set(c.id, now());
+    if (version !== LINK_VERSION) throw refuse(426, "the app and the server have different versions", { update: version < LINK_VERSION ? "computer" : "server" });
+    if (now() - (written.get(c.id) ?? -Infinity) > WRITTEN_EVERY) { written.set(c.id, now()); await computers.touch(c.id, version); }
+    return c;
   }
-  function answerOnce({ id, name, args }) {
-    if (typeof id !== "string" || typeof name !== "string" || !Array.isArray(args)) throw refuse(400, "malformed");
-    if (!answers.has(id)) {
-      answers.set(id, run(name, decode(args)).then((r) => ({ result: encode(r) }), (e) => ({ error: encodeError(e) })));
-      if (answers.size > MAX_ANSWERS) answers.delete(answers.keys().next().value);
-    }
-    return answers.get(id);
+
+  const answerOf = async (q, computer, id) => (await q.consultar("select answer from developer_link_answers where computer = $1 and id = $2", [computer, id])).rows[0]?.answer;
+  const keep = (q, computer, id, answer) => q.consultar("insert into developer_link_answers (computer, id, answer) values ($1, $2, $3) on conflict do nothing returning id", [computer, id, JSON.stringify(answer)]);
+  async function write(computer, id, name, args) {
+    return banco.transacao(async (run) => {
+      const q = { consultar: run };
+      // The row is the turn: the same request arriving twice at once waits here for the first to finish, and then reads its answer.
+      if (!(await keep(q, computer, id, null)).rows.length) return answerOf(q, computer, id);
+      const answer = { result: encode(await runOperation(atPlace(q, computer), name, args)) };
+      await q.consultar("update developer_link_answers set answer = $3 where computer = $1 and id = $2", [computer, id, JSON.stringify(answer)]);
+      return answer;
+    });
   }
-  async function next(done, signal) {
-    for (const n of done) { const a = actions.get(n); if (a) a.taken = true; }
-    const waiting = () => [...actions].filter(([, a]) => !a.taken).map(([n, a]) => ({ seq: n, name: a.name, args: encode(a.args) }));
-    if (!waiting().length) await new Promise((ok) => { const t = setTimeout(ok, waitMs), end = () => { clearTimeout(t); ok(); }; wake = end; signal.addEventListener("abort", end, { once: true }); });
+  async function actionDone(computer, { id, result, error }) {
+    await banco.consultar("update developer_link_actions set done = now(), result = $3 where id = $1 and computer = $2 and done is null", [id, computer, JSON.stringify(error ? { error } : { result: encode(result) })]);
+    const w = waiting.get(id);
+    waiting.delete(id);
+    if (error) w?.no(decodeError(error)); else w?.ok(result);
+    return null;
+  }
+  async function service(c, id, name, args) {
+    const before = await answerOf(banco, c.id, id);
+    if (before) return before;
+    const answer = { result: encode(await services[name](c, ...args)) };
+    await keep(banco, c.id, id, answer);
+    return answer;
+  }
+  async function answer(c, { id, name, args }) {
+    if (!UUID.test(id ?? "") || typeof name !== "string" || !Array.isArray(args)) throw refuse(400, "malformed");
+    const given = decode(args);
+    if (name === "action-done") return { result: await actionDone(c.id, given[0] ?? {}) };
+    if (READS.includes(name)) return { result: encode(await runOperation(atPlace(banco, c.id), name, given)) };
+    if (!OPERATIONS.includes(name) && !Object.hasOwn(services, name)) throw refuse(400, `not on the list: ${name}`);
+    // The same request while the first still runs shares its answer.
+    const key = `${c.id} ${id}`;
+    if (!running.has(key)) running.set(key, (OPERATIONS.includes(name) ? write(c.id, id, name, given) : service(c, id, name, given)).finally(() => running.delete(key)));
+    return running.get(key);
+  }
+
+  const toDo = async (computer, have) => (await banco.consultar("select id, name, args from developer_link_actions where computer = $1 and done is null and not (id = any($2::uuid[])) order by place", [computer, have])).rows;
+  async function next(computer, have, signal) {
+    let list = await toDo(computer, have);
+    if (!list.length && !closed && !signal.aborted) {
+      wake(computer); // one wait per computer: an older one, of a connection that fell, ends
+      await new Promise((ok) => { const t = setTimeout(ok, waitMs), end = () => { clearTimeout(t); ok(); }; sleeping.set(computer, end); signal.addEventListener("abort", end, { once: true }); });
+      if (!signal.aborted) seen.set(computer, now());
+      sleeping.delete(computer);
+      list = await toDo(computer, have);
+    }
     // Stop goes first.
-    return waiting().sort((a, b) => (b.name === "parar") - (a.name === "parar") || a.seq - b.seq);
+    return list.sort((a, b) => (b.name === "parar") - (a.name === "parar"));
   }
+
   return {
     async handle(request, response) {
       const send = (status, body) => { response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); response.end(JSON.stringify(body)); };
       try {
-        if (!allowed(request)) return send(401, { error: { message: "this computer is not connected", status: 401 } });
-        seen.at = Date.now();
-        const url = new URL(request.url, "http://link");
-        if (request.method === "POST" && url.pathname === "/link/do") return send(200, await answerOnce(await bodyOf(request)));
+        const c = await who(request), url = new URL(request.url, "http://link");
+        if (request.method === "POST" && url.pathname === "/link/do") {
+          const asked = await bodyOf(request);
+          return send(200, await answer(c, asked).catch((e) => { if (passing(e)) throw e; return { error: encodeError(e) }; }));
+        }
         if (request.method === "GET" && url.pathname === "/link/next") {
           const gone = new AbortController(); response.on("close", () => gone.abort());
-          return send(200, { actions: await next((url.searchParams.get("done") ?? "").split(",").filter(Boolean).map(Number), gone.signal) });
+          const have = (url.searchParams.get("have") ?? "").split(",").filter((x) => UUID.test(x));
+          return send(200, { actions: await next(c.id, have, gone.signal) });
         }
-        return send(404, { error: { message: "not found", status: 404 } });
-      } catch (e) { return send(e?.status ?? 400, { error: encodeError(e) }); }
+        if (files && url.pathname === "/link/file" && ["GET", "PUT"].includes(request.method)) return await files.handle(c, request, response, url);
+        throw refuse(404, "not found");
+      } catch (e) {
+        if (response.headersSent) return response.destroy();
+        // Without a status it is this server's trouble (the database, a bug): home asks again.
+        send(e?.status ?? 503, { error: encodeError(e), ...(e?.update && { update: e.update }) });
+      }
     },
-    // Something the person did: settles when home did it, however long it takes to come back.
-    ask: (name, args) => new Promise((ok, no) => { actions.set(++seq, { name, args, ok, no, taken: false }); wake(); }),
-    remove() { hash = null; wake(); },
-    lastSeen: () => seen.at,
-    close() { wake(); },
+    // What the person did on a card. It is written down first; with the computer there, waits up to `ms` for what it answers. { waiting: true }: it stays for later.
+    async ask(computer, name, args, { card = null, ms = 20_000, later = true } = {}) {
+      if (!later && !online(computer)) throw refuse(409, "Isso precisa do seu computador ligado, com o Revy aberto.");
+      const id = randomUUID();
+      const answered = new Promise((ok, no) => waiting.set(id, { ok, no }));
+      answered.catch(() => {});
+      await banco.consultar("insert into developer_link_actions (id, computer, card, name, args) values ($1, $2, $3, $4, $5)", [id, computer, card, name, JSON.stringify(encode(args))]);
+      wake(computer);
+      let t;
+      const late = new Promise((ok) => { t = setTimeout(ok, online(computer) ? ms : 0, { waiting: true }); });
+      const r = await Promise.race([answered, late]).finally(() => { clearTimeout(t); waiting.delete(id); });
+      // Asked to happen only now and nobody answered: it must not happen by itself hours later.
+      if (!later && r?.waiting) {
+        const { rows } = await banco.consultar("update developer_link_actions set done = now() where id = $1 and done is null returning id", [id]);
+        if (rows.length) throw refuse(504, "O seu computador não respondeu. Tente de novo.");
+      }
+      return r;
+    },
+    waitingFor: async (card) => (await banco.consultar("select name, args, asked from developer_link_actions where card = $1 and done is null order by place", [card])).rows.map((r) => ({ ...r, args: decode(r.args) })),
+    online,
+    // Ends the wait of a computer that was removed: its next request is refused.
+    hangUp: wake,
+    prune: () => banco.consultar("with a as (delete from developer_link_answers where given < now() - interval '7 days') delete from developer_link_actions where done < now() - interval '7 days'"),
+    close() { closed = true; for (const c of [...sleeping.keys()]) wake(c); },
   };
 }
