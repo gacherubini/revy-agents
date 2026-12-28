@@ -45,6 +45,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `brakes.mjs`: `avaliarVolta` decide se o card segue, passa ou trava (mesma falha, sem progresso, número de voltas).
 - `check.mjs`: roda o comando de checagem do repo depois de cada volta do Dev, com teto de tempo. O ambiente é uma lista fechada; do `.env` só entra
   `BRAIN_DB_URL_TESTE` (`bancoDaChecagem`), se o código do card fala dela, no comando dos testes e nunca no preparo; a rodada na branch padrão recebe o mesmo. Os testes pulados são contados (`pulados`): não provam nada.
+  Instalação e testes têm juntos 20 minutos, ou os da linha `Test time limit: 40` no `INSTRUCOES.md` do projeto (`testMinutes`, `folder.mjs`, de 1 a 240). Passou disso, volta `semTempo`: o card
+  trava com o limite e as últimas linhas, não volta ao Dev nem se compara com a main. Com o limite aumentado, a rodada na main usa o mesmo; sem isso, 10 minutos. O portão do brain tem os limites dele e volta igual.
 - `folder.mjs`: pasta de trabalho do card em `estado/esteira/<numero>/` (fora do git); spec e decisões vão para o workspace, com a linha de cada pasta no `_indice.md` no mesmo commit.
   `limpar` apaga a pasta 7 dias depois do fim do card, menos os vídeos entregues, que saem aos 30 dias.
 - `videos.mjs`: a única regra do que é vídeo entregue: `.mp4` de nome simples direto em `videos/`, na pasta do card, sem link simbólico.
@@ -177,6 +179,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   (`passouNaChecagem`). Regra nova de teste no pedido de uma etapa não pode mandar repetir isso.
 - A checagem e o portão do brain (`portaoPadrao`) rodam num scope `brain-claude-checagem-*`, com o teto do `claude` (`comandoNoEscopo`,
   `ops/claude-code/scopes.mjs`). Falta de memória volta como `semMemoria`: o card trava com a frase, não volta ao Dev nem se compara com a main.
+  Com a falta no computador inteiro, a frase não fala do teto (`memoryLimit`). O teto sai da memória e de quantas vezes pesadas correm juntas (`turnMemory`, `machine-limits.mjs`: 2500M com 8 GB, nunca menos); `CLAUDE_MEMORIA_MAX` escrito à mão manda.
 - **Temporária**: cada checagem, cada rodada na main, a foto do Design, o portão do brain e cada processo de etapa roda com uma pasta só dele no `TMPDIR` (`TEMP`/`TMP` no
   Windows), apagada em todo fim (`criarTemporaria`, `ops/common/temporary.mjs`). Quando o `/tmp` é memória, ela nasce em `/var/tmp`. O que uma queda deixa sai 20 s depois
   da subida do painel (`varrerTemporarias`), que só mexe no nome `revy-<pid>-<6 letras>`. Coisa nova que rode código de fora pede a sua e a apaga num `finally`, com os processos

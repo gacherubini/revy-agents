@@ -46,6 +46,14 @@ async function subir(t, { marcas = false, largura = 1280, altura = 900, rotas, s
   return p;
 }
 
+test('the background follows the theme, also when it switches with the page open', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { escuro: true });
+  const picture = () => p.evaluate(() => new URL(getComputedStyle(document.querySelector('.casa')).backgroundImage.slice(5, -2)).pathname);
+  assert.equal(await picture(), '/background.svg');
+  await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  assert.equal(await picture(), '/background-light.svg');
+});
+
 test('owner: two lines, Finanças without empty .contas, link to conversation and empty aside', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
   assert.equal(await p.locator('.equipe a.eq-link').count(), 2);

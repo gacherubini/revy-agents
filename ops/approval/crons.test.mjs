@@ -9,7 +9,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { lerErros } from "../common/errors.mjs";
 import { PREAMBULO, casa, descreverHorario, devidos, eDeUmaVez, execucoesDoDia, lerCrons, removerCron, rodarDevidos, rotinaLigada, ultimasExecucoes, validarCron, validarDestino, validarHorario } from "./crons.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../common/paths.mjs";
-import { lerAvisos } from "../operations/notices.mjs";
+import { lerAvisos, marcarLidos } from "../operations/notices.mjs";
+import { ligarRotina } from "./routines.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
 import { memoryTurns, useTurns } from "../observability/turns.mjs";
 
@@ -844,6 +845,212 @@ test("rodarDevidos: stopped for months looks only at last week, and each routine
   await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0 - 90 * 24 * 60 * MIN, perguntar: async () => "" });
   const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => assert.fail("rodou atrasada") });
   assert.deepEqual(res.falhas.map((f) => f.id), ["c1"]);
+});
+
+// The gateway refused the connection: the routine never started. `answers` says what each call gets, in order; the last one repeats.
+const refused = () => { throw Object.assign(new Error("o gateway não respondeu: conexão recusada"), { neverReached: true }); };
+function fakeGateway(r, answers) {
+  const calls = [];
+  const perguntar = async (_p, text) => { calls.push(text.split("\n").at(-1)); return answers[Math.min(calls.length, answers.length) - 1](); };
+  return { calls, round: (at, options = {}) => rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + at * MIN, perguntar, enviar: async () => {}, ...options }) };
+}
+const alerts = (r) => lerAvisos(r).avisos.filter((a) => a.tipo === "alerta");
+const savedState = (r) => JSON.parse(readFileSync(join(r, ".git/brain-crons-estado.json"), "utf8"));
+
+test("gateway refused twice and then answers: the routine runs once, some minutes later, and the owner hears nothing", async () => {
+  const r = repo(), turnos = turnosEmMemoria(), gw = fakeGateway(r, [refused, refused, () => "feito"]);
+  usarTurnos(r, turnos);
+  gravar(r, [cron({ nome: "Resumo" })]);
+  await gw.round(-30);
+  const results = [];
+  for (let m = 0; m <= 30; m++) results.push(await gw.round(m));
+  assert.deepEqual(gw.calls, ["resumir as horas", "resumir as horas", "resumir as horas"]);
+  assert.deepEqual(results.flatMap((x) => x.rodados.map((c) => c.id)), ["c1"]);
+  assert.deepEqual(results.flatMap((x) => x.falhas), []);
+  assert.deepEqual(results[0].retrying, ["c1"]);
+  assert.deepEqual(log(r).map((l) => l.entregue), [true]);
+  assert.deepEqual([alerts(r).length, turnos.linhas.length], [0, 0]);
+  assert.equal(savedState(r).retries, undefined);
+});
+
+test("gateway always refused: gives up after some minutes, with one failure and one notice, by name", async () => {
+  const r = repo(), gw = fakeGateway(r, [refused]);
+  gravar(r, [cron({ id: "x7f3", nome: "Resumo do dia" })]);
+  await gw.round(-30);
+  const failures = [];
+  let last = 0;
+  for (let m = 0; m <= 60; m++) { const before = gw.calls.length; failures.push(...(await gw.round(m)).falhas); if (gw.calls.length > before) last = m; }
+  assert.equal(gw.calls.length, 5);
+  assert.equal(last, 15);
+  assert.deepEqual(failures.map((f) => [f.id, f.causa, f.inBell]), [["x7f3", "consulta ao gateway falhou", true]]);
+  assert.equal(log(r).length, 1);
+  assert.deepEqual(alerts(r).map((a) => a.titulo), ["Resumo do dia"]);
+  assert.match(alerts(r)[0].texto, /"Resumo do dia" não rodou.*Tentei 5 vezes/);
+  assert.doesNotMatch(alerts(r)[0].titulo + alerts(r)[0].texto, /x7f3/);
+  assert.equal(savedState(r).retries, undefined);
+});
+
+test("the notice of a routine that gave up, with the owner in English", async (t) => {
+  idiomaDeTeste(t, { instalacao: "en" });
+  const r = repo(), gw = fakeGateway(r, [refused]);
+  gravar(r, [cron({ nome: "Resumo" })]);
+  for (const m of [-30, 0, 1, 3, 7, 15]) await gw.round(m);
+  assert.equal(alerts(r)[0].texto, `The routine "Resumo" didn't run because the agent was down. I tried 5 times. If you still need it, ask in the chat.`);
+});
+
+test("a timeout, a dropped connection or any other failure doesn't run again: the routine may have started", async () => {
+  for (const message of ["passou do tempo: a rotina não terminou em 30 min", "o gateway não respondeu: gateway closed (1006)", "ECONNREFUSED 10.0.0.9:443"]) {
+    const r = repo(), gw = fakeGateway(r, [() => { throw new Error(message); }]);
+    gravar(r, [cron()]);
+    await gw.round(-30);
+    const first = await gw.round(0);
+    for (let m = 1; m <= 30; m++) await gw.round(m);
+    assert.equal(gw.calls.length, 1, message);
+    assert.equal(first.falhas.length, 1);
+    assert.equal(savedState(r).retries, undefined);
+  }
+});
+
+test("waiting to try again doesn't hold the other routines, and the next scheduled time doesn't run it twice", async () => {
+  const r = repo(), order = [];
+  let down = true;
+  gravar(r, [cron({ id: "often", pedido: "often", horario: "*/2 * * * *" }), cron({ id: "once", pedido: "once", horario: "1 8 * * *" })]);
+  const perguntar = async (_p, text) => { const id = text.split("\n").at(-1); order.push(id); if (down && id === "often") refused(); return "ok"; };
+  const round = (at) => rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + at * MIN, perguntar, enviar: async () => {} });
+  await round(-1);
+  await round(0); // often: refused, tries again at 1
+  await round(1);
+  assert.deepEqual(order, ["often", "once", "often"], "the one that is due goes before the one trying again");
+  down = false; order.length = 0;
+  await round(2); // due again, still waiting for 3
+  assert.deepEqual(order, ["often"]);
+  await round(3);
+  assert.deepEqual(order, ["often"], "the scheduled run took the place of the retry");
+});
+
+test("a routine that repeats every few minutes still gives up, and its unread notices become one", async () => {
+  const r = repo(), gw = fakeGateway(r, [refused]);
+  gravar(r, [cron({ nome: "Fila", horario: "*/5 * * * *" })]);
+  await gw.round(-1);
+  let failures = 0;
+  for (let m = 0; m <= 60; m++) failures += (await gw.round(m)).falhas.length;
+  assert.ok(failures >= 2, String(failures));
+  assert.equal(alerts(r).length, 1);
+});
+
+test("the timer dying in the middle of a retry doesn't repeat it; dying between retries keeps it", async () => {
+  const r = repo(), gw = fakeGateway(r, [refused, () => "feito"]);
+  gravar(r, [cron({ nome: "Resumo" })]);
+  await gw.round(-30);
+  await gw.round(0);
+  assert.deepEqual(savedState(r).retries, [{ id: "c1", since: T1, tries: 1, next: T1 + MIN, horario: "0 8 * * *" }]);
+  // Each round here is a new process as far as the state goes. This one dies with the retry in flight.
+  const dead = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import { rodarDevidos } from ${JSON.stringify(pathToFileURL(SCRIPT).href)};
+    await rodarDevidos({ raiz: ${JSON.stringify(r)}, cadastrada: () => true, agora: ${T1 + MIN}, enviar: async () => {}, perguntar: async () => process.exit(9) });`], { encoding: "utf8" });
+  assert.equal(dead.status, 9, dead.stderr);
+  assert.deepEqual((await gw.round(2)).falhas.map((f) => f.causa), ["parou no meio"]);
+  for (let m = 3; m <= 30; m++) await gw.round(m);
+  assert.equal(gw.calls.length, 1);
+});
+
+test("a retry left behind by a server that stayed down ends in the notice, it doesn't run late", async () => {
+  const r = repo(), gw = fakeGateway(r, [refused, () => "feito"]);
+  gravar(r, [cron({ nome: "Resumo" })]);
+  await gw.round(-30);
+  await gw.round(0);
+  const back = await gw.round(180);
+  assert.equal(gw.calls.length, 1);
+  assert.deepEqual(back.falhas.map((f) => f.causa), ["consulta ao gateway falhou"]);
+  assert.deepEqual(alerts(r).map((a) => a.titulo), ["Resumo"]);
+  assert.deepEqual((await gw.round(181)).falhas, []);
+});
+
+test("a routine whose time or approval changed while waiting drops the retry in silence, and the new time comes", async () => {
+  const reminder = cron({ nome: "Conta", pedido: "Lembrete: pagar a conta", horario: "0 8 12 10 *" });
+  // T1 is 8:00 on 12 Oct in São Paulo. The gateway comes back right after the change.
+  for (const change of [{ horario: "30 8 12 10 *" }, { horario: "30 8 12 10 *", aprovadoEm: new Date(T1 + MIN).toISOString() }]) {
+    const r = repo(), gw = fakeGateway(r, [refused, () => "Lembrete: pagar a conta"]);
+    gravar(r, [reminder]);
+    await gw.round(-30);
+    await gw.round(0);
+    gravar(r, [{ ...reminder, ...change }]);
+    const ran = [];
+    for (let m = 1; m <= 40; m++) { const before = gw.calls.length; assert.deepEqual((await gw.round(m)).falhas, []); if (gw.calls.length > before) ran.push(m); }
+    assert.deepEqual(ran, [30], JSON.stringify(change));
+    assert.deepEqual([alerts(r).length, savedState(r).retries, lerCrons(r)], [0, undefined, []]);
+  }
+  // Approved again with the same time: the request may be another one, so the old attempt doesn't count.
+  const r = repo(), gw = fakeGateway(r, [refused, () => "ok"]);
+  gravar(r, [cron()]);
+  await gw.round(-30);
+  await gw.round(0);
+  gravar(r, [cron({ pedido: "outro pedido", aprovadoEm: new Date(T1 + MIN / 2).toISOString() })]);
+  for (let m = 1; m <= 30; m++) await gw.round(m);
+  assert.deepEqual([gw.calls.length, alerts(r).length], [1, 0]);
+});
+
+test("the time changed in the middle of the run that would try again: the old retry doesn't run", async () => {
+  const r = repo(), calls = [];
+  gravar(r, [cron({ id: "c1", pedido: "one" }), cron({ id: "c2", pedido: "two", horario: "1 8 * * *" })]);
+  const perguntar = async (_p, text) => {
+    const id = text.split("\n").at(-1); calls.push(id);
+    if (calls.length === 1) refused();
+    if (id === "two") gravar(r, [cron({ id: "c1", pedido: "one", horario: "0 9 * * *" })]);
+    return "ok";
+  };
+  for (const m of [-1, 0, 1, 2, 3]) await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1 + m * MIN, perguntar, enviar: async () => {} });
+  assert.deepEqual(calls, ["one", "two"]);
+});
+
+test("a routine paused while waiting doesn't come back to the old attempt when it is resumed", async () => {
+  const r = repo(), gw = fakeGateway(r, [refused]);
+  gravar(r, [cron()]);
+  await gw.round(-30);
+  for (const m of [0, 1]) await gw.round(m); // next attempt at 3
+  ligarRotina(r, "c1", false);
+  await gw.round(2);
+  ligarRotina(r, "c1", true);
+  for (let m = 3; m <= 30; m++) assert.deepEqual((await gw.round(m)).falhas, []);
+  assert.deepEqual([gw.calls.length, alerts(r).length, savedState(r).retries], [2, 0, undefined]);
+});
+
+test("a retry postponed for more than an hour ends in the notice and doesn't run after it", async () => {
+  const r = repo(), gw = fakeGateway(r, [refused, () => "feito"]);
+  gravar(r, [cron({ nome: "Resumo" })]);
+  await gw.round(-30);
+  await gw.round(0);
+  // The time budget of these runs is already spent: the retry is due and stays postponed.
+  for (let m = 1; m <= 60; m++) await gw.round(m, { orcamentoMs: 0 });
+  assert.deepEqual(savedState(r).adiados, ["c1"]);
+  const late = await gw.round(61);
+  assert.deepEqual([late.rodados, late.falhas.map((f) => f.causa), gw.calls.length], [[], ["consulta ao gateway falhou"], 1]);
+  assert.match(alerts(r)[0].texto, /não rodou/);
+  await gw.round(62);
+  assert.equal(gw.calls.length, 1);
+});
+
+test("a frequent routine in a long outage gives one notice a day, even when the owner reads each one", async () => {
+  const r = repo(), gw = fakeGateway(r, [refused]);
+  gravar(r, [cron({ nome: "Fila", horario: "*/5 * * * *" })]);
+  await gw.round(-1);
+  const run = async (from) => { let gaveUp = 0; for (let m = from; m <= from + 60; m++) { gaveUp += (await gw.round(m)).falhas.length; marcarLidos(r, T1 + m * MIN); } return gaveUp; };
+  assert.ok(await run(0) >= 2);
+  assert.equal(alerts(r).length, 1);
+  writeFileSync(join(r, ".git/brain-crons-estado.json"), JSON.stringify({ ultimaRodada: T1 + (24 * 60 - 1) * MIN }));
+  assert.ok(await run(24 * 60) >= 2);
+  assert.equal(alerts(r).length, 2);
+});
+
+test("a routine turned off or deleted while waiting is not tried again", async () => {
+  const r = repo(), gw = fakeGateway(r, [refused]);
+  gravar(r, [cron(), cron({ id: "c2" })]);
+  await gw.round(-30);
+  await gw.round(0);
+  gravar(r, [cron({ ligada: false })]);
+  for (let m = 1; m <= 30; m++) assert.deepEqual((await gw.round(m)).falhas, []);
+  assert.equal(gw.calls.length, 2);
+  assert.equal(savedState(r).retries, undefined);
 });
 
 test("rodarDevidos: routine turned off (or deleted) mid round does not run; back on, runs next time", async () => {

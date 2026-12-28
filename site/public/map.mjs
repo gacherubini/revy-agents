@@ -11,6 +11,8 @@ const COR = {}, P = {};
 function lerCores() {
   const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
   Object.assign(P, { bg: v('--bg'), surface: v('--surface'), text: v('--text'), muted: v('--text-muted'), foco: v('--focus'), erro: v('--error'), cinza: v('--revy-cinza') });
+  const url = v('--backdrop').replace(/^url\(["']?|["']?\)$/g, '');
+  if (url && P.url !== url) { P.url = url; P.mesh = new Image(); P.mesh.src = url; }
   Object.assign(COR, { agente: v('--brand'), pessoa: P.text, cron: P.muted, skill: P.muted, fonte: P.cinza });
 }
 const RAIO = { agente: 26, pessoa: 15, cron: 7, skill: 6, fonte: 18 };
@@ -187,11 +189,12 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     gr.addColorStop(0, cor + forca); gr.addColorStop(1, cor + '00'); g.globalAlpha = a * luz; g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
   }
   function fundo() {
-    if (!sky) { const o = document.createElement('canvas'), c = o.getContext('2d'); o.width = o.height = 512; c.fillStyle = P.text; // stars, always the same
-      for (let i = 0, x = 71, y = 193; i < 34; i++) { x = (x * 131 + 47) % 509; y = (y * 173 + 91) % 503; c.globalAlpha = .1 + (x % 7) * .045; c.beginPath(); c.arc(x, y, .5 + (y % 5) * .16, 0, TAU); c.fill(); }
-      sky = g.createPattern(o, 'repeat'); }
+    // The honeycomb of the other screens, painted at the screen's own density to stay sharp.
+    const m = P.mesh;
+    if (!sky && m?.complete && m.naturalWidth) { const o = document.createElement('canvas'), d = cv.width / W, w = m.naturalWidth, h = m.naturalHeight; o.width = Math.round(w * d); o.height = Math.round(h * d);
+      o.getContext('2d').drawImage(m, 0, 0, o.width, o.height); sky = g.createPattern(o, 'repeat'); sky.setTransform(new DOMMatrix().scale(w / o.width, h / o.height)); }
     g.fillStyle = P.bg; g.fillRect(0, 0, W, H);
-    g.save(); g.translate(ox * .25 - cam.x * cam.z * base * .25, oy * .25 - cam.y * cam.z * base * .25); g.fillStyle = sky; g.fillRect(-2000, -2000, W + 4000, H + 4000); g.restore();
+    if (sky) { g.save(); g.translate(ox * .25 - cam.x * cam.z * base * .25, oy * .25 - cam.y * cam.z * base * .25); g.fillStyle = sky; g.fillRect(-2000, -2000, W + 4000, H + 4000); g.restore(); }
     g.globalCompositeOperation = 'lighter';
     brilho(0, 0, 300, COR.agente, '16', 1);
     for (const n of nos) if (n.tipo === 'pessoa' || n.tipo === 'fonte') brilho(n.x, n.y, n.tipo === 'pessoa' ? 150 : 120, colorOf(n), n.tipo === 'pessoa' ? (n.light ? '3c' : '16') : '10', (.35 + n.a * .65) * (ausente(n) ? .3 : 1) * (n.rosto ? Math.min(1, 5 / pessoas.length) : 1));

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DUAS_TAREFAS_COM_8_GB, cabeOutraPesada, limitesDaMaquina } from "./machine-limits.mjs";
+import { DUAS_TAREFAS_COM_8_GB, POR_TAREFA, cabeOutraPesada, limitesDaMaquina, turnMemory } from "./machine-limits.mjs";
 import { GB } from "./resources.mjs";
 
 const de = (gb, nucleos, opcoes) => limitesDaMaquina({ total: gb * GB, livre: gb * GB, nucleos, cpu: 0 }, opcoes);
@@ -33,6 +33,24 @@ test("a bigger computer never gets less", () => {
   for (let gb = 1; gb < 80; gb += 0.5) {
     const a = de(gb, 16), b = de(gb + 0.5, 16);
     assert.ok(b.tarefas >= a.tarefas && b.pesadas >= a.pesadas, `${gb} GB`);
+  }
+});
+
+// "2500M" as systemd reads it: M is 1024 * 1024.
+const ceiling = (gb, cores) => { const v = turnMemory({ total: gb * GB, nucleos: cores }); assert.match(v, /^\d+M$/); return parseInt(v, 10) * 1024 ** 2; };
+
+test("memory of each turn: 8 GB as before, never below 2500M", () => {
+  for (const gb of [1, 4, 7.5, 7.6, 7.8, 8]) for (const cores of [1, 4, 16]) assert.equal(turnMemory({ total: gb * GB, nucleos: cores }), "2500M", `${gb} GB`);
+  assert.deepEqual([16, 32, 64].map((gb) => turnMemory({ total: gb * GB, nucleos: 8 })), ["3000M", "3250M", "11250M"]);
+  assert.equal(turnMemory({ total: 64 * GB, nucleos: 16 }), "5625M", "more turns together, less for each");
+  for (let gb = 1; gb < 200; gb += 0.3) for (const cores of [1, 2, 8, 64]) assert.ok(ceiling(gb, cores) >= 2500 * 1024 ** 2, `${gb} GB`);
+  for (const bad of [null, undefined, {}, { total: 64 * GB }, { nucleos: 16 }, { total: NaN, nucleos: 16 }]) assert.equal(turnMemory(bad), "2500M");
+});
+
+test("all heavy turns at their ceiling, the light tasks and the system fit in the memory", () => {
+  for (const gb of [8, 16, 32, 64]) for (const cores of [1, 2, 4, 8, 16, 64]) {
+    const { tarefas, pesadas } = de(gb, cores);
+    assert.ok(pesadas * ceiling(gb, cores) + tarefas * POR_TAREFA + 4 * GB <= gb * GB, `${gb} GB, ${cores} cores`);
   }
 });
 

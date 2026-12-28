@@ -86,6 +86,21 @@ test("secrets and tests stay out of image", () => {
   for (const p of [".git", "**/.env", "**/.env.*", "estado", "**/*.pem", "**/*.key", "**/*.test.mjs"]) assert.ok(fora.includes(p), p);
 });
 
+test("image keeps the commit it was built from, whoever builds it", () => {
+  const image = ler("Dockerfile");
+  assert.match(image, /^ARG REVY_COMMIT=$/m); assert.match(image, /^ENV REVY_COMMIT=\$\{REVY_COMMIT\} /m);
+  assert.ok(image.indexOf("ARG REVY_COMMIT") > image.lastIndexOf("\nRUN "), "before a RUN, each commit would rebuild it");
+  assert.match(servicos.revy, /^      REVY_IMAGEM: \$\{REVY_IMAGEM:-\}/m);
+  for (const guide of ["docs/docker.md", "docs/en/docker.md"]) assert.match(ler(guide), /REVY_COMMIT="\$\(git log -1 --format='%H %cI'\)" docker compose build/, guide);
+  assert.match(servicos.preparar, /^        REVY_COMMIT: \$\{REVY_COMMIT:-\}/m);
+  const stamp = "git log -1 --format='%H %cI'";
+  assert.ok(ler(".github/workflows/image.yml").includes(`--build-arg "REVY_COMMIT=$(${stamp})"`));
+  for (const script of ["ops/docker/update.sh", "ops/install-vps.sh"]) {
+    const text = ler(script), at = text.indexOf(`REVY_COMMIT=$(${stamp}); export REVY_COMMIT`);
+    assert.ok(at > text.indexOf("git pull") && at < text.search(/docker compose build|--wait-timeout 900/), script);
+  }
+});
+
 test("choosing nothing image is built here; with REVY_IMAGEM both services use published one", () => {
   for (const s of ["preparar", "revy"]) assert.match(servicos[s], /^    image: \$\{REVY_IMAGEM:-revy:local\}$/m, s);
 });

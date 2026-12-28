@@ -256,13 +256,20 @@ backup from before is in the `backups` volume, and the next run installs the fix
 whatever the agents are doing.
 
 To update by itself every night, run `crontab -e` and add this line with the right folder. With no new version, nothing
-restarts; if Revy is stopped, it leaves it alone.
+restarts; if Revy is stopped, it leaves it alone. Any new version restarts it, even one that only changes docs or tests.
 
 ```
 30 4 * * * /home/you/revy/ops/docker/update.sh >> "$HOME/revy-atualizar.log" 2>&1
 ```
 
-On Windows, do it by hand: `docker compose exec revy revy backup`, then `git pull` and `docker compose up -d --build`.
+On Windows, do it by hand: `docker compose exec revy revy backup`, then `git pull` and, in PowerShell:
+
+```powershell
+$env:REVY_COMMIT = git log -1 --format="%H %cI"; docker compose up -d --build
+```
+
+`REVY_COMMIT` records in the image which version it is. `update.sh` already does this. Without it, "Check now" in **Settings › Updates** answers that it
+can't tell.
 
 Building an image for each version takes disk space. Now and then, `docker builder prune` deletes the build leftovers,
 including those of your other projects.
@@ -311,4 +318,12 @@ If you have several machines, you can build it once and keep it in a private reg
 REVY_IMAGEM=<your registry>/revy:latest
 ```
 
-With it, updating on Windows is `git pull`, `docker compose pull` and `docker compose up -d`.
+When you build it, say which version it is. Without this, "Check now" can't compare, and `update.sh` doesn't fix it, because it
+only downloads the image:
+
+```sh
+REVY_COMMIT="$(git log -1 --format='%H %cI')" docker compose build
+docker compose push preparar
+```
+
+With `REVY_IMAGEM`, updating on Windows is `git pull`, `docker compose pull` and `docker compose up -d`.

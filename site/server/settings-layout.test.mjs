@@ -21,7 +21,7 @@ const CONTAS = { padrao: 'trabalho', contas: [
   { nome: 'pessoal', estado: 'logado', limites: { lidoEm: Date.now(), janelas: { cincoHoras: { uso: 0.37, renovaEm: Date.now() + 7.2e6 }, seteDias: { uso: 0.84, renovaEm: Date.now() + 3e8 } } } },
   { nome: 'trabalho', estado: 'deslogado' }] };
 
-async function subir(t, { largura = 1440, altura = 900, tema = 'light', hash = '', idioma = null, app = null } = {}) {
+async function subir(t, { largura = 1440, altura = 900, tema = 'light', hash = '', idioma = null, app = null, version } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'ajustes-tela-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, rotinas: true, voz: true }, ...(idioma && { idioma }) }));
@@ -31,7 +31,7 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', hash = '
   await writeFile(join(raiz, 'Skills', 'resumo', 'SKILL.md'), '---\nname: resumo\ndescription: Resume o dia em poucas linhas\n---\n# Resumo do dia\n');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ bruno: { dono: true, nome: 'Bruno Lima' }, clara: { dono: true, nome: 'Clara Souza' } }));
   definirSenha(raiz, 'bruno', 'senha-do-bruno-123');
-  const s = criarServidor({ raiz, senha: 'x', autonomia: emMemoria(), env: {}, agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, buscarApps: async () => { throw new Error('sem rede'); }, buscarMarcas: async () => ({ ok: false, headers: new Headers() }) });
+  const s = criarServidor({ raiz, version, senha: 'x', autonomia: emMemoria(), env: {}, agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, buscarApps: async () => { throw new Error('sem rede'); }, buscarMarcas: async () => ({ ok: false, headers: new Headers() }) });
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'bruno', senha: 'senha-do-bruno-123' }) });
@@ -248,3 +248,40 @@ test('app Updates shows its version, and checking says what it found', sem, asyn
   await p.getByRole('button', { name: 'Procurar atualização' }).click();
   await p.getByText('já está na versão mais nova (0.4.1)').waitFor();
 });
+
+// What the check (version-check.mjs) answers for each state, and what the screen says about it.
+const BUILD = { commit: 'b1e6581c842d880d415e1261ae8a575d69330abf', date: '2026-10-03T12:00:00-03:00' };
+const DOCKER = { kind: 'docker', command: 'ops/docker/update.sh' };
+const VERSIONS = [
+  ['current', BUILD, { state: 'current', ...DOCKER }, 'Você está na versão mais nova.', false],
+  ['behind', BUILD, { state: 'behind', latest: '2026-12-27T22:33:35Z', ...DOCKER }, 'Saiu uma versão mais nova, de 27 de dez. de 2026.', true],
+  ['offline', BUILD, { state: 'unavailable', reason: 'offline', ...DOCKER }, 'Não consegui conferir: o GitHub não respondeu.', false],
+  ['refused', BUILD, { state: 'unavailable', reason: 'refused', ...DOCKER }, 'Não consegui conferir: o GitHub recusou o pedido', false],
+  ['no-build', null, { state: 'unknown', reason: 'no-build', ...DOCKER }, 'Não dá para saber: esta instalação não guarda de que versão ela é.', true],
+  ['not-published', BUILD, { state: 'unknown', reason: 'not-published', ...DOCKER }, 'Não dá para saber: a versão daqui não está entre as publicadas no GitHub.', false],
+  ['no-release', BUILD, { state: 'unknown', reason: 'no-release', kind: 'local', command: 'node ops/operations/install.mjs --atualizar' }, 'Não dá para saber: ainda não há uma versão estável publicada.', false],
+  ['checkout', BUILD, { state: 'behind', latest: '2026-12-27T22:33:35Z', kind: 'checkout', command: 'git pull' }, 'Saiu uma versão mais nova', true, 'Depois, pare o painel e abra de novo'],
+  ['registry', BUILD, { state: 'behind', latest: '2026-12-27T22:33:35Z', ...DOCKER, kind: 'registry' }, 'Saiu uma versão mais nova', true, 'Monte e envie a nova'],
+  ['registry-no-build', null, { state: 'unknown', reason: 'no-build', ...DOCKER, kind: 'registry' }, 'Não dá para saber: esta instalação não guarda de que versão ela é.', false, 'foi montada sem o REVY_COMMIT'],
+  ['app', null, { state: 'unknown', reason: 'no-build', kind: 'app', command: null }, 'Não dá para saber por aqui: esta versão veio com o app e muda quando ele atualiza.', false],
+];
+for (const [name, build, answer, says, withCommand, also] of VERSIONS) {
+  test(`dashboard version, ${name}: asks only on the click and says only what was confirmed`, sem, async (t) => {
+    for (const [tema, largura, altura] of [['dark', 1440, 900], ['light', 390, 844]]) {
+      let asked = 0;
+      const p = await subir(t, { hash: '#atualizacoes', tema, largura, altura, version: { build: async () => build, check: async () => { asked++; return { build, ...answer }; } } });
+      const page = () => p.locator('.aj-folha').innerText();
+      assert.equal(asked, 0); assert.doesNotMatch(await page(), /mais nova|Quando sai uma nova/);
+      if (build) assert.match(await page(), /Você está usando a b1e6581, de 3 de out\. de 2026\./);
+      await p.getByRole('button', { name: 'Procurar versão nova' }).click();
+      await p.locator('#aj-version').getByText(says).waitFor();
+      assert.equal(asked, 1);
+      if (also) await p.locator('#aj-version').getByText(also).waitFor();
+      if (name !== 'current') assert.doesNotMatch(await p.locator('body').innerText(), /Você está na versão mais nova/);
+      assert.deepEqual(await p.locator('#aj-version code').allTextContents(), withCommand ? [answer.command] : []);
+      assert.ok(await p.evaluate(() => document.querySelector('.aj').scrollWidth <= document.querySelector('.aj').clientWidth));
+      if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, `235-${name}-${tema}-${largura}.png`) });
+      assert.deepEqual(p.erros, []);
+    }
+  });
+}

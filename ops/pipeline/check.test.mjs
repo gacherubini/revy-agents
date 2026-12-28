@@ -92,6 +92,11 @@ test("checagemDoBrain wraps the gate", async () => {
   assert.equal(r.assinatura, assinaturaDaFalha(r.saida));
 });
 
+test("checagemDoBrain: a gate cut by time returns as out of time, with the gate's own limit and output", async () => {
+  const r = await checagemDoBrain({ cwd, portao: async () => ({ ok: false, semTempo: true, minutes: 10, fase: "checagem", etapa: "out of time", saida: "ok 1 - a", erro: "npm test não terminou em 10 minutos:\nok 1 - a" }) });
+  assert.deepEqual([r.ok, r.semTempo, r.minutes, r.fase, r.saida], [false, true, 10, "checagem", "ok 1 - a"]);
+});
+
 test("checagemDoBrain with Stop: signal reaches gate and stopped returns as interrupted check", async () => {
   const parar = new AbortController();
   let visto = null;
@@ -207,6 +212,33 @@ test("time out: output says where test was, and signature stays same", async () 
   const r = await rodarChecagem({ cwd, tempoMs: 1500, checagem: "node -e \"console.log('rodando o teste da agenda');setTimeout(()=>{},30000)\"" });
   assert.equal(r.assinatura, "tempo esgotado");
   assert.match(r.saida, /rodando o teste da agenda[\s\S]*tempo esgotado$/);
+  assert.equal(r.semTempo, true);
+});
+
+// Playwright opens Chrome in its own group: killing only the test's group left it running.
+test("time out and Stop: what the test opened in its own group dies too, with its children", { skip: process.platform === "win32" }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "chec-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
+  writeFileSync(join(dir, "opens.mjs"), `import { spawn } from "node:child_process"; import { appendFileSync } from "node:fs";
+const [role, file] = process.argv.slice(2);
+appendFileSync(file, process.pid + "\\n");
+const open = (r, detached) => spawn(process.execPath, [process.argv[1], r, file], { stdio: "ignore", detached });
+if (role === "test") open("browser", true);
+if (role === "browser") open("tab", false);
+setTimeout(() => {}, 20000);`);
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const waitFor = async (ok) => { const end = Date.now() + 10_000; while (!ok() && Date.now() < end) await new Promise((r) => setTimeout(r, 20)); };
+  for (const how of ["time", "stop"]) {
+    const file = join(dir, how), stop = new AbortController();
+    const pids = () => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map(Number) : []);
+    t.after(() => pids().filter(alive).forEach((pid) => process.kill(pid, "SIGKILL")));
+    const running = rodarChecagem({ cwd: dir, checagem: `node opens.mjs test ${file}`, sinal: stop.signal, escopo: { teto: "0" }, ...(how === "time" && { tempoMs: 3000 }) });
+    await waitFor(() => pids().length === 3);
+    if (how === "stop") stop.abort();
+    await running;
+    await waitFor(() => !pids().some(alive));
+    assert.deepEqual([pids().length, pids().filter(alive)], [3, []], how);
+  }
 });
 
 // The fake systemd-run and systemctl. `rodar(filho, args)`: the command's role inside the scope.
@@ -244,11 +276,14 @@ test("in scope: time out and Stop stop scope", async (t) => {
 test("in scope: death by out of memory returns in words, not as failed test", async (t) => {
   const m = noScope(t, (f, args) => { f.stdout.emit("data", "not ok 1 - a\n"); f.stderr.emit("data", `${args.find((a) => a.includes("oom_kill")).match(/echo (\S+)/)[1]}\n`); f.emit("exit", 1); f.emit("close", 1); });
   const r = await rodarChecagem({ cwd, checagem: "npm test", escopo: m.escopo });
-  assert.equal(r.ok, false); assert.equal(r.semMemoria, true);
+  assert.equal(r.ok, false); assert.equal(r.semMemoria, true); assert.ok(!r.memoryLimit, "the scope did not reach its own limit");
   assert.match(r.saida, /not ok 1 - a[\s\S]*Faltou memória/); assert.doesNotMatch(r.saida, /oom_kill|revy-sem/);
+  const own = noScope(t, (f, args) => { const mark = args.find((a) => a.includes("oom_kill")).match(/echo (\S+)/)[1]; f.stderr.emit("data", `${mark}\n${mark}-own-limit\n`); f.emit("exit", 1); f.emit("close", 1); });
+  assert.equal((await rodarChecagem({ cwd, checagem: "npm test", escopo: own.escopo })).memoryLimit, "2500M");
   const morto = noScope(t, (f) => { f.emit("exit", null, "SIGKILL"); f.emit("close", null, "SIGKILL"); });
   assert.equal((await rodarChecagem({ cwd, checagem: "npm test", escopo: morto.escopo })).semMemoria, true);
   assert.equal((await checagemDoBrain({ cwd, portao: async () => ({ ok: false, semMemoria: true, erro: "Faltou memória" }) })).semMemoria, true);
+  assert.equal((await checagemDoBrain({ cwd, portao: async () => ({ ok: false, semMemoria: true, memoryLimit: "3000M", erro: "Faltou memória" }) })).memoryLimit, "3000M");
 });
 
 // Each command writes a folder in the system's temporary one, as tests do, and says where.

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 import { criarCard, eventos, mudar } from "./cards.mjs";
 import { lint } from "../skills/lint.mjs";
-import { apagarPerfilQueSobrou, instrucoesDoProjeto, lerComandos, limpar, pastaDeTrabalho, pastaNoBrain, pastasDoNavegador, projetoDoRepo, publicar } from "./folder.mjs";
+import { apagarPerfilQueSobrou, instrucoesDoProjeto, lerComandos, limpar, pastaDeTrabalho, pastaNoBrain, pastasDoNavegador, projetoDoRepo, publicar, testMinutes } from "./folder.mjs";
 
 const DIA = 24 * 3600 * 1000;
 const raizTemp = () => { const r = mkdtempSync(join(tmpdir(), "pasta-")); mkdirSync(join(r, "Projects"), { recursive: true }); return r; };
@@ -89,6 +89,16 @@ test("publicar retries 3 times when git busy", async () => {
   const r = await publicar(raiz, card, { sincronizar, pausaMs: 1 });
   assert.equal(sincronizar.chamadas.length, 3);
   assert.equal(r.commit, "pendente");
+});
+
+test("testMinutes: the project line, from 1 to 240; missing or invalid means 20", () => {
+  const raiz = raizTemp();
+  assert.equal(testMinutes(raiz, null), 20);
+  assert.equal(testMinutes(raiz, "loja"), 20, "no file");
+  mkdirSync(join(raiz, "Projects/loja"), { recursive: true });
+  const read = (line) => { writeFileSync(join(raiz, "Projects/loja/INSTRUCOES.md"), `# loja\n\nRepo: a/b\n${line}\nUse tabs.\n`); return testMinutes(raiz, "loja"); };
+  for (const [line, minutes] of [["Test time limit: 45", 45], ["Test time limit: `45`", 45], ["`Test time limit: 45`", 45], ["Test time limit: 45\r", 45], ["Test time limit: 1", 1], ["Test time limit: 240", 240]]) assert.equal(read(line), minutes, line);
+  for (const line of ["", "Test time limit:", "Test time limit: 0", "Test time limit: -5", "Test time limit: 2.5", "Test time limit: 241", "Test time limit: 99999999999", "Test time limit: many", "- the Test time limit: 45"]) assert.equal(read(line), 20, line);
 });
 
 test("lerComandos reads two lines; without file or line, empty", () => {

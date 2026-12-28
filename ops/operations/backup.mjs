@@ -54,6 +54,7 @@ import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import { createGzip } from "node:zlib";
 import { alertar } from "./alert.mjs";
+import { bellForBackup } from "./bell-texts.mjs";
 import { bancosEm, copiarBancos, exclusoes } from "./sqlite-copy.mjs";
 import { escapar } from "../common/util.mjs";
 import { configDaNuvem, enviarArquivo, falha, podarNuvem, sufixoDo } from "./cloud.mjs";
@@ -136,7 +137,10 @@ export function pastaTemporaria(casa = homedir()) {
 
 // Personal WhatsApp conversations stay out (only the structure goes): they are a 90-day copy of the phone, and the backup without
 // BACKUP_CHAVE comes out clear. The device session does not go either: it lives outside everything the backup takes.
-const OPCOES_DO_DUMP = ["--format=custom", "--exclude-table-data=whatsapp_pessoal_*"];
+// The search index stays out the same way: it is the text of files that already go in the backup, and larger than all the rest. The pieces
+// and the mark of what was read go together: without either, the timer reads the files again after a restore.
+export const SEARCH_TABLES = ["search_pieces", "search_state"];
+const OPCOES_DO_DUMP = ["--format=custom", ...["whatsapp_pessoal_*", ...SEARCH_TABLES].map((t) => `--exclude-table-data=${t}`)];
 
 function guardarDump(r, tmp) {
   if (r.status !== 0 || !r.stdout?.length) throw falha(`pg_dump do banco saiu com código ${r.status ?? "nenhum (programa ausente ou tempo esgotado)"}`);
@@ -181,12 +185,24 @@ key somewhere else (a password manager works). Without it, the backup can't be o
 const MANTER_LOCAL = 7;
 const ESPERA_DA_FALHA_MS = 3 * 60 * 60 * 1000;
 
+const defaultFolder = (casa) => join(casa, "Revy-backups");
+// The environment of a local installation's backup, or null when it isn't one. Only reads.
+function localEnv({ raiz, ambiente, casa }) {
+  const cliente = lerCliente(raiz);
+  if (cliente.local !== true || noDocker(ambiente)) return null;
+  const doEnv = lerVariaveis(raiz);
+  return { ...ambiente, BACKUP_MANTER: String(MANTER_LOCAL), ...doEnv, BRAIN_PERFIL: ambiente.BRAIN_PERFIL ?? cliente.perfil ?? "", BACKUP_DESTINO: doEnv.BACKUP_DESTINO?.trim() || defaultFolder(casa) };
+}
+// The config of the backup a local installation makes by itself, for whoever only wants to look (Monitor > Health); null when it isn't local.
+export function localBackupConfig({ raiz, ambiente = process.env, casa = homedir() }) {
+  const env = localEnv({ raiz, ambiente, casa });
+  return env && configDoBackup(env, casa);
+}
+
 // The backup environment of a local installation, with the default folder and key created if missing. Outside it, the environment as it came.
 export function ambienteDoLocal({ raiz, ambiente = process.env, casa = homedir() }) {
-  const cliente = lerCliente(raiz);
-  if (cliente.local !== true || noDocker(ambiente)) return ambiente;
-  const doEnv = lerVariaveis(raiz), padrao = join(casa, "Revy-backups");
-  const env = { ...ambiente, BACKUP_MANTER: String(MANTER_LOCAL), ...doEnv, BRAIN_PERFIL: ambiente.BRAIN_PERFIL ?? cliente.perfil ?? "", BACKUP_DESTINO: doEnv.BACKUP_DESTINO?.trim() || padrao };
+  const env = localEnv({ raiz, ambiente, casa }), padrao = defaultFolder(casa);
+  if (!env) return ambiente;
   // Only the default folder is born on its own: the one the person chose and vanished is an unplugged disk.
   if (env.BACKUP_DESTINO === padrao) {
     mkdirSync(padrao, { recursive: true, mode: 0o700 });
@@ -386,7 +402,7 @@ async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, agora, enviar, bu
     return { nuvem: "enviado", removidosNuvem };
   } catch (err) {
     const causa = err.causaFixa ? err.message : "erro inesperado";
-    const email = await alertar(raiz, { chave: "backup-nuvem", assunto: `cópia do backup na nuvem falhou: ${causa}`, linhas: [`A cópia do backup noturno no bucket falhou: ${causa}.`, "O backup desta noite existe só na pasta local, nesta máquina.", "Rodar à mão: node --env-file=.env ops/operations/backup.mjs"], agora, ambiente, enviar });
+    const email = await alertar(raiz, { chave: "backup-nuvem", bell: bellForBackup.cloud(), assunto: `cópia do backup na nuvem falhou: ${causa}`, linhas: [`A cópia do backup noturno no bucket falhou: ${causa}.`, "O backup desta noite existe só na pasta local, nesta máquina.", "Rodar à mão: node --env-file=.env ops/operations/backup.mjs"], agora, ambiente, enviar });
     return { nuvem: "falhou", causaNuvem: causa, emailNuvem: email };
   }
 }
@@ -416,7 +432,7 @@ export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora
     return { status: "ok", ...r, ...(await copiarParaNuvem({ raiz, ambiente, cfg, arquivo: r.arquivo, agora, enviar, buscar })) };
   } catch (err) {
     const causa = err.causaFixa ? err.message : "erro inesperado";
-    const email = await alertar(raiz, { chave: "backup", assunto: `backup noturno falhou: ${causa}`, linhas: [`Backup noturno falhou: ${causa}.`, "A pasta de estado do OpenClaw (sessão e credenciais) ficou sem a cópia desta noite.", "Rodar à mão: node --env-file=.env ops/operations/backup.mjs"], agora, ambiente, enviar });
+    const email = await alertar(raiz, { chave: "backup", bell: bellForBackup.nightly(), assunto: `backup noturno falhou: ${causa}`, linhas: [`Backup noturno falhou: ${causa}.`, "A pasta de estado do OpenClaw (sessão e credenciais) ficou sem a cópia desta noite.", "Rodar à mão: node --env-file=.env ops/operations/backup.mjs"], agora, ambiente, enviar });
     return { status: "falhou", causa, email };
   }
 }

@@ -104,6 +104,17 @@ export function lerComandos(raiz, projeto, arquivo = undefined) {
   return { checagem: texto.match(LINHA("Checagem"))?.[1] ?? "", preparo: texto.match(LINHA("Preparo"))?.[1] ?? "" };
 }
 
+// Minutes the installation and the tests have together: the `Test time limit: 40` line of the project's INSTRUCOES.md, from 1 to 240. Missing or
+// invalid: 20. Always read from the project, never from the approved copy: a card cut by time resumes with the new limit.
+export const TEST_MINUTES = 20;
+export const MAX_TEST_MINUTES = 240;
+export function testMinutes(raiz, projeto) {
+  const file = instrucoesDoProjeto(raiz, projeto);
+  let n = NaN;
+  try { n = Number(readFileSync(file, "utf8").match(/^`?Test time limit:[ \t]*`?(\d+)`?[ \t\r]*$/m)?.[1]); } catch { /* without a file: the default */ }
+  return n >= 1 && n <= MAX_TEST_MINUTES ? n : TEST_MINUTES;
+}
+
 export function instrucoesDoProjeto(raiz, projeto) {
   if (projeto == null || typeof projeto !== "string" || !PROJETO_VALIDO.test(projeto) || projeto.includes("..")) return null;
   const arquivo = arquivoInstrucoes(raiz, projeto);

@@ -11,6 +11,7 @@ const PUBLICADA = "ghcr.io/alguem/revy:latest";
 const DOCKER = `#!/bin/sh
 echo "$*" >> "$ANOTADO"
 case "$*" in
+  "compose build -q") echo "$REVY_COMMIT" > "$ANOTADO.commit" ;;
   "compose ps -q revy") [ -z "$PARADA" ] && echo c1 ;;
   "compose config --images preparar") echo "$IMAGEM" ;;
   "inspect -f {{.Image}} c1") echo sha256:velha ;;
@@ -40,6 +41,8 @@ function cenario(t, { imagem = PUBLICADA, baixada = "nova", parada = "", falha =
   git(origem, "commit", "-qam", "dois");
   return {
     motor,
+    built: () => readFileSync(`${anotado}.commit`, "utf8").trim(),
+    published: () => spawnSync("git", ["log", "-1", "--format=%H %cI"], { cwd: origem, env, encoding: "utf8" }).stdout.trim(),
     compose: () => readFileSync(join(motor, "compose.yml"), "utf8").trim(),
     rodar() {
       const r = spawnSync("sh", [join(motor, "ops", "docker", "update.sh")], { cwd: base, env, encoding: "utf8" });
@@ -75,6 +78,11 @@ test("locally built image: rebuilds instead of pulling", (t) => {
   const r = cenario(t, { imagem: "revy:local" }).rodar();
   assert.equal(r.status, 0, r.saida);
   assert.deepEqual(r.mudou, ["compose build -q", BACKUP, SOBE, "image rm sha256:velha"]);
+});
+
+test("build receives the commit it just brought, with its date", (t) => {
+  const c = cenario(t, { imagem: "revy:local" }); c.rodar();
+  assert.match(c.built(), /^[0-9a-f]{40} \d{4}-/); assert.equal(c.built(), c.published());
 });
 
 test("build goes without attestation: with it image would have another identity each round, and Revy would restart needlessly", () => {
