@@ -248,8 +248,11 @@ test('linhasDeAndamento: with live phase line equal leaves; earlier round one st
   assert.deepEqual(linhasDeAndamento(lista, { texto: 'outra coisa', desde: '2026-12-13T17:00:00Z' }).map((x) => x.id), ['velha', 'volta', 'nova']);
 });
 
-test('faseViva: needs text and start time', () => {
-  assert.deepEqual(faseViva({ nome: 'pr', texto: ' Abrindo a PR. ', desde: '2026-12-13T17:00:00Z' }), { nome: 'pr', texto: 'Abrindo a PR.', desde: Date.parse('2026-12-13T17:00:00Z') });
+test('faseViva: needs text and start time, and only takes a GitHub link', () => {
+  assert.deepEqual(faseViva({ nome: 'pr', texto: ' Abrindo a PR. ', desde: '2026-12-13T17:00:00Z' }), { nome: 'pr', texto: 'Abrindo a PR.', desde: Date.parse('2026-12-13T17:00:00Z'), link: null });
+  const com = (url) => faseViva({ nome: 'checagem', texto: 'Testando no GitHub.', desde: 1, link: { texto: 'Ver', url } }).link;
+  assert.equal(com('https://github.com/acme/x/pull/1').href, 'https://github.com/acme/x/pull/1');
+  assert.equal(com('https://example.com/x'), null);
   for (const ruim of [null, undefined, {}, { texto: 'x' }, { texto: '', desde: '2026-12-13T17:00:00Z' }, { texto: 'x', desde: 'ontem' }]) assert.equal(faseViva(ruim), null);
 });
 
