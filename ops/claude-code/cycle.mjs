@@ -152,11 +152,11 @@ export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar 
     corte.addEventListener("abort", c.parar, { once: true });
     try {
       const r = await executar(c.comando, c.args, { cwd: onde, tempo, ambiente: c.env, sinal: sinal ?? new AbortController().signal });
-      const { semMemoria, saida } = c.lerFim({ codigo: r.status, saida: r.stderr });
-      return { ...r, stderr: saida, semMemoria: semMemoria && !r.timeout && !sinal?.aborted };
+      const { semMemoria, saida, memoryLimit } = c.lerFim({ codigo: r.status, saida: r.stderr });
+      return { ...r, stderr: saida, semMemoria: semMemoria && !r.timeout && !sinal?.aborted, memoryLimit };
     } finally { corte.removeEventListener("abort", c.parar); await c.parar(); }
   };
-  const cortado = (r) => (sinal?.aborted ? { ok: false, parado: true, erro: "parado pelo dono" } : r?.semMemoria ? { ok: false, semMemoria: true, etapa: "out of memory", erro: FALTOU_MEMORIA } : null);
+  const cortado = (r) => (sinal?.aborted ? { ok: false, parado: true, erro: "parado pelo dono" } : r?.semMemoria ? { ok: false, semMemoria: true, memoryLimit: r.memoryLimit, etapa: "out of memory", erro: FALTOU_MEMORIA } : null);
   async function passarNoLint() {
     const lintar = (onde) => noEscopo(process.execPath, [join(motor, "ops", "skills", "lint.mjs"), "--json"], { tempo: 300_000, onde });
     // A broken lint is an error like the others: if it breaks the same on main, the conversation did not do it.

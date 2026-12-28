@@ -244,11 +244,14 @@ test("in scope: time out and Stop stop scope", async (t) => {
 test("in scope: death by out of memory returns in words, not as failed test", async (t) => {
   const m = noScope(t, (f, args) => { f.stdout.emit("data", "not ok 1 - a\n"); f.stderr.emit("data", `${args.find((a) => a.includes("oom_kill")).match(/echo (\S+)/)[1]}\n`); f.emit("exit", 1); f.emit("close", 1); });
   const r = await rodarChecagem({ cwd, checagem: "npm test", escopo: m.escopo });
-  assert.equal(r.ok, false); assert.equal(r.semMemoria, true);
+  assert.equal(r.ok, false); assert.equal(r.semMemoria, true); assert.ok(!r.memoryLimit, "the scope did not reach its own limit");
   assert.match(r.saida, /not ok 1 - a[\s\S]*Faltou memória/); assert.doesNotMatch(r.saida, /oom_kill|revy-sem/);
+  const own = noScope(t, (f, args) => { const mark = args.find((a) => a.includes("oom_kill")).match(/echo (\S+)/)[1]; f.stderr.emit("data", `${mark}\n${mark}-own-limit\n`); f.emit("exit", 1); f.emit("close", 1); });
+  assert.equal((await rodarChecagem({ cwd, checagem: "npm test", escopo: own.escopo })).memoryLimit, "2500M");
   const morto = noScope(t, (f) => { f.emit("exit", null, "SIGKILL"); f.emit("close", null, "SIGKILL"); });
   assert.equal((await rodarChecagem({ cwd, checagem: "npm test", escopo: morto.escopo })).semMemoria, true);
   assert.equal((await checagemDoBrain({ cwd, portao: async () => ({ ok: false, semMemoria: true, erro: "Faltou memória" }) })).semMemoria, true);
+  assert.equal((await checagemDoBrain({ cwd, portao: async () => ({ ok: false, semMemoria: true, memoryLimit: "3000M", erro: "Faltou memória" }) })).memoryLimit, "3000M");
 });
 
 // Each command writes a folder in the system's temporary one, as tests do, and says where.

@@ -199,6 +199,7 @@ test('subscription limit notice comes in English in every variation, with date',
 test('what server answers and screen shows, of routines, brain, conversations, memory and WhatsApp, has English', () => {
   for (const pt of [
     'agente da rotina inválido: use o id de um agente', 'agente da rotina desconhecido: x9', 'só o dono tem agentes: a rotina de outra pessoa roda na Revy dela',
+    'Faltou memória para os testes, e o sistema encerrou um processo deles. Isso não é um teste que falhou. Cada tarefa pode usar até 3000M de memória neste computador. Para dar mais, ponha um valor maior em CLAUDE_MEMORIA_MAX, no .env do workspace, reinicie o painel e retome o card.',
     'repo inválido', 'o gh não devolveu o nome do repo',
     'Faltou memória para os testes, e o sistema encerrou um processo deles. Isso não é um teste que falhou. Feche o que não usa no computador e retome o card.',
     'Só o dono conecta o WhatsApp dele.', 'A conexão com o WhatsApp está desligada nesta instalação.', 'O WhatsApp está sem conexão agora. Não mandei.', 'O WhatsApp conectado mudou. Não mandei.',

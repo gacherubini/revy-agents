@@ -262,6 +262,17 @@ test("orphan claude not dying: card blocks with reason, without opening second o
   assert.equal(m.chamadas.length, 0);
 });
 
+test("check killed at the memory limit: card names the limit and how to raise it", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { checagem: { rodarChecagem: async () => ({ ok: false, semMemoria: true, memoryLimit: "3000M", saida: "not ok 1 - a", assinatura: "sem memória", fase: "checagem" }) } });
+  const c = await cardEm(m, banco);
+  await m.esteira.tique(); await m.esteira.ocioso();
+  const depois = await lerCard(banco, c.numero);
+  assert.equal(depois.estado, "travou");
+  assert.match(depois.motivo, /^Faltou memória[\s\S]*até 3000M[\s\S]*CLAUDE_MEMORIA_MAX/);
+  assert.doesNotMatch(depois.motivo, /Feche o que não usa/);
+});
+
 test("check killed by out of memory: card says so, without returning to Dev as failed test", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { checagem: { rodarChecagem: async () => ({ ok: false, semMemoria: true, saida: "not ok 1 - a\nFaltou memória para os testes.", assinatura: "sem memória", fase: "checagem" }) } });

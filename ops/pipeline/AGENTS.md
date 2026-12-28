@@ -177,6 +177,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   (`passouNaChecagem`). Regra nova de teste no pedido de uma etapa não pode mandar repetir isso.
 - A checagem e o portão do brain (`portaoPadrao`) rodam num scope `brain-claude-checagem-*`, com o teto do `claude` (`comandoNoEscopo`,
   `ops/claude-code/scopes.mjs`). Falta de memória volta como `semMemoria`: o card trava com a frase, não volta ao Dev nem se compara com a main.
+  Com a falta no computador inteiro, a frase não fala do teto (`memoryLimit`). O teto sai da memória e de quantas vezes pesadas correm juntas (`turnMemory`, `machine-limits.mjs`: 2500M com 8 GB, nunca menos); `CLAUDE_MEMORIA_MAX` escrito à mão manda.
 - **Temporária**: cada checagem, cada rodada na main, a foto do Design, o portão do brain e cada processo de etapa roda com uma pasta só dele no `TMPDIR` (`TEMP`/`TMP` no
   Windows), apagada em todo fim (`criarTemporaria`, `ops/common/temporary.mjs`). Quando o `/tmp` é memória, ela nasce em `/var/tmp`. O que uma queda deixa sai 20 s depois
   da subida do painel (`varrerTemporarias`), que só mexe no nome `revy-<pid>-<6 letras>`. Coisa nova que rode código de fora pede a sua e a apaga num `finally`, com os processos

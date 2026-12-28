@@ -26,7 +26,7 @@ import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, e
 import { linkDoCard } from "./notices.mjs";
 import { criarNoAr } from "./live.mjs";
 import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
-import { FALTOU_MEMORIA } from "../claude-code/scopes.mjs";
+import { outOfMemory } from "../claude-code/scopes.mjs";
 import { bancoDaChecagem, checagemDoBrain, rodarChecagem } from "./check.mjs";
 import { comandosDoCard, detectarComandos } from "./commands.mjs";
 import { marcaDoSpec, oQueFalta, faltaAlgo, achadosDaSeguranca, relidosDaSeguranca, levesDoCommit, relevantesDoCommit, commitDaPR, ultimoFecho } from "./verification.mjs";
@@ -1637,7 +1637,7 @@ export function criarEsteira({
       throw e;
     }
     if (r.travar) return travar(numero, r.travar, despacho);
-    if (r.semMemoria) return travarSemChecagem(numero, `${FALTOU_MEMORIA} Feche o que não usa no computador e retome o card.`, despacho);
+    if (r.semMemoria) return travarSemChecagem(numero, outOfMemory(r.memoryLimit), despacho);
     // Dev does not fix the network or the disk: returning to it spent three loops and locked with a reason that was not it.
     const faltou = faltouNoComputador(r);
     if (faltou) return travarSemChecagem(numero, `Não consegui instalar as dependências do projeto: ${faltou}. Retome o card quando isso voltar.`, despacho);
