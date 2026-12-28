@@ -3,8 +3,8 @@
 // entry and hash, ops/approval/approval.mjs). Refused or expired, the person gets the notice outside the conversation.
 import { chaveDaSessao, destinoDaChave, argvDeEntrega, rodarNoGateway } from "../agent/delegation.mjs";
 import { agenteDaEntrada, lerAgentes, pessoaDaEntrada } from "../agent/agents.mjs";
-import { contaDaEntrada } from "../channel/telegram-people.mjs";
-import { contaDoZapDaEntrada, numeroParaEnvio } from "../channel/whatsapp.mjs";
+import { telegramAccountOfEntry } from "../channel/telegram-people.mjs";
+import { whatsappAccountOfEntry, sendingNumber } from "../channel/whatsapp.mjs";
 import { idiomaDaPessoa } from "../agent/language.mjs";
 import { fraseEm } from "../common/text.mjs";
 import { estadoDoOpenClaw } from "../operations/spending.mjs";
@@ -31,7 +31,7 @@ function conversaDe(raiz, r) {
   if (!pessoa || pessoaDaEntrada(dona) !== pessoa) return null;
   if (propria && dona.includes("--") && dona !== r.agente) return null;
   if (dona.includes("--") && chave === `agent:${dona}:telegram:direct:${alvo.destino}`) {
-    const conta = contaDaEntrada(raiz, dona);
+    const conta = telegramAccountOfEntry(raiz, dona);
     if (!conta) throw new Error(`a conversa de ${dona} é com o bot do agente, que não está no gateway: nada foi enviado`);
     if (!destinoEhDaPessoa(raiz, pessoa, { ...alvo, entrada: dona })) return null;
     return { chave, ...alvo, entrada: dona, conta };
@@ -39,7 +39,7 @@ function conversaDe(raiz, r) {
   // The conversation with an agent's number: the same rule, by its account in the gateway; without it nothing goes out, never through Revy's number.
   if (dona.includes("--") && alvo.canal === "whatsapp" && chave === `agent:${dona}:whatsapp:direct:${alvo.destino}`) {
     if (!destinoEhDaPessoa(raiz, pessoa, alvo)) return null;
-    const conta = contaDoZapDaEntrada(raiz, dona);
+    const conta = whatsappAccountOfEntry(raiz, dona);
     if (!conta) throw new Error(`a conversa de ${dona} é com o número do agente, que não está no gateway: nada foi enviado`);
     return { chave, ...alvo, entrada: dona, conta };
   }
@@ -48,7 +48,7 @@ function conversaDe(raiz, r) {
 }
 
 async function avisarNoCanal(raiz, r, { canal, destino, entrada, conta }, texto, enviar, estado) {
-  const alvo = canal === "whatsapp" ? { chat: numeroParaEnvio(estado ?? estadoDoOpenClaw(), destino), ...(conta ? { conta } : {}) } : { chat: destino };
+  const alvo = canal === "whatsapp" ? { chat: sendingNumber(estado ?? estadoDoOpenClaw(), destino), ...(conta ? { conta } : {}) } : { chat: destino };
   await enviarForaDaConversa(raiz, { canal, pessoa: pessoaDaEntrada(r.agente), destino: alvo, entrada }, texto, enviar);
 }
 

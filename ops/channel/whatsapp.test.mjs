@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { anotarNumero, CONTA_PADRAO, contaDoZap, contaDoZapDaEntrada, contasDeAgente, enviarWhatsapp, formasDoNumero, numeroParaEnvio, whatsappAtivo, whatsappDoAgente, whatsappLigado, zapNaFicha } from "./whatsapp.mjs";
+import { noteNumber, DEFAULT_ACCOUNT, whatsappAccount, whatsappAccountOfEntry, agentAccounts, sendWhatsapp, numberForms, sendingNumber, isRevyWhatsappOn, isAgentWhatsappOn, isAnyWhatsappOn, isWhatsappOnSheet } from "./whatsapp.mjs";
 
-const temporarias = [];
-after(() => { for (const r of temporarias) rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
+const temporary = [];
+after(() => { for (const r of temporary) rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); });
 
-function raiz({ modulos, pessoas, pessoasTexto } = {}) {
+function makeRoot({ modulos, pessoas, pessoasTexto } = {}) {
   const r = mkdtempSync(join(tmpdir(), "whatsapp-"));
-  temporarias.push(r);
+  temporary.push(r);
   mkdirSync(join(r, "config"), { recursive: true });
   writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: modulos ?? {} }));
   if (pessoasTexto !== undefined) writeFileSync(join(r, "config", "pessoas.json"), pessoasTexto);
@@ -18,129 +18,129 @@ function raiz({ modulos, pessoas, pessoasTexto } = {}) {
   return r;
 }
 
-const lerLinhas = (arquivo) => readFileSync(arquivo, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const readLines = (file) => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 
-const pessoas = { ana: { numero: "+5551900000001" }, bia: { numero: "+5551900000002" } };
-const pasta = (t) => { const d = mkdtempSync(join(tmpdir(), "numero-")); t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); return d; };
+const people = { ana: { numero: "+5551900000001" }, bia: { numero: "+5551900000002" } };
+const folder = (t) => { const d = mkdtempSync(join(tmpdir(), "numero-")); t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); return d; };
 
 test("without note, send goes to registry number", (t) => {
-  assert.equal(numeroParaEnvio(pasta(t), "+5551900000001"), "+5551900000001");
+  assert.equal(sendingNumber(folder(t), "+5551900000001"), "+5551900000001");
 });
 
 test("old account arrives without ninth digit: arrived form becomes send one", (t) => {
-  const estado = pasta(t);
-  assert.equal(anotarNumero(estado, pessoas, "+555100000001"), true);
-  assert.equal(numeroParaEnvio(estado, "+5551900000001"), "+555100000001");
-  assert.equal(anotarNumero(estado, pessoas, "+555100000001"), false);
+  const stateFolder = folder(t);
+  assert.equal(noteNumber(stateFolder, people, "+555100000001"), true);
+  assert.equal(sendingNumber(stateFolder, "+5551900000001"), "+555100000001");
+  assert.equal(noteNumber(stateFolder, people, "+555100000001"), false);
 });
 
 test("registry form also counts and undoes old note", (t) => {
-  const estado = pasta(t);
-  anotarNumero(estado, pessoas, "+555100000001");
-  assert.equal(anotarNumero(estado, pessoas, "+5551900000001"), true);
-  assert.equal(numeroParaEnvio(estado, "+5551900000001"), "+5551900000001");
+  const stateFolder = folder(t);
+  noteNumber(stateFolder, people, "+555100000001");
+  assert.equal(noteNumber(stateFolder, people, "+5551900000001"), true);
+  assert.equal(sendingNumber(stateFolder, "+5551900000001"), "+5551900000001");
 });
 
 test("sender outside registry, empty or other format notes nothing", (t) => {
-  const estado = pasta(t);
-  for (const r of ["+555100000003", "", null, "555100000001@s.whatsapp.net"]) assert.equal(anotarNumero(estado, pessoas, r), false);
-  assert.equal(numeroParaEnvio(estado, "+5551900000001"), "+5551900000001");
+  const stateFolder = folder(t);
+  for (const r of ["+555100000003", "", null, "555100000001@s.whatsapp.net"]) assert.equal(noteNumber(stateFolder, people, r), false);
+  assert.equal(sendingNumber(stateFolder, "+5551900000001"), "+5551900000001");
 });
 
-test("formasDoNumero: mobile with 9 gives two forms; landline and other country, one", () => {
-  assert.deepEqual(formasDoNumero("+5551900000001"), ["+5551900000001", "+555100000001"]);
-  assert.deepEqual(formasDoNumero("+555130000001"), ["+555130000001"]);
+test("numberForms: mobile with 9 gives two forms; landline and other country, one", () => {
+  assert.deepEqual(numberForms("+5551900000001"), ["+5551900000001", "+555100000001"]);
+  assert.deepEqual(numberForms("+555130000001"), ["+555130000001"]);
 });
 
-test("whatsappAtivo: off with number, on without number, unreadable registry: false", () => {
-  assert.equal(whatsappAtivo(raiz({ modulos: {}, pessoas: { ana: { numero: "+5551900000002" } } })), false);
-  assert.equal(whatsappAtivo(raiz({ modulos: { whatsapp: true }, pessoas: { ana: { dono: true, telegram: { id: 1 } } } })), false);
-  assert.equal(whatsappAtivo(raiz({ modulos: { whatsapp: true }, pessoasTexto: "{nao" })), false);
+test("isRevyWhatsappOn: off with number, on without number, unreadable registry: false", () => {
+  assert.equal(isRevyWhatsappOn(makeRoot({ modulos: {}, pessoas: { ana: { numero: "+5551900000002" } } })), false);
+  assert.equal(isRevyWhatsappOn(makeRoot({ modulos: { whatsapp: true }, pessoas: { ana: { dono: true, telegram: { id: 1 } } } })), false);
+  assert.equal(isRevyWhatsappOn(makeRoot({ modulos: { whatsapp: true }, pessoasTexto: "{nao" })), false);
 });
 
-test("whatsappAtivo: on and a person with number; reads each call", () => {
-  const r = raiz({ modulos: { whatsapp: true }, pessoas: { ana: { numero: "+5551900000002" } } });
-  assert.equal(whatsappAtivo(r), true);
+test("isRevyWhatsappOn: on and a person with number; reads each call", () => {
+  const r = makeRoot({ modulos: { whatsapp: true }, pessoas: { ana: { numero: "+5551900000002" } } });
+  assert.equal(isRevyWhatsappOn(r), true);
   writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
-  assert.equal(whatsappAtivo(r), false);
+  assert.equal(isRevyWhatsappOn(r), false);
 });
 
-test("enviarWhatsapp with fake output in estado/: writes line and does not call gateway", async () => {
-  const r = raiz({}), chamadas = [];
-  await enviarWhatsapp({ chat: "+5551900000002" }, "oi", { raiz: r, env: { BRAIN_WHATSAPP_SAIDA: join(r, "estado", "zap.jsonl") }, executar: (...a) => chamadas.push(a) });
-  assert.equal(chamadas.length, 0);
-  assert.deepEqual(lerLinhas(join(r, "estado", "zap.jsonl")).map(({ chat, texto }) => ({ chat, texto })), [{ chat: "+5551900000002", texto: "oi" }]);
+test("sendWhatsapp with fake output in estado/: writes line and does not call gateway", async () => {
+  const r = makeRoot({}), calls = [];
+  await sendWhatsapp({ chat: "+5551900000002" }, "oi", { raiz: r, env: { BRAIN_WHATSAPP_SAIDA: join(r, "estado", "zap.jsonl") }, executar: (...a) => calls.push(a) });
+  assert.equal(calls.length, 0);
+  assert.deepEqual(readLines(join(r, "estado", "zap.jsonl")).map(({ chat, texto }) => ({ chat, texto })), [{ chat: "+5551900000002", texto: "oi" }]);
 });
 
-test("enviarWhatsapp with output outside estado/: throws and does not call gateway", async () => {
-  const r = raiz({}), chamadas = [];
-  await assert.rejects(enviarWhatsapp({ chat: "+5551900000002" }, "oi", { raiz: r, env: { BRAIN_WHATSAPP_SAIDA: join(r, "zap.jsonl") }, executar: (...a) => chamadas.push(a) }), /fora de estado/);
-  assert.equal(chamadas.length, 0);
+test("sendWhatsapp with output outside estado/: throws and does not call gateway", async () => {
+  const r = makeRoot({}), calls = [];
+  await assert.rejects(sendWhatsapp({ chat: "+5551900000002" }, "oi", { raiz: r, env: { BRAIN_WHATSAPP_SAIDA: join(r, "zap.jsonl") }, executar: (...a) => calls.push(a) }), /fora de estado/);
+  assert.equal(calls.length, 0);
 });
 
-test("enviarWhatsapp without fake output: message send by gateway.sh, without regenerating config", async () => {
-  let args, opcoes;
-  await enviarWhatsapp({ chat: "+5551900000002", conta: "default" }, "oi", { raiz: raiz({}), env: {}, executar: (_c, a, o, cb) => { args = a; opcoes = o; cb(null); } });
+test("sendWhatsapp without fake output: message send by gateway.sh, without regenerating config", async () => {
+  let args, options;
+  await sendWhatsapp({ chat: "+5551900000002", conta: "default" }, "oi", { raiz: makeRoot({}), env: {}, executar: (_c, a, o, cb) => { args = a; options = o; cb(null); } });
   assert.deepEqual(args.slice(1), ["message", "send", "--channel", "whatsapp", "--target", "+5551900000002", "--message", "oi", "--account", "default"]);
-  assert.equal(opcoes.env.BRAIN_CONFIG_GERAR, "0");
+  assert.equal(options.env.BRAIN_CONFIG_GERAR, "0");
 });
 
 // ---- One number per agent: account agente-<id>, with agent of invented id ----
 const AG = "zq-teste";
-const ficha = (extra = {}) => ({ nome: "Zq Teste", personagem: "ideias", faz: "", instrucoes: "", contas: [], whatsapp: true, ...extra });
-function raizComAgentes({ modulos = {}, pessoas, agentes }) {
-  const r = raiz({ modulos, pessoas });
+const sheet = (extra = {}) => ({ nome: "Zq Teste", personagem: "ideias", faz: "", instrucoes: "", contas: [], whatsapp: true, ...extra });
+function rootWithAgents({ modulos = {}, pessoas, agentes }) {
+  const r = makeRoot({ modulos, pessoas });
   writeFileSync(join(r, "config", "agentes.json"), JSON.stringify({ agentes }));
   return r;
 }
 
-test("contaDoZap: Revy stays on usual default account; another agent gets agente-<id>", () => {
-  assert.equal(contaDoZap("revy"), CONTA_PADRAO);
-  assert.equal(CONTA_PADRAO, "default");
-  assert.equal(contaDoZap(AG), `agente-${AG}`);
+test("whatsappAccount: Revy stays on usual default account; another agent gets agente-<id>", () => {
+  assert.equal(whatsappAccount("revy"), DEFAULT_ACCOUNT);
+  assert.equal(DEFAULT_ACCOUNT, "default");
+  assert.equal(whatsappAccount(AG), `agente-${AG}`);
 });
 
-test("zapNaFicha: only whatsapp === true, and never on pipeline or prospecting agent", () => {
-  assert.equal(zapNaFicha(ficha()), true);
-  for (const f of [ficha({ whatsapp: false }), ficha({ whatsapp: "sim" }), ficha({ whatsapp: undefined }), ficha({ esteira: {} }), ficha({ prospeccao: {} }), null]) assert.equal(zapNaFicha(f), false, JSON.stringify(f));
+test("isWhatsappOnSheet: only whatsapp === true, and never on pipeline or prospecting agent", () => {
+  assert.equal(isWhatsappOnSheet(sheet()), true);
+  for (const f of [sheet({ whatsapp: false }), sheet({ whatsapp: "sim" }), sheet({ whatsapp: undefined }), sheet({ esteira: {} }), sheet({ prospeccao: {} }), null]) assert.equal(isWhatsappOnSheet(f), false, JSON.stringify(f));
 });
 
-test("contasDeAgente: owner first and who uses agent with number; without owner or number, nothing", () => {
-  const pessoas = { ana: { numero: "+5511900000002", agentes: [AG] }, beto: { numero: "+5521900000003" }, dono: { dono: true, numero: "+5551900000001" } };
-  assert.deepEqual(contasDeAgente(pessoas, { revy: {}, [AG]: ficha(), outro: ficha({ whatsapp: false }), __donas: {} }), [{ agente: AG, conta: `agente-${AG}`, usam: ["dono", "ana"] }]);
-  assert.deepEqual(contasDeAgente({ ana: { numero: "+5511900000002", agentes: "todos" } }, { [AG]: ficha() }), []);
-  assert.deepEqual(contasDeAgente({ dono: { dono: true } }, { [AG]: ficha() }), []);
+test("agentAccounts: owner first and who uses agent with number; without owner or number, nothing", () => {
+  const people = { ana: { numero: "+5511900000002", agentes: [AG] }, beto: { numero: "+5521900000003" }, dono: { dono: true, numero: "+5551900000001" } };
+  assert.deepEqual(agentAccounts(people, { revy: {}, [AG]: sheet(), outro: sheet({ whatsapp: false }), __donas: {} }), [{ agente: AG, conta: `agente-${AG}`, usam: ["dono", "ana"] }]);
+  assert.deepEqual(agentAccounts({ ana: { numero: "+5511900000002", agentes: "todos" } }, { [AG]: sheet() }), []);
+  assert.deepEqual(agentAccounts({ dono: { dono: true } }, { [AG]: sheet() }), []);
   // Revy sheet with hand-written whatsapp does not become agent account
-  assert.deepEqual(contasDeAgente(pessoas, { revy: ficha() }), []);
+  assert.deepEqual(agentAccounts(people, { revy: sheet() }), []);
 });
 
-test("whatsappDoAgente and whatsappLigado: Revy by module, agent by record; one does not turn on other", () => {
+test("isAgentWhatsappOn and isAnyWhatsappOn: Revy by module, agent by record; one does not turn on other", () => {
   const pessoas = { dono: { dono: true, numero: "+5551900000001" } };
-  const soAgente = raizComAgentes({ pessoas, agentes: { [AG]: ficha() } });
-  assert.equal(whatsappDoAgente(soAgente, AG), true);
-  assert.equal(whatsappDoAgente(soAgente, "revy"), false);
-  assert.equal(whatsappAtivo(soAgente), false);
-  assert.equal(whatsappLigado(soAgente), true);
-  const soRevy = raizComAgentes({ modulos: { whatsapp: true }, pessoas, agentes: { [AG]: ficha({ whatsapp: undefined }) } });
-  assert.equal(whatsappDoAgente(soRevy, "revy"), true);
-  assert.equal(whatsappDoAgente(soRevy, AG), false);
-  assert.equal(whatsappLigado(soRevy), true);
-  const nada = raizComAgentes({ pessoas, agentes: { [AG]: ficha({ esteira: {} }) } });
-  assert.equal(whatsappLigado(nada), false);
-  assert.equal(whatsappDoAgente(nada, AG), false);
+  const onlyAgent = rootWithAgents({ pessoas, agentes: { [AG]: sheet() } });
+  assert.equal(isAgentWhatsappOn(onlyAgent, AG), true);
+  assert.equal(isAgentWhatsappOn(onlyAgent, "revy"), false);
+  assert.equal(isRevyWhatsappOn(onlyAgent), false);
+  assert.equal(isAnyWhatsappOn(onlyAgent), true);
+  const onlyRevy = rootWithAgents({ modulos: { whatsapp: true }, pessoas, agentes: { [AG]: sheet({ whatsapp: undefined }) } });
+  assert.equal(isAgentWhatsappOn(onlyRevy, "revy"), true);
+  assert.equal(isAgentWhatsappOn(onlyRevy, AG), false);
+  assert.equal(isAnyWhatsappOn(onlyRevy), true);
+  const nothing = rootWithAgents({ pessoas, agentes: { [AG]: sheet({ esteira: {} }) } });
+  assert.equal(isAnyWhatsappOn(nothing), false);
+  assert.equal(isAgentWhatsappOn(nothing, AG), false);
 });
 
-test("contaDoZapDaEntrada: only person--agent with account in gateway that person uses; Revy and rest, null", () => {
+test("whatsappAccountOfEntry: only person--agent with account in gateway that person uses; Revy and rest, null", () => {
   const pessoas = { dono: { dono: true, numero: "+5551900000001" }, ana: { numero: "+5511900000002" } };
-  const r = raizComAgentes({ modulos: { whatsapp: true }, pessoas, agentes: { [AG]: ficha() } });
-  assert.equal(contaDoZapDaEntrada(r, `dono--${AG}`), `agente-${AG}`);
-  for (const e of ["dono", `ana--${AG}`, "dono--sumido", "", undefined, `dono--revy`]) assert.equal(contaDoZapDaEntrada(r, e), null, String(e));
+  const r = rootWithAgents({ modulos: { whatsapp: true }, pessoas, agentes: { [AG]: sheet() } });
+  assert.equal(whatsappAccountOfEntry(r, `dono--${AG}`), `agente-${AG}`);
+  for (const e of ["dono", `ana--${AG}`, "dono--sumido", "", undefined, `dono--revy`]) assert.equal(whatsappAccountOfEntry(r, e), null, String(e));
   writeFileSync(join(r, "config", "agentes.json"), "{quebrado");
-  assert.equal(contaDoZapDaEntrada(r, `dono--${AG}`), null);
+  assert.equal(whatsappAccountOfEntry(r, `dono--${AG}`), null);
 });
 
-test("enviarWhatsapp with agent account: --account goes along", async () => {
+test("sendWhatsapp with agent account: --account goes along", async () => {
   let args;
-  await enviarWhatsapp({ chat: "+5551900000002", conta: `agente-${AG}` }, "oi", { raiz: raiz({}), env: {}, executar: (_c, a, _o, cb) => { args = a; cb(null); } });
+  await sendWhatsapp({ chat: "+5551900000002", conta: `agente-${AG}` }, "oi", { raiz: makeRoot({}), env: {}, executar: (_c, a, _o, cb) => { args = a; cb(null); } });
   assert.deepEqual(args.slice(-2), ["--account", `agente-${AG}`]);
 });

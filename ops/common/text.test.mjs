@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { avisoDoPedido, perguntaDoTelegram, precisaDeSim, fraseDaTool, respostaDeTexto } from "../approval/approval.mjs";
 import { textoDaPergunta, textoDoAviso } from "../pipeline/notices.mjs";
-import { confirmaAbrir, ehConfirmacao } from "../channel/card-proposal.mjs";
+import { confirmsOpening, isConfirmation } from "../channel/card-proposal.mjs";
 import { dataDoPedido } from "../../site/public/languages/en-requests.mjs";
 import { respostasDoTexto } from "../../site/server/telegram-dashboard.mjs";
 import { idiomaDoDono, noIdiomaDe, tx, txFrase } from "./text.mjs";
@@ -50,7 +50,7 @@ test("card by Telegram in English, and owner can answer in English", (t) => {
   casaEm(t, { idioma: "en" });
   assert.equal(textoDoAviso({ estado: "pr-pronta", titulo: "Fix login", repo: "ana/site" }, { segredos: [] }), "PR ready: Fix login (ana/site)");
   assert.match(textoDaPergunta({ numero: 7, titulo: "Fix login" }, [{ question: "Which one?", options: [{ label: "A (Recommended)" }, { label: "B" }] }]), /1\. A \(recommended\)\n2\. B\n\nReply with the number/);
-  assert.ok(confirmaAbrir("open the card")); assert.ok(ehConfirmacao("yes"));
+  assert.ok(confirmsOpening("open the card")); assert.ok(isConfirmation("yes"));
   assert.equal(respostaDeTexto("yes"), "aceitar"); assert.equal(respostaDeTexto("no"), "recusar");
 });
 

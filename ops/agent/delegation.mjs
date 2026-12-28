@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
-import { numeroParaEnvio } from "../channel/whatsapp.mjs";
+import { sendingNumber } from "../channel/whatsapp.mjs";
 import { enviosDoMotor } from "../approval/engine-sends.mjs";
 import { destinoEhDaPessoa, entradaDoBotDaChave, enviarForaDaConversa } from "../approval/outside-conversation.mjs";
 import { estadoDoOpenClaw } from "../operations/spending.mjs";
@@ -624,10 +624,10 @@ export function executarNoGateway(raiz, { iniciar = spawn } = {}) {
 }
 
 // gateway.sh arguments that send a message through a person's conversation, on its channel, like retomarNoTelegram/retomarNoWhatsapp.
-// Without `entrada`, runs the person's Revy. `conta` (the agent bot's, contaDaEntrada) goes along with channel and chat: with only
+// Without `entrada`, runs the person's Revy. `conta` (the agent bot's, telegramAccountOfEntry) goes along with channel and chat: with only
 // --reply-channel and --reply-to, OpenClaw 2026.9.6 delivers through the default account, Revy's, even in the agent bot's session.
 export function argvDeEntrega(raiz, { pessoa, entrada, conta, chave, canal, destino, aviso, estado }) {
-  const para = canal === "whatsapp" ? numeroParaEnvio(estado ?? estadoDoOpenClaw(), destino) : destino;
+  const para = canal === "whatsapp" ? sendingNumber(estado ?? estadoDoOpenClaw(), destino) : destino;
   return [scriptDoMotor("ops/agent/gateway.sh", { barra: true }), "agent", "--agent", entrada ?? pessoa, "--session-key", chave, "--message", aviso, "--deliver", "--reply-channel", canal, ...(conta ? ["--reply-account", conta] : []), "--reply-to", para];
 }
 
@@ -647,7 +647,7 @@ export function rodarNoGateway(raiz, { iniciar = spawn } = {}) {
 export function entregarNoCanal(raiz, { enviar = enviosDoMotor(raiz), estado } = {}) {
   return async ({ pessoa, canal, destino, entrada, texto }) => {
     if (!destinoEhDaPessoa(raiz, pessoa, { canal, destino, entrada })) throw new Error(`entrega tardia recusada: o destino não é o cadastrado de ${pessoa}`);
-    const chat = canal === "whatsapp" ? numeroParaEnvio(estado ?? estadoDoOpenClaw(), destino) : destino;
+    const chat = canal === "whatsapp" ? sendingNumber(estado ?? estadoDoOpenClaw(), destino) : destino;
     await enviarForaDaConversa(raiz, { canal, pessoa, destino: { chat }, ...(entrada ? { entrada } : {}) }, texto, enviar);
   };
 }

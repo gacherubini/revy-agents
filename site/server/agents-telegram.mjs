@@ -5,12 +5,12 @@
 import { chmodSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REVY, botDoAgente, definirBot, idValido, lerAgentes, variavelDoBot } from '../../ops/agent/agents.mjs';
-import { lerBot, sugestaoDeBot } from '../../ops/channel/telegram.mjs';
+import { readBot, suggestBot } from '../../ops/channel/telegram.mjs';
 import { definirVariavel, lerVariaveis } from '../../ops/common/env-file.mjs';
 import { arquivoAgentes, relativo } from '../../ops/common/paths.mjs';
 import { erro } from '../../ops/common/util.mjs';
 import { lerCliente, moduloLigado } from '../../ops/common/client.mjs';
-import { donoDoTelegram } from '../../ops/channel/telegram.mjs';
+import { telegramOwner } from '../../ops/channel/telegram.mjs';
 import { lerPessoas } from '../../ops/people/person.mjs';
 import { devolver, lerTexto, naFila } from './agents.mjs';
 import { cancelarPareamento } from './telegram-pairing.mjs';
@@ -77,7 +77,7 @@ async function conectarRevy({ raiz, token, regenerar, reiniciar, buscar, env, ao
   semOcultar(raiz);
   const registro = lerAgentes(raiz);
   const limpo = typeof token === 'string' ? token.trim() : token;
-  const lido = await lerBot(limpo, { buscar });
+  const lido = await readBot(limpo, { buscar });
   if (!lido.ok) throw lido.motivo === 'rede' ? erro(502, SEM_TELEGRAM) : erro(400, TOKEN_RUIM);
   if (!lido.usuario) throw erro(400, TOKEN_RUIM);
   const outro = Object.entries(registro).find(([outroId, a]) => outroId !== REVY && botDoAgente(a)?.id === lido.id);
@@ -105,7 +105,7 @@ async function conectarRevy({ raiz, token, regenerar, reiniciar, buscar, env, ao
 // "pessoa": there is a bot, but the owner has not yet linked their account (without telegram.id, Revy answers nobody).
 function contaDoDono(raiz) {
   let perfil;
-  try { perfil = donoDoTelegram(lerPessoas(raiz))?.[1]; } catch { perfil = undefined; }
+  try { perfil = telegramOwner(lerPessoas(raiz))?.[1]; } catch { perfil = undefined; }
   return { tem: Number.isSafeInteger(perfil?.telegram?.id) && perfil.telegram.id > 0, grupo: perfil?.telegram?.grupo != null };
 }
 const faltaDaConta = (raiz) => contaDoDono(raiz).tem ? null : 'pessoa';
@@ -137,7 +137,7 @@ export function conectarTelegram({ raiz, id, token, regenerar, reiniciar, buscar
     if (!moduloLigado('telegramAgentes', raiz)) throw erro(409, MODULO_DESLIGADO);
     const { registro } = agenteDoBot(raiz, id);
     const limpo = typeof token === 'string' ? token.trim() : token;
-    const lido = await lerBot(limpo, { buscar });
+    const lido = await readBot(limpo, { buscar });
     if (!lido.ok) throw lido.motivo === 'rede' ? erro(502, SEM_TELEGRAM) : erro(400, TOKEN_RUIM);
     if (!lido.usuario) throw erro(400, TOKEN_RUIM);
     // The same bot on two agents (or on Revy's) would make two gateway accounts read the same messages.
@@ -225,7 +225,7 @@ export async function estadoTelegram({ raiz, id, buscar, agora = Date.now() }) {
     if (guardado && guardado.bot === salvo.id && agora < guardado.ate) conectado = guardado.conectado;
     else {
       const token = lerVariaveis(raiz)[variavelDoBot(id)]?.trim();
-      const lido = token ? await lerBot(token, { buscar }) : { ok: false };
+      const lido = token ? await readBot(token, { buscar }) : { ok: false };
       if (lido.motivo === 'rede') conectado = null;
       else {
         conectado = lido.ok === true && lido.id === salvo.id;
@@ -236,7 +236,7 @@ export async function estadoTelegram({ raiz, id, buscar, agora = Date.now() }) {
   // The same format as Revy's: without the owner's account linked, the gateway does not start the agent bot's account (ops/agent/config.mjs),
   // so the bot exists but does not answer; the screen asks for pairing, which can be done through the agent's own bot.
   const conta = contaDoDono(raiz);
-  return { configurado: Boolean(salvo), bot, conectado, falta: salvo && !conta.tem ? 'pessoa' : null, grupo: conta.grupo, sugestao: bot ? null : sugestaoDeBot({ id, nome: agente.nome }) };
+  return { configurado: Boolean(salvo), bot, conectado, falta: salvo && !conta.tem ? 'pessoa' : null, grupo: conta.grupo, sugestao: bot ? null : suggestBot({ id, nome: agente.nome }) };
 }
 
 // Revy's bot from the .env token: the @ and link come from getMe (Revy has no bot in the registry). Without checking (network), bot null.
@@ -245,7 +245,7 @@ async function lerBotDaRevy({ raiz, buscar, agora }) {
   if (!token) return { configurado: false, bot: null, conectado: false };
   const k = chave(raiz, REVY), guardado = guardados.get(k), dono = token.split(':')[0];
   if (guardado && guardado.bot === dono && agora < guardado.ate) return { configurado: true, bot: guardado.usuario ? { usuario: guardado.usuario, link: `https://t.me/${guardado.usuario}` } : null, conectado: guardado.conectado };
-  const lido = await lerBot(token, { buscar });
+  const lido = await readBot(token, { buscar });
   if (lido.motivo === 'rede') return { configurado: true, bot: null, conectado: null };
   const conectado = lido.ok === true, usuario = conectado ? lido.usuario : null;
   guardados.set(k, { ate: agora + CACHE_MS, bot: dono, conectado, usuario });
@@ -257,7 +257,7 @@ async function estadoDaRevy({ raiz, buscar, agora }) {
   const { configurado, bot, conectado } = await lerBotDaRevy({ raiz, buscar, agora });
   const conta = contaDoDono(raiz);
   const nome = lerAgentes(raiz)[REVY]?.nome ?? 'Revy';
-  return { revy: true, configurado, bot, conectado, falta: configurado && !conta.tem ? 'pessoa' : null, grupo: conta.grupo, sugestao: configurado ? null : sugestaoDeBot({ id: REVY, nome }) };
+  return { revy: true, configurado, bot, conectado, falta: configurado && !conta.tem ? 'pessoa' : null, grupo: conta.grupo, sugestao: configurado ? null : suggestBot({ id: REVY, nome }) };
 }
 
 // The Revy bot link for the screen's QR. null without token or without a way to check.

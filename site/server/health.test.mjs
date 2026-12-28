@@ -272,7 +272,7 @@ test('health: Telegram connected but without registered owner ID stays attention
 
 // ---- WhatsApp channel on Health (piece 3 of phase 2) ----
 
-// Root of `raiz()` with module and people asked: predicate (whatsappAtivo) comes from this content.
+// Root of `raiz()` with module and people asked: predicate (isRevyWhatsappOn) comes from this content.
 function raizZap(t, { modulos = {}, pessoas = { ana: { dono: true, numero: '+5551900000001' } } } = {}) {
   const r = raiz(t);
   writeFileSync(arquivoPessoas(r), JSON.stringify(pessoas));

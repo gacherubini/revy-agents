@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { lerCanalInterno } from "../../ops/channel/telegram-dashboard.mjs";
+import { readInternalChannel } from "../../ops/channel/telegram-dashboard.mjs";
 import { cardsDaOrigem, criarCard, evento, eventos, mudar } from "../../ops/pipeline/cards.mjs";
 import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
 import { S, SPEC, ate, comBanco } from "../../ops/tests/pipeline-fixture.mjs";
@@ -86,7 +86,7 @@ comBanco("born on Telegram (no origin chat): screen must send version, written y
 
 comBanco("Telegram: approve button is popup link; without dashboard address, message says open dashboard; '#N aprovar' asks seen plan", async (t, banco) => {
   for (const dominio of ["painel.exemplo", ""]) {
-    const p = await painelDoChat(t, banco, { bot: true, dominio }), c = await comPlano(p, banco, { origem: null }), { porta, token } = lerCanalInterno(p.raiz), arquivo = join(p.raiz, "estado", "telegram.jsonl");
+    const p = await painelDoChat(t, banco, { bot: true, dominio }), c = await comPlano(p, banco, { origem: null }), { porta, token } = readInternalChannel(p.raiz), arquivo = join(p.raiz, "estado", "telegram.jsonl");
     const canal = (texto) => fetch(`http://127.0.0.1:${porta}/api/canal/telegram`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ entrada: "ana--dev", texto }) }).then((r) => r.json());
     const url = `https://painel.exemplo/quadro?agente=dev&tarefa=${c.numero}`;
     await canal("aprova o plano do login");

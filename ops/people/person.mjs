@@ -21,7 +21,7 @@ import { pathToFileURL } from "node:url";
 import { PERFIL_REFLEXAO, PESSOA_COLETA, variavelDoToken } from "./person-base.mjs";
 import { definirVariavel } from "../common/env-file.mjs";
 import { lerCrons } from "../approval/crons.mjs";
-import { donoDoTelegram } from "../channel/telegram.mjs";
+import { telegramOwner } from "../channel/telegram.mjs";
 import { arquivoPessoas } from "../common/paths.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
 import { REVY, idValido, lerAgentes } from "../agent/agents.mjs";
@@ -212,7 +212,7 @@ export function definirTelegram(raiz, pessoa, id) {
   const pessoas = lerPessoas(raiz);
   if (!Object.hasOwn(pessoas, pessoa)) throw new Error("pessoa não cadastrada");
   if (id !== null && !(Number.isSafeInteger(id) && id > 0)) throw new Error("id do Telegram inválido: use o número da conta");
-  if (pessoa === donoDoTelegram(pessoas)?.[0]) throw new Error("o Telegram do dono do bot muda à mão em config/pessoas.json");
+  if (pessoa === telegramOwner(pessoas)?.[0]) throw new Error("o Telegram do dono do bot muda à mão em config/pessoas.json");
   if (id !== null) {
     const outra = Object.keys(pessoas).find((p) => p !== pessoa && pessoas[p]?.telegram?.id === id);
     if (outra) throw new Error(`id do Telegram já é de ${outra}`);

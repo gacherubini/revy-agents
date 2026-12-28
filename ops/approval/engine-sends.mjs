@@ -1,13 +1,13 @@
 // Out-of-conversation sends for whoever runs outside the gateway (dashboard, timer and the delegation process). Kept apart so
 // resume-request.mjs and ops/agent/delegation.mjs use the same ones without one importing the other.
-import { configDoTelegram, enviarTelegram } from "../channel/telegram.mjs";
-import { enviarAPessoaNoTelegram, enviarPeloBotDoAgente } from "../channel/telegram-people.mjs";
-import { enviarWhatsapp } from "../channel/whatsapp.mjs";
+import { telegramConfig, sendTelegram } from "../channel/telegram.mjs";
+import { sendToPersonOnTelegram, sendThroughAgentBot } from "../channel/telegram-people.mjs";
+import { sendWhatsapp } from "../channel/whatsapp.mjs";
 import { lerVariaveis } from "../common/env-file.mjs";
 import { lerPessoas } from "../people/person.mjs";
 
 // The delegation process inherits the environment of the brain MCP, which OpenClaw does not fill with the gateway's: the bot token is only in the
-// workspace .env (like the database, which also falls back to .env). From .env only the TELEGRAM_* variables go in (what configDoTelegram reads);
+// workspace .env (like the database, which also falls back to .env). From .env only the TELEGRAM_* variables go in (what telegramConfig reads);
 // the process environment wins.
 function ambienteComEnv(raiz, ambiente) {
   let doArquivo = {};
@@ -21,12 +21,12 @@ export function enviosDoMotor(raiz, { ambiente = process.env } = {}) {
   return {
     // `cru` (optional): without Markdown or link preview (third-party text; ops/channel/telegram.mjs).
     enviarAoDono: async (texto, { cru = false } = {}) => {
-      const cfg = configDoTelegram(env, lerPessoas(raiz));
+      const cfg = telegramConfig(env, lerPessoas(raiz));
       if (!cfg) throw new Error("Telegram não configurado");
-      await enviarTelegram(cfg, { para: "dono", texto, cru });
+      await sendTelegram(cfg, { para: "dono", texto, cru });
     },
-    enviarAPessoa: (alvo, texto) => enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente: env }),
-    enviarPeloBot: (alvo, texto, mais = {}) => enviarPeloBotDoAgente(raiz, alvo, texto, { ...mais, ambiente: env }),
-    enviarPeloZap: (destino, texto) => enviarWhatsapp(destino, texto, { raiz, env: ambiente }),
+    enviarAPessoa: (alvo, texto) => sendToPersonOnTelegram(raiz, alvo, texto, { ambiente: env }),
+    enviarPeloBot: (alvo, texto, mais = {}) => sendThroughAgentBot(raiz, alvo, texto, { ...mais, ambiente: env }),
+    enviarPeloZap: (destino, texto) => sendWhatsapp(destino, texto, { raiz, env: ambiente }),
   };
 }

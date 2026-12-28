@@ -22,7 +22,7 @@ import { arquivoConexao } from '../../ops/connections/mcp-login.mjs';
 import { provedoresDaConfig, situacaoDosProvedores } from '../../ops/agent/provider.mjs';
 import { relativo, relErros } from "../../ops/common/paths.mjs";
 import { avisoDoCliente, campoDeSeguranca, lerCliente } from '../../ops/common/client.mjs';
-import { pessoasComWhatsapp, whatsappAtivo, whatsappLigado } from '../../ops/channel/whatsapp.mjs';
+import { peopleWithWhatsapp, isRevyWhatsappOn, isAnyWhatsappOn } from '../../ops/channel/whatsapp.mjs';
 import { TEXTOS as TEXTOS_ZAP } from './whatsapp-channel.mjs';
 import { coletaFontesLigada } from '../../ops/company/project-memory.mjs';
 import { lerChaves, contaDaColeta, coletaDisponivel } from '../../ops/connections/collection-sources.mjs';
@@ -99,7 +99,7 @@ function leitores(raiz, avisos) {
 }
 
 function projetarPessoas(registro, comZap = false) {
-  const comNumero = comZap ? new Set(pessoasComWhatsapp(registro)) : null;
+  const comNumero = comZap ? new Set(peopleWithWhatsapp(registro)) : null;
   return Object.entries(registro)
     .filter(([id, perfil]) => slug(id) && objeto(perfil))
     .map(([id, perfil]) => ({
@@ -499,7 +499,7 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   const telegramFalhando = chaves.includes('gateway:telegram');
   const instavel = chaves.some(c => c.startsWith('gateway:') && c !== 'gateway:telegram');
   // Only with the channel active (predicate read now): without it the list is today's.
-  const comZap = whatsappAtivo(raiz);
+  const comZap = isRevyWhatsappOn(raiz);
   const zapFalhando = chaves.includes('gateway:whatsapp');
   const zapInstavel = chaves.some(c => c.startsWith('gateway:') && c !== 'gateway:whatsapp');
 
@@ -602,7 +602,7 @@ export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = pr
   const saude = projetarSaude({ raiz, agora, buscar, ambiente, telegram, canalWhatsapp, readDiskStats, home });
   const ler = leitores(raiz, avisos);
   const registro = await ler.json(relativo.pessoas, objeto, {});
-  const pessoas = projetarPessoas(registro, whatsappLigado(raiz));
+  const pessoas = projetarPessoas(registro, isAnyWhatsappOn(raiz));
   const atividade = await lerAtividade(ler, agora);
   const lista = await ler.json(relativo.crons, Array.isArray, []);
   const crons = lista
