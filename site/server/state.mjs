@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { casa, descreverHorario, HORARIO_PERSONALIZADO, ultimaRodada, validarHorario } from '../../ops/approval/crons.mjs';
 import { prontasParaLiberar } from '../../ops/approval/routines.mjs';
 import { fraseDaTool } from '../../ops/approval/approval.mjs';
-import { verificar } from '../../ops/operations/watchdog.mjs';
+import { checkProblems, freeGb } from '../../ops/operations/watchdog.mjs';
 import { lerPessoas } from '../../ops/people/person.mjs';
 import { CONTA as CONTA_ZAP, lerSituacoes } from '../../ops/connections/personal-whatsapp/common.mjs';
 import { whatsappEscondido } from './personal-whatsapp.mjs';
@@ -479,13 +479,14 @@ const dataHora = ms => new Intl.DateTimeFormat('pt-BR', {
 
 // The "Health" block is read by the owner, who is not technical: only fixed text in plain
 // language leaves here. The watcher's keys and `detalhe` decide the state and stay inside here.
-async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, canalWhatsapp }) {
-  let chaves;
+async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, canalWhatsapp, readDiskStats, home }) {
+  let chaves, read = {};
   let batida = null;
   let avisosLigados = false;
   let donoComTelegram = false;
   try {
-    chaves = (await verificar({ raiz, agora, ...(buscar ? { buscar } : {}) })).map(p => p.chave);
+    read = await checkProblems({ raiz, agora, ambiente, readDiskStats, home, ...(buscar ? { buscar } : {}) });
+    chaves = read.problemas.map(p => p.chave);
   } catch {
     chaves = ['gateway', 'timer'];
   }
@@ -531,6 +532,23 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
     : chaves.includes('timer') ? ['problema', `Paradas desde ${dataHora(batida)}. Reinicie o Revy Agents.`]
     : ['ok', `Última verificação há ${minutos < 1 ? 'menos de 1' : minutos} min`];
   const avisos = avisosLigados ? ['ok', 'Ligados'] : ['sem-informacao', 'Não configurados. São opcionais e chegam pelo Telegram ou por e-mail.'];
+  const { backup: copy, freeBytes, database: db } = read;
+  const backup = copy === undefined ? ['sem-informacao', 'Sem informação']
+    : copy === null ? ['sem-informacao', 'Não configurado.']
+    : copy.late ? ['problema', `Atrasado. O último foi em ${dataHora(copy.last)}.`]
+    : copy.last !== null ? ['ok', `Último em ${dataHora(copy.last)}`]
+    // The default folder of a local installation is born with its first backup.
+    : copy.automatic ? ['sem-informacao', 'Nenhum ainda. Ele sai sozinho uma vez por dia.']
+    : copy.opens ? ['problema', 'Nenhum arquivo na pasta de backup.']
+    : ['problema', 'A pasta de backup não abre.'];
+  const disk = !Number.isFinite(freeBytes) ? ['sem-informacao', 'Sem informação']
+    : chaves.includes('disk') ? ['problema', `Quase cheio: ${freeGb(freeBytes)} GB livres. Libere espaço no computador onde o Revy Agents roda.`]
+    : ['ok', `${freeGb(freeBytes)} GB livres`];
+  const database = db === undefined ? ['sem-informacao', 'Sem informação']
+    : db === null ? ['sem-informacao', 'Não configurado.']
+    : db === false ? ['problema', 'Fora do ar. Se não voltar em alguns minutos, reinicie o Revy Agents.']
+    : db !== true ? ['problema', 'No ar, mas falta uma atualização: conversas e aprovações não abrem.']
+    : ['ok', 'Respondendo'];
   // config/cliente.json with error (watcher keys "cliente:<field>"). Appears only with a problem, and at the top of the list; the
   // unreadable file or the repos field (read-only repos lock off) is security: problem, not attention.
   const campos = chaves.filter(c => c.startsWith('cliente:')).map(c => c.slice('cliente:'.length));
@@ -548,6 +566,9 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
     ...(comZap ? [['canal-whatsapp', 'WhatsApp da Revy', zap]] : []),
     ['rotinas', 'Rotinas automáticas', rotinas],
     ['avisos', 'Avisos', avisos],
+    ['backup', 'Backup', backup],
+    ['disk', 'Disco', disk],
+    ['database', 'Banco de dados', database],
   ].filter(([id]) => !lerCliente(raiz).ocultar.includes(id)).map(([id, nome, [estado, texto]]) => ({ id, nome, estado, texto }));
   const pendentes = itens.filter(i => i.estado === 'problema' || i.estado === 'atencao').length;
   return {
@@ -575,10 +596,10 @@ function agentesDoMapa({ raiz, pessoa, pessoas, conexoes }) {
   } catch { return {}; }
 }
 
-export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, telegram, canalWhatsapp, estadoOpenClaw, contasComposio, pessoa, claudeLogado = false }) {
+export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = process.env, telegram, canalWhatsapp, estadoOpenClaw, contasComposio, pessoa, claudeLogado = false, readDiskStats, home }) {
   const avisos = [];
   // The agent query may take up to 5 s: runs along with reading the files.
-  const saude = projetarSaude({ raiz, agora, buscar, ambiente, telegram, canalWhatsapp });
+  const saude = projetarSaude({ raiz, agora, buscar, ambiente, telegram, canalWhatsapp, readDiskStats, home });
   const ler = leitores(raiz, avisos);
   const registro = await ler.json(relativo.pessoas, objeto, {});
   const pessoas = projetarPessoas(registro, isAnyWhatsappOn(raiz));

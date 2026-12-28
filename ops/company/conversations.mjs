@@ -26,10 +26,15 @@ const SEM_TAREFAS = `select id, titulo, titulo_proprio, projeto, canal, modelo, 
        and exists (select 1 from conversas o where o.id = k.origem and o.pessoa = c.pessoa and o.agente is not distinct from c.agente and not o.oculta)
      where c.pessoa = $1 and not c.oculta and c.agente is not distinct from $3
   ) x where (do_chat is null and n <= $2) or id = $4 order by atualizada desc`;
+// Without `semTarefas`, `com` also comes when it is older than the `limite` newest (a link to an old chat): only this person's, of this
+// agent and not deleted, like the others.
 export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, semTarefas = false, com = null } = {}) {
-  const { rows: conversas } = semTarefas ? await banco.consultar(SEM_TAREFAS, [pessoa, limite, agente, UUID.test(com ?? "") ? com.toLowerCase() : null]) : await banco.consultar(
-    "select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada from conversas where pessoa = $1 and not oculta and agente is not distinct from $3 order by atualizada desc limit $2",
-    [pessoa, limite, agente === "revy" ? null : agente],
+  const pedida = UUID.test(com ?? "") ? com.toLowerCase() : null;
+  const { rows: conversas } = semTarefas ? await banco.consultar(SEM_TAREFAS, [pessoa, limite, agente, pedida]) : await banco.consultar(
+    `select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada from (
+       select *, row_number() over (order by atualizada desc) as n from conversas where pessoa = $1 and not oculta and agente is not distinct from $3
+     ) x where n <= $2 or id = $4 order by atualizada desc`,
+    [pessoa, limite, agente === "revy" ? null : agente, pedida],
   );
   if (!conversas.length) return [];
   const { rows: mensagens } = await banco.consultar(
@@ -43,7 +48,7 @@ export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, 
 }
 
 // The person's conversations in a project, of any agent, without messages. Only those each agent's list still
-// shows (its MAX_HIST newest): that is how ?abrir= finds the conversation.
+// shows (its MAX_HIST newest).
 export async function doProjeto(banco, pessoa, projeto) {
   const { rows } = await banco.consultar(
     `select id, titulo, agente, atualizada from (
@@ -221,7 +226,7 @@ export async function registrar(banco, pessoa, entrada, { titulo = null } = {}) 
 // One of the person's conversations (null if not theirs), with the owning agent: the agent never changes after creation.
 export async function daPessoa(banco, id, pessoa) {
   if (typeof id !== "string" || !UUID.test(id)) return null;
-  const { rows } = await banco.consultar("select id, titulo, projeto, canal, modelo, esforco, conta_claude, agente, criada from conversas where id = $1 and pessoa = $2", [id.toLowerCase(), pessoa]);
+  const { rows } = await banco.consultar("select id, titulo, projeto, canal, modelo, esforco, conta_claude, agente, criada, oculta from conversas where id = $1 and pessoa = $2", [id.toLowerCase(), pessoa]);
   return rows[0] ? { ...rows[0], agente: rows[0].agente ?? null } : null;
 }
 

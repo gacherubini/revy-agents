@@ -134,6 +134,19 @@ test("rodarNaBase: 10 min cap and overrunning base becomes null", async (t) => {
   assert.equal(lenta, null);
 });
 
+test("rodarNaBase: a longer limit reaches the run, and never waits for one with a shorter limit", async (t) => {
+  for (const arquivos of [[], ["a.test.mjs"]]) {
+    const repo = repoTmp(t), limits = [];
+    const rodar = async (o) => { limits.push(o.tempoMs); await new Promise((r) => setTimeout(r, 50)); return o.tempoMs > 11 * 60_000 ? { ok: false, saida: "not ok 1 - a", assinatura: "s" } : { ok: false, saida: "tempo esgotado", assinatura: "tempo esgotado" }; };
+    const args = { repoDir: repo, ref: "HEAD", comando: "node --test a.test.mjs", rodar, arquivos };
+    const [short, long] = await Promise.all([rodarNaBase(args), rodarNaBase({ ...args, tempoMs: 40 * 60_000 })]);
+    assert.equal(short, null); assert.equal(long.ok, false);
+    assert.deepEqual(limits.map((ms) => Math.ceil(ms / 60_000)).sort(), [10, 40]);
+    await rodarNaBase({ ...args, tempoMs: 40 * 60_000 });
+    assert.equal(limits.length, 2, "a finished one is still kept");
+  }
+});
+
 test("rodarNaBase: equal simultaneous runs share one and worktree vanishes", async (t) => {
   const repo = repoTmp(t);
   let n = 0, pasta;

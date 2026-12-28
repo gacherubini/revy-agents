@@ -15,6 +15,7 @@ import { citarPergunta, estadoDasPerguntas, juntarEscolhas, lerCitada, lerPergun
 import { lerBlocos } from './blocks.mjs';
 import { semFormatoDoPainel } from './dashboard-format.mjs';
 import { inscreverPush } from './push.js';
+import { createDrafts } from './drafts.mjs';
 import { atalhoDeEnvio, CLOSING_TRIES, CLOSING_WAIT_MS, criarFilas, ehConversaOcupada, ESPERA_OCUPADA_MS, jaLeu, ondeLeu, tentarDeNovo } from './send-queue.mjs';
 import { itemDaFila, dicaRodarAgora } from './queue-list.mjs';
 import { acharModelo, bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, nomeDoLogin, podeEnviar, rotaDaMensagem, rotaDeCancelar, usaConta, usoDaConta } from './claude-code.mjs';
@@ -84,6 +85,10 @@ const emCurso = new Map();
 const noMeio = new Map();
 // A reply that arrived with the person in another conversation (dot on the list) and a send that failed there (returns to the field on opening).
 const prontas = new Set(), falhas = new Map();
+// Unsent message of each chat (saveDraft, leaveDraft, openDraft). `draftKey`: whose draft the field is; null while switching chats.
+const drafts = createDrafts();
+// `draftSaved`: what is stored under it, as JSON. `draftTouched`: the field changed here since it was loaded.
+let draftKey = null, draftSaved = 'null', draftTouched = false, draftChat = null;
 const ocupada = () => emCurso.has(conversa);
 // The card works without a live stage on screen (server phase: tests, PR; the queue; a reply-only turn): Stop and Esc
 // apply to it too (/api/esteira/parar, /api/esteira/na-frente). `parandoCard`: the conversation whose Stop waits for the server.
@@ -245,7 +250,7 @@ function controles() {
   const rotulo = gravador ? tx('Parar gravação') : transcrevendo ? tx('Transcrevendo áudio…') : tx('Gravar áudio');
   $('gravar').setAttribute('aria-label', rotulo); $('gravar').title = rotulo;
   if (!gravador) $('gravar').querySelector('.cv-mic-t').textContent = transcrevendo ? '…' : '';
-  ajustar();
+  ajustar(); saveDraft();
 }
 // `/name` chip in the composer: the skill going with the next message.
 function escolher(nome) {
@@ -297,7 +302,7 @@ function inicio() {
   $('pedido').placeholder = somenteLeitura ? tx`Conversa do ${NOME_CANAL[canalAtual]}: aqui é só leitura. Responda pelo ${NOME_CANAL[canalAtual]}.` : !criando ? tx('Escreva sua mensagem…') : criando === 'skill' ? tx('Explique quando usar a skill e o passo a passo…') : tx('Explique o que a rotina deve fazer e quem recebe o resultado…');
 }
 function abrirCriacao(tipo) {
-  criando = tipo;
+  leaveDraft(); criando = tipo;
   $('criar-titulo').textContent = tipo === 'skill' ? tx('Nova skill') : tx('Nova rotina');
   $('criar-passo').textContent = tipo === 'skill'
     ? (skillsLigado ? tx('Agora explique ao agente, na conversa abaixo, quando a skill deve ser usada e como ela funciona. Ele monta a proposta e mostra aqui na conversa para você aprovar.') : tx('Agora explique ao agente, na conversa abaixo, quando a skill deve ser usada e como ela funciona. Ele monta a proposta e ela chega nas notificações (sino) do painel para você aprovar.'))
@@ -306,11 +311,12 @@ function abrirCriacao(tipo) {
   $('criar-nome').maxLength = tipo === 'skill' ? 64 : 60;
   $('criar-nome').placeholder = tipo === 'skill' ? 'ata-de-reuniao' : tx('Resumo da manhã');
   $('criar-nome').value = '';
+  $('pedido').value = ''; limparAnexos(); escolher(null); openDraft();
   // Coming from Preferences, Skills, New skill: the name and what it does already filled, once only.
   if (tipo === 'skill') try {
     const nova = JSON.parse(sessionStorage.getItem('revy-skill-nova'));
     sessionStorage.removeItem('revy-skill-nova');
-    if (nova) { $('criar-nome').value = String(nova.nome); if (!$('pedido').value) $('pedido').value = String(nova.faz); }
+    if (nova) { $('criar-nome').value = String(nova.nome); if ($('pedido').value !== String(nova.faz)) voltarAoCampo(String(nova.faz)); }
   } catch { /* goes on blank */ }
   inicio(); notaDaCriacao(); controles();
   if (agente?.disponivel) $('criar-nome').focus();
@@ -338,19 +344,19 @@ function lerEscolhas(id, quando) {
 function lerAtiva() {
   try { const { antiga, atual } = chaves(); localStorage.removeItem(antiga); return localStorage.getItem(atual) || null; } catch { return null; /* without storage: opens a new conversation */ }
 }
-function eraDeTarefa(id) { try { return Boolean(id) && localStorage.getItem(`${chaves().atual}:tarefa`) === id; } catch { return false; } }
 // The list comes from the database; database down leaves the list empty and the notice on screen.
 // A task's own conversation born in a chat (`doChat`) is not a list item: it opens through the popup, and the list lights the chat. The
 // server only sends it when the page says it is on it (`com`); if the chat was deleted, it goes back to being an item like others.
+// The same goes for a chat older than the list.
 const chatDaConversa = new Map();
 const doChatVivo = id => { const chat = chatDaConversa.get(id); return chat && !ocultando.has(chat) ? chat : null; };
-async function lerHist(doAgente = agenteId, quieto = false, com = chatLigadoNa(agenteFixo) && doAgente === agenteId ? conversa : null) {
+async function lerHist(doAgente = agenteId, quieto = false, com = doAgente === agenteId ? conversa : null) {
   try {
-    const { conversas } = await pedir('/api/conversas' + (doAgente ? `?agente=${encodeURIComponent(doAgente)}${com ? `&com=${encodeURIComponent(com)}` : ''}` : ''));
+    const { conversas } = await pedir(`/api/conversas${doAgente ? `?agente=${encodeURIComponent(doAgente)}` : ''}${com ? `${doAgente ? '&' : '?'}com=${encodeURIComponent(com)}` : ''}`);
     for (const e of conversas) if (typeof e?.doChat === 'string') chatDaConversa.set(e.id, e.doChat); else chatDaConversa.delete(e?.id);
     const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens) && !ocultando.has(e.id)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
     limparErroDoHist(); return { itens };
-  } catch (e) { if (!quieto) { erroDoHist = e.message; avisar(e.message); } return { itens: [] }; }
+  } catch (e) { if (!quieto) { erroDoHist = e.message; avisar(e.message); } return { itens: [], falhou: true }; }
 }
 // The history read error stays in the status line until the database answers again: a read or write that
 // succeeds removes it. Only it: the line also carries other notes (NOTA_FECHANDO, opening error), which are not its.
@@ -361,8 +367,6 @@ function gravarHist() {
     const { atual } = chaves();
     if (hist.ativa) localStorage.setItem(atual, hist.ativa);
     else localStorage.removeItem(atual);
-    // Reloading on a task's conversation: the list does not bring it, and this is what says to ask for it (abrir).
-    if (doChatVivo(hist.ativa)) localStorage.setItem(`${atual}:tarefa`, hist.ativa); else localStorage.removeItem(`${atual}:tarefa`);
   } catch { /* without storage: the pointer stays only in memory */ }
 }
 let naFila = 0;
@@ -373,7 +377,8 @@ function enfileirar(url, dados) {
   return gravando;
 }
 // New dashboard version up (refresh.mjs): the page only reloads by itself without a turn running here or a write queued.
-window.painelOcupado = () => emCurso.size > 0 || naFila > 0;
+// Nor in the middle of an upload: the draft only keeps a file already on the server.
+window.painelOcupado = () => emCurso.size > 0 || naFila > 0 || pend.some(a => a.estado === 'enviando');
 function tituloDe(msgs) {
   const primeira = msgs.find(m => m.role === 'user');
   // Conversation opened by a routine: its name stays as title, also when the owner continues the conversation.
@@ -1681,6 +1686,7 @@ async function aprovarPeloSim() {
 async function decidirAprovacao(id, decisao, sempre = false) {
   const a = aprovacaoEm(id), card = $('conversa').querySelector(`.cv-aprov[data-id="${id}"]`);
   if (!a || !card) { erroDoChat(tx('Não achei o pedido nesta conversa.')); return; }
+  const chat = conversa, soLeitura = somenteLeitura;
   for (const b of card.querySelectorAll('button')) b.disabled = true;
   try {
     const r = await pedir('/api/aprovacoes/decidir', { id, decisao, ...(sempre && { sempre: true }) });
@@ -1689,17 +1695,23 @@ async function decidirAprovacao(id, decisao, sempre = false) {
     // The engine already did it (or didn't, and said why): no agent is waiting for a message.
     if (a.caminho === 'engine') return;
     // Telegram request: the server wakes the agent there; no message is sent here.
-    if (a.caminho === 'telegram' || a.caminho === 'whatsapp' || a.caminho === 'delegado' || a.caminho === 'claude-code' || somenteLeitura) { const aviso = card.querySelector('.cv-aprov-aviso'); if (aviso) aviso.textContent = decisao === 'aceitar' ? (a.caminho === 'delegado' ? tx('Aprovado.') : a.caminho === 'claude-code' ? tx('O Claude Code continua.') : tx`O agente continua pelo ${a.caminho === 'whatsapp' ? 'WhatsApp' : tx('Telegram')}.`) : tx('Recusado.'); return; }
+    if (a.caminho === 'telegram' || a.caminho === 'whatsapp' || a.caminho === 'delegado' || a.caminho === 'claude-code' || soLeitura) { const aviso = card.querySelector('.cv-aprov-aviso'); if (aviso) aviso.textContent = decisao === 'aceitar' ? (a.caminho === 'delegado' ? tx('Aprovado.') : a.caminho === 'claude-code' ? tx('O Claude Code continua.') : tx`O agente continua pelo ${a.caminho === 'whatsapp' ? 'WhatsApp' : tx('Telegram')}.`) : tx('Recusado.'); return; }
     // The visible message is what makes the agent resume: it redoes the call or asks what to change.
-    $('pedido').value = decisao === 'aceitar' ? `Aprovado: ${a.titulo}. Pode fazer.` : `Recusei: ${a.titulo}.`;
-    controles();
-    // Turn still running (Accept on the live card): the send queues and goes when it ends, instead of staying in the field.
-    $('chat-form').requestSubmit();
+    sendDecision(chat, decisao === 'aceitar' ? `Aprovado: ${a.titulo}. Pode fazer.` : `Recusei: ${a.titulo}.`);
   } catch (e) {
     erroDoChat(e.message);
     // 409 brings the real state (expired, already answered): the card shows it.
-    try { const r = await pedir(`/api/aprovacoes?conversa=${conversa}`); for (const x of r.aprovacoes) atualizarAprovacao(x); } catch { /* stays as is */ }
+    try { const r = await pedir(`/api/aprovacoes?conversa=${chat}`); for (const x of r.aprovacoes) atualizarAprovacao(x); } catch { /* stays as is */ }
   } finally { for (const b of card.querySelectorAll('button')) b.disabled = false; pintarAprovacao(card, a); }
+}
+// The answer to a request is its own message: the draft in the field, its skill and its files stay. With the chat free it goes now, also with
+// the queue stopped by an error, like one typed. With the turn running it goes to it or waits in the queue; with another chat open, it waits
+// there for the person to return.
+function sendDecision(id, texto) {
+  const item = { texto, skill: null, anexos: [] };
+  if (conversa === id && (cardAtual || !ocupada()) && agente?.disponivel && !voz?.ocupada?.()) return enviar(null, item);
+  if (ouveNoMeio(id)) { somDeEnvio(); return enviarNoMeio(id, item); }
+  soltarFila(id); filas.por(id, item); somDeEnvio(); pintarFila(); controles(); if (conversa === id) rolar(true);
 }
 // A single clock for all cards: the count every 1 s and the server state every 15 s,
 // while there is a pending one on screen (the "yes" may have come from Telegram).
@@ -2416,15 +2428,15 @@ const ID_DE_AGENTE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 // Requests go out together: /api/agentes, the ?abrir= conversation and the address agent's list do not wait for each other
 // (before there were three round trips in line). Only the list of an agent the ?abrir= conversation revealed waits for the conversation.
 // The ?abrir= conversation's tasks already come in the same response: opening does not ask again (conferirConversa).
-let lidasNaAbertura = null, popupPedido = 0;
+let lidasNaAbertura = null, popupPedido = 0, linkSemLeitura = false; // linkSemLeitura: a read failed, so not finding the link's chat proves nothing
 async function resolverAgente(pedido, abrirId) {
   const doEndereco = pedido && pedido !== 'revy' && ID_DE_AGENTE.test(pedido) ? pedido : null;
   const registroP = pedir('/api/agentes', undefined, undefined, { junto: true });
   // undefined: the conversation is not this person's (the address counts); null: Revy's conversation.
-  const daConversaP = abrirId ? pedir(`/api/conversas?id=${encodeURIComponent(abrirId)}`).then(r => { if (Array.isArray(r.conversa.tarefas)) lidasNaAbertura = r.conversa; return r.conversa.agente ?? null; }, () => undefined) : null;
+  const daConversaP = abrirId ? pedir(`/api/conversas?id=${encodeURIComponent(abrirId)}`).then(r => { if (Array.isArray(r.conversa.tarefas)) lidasNaAbertura = r.conversa; return r.conversa.agente ?? null; }, e => { if (e.status !== 404) linkSemLeitura = true; }) : null;
   const listaP = doEndereco ? lerHist(doEndereco, true) : null;
   let registro;
-  try { registro = (await registroP).agentes; } catch { return null; }
+  try { registro = (await registroP).agentes; } catch (e) { if (e.status !== 403) linkSemLeitura = true; return null; }
   let id = doEndereco;
   if (daConversaP) { const daConversa = await daConversaP; if (daConversa !== undefined) id = daConversa; }
   if (!id || id === 'revy') return null;
@@ -2512,9 +2524,9 @@ async function abrir() {
     // Resumes where it stopped, reusing the id: the active conversation returns to the screen.
     skills = await skillsP; // without skills: `/` does not open the list
     hist = { ...(await (resolvido?.lista ?? histP ?? lerHist())), ativa: lerAtiva() };
-    // With the tasks chat, the one the address asks or the one open may not come in the list: only then one extra read.
-    const faltando = chatLigadoNa(agenteFixo) && [q0.get('abrir'), eraDeTarefa(hist.ativa) && hist.ativa].find(id => id && !hist.itens.some(e => e.id === id));
-    if (faltando) { const { itens } = await lerHist(agenteId, true, faltando); if (itens.length) hist.itens = itens; }
+    // The one the address asks or the one open may not come in the list (an old chat, a task's own one): only then one extra read.
+    const naLista = id => hist.itens.some(e => e.id === id), faltando = [q0.get('abrir'), hist.ativa].find(id => id && !naLista(id));
+    if (faltando) { const { itens, falhou } = await lerHist(agenteId, true, faltando); if (itens.length) hist.itens = itens; if (falhou) linkSemLeitura = true; }
     await adotarAndamento(andamentoP);
     const anterior = hist.ativa ? hist.itens.find(e => e.id === hist.ativa) : null;
     if (anterior) mostrar(anterior);
@@ -2527,13 +2539,14 @@ async function abrir() {
       if (guardadas.contaClaude) contaFixa = guardadas.contaClaude;
       if (guardadas.modelo && modelos.length) usarModelo(guardadas.modelo, guardadas.esforco);
     }
-    hist.ativa = conversa;
+    hist.ativa = conversa; openDraft();
     try { projetos = Object.fromEntries((await projetosP).map(p => [p.slug, { nome: p.nome, icone: p.icone, cor: p.cor, contaClaude: p.contaClaude }])); } catch { /* without projects: everything becomes "no project" on send */ }
     gravarHist(); renderHist(); pintarProjeto();
     // Creation always starts on a new conversation: the open one goes to history.
     const tipo = tipoDeCriacao(location.search), deTela = new URLSearchParams(location.search).get('de');
     const slug = new URLSearchParams(location.search).get('projeto'), abrirId = new URLSearchParams(location.search).get('abrir');
-    // Coming from the bell (?abrir=<conversation>): opens the approval request conversation, if in history.
+    // Coming from a link (?abrir=<conversation>: bell, routine, Team): opens that conversation. Deleted or not this person's, it says so on
+    // a new chat: the one open before is not what the link promised.
     if (abrirId) {
       // The bell and Team also send ?aprov=<id>&decisao=aceitar|recusar: after opening the conversation, decides via the card
       // (once only, and only with the click noted on the tab; decidirDeFora draws the missing card or says why it did not work).
@@ -2543,7 +2556,8 @@ async function abrir() {
       // The notice of a task whose chat no longer exists: the board shows the same task.
       if (popup > 0 && !achou) { location.replace(`/quadro?agente=${encodeURIComponent(agenteId)}&tarefa=${popup}`); return; }
       if (popup > 0) popupPedido = popup;
-      if (abrirId !== conversa && achou) retomar(abrirId); inicio();
+      if (achou) retomar(abrirId); else { nova(); erroDoChat(linkSemLeitura ? tx('Não consegui abrir essa conversa agora. Tente de novo.') : tx('Não achei essa conversa. Ela foi apagada ou não é sua.')); }
+      inicio();
       if (aprov && (decisao === 'aceitar' || decisao === 'recusar') && usarClique(aprov, decisao)) decidirDeFora(abrirId, aprov, decisao);
     }
     else if (tipo) { nova(); abrirCriacao(tipo); } else if (deTela && dados.tela) {
@@ -3287,6 +3301,7 @@ function andarNasOpcoes(passo) {
 // Returns true when the answer was accepted (or just stored, awaiting the next questions).
 async function responderPergunta(texto, { anexos = pend.map(a => ({ nome: a.salvo })) } = {}) {
   if (!temPerguntaAberta(conversa)) return false;
+  const chat = conversa;
   // Clicking an option also takes what is attached in the field.
   if (pend.some(a => a.estado === 'enviando' || a.estado === 'erro')) { erroDoChat(tx('Espere o anexo terminar de subir, ou tire ele, e responda de novo.')); return false; }
   const r = respostasDaPergunta(), { id, perguntas } = cardAtual.perguntaAberta, chave = chaveDaPergunta();
@@ -3301,7 +3316,9 @@ async function responderPergunta(texto, { anexos = pend.map(a => ({ nome: a.salv
   // Refused (repo that does not exist, for example): the question opens again, with the reason on screen.
   if (!ok) { r.enviando = false; if (respondida === eco) respondida = null; r.textos.pop(); pintarEsteira(); emCurso.get(conversa)?.passos?.repintar?.(); return false; }
   respondendo.delete(chave);
-  if (anexos.length) limparAnexos();
+  // The files went with the answer: out of the field or, with another chat open, of the draft left in this one.
+  if (anexos.length && conversa === chat) { limparAnexos(); controles(); }
+  else if (anexos.length) { const d = readDraft(chat); if (d) drafts.write(agente?.dono, chat, { ...d, files: d.files.filter(f => !anexos.some(a => a.nome === f.salvo)) }); return true; }
   await recarregarMensagens();
   // The speeches did not come (a write that failed on the server): the echo leaves anyway, so it does not stay forever.
   if (respondida === eco) { respondida = null; pintarEsteira(); }
@@ -3566,7 +3583,7 @@ async function enviarAoCard(texto, agora = false, daFila = null, doCartao = fals
   $('chat-erro').hidden = true;
   const anexos = doCartao ? [] : daFila ? anexosParaEnviar(daFila.anexos) : pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
   // With a question on screen, what is typed is its answer.
-  if (!daFila && temPerguntaAberta(id)) { if (doCartao) { await responderPergunta(texto, { anexos }); return; } $('pedido').value = ''; controles(); if (!(await responderPergunta(texto, { anexos })) && conversa === id && !$('pedido').value) $('pedido').value = texto; controles(); return; }
+  if (!daFila && temPerguntaAberta(id)) { if (doCartao) { await responderPergunta(texto, { anexos }); return; } $('pedido').value = ''; controles(); if (!(await responderPergunta(texto, { anexos }))) { if (conversa === id) voltarAoCampo(texto); else toDraft(id, { text: texto }); } controles(); return; }
   // The speech enters at once, with the field empty and, without a stage on screen, the "thinking" right below (every conversation's). The server
   // only confirms: the response brings the message id, the "Queued" mark and "it read". Refused, it leaves and returns to the field (or queue).
   const guardados = daFila || doCartao ? [] : pend;
@@ -3587,7 +3604,7 @@ async function enviarAoCard(texto, agora = false, daFila = null, doCartao = fals
     if (daFila) devolverAFila(id, daFila);
     else if (doCartao) { if (conversa === id) travarPerguntas(); }
     else if (conversa === id) voltarAoCampo(texto, guardados);
-    else falhas.set(id, { texto, skill: null, guardados, motivo: e.message });
+    else refusedAway(id, { texto, skill: null, guardados, motivo: e.message });
     if (conversa === id) { inicio(); controles(); erroDoChat(e.message); }
     return;
   } finally { const n = (enviandoAoCard.get(id) ?? 1) - 1; if (n > 0) enviandoAoCard.set(id, n); else enviandoAoCard.delete(id); const k = falasEnviando.indexOf(enviando); if (k >= 0) falasEnviando.splice(k, 1); }
@@ -3939,7 +3956,8 @@ async function criarPedido(pedido) {
   // The card writes the version the menu shows marked, even the factory one: it stays on it to the end.
   const modelo = $('escolher-versao').value || modeloAtual, esforco = esforcoAtual, anexos = pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes })), guardados = pend;
   $('chat-erro').hidden = true; $('enviar').disabled = true; criandoCard = true;
-  $('pedido').value = ''; pend = []; pintarAnexos(); $('chat-inicio').hidden = true;
+  const chat = conversa, key = draftKey;
+  $('pedido').value = ''; pend = []; pintarAnexos(); saveDraft(); $('chat-inicio').hidden = true;
   const fala = desenhar('user', pedido, false, null, anexos), pensando = blocoPensando(digitando(false));
   fala.after(pensando); rolar(true); somDeEnvio();
   let id = null;
@@ -3958,8 +3976,8 @@ async function criarPedido(pedido) {
   } catch (e) {
     if (id && pensandoDoCard.get(id)?.el === pensando) tirarPensandoDoCard(id);
     fala.remove(); pensando.remove(); clearInterval(pensando._relogio); separarDepois(); inicio();
-    voltarAoCampo(pedido, guardados);
-    erroDoChat(e.message);
+    // Another chat open, or a new one: the request goes back to the new chat's draft, and the reason to a notice, not to that chat.
+    if (conversa === chat) { voltarAoCampo(pedido, guardados); erroDoChat(e.message); } else { toDraft(chat, { text: pedido, files: refsDe(guardados) }, { key }); mostrarAviso(e.message, { ms: 6000 }); }
   } finally { criandoCard = false; }
   controles();
 }
@@ -4029,11 +4047,21 @@ function desfazerEnvio({ id, pergunta, usuario, pendente, passos, daFila, texto,
     if (daFila?.doCartao) { if (conversa === id) travarPerguntas(); else if (motivo) falhas.set(id, { texto: '', skill: null, guardados: [], motivo }); }
     else if (daFila) devolverAFila(id, daFila);
     else if (conversa === id) { voltarAoCampo(texto, guardados); if (skill) escolher(skill); if (tarefa) tarefas.ligar(tarefa); }
-    else falhas.set(id, { texto, skill, guardados, motivo, tarefa });
+    else {
+      // Leaving saved the question in the chat's copy: out, and a new chat that had only it leaves the list.
+      hist.itens = hist.itens.map(e => (e.id === id ? { ...e, mensagens: e.mensagens.filter(m => m !== pergunta) } : e)).filter(e => e.id !== id || e.mensagens.length);
+      refusedAway(id, { texto, skill, guardados, motivo, tarefa }); renderHist();
+    }
     if (conversa === id) inicio();
     controles();
   } catch { /* text already returned to the field; the notice below is what matters */ }
   if (motivo && conversa === id) erroDoChat(motivo);
+}
+// Refused with another chat open: the text goes to that chat's draft, which survives a reload; only without storage does it wait in memory.
+function refusedAway(id, { texto, skill, guardados, motivo, tarefa }) {
+  const kept = toDraft(id, { text: texto, skill, files: refsDe(guardados) });
+  if (kept) for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
+  falhas.set(id, { ...(kept ? { texto: '', skill: null, guardados: [] } : { texto, skill, guardados }), motivo, tarefa });
 }
 // Refused before going: text returns to the field without erasing what the person typed after, and attachments return ahead of new ones.
 function voltarAoCampo(texto, guardados = []) {
@@ -4495,7 +4523,7 @@ async function recuperar(id, tinha, texto) {
   if (conversa !== id) { prontas.add(id); renderHist(); return; }
   mostrar(salva); renderHist(); rolar(true);
   $('chat-erro').hidden = true;
-  if ($('pedido').value.trim() === texto) { $('pedido').value = ''; ajustar(); pend = []; pintarAnexos(); }
+  if ($('pedido').value.trim() === texto) { $('pedido').value = ''; ajustar(); pend = []; pintarAnexos(); saveDraft(); }
 }
 function erroDoChat(texto) { $('chat-erro').textContent = texto; $('chat-erro').hidden = false; }
 function emBase64(blob) {
@@ -4507,14 +4535,16 @@ function emBase64(blob) {
   });
 }
 async function transcreverGravacao(pedacos, tipo) {
+  const chat = conversa, key = draftKey;
   transcrevendo = true; controles();
   try {
     const r = await pedir('/api/agente/audio', { audio: await emBase64(new Blob(pedacos, { type: tipo })), tipo });
     // The text goes to the field, not the agent: the person checks and sends.
+    if (conversa !== chat) { toDraft(chat, { text: r.texto }, { after: true, key }); return; }
     const campo = $('pedido');
     campo.value = (campo.value.trim() ? campo.value.trimEnd() + ' ' : '') + r.texto; ajustar();
   } catch (e) { erroDoChat(e.message); }
-  finally { transcrevendo = false; controles(); $('pedido').focus(); }
+  finally { transcrevendo = false; controles(); if (conversa === chat) $('pedido').focus(); }
 }
 async function gravar() {
   if (gravador) { gravador.stop(); return; }
@@ -4643,14 +4673,79 @@ async function terminarRemoto(id, t, falha) {
   renderHist(); controles(); if (conversa === id) pintarFila();
   setTimeout(() => seguirFila(id), 0);
 }
+// ---- draft ----
+// What is in the field belongs to the open chat. controles() runs after every change of the field, chip or attachments, so it saves; a file
+// still uploading, or refused, stays out (nothing on the server to point to). A chat not started yet has no place in the list to go back
+// to: its draft is the agent's next new chat (creating a skill or routine, its own). `draftChat`: the open chat was not in the list when it
+// opened, and its stored draft says it is not a new one.
+const listed = id => hist.itens.some(e => e.id === id), newDraftKey = () => `new-${agenteId ?? 'revy'}`;
+const draftKeyNow = () => (atuais.length > 0 || listed(conversa) || conversa === draftChat ? conversa : criando ? `${newDraftKey()}-${criando}` : newDraftKey());
+const readDraft = key => drafts.read(agente?.dono, key);
+const uploading = () => pend.some(a => a.estado === 'enviando');
+function fieldDraft() {
+  const text = $('pedido').value, files = refsDosPendentes();
+  return text.trim() || skillEscolhida || files.length ? { text, skill: skillEscolhida, files } : null;
+}
+// Only what this tab wrote or loaded: another one may have changed it since.
+function eraseDraft(key) { if (JSON.stringify(readDraft(key)) === draftSaved) drafts.write(agente?.dono, key, null); }
+function saveDraft() {
+  if (!draftKey) return;
+  const key = draftKeyNow(), draft = fieldDraft(), json = JSON.stringify(draft);
+  if (key === draftKey && json === draftSaved) return;
+  const touched = draftTouched || json !== draftSaved || uploading();
+  if (key !== draftKey) {
+    // Untouched: it was a chat the list did not bring, and now did. It gets its own draft, and the new chat's stays where it was.
+    if (!touched) return reloadDraft();
+    // The new chat started: the draft goes along with it, joined to one already there.
+    eraseDraft(draftKey);
+    if (readDraft(key)) return openDraft();
+  }
+  draftTouched = true; draftKey = key;
+  if (!draft) { eraseDraft(key); draftSaved = json; } else if (drafts.write(agente?.dono, key, draft)) draftSaved = json;
+}
+// Before the screen moves to another chat; from here to openDraft, clearing the field erases nobody's draft.
+function leaveDraft() {
+  if (uploading()) mostrarAviso(tx('Um arquivo ainda estava subindo e não ficou guardado.'), { ms: 6000 });
+  saveDraft(); draftKey = null;
+}
+// The open chat's draft, ahead of what may already be in the field (typed while the page opened).
+function openDraft() {
+  draftKey = null; draftChat = readDraft(conversa) ? conversa : null;
+  const key = draftKeyNow(), draft = readDraft(key);
+  if (draft) { if (draft.text) voltarAoCampo(draft.text); if (draft.skill && !skillEscolhida) escolher(draft.skill); devolverAnexosAoCampo(draft.files); }
+  draftKey = key; draftSaved = JSON.stringify(draft); draftTouched = false; saveDraft();
+}
+function reloadDraft() { draftKey = null; $('pedido').value = ''; limparAnexos(); escolher(null); openDraft(); controles(); }
+// Another tab (or this page, back from the browser's memory or loaded ahead of the click) finds the draft changed: takes it if nobody
+// touched the field here. `sent`: the draft that was erased; the same one ready here goes too, so it is not sent twice.
+function followDraft(sent = null) {
+  if (!draftKey || uploading()) return;
+  const same = sent !== null && sent === draftSaved && sent === JSON.stringify(fieldDraft());
+  if (same || (!draftTouched && JSON.stringify(readDraft(draftKey)) !== draftSaved)) reloadDraft();
+}
+addEventListener('storage', e => { if (draftKey && e.key === drafts.keyOf(agente?.dono, draftKey)) followDraft(e.newValue === null ? JSON.stringify(drafts.parse(e.oldValue)) : null); });
+addEventListener('pageshow', e => { if (e.persisted) followDraft(); });
+document.addEventListener('prerenderingchange', () => followDraft());
+// A text for a chat no longer on screen (refused, or an answer that came late): to its draft, ahead of what is there, or after it. The
+// chat did not get to the list: to the new chat's, together with what was typed in it. `key`: the draft it had before the wait.
+// Returns whether it was kept.
+function toDraft(chat, { text = '', skill = null, files = [] }, { after = false, key: before = null } = {}) {
+  const key = listed(chat) ? chat : before?.startsWith('new-') ? before : newDraftKey();
+  const own = key !== chat ? readDraft(chat) : null, parts = [text, own?.text], refs = [...files, ...(own?.files ?? [])];
+  if (own) drafts.write(agente?.dono, chat, null);
+  if (key === draftKey) { voltarAoCampo(parts.filter(Boolean).join('\n')); if (skill && !skillEscolhida) escolher(skill); devolverAnexosAoCampo(refs); controles(); return true; }
+  const there = readDraft(key);
+  return drafts.write(agente?.dono, key, { text: (after ? [there?.text, ...parts] : [...parts, there?.text]).filter(Boolean).join('\n'), skill: there?.skill ?? skill ?? own?.skill ?? null, files: [...refs, ...(there?.files ?? [])].slice(0, MAX_ANEXOS) });
+}
+const refsDe = lista => lista.map(a => ({ salvo: a.salvo ?? a.nome, formato: a.formato, bytes: a.bytes }));
 function nova() {
-  persistir(); escritas.terminarTudo();
+  persistir(); leaveDraft(); escritas.terminarTudo();
   conversa = crypto.randomUUID(); marcarVendo(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null, { nova: true }); navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
-  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando, .cv-continuar').forEach(n => n.remove()); limparAnexos();
+  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando, .cv-continuar').forEach(n => n.remove()); limparAnexos(); escolher(null);
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharBarra();
   hist.ativa = conversa; gravarHist(); renderHist();
-  trocouConversa();
+  trocouConversa(); openDraft();
   controles(); focarSemTeclado();
 }
 // On a phone, focusing the box opens the keyboard and covers the conversation: there it only gets focus when the person taps.
@@ -4816,7 +4911,7 @@ function pintarMandar(falas) {
   const botao = elemento('button', encerrada ? tx('Nova conversa') : motivo ? tx('Tentar de novo') : tx('Mandar'), 'cv-continuar-botao');
   botao.type = 'button';
   botao.addEventListener('click', () => {
-    if (encerrada) { const texto = doFim.map(d => d._m.texto).join('\n\n'); nova(); $('pedido').value = texto; $('pedido').dispatchEvent(new Event('input', { bubbles: true })); return; }
+    if (encerrada) { const texto = doFim.map(d => d._m.texto).join('\n\n'); nova(); voltarAoCampo(texto); $('pedido').dispatchEvent(new Event('input', { bubbles: true })); return; }
     const id = conversa, saem = doFim.map(d => d._m);
     pe.remove(); somDeEnvio();
     for (const d of doFim) d.remove();
@@ -4881,13 +4976,14 @@ function retomar(id) {
   if (id === conversa) return;
   const entrada = hist.itens.find(e => e.id === id);
   if (!entrada) return;
-  persistir();
+  persistir(); leaveDraft();
   mostrar(entrada);
   fecharCriacao(); limparAnexos(); escolher(null);
   $('chat-erro').hidden = true; $('pedido').value = '';
-  prontas.delete(id);
+  prontas.delete(id); openDraft();
+  // Refused while another chat was open: already in the draft (refusedAway); without storage it goes ahead of what was typed after it.
   const falha = falhas.get(id);
-  if (falha) { falhas.delete(id); if (falha.texto) { $('pedido').value = falha.texto; escolher(falha.skill); if (falha.tarefa) tarefas.ligar(falha.tarefa); pend = falha.guardados; pintarAnexos(); } if (falha.motivo) erroDoChat(falha.motivo); }
+  if (falha) { falhas.delete(id); if (falha.texto) { voltarAoCampo(falha.texto, falha.guardados); if (falha.skill) escolher(falha.skill); } if (falha.tarefa) tarefas.ligar(falha.tarefa); if (falha.motivo) erroDoChat(falha.motivo); }
   inicio();
   hist.ativa = id; gravarHist(); renderHist();
   fecharBarra(); pintarFila(); controles(); rolar(true); focarSemTeclado();
@@ -4906,7 +5002,7 @@ function apagarComDesfazer(texto, ids, antes, pos = 0) {
     .then(r => { if (!r.ok) throw new Error(String(r.status)); }).catch(() => naoSalvo({ antes, ids })).finally(soltar);
   mostrarAviso(texto, { ms: 6000, focar: true,
     acao: { texto: tx('Desfazer'), fazer: () => { soltar(); devolver(antes, ids); } },
-    aoSumir: (motivo) => { if (motivo === 'saida') ocultarJa(); else enfileirar('/api/conversas/ocultar', { ids }).finally(() => { soltar(); if (chatLigadoNa(agenteFixo)) recarregar(); }); }, // its task conversations return to the list
+    aoSumir: (motivo) => { for (const id of ids) drafts.write(agente?.dono, id, null); if (motivo === 'saida') ocultarJa(); else enfileirar('/api/conversas/ocultar', { ids }).finally(() => { soltar(); if (chatLigadoNa(agenteFixo)) recarregar(); }); }, // its task conversations return to the list
     voltarFoco: () => { const itens = listaHist.querySelectorAll('.hist-item .hist-abrir'); return itens[Math.min(pos, itens.length - 1)] ?? $('pedido'); } });
 }
 // The leaving write failed: conversations stay in the database. With the tab hidden, nobody would see the notice; it waits for the

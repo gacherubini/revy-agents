@@ -799,7 +799,7 @@ test('aba que volta no meio da abertura não troca a lista do agente pela da Rev
     await stubEsteira({ card: CARD() })(p);
     await p.route((u) => new URL(u).pathname === '/api/agentes', async (x) => { await agentes; await x.fallback(); });
     // The first request of Revy's list is the opening's own; the second, if it comes, is that of the tab that came back, and takes long.
-    await p.route((u) => new URL(u).pathname === '/api/conversas' && !new URL(u).search, async (x) => { if (++pedidosDaRevy > 1) await revy; await x.fallback(); });
+    await p.route((u) => new URL(u).pathname === '/api/conversas' && !/agente=/.test(u), async (x) => { if (++pedidosDaRevy > 1) await revy; await x.fallback(); });
     const espera = p.waitForRequest((q) => new URL(q.url()).pathname === '/api/agentes');
     espera.then(async () => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(300); soltarAgentes(); });
   } });
@@ -826,7 +826,7 @@ test('abertura: a lista do agente sai junto com /api/agente e /api/agentes, e ca
   assert.equal(vezes('/api/agente'), 1, 'conversa, sino e push dividem /api/agente');
   assert.equal(vezes('/api/agentes'), 1, 'conversa e barra dividem /api/agentes');
   assert.equal(vezes('/api/agente/andamento'), 1, 'conversa e barra dividem o andamento');
-  assert.ok(!r.gets.includes('/api/conversas'), 'sem a lista da Revy na página de um agente');
+  assert.ok(!r.gets.some((u) => /^\/api\/conversas(\?com=.*)?$/.test(u)), 'sem a lista da Revy na página de um agente');
   assert.deepEqual(r.erros, []);
 });
 
@@ -1301,6 +1301,42 @@ test('esteira: card cancelado fecha o campo e aponta a Nova conversa; com pergun
   assert.equal(await aberto.p.locator('#pedido').isDisabled(), false);
   assert.match(await aberto.p.locator('#pedido').getAttribute('placeholder'), /escreva sua resposta/);
   assert.deepEqual([...r.erros, ...aberto.erros], []);
+});
+
+// The answer arrives with another chat open: nothing touches that chat's field, and the card's draft no longer has the file that went.
+test('task chat: an answer with a file accepted or refused after the person opened another chat does not touch that one', { ...sem, timeout: 90_000 }, async (t) => {
+  for (const refused of [false, true]) {
+    let held; const ask = { id: 'p3', perguntas: [PERGUNTA.perguntas[0]] }, PDF = (name) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+    const r = await abrir(t, DO_CARD, { preparar: async (p) => {
+      await stubEsteira({ card: CARD({ perguntaAberta: ask }, { estado: 'grill', etapa: 'grill' }) })(p);
+      await p.route((u) => u.pathname === '/api/esteira/card' && u.searchParams.get('conversa') === ID(8), (x) => x.fulfill({ status: 404, json: { erro: 'Card não encontrado.' } }));
+      held = await segurarRota(p, '/api/esteira/responder', (x) => (refused ? x.fulfill({ status: 503, json: { erro: 'no' } }) : x.fulfill({ json: { ok: true } })));
+    } });
+    const open = (n) => r.p.locator(`#historico li[data-id="${ID(n)}"] .hist-abrir`).click(), names = () => r.p.locator('#anexos .cv-arquivo-nome').allInnerTexts();
+    await r.p.locator('.es-opcao').first().waitFor(); await r.p.locator('#arquivo').setInputFiles(PDF('card.pdf')); await r.p.locator('#anexos .cv-anexo.ok').waitFor();
+    await r.p.locator('#pedido').fill('Typed answer'); await r.p.locator('#pedido').press('Enter'); await held.chegada;
+    await open(8); await r.p.waitForFunction(() => document.querySelector('#anexos').hidden);
+    await r.p.locator('#pedido').fill('draft of the other'); await r.p.locator('#arquivo').setInputFiles(PDF('other.pdf')); await r.p.locator('#anexos .cv-anexo.ok').waitFor();
+    held.soltar(); await r.p.waitForTimeout(500);
+    assert.equal(await r.p.locator('#pedido').inputValue(), 'draft of the other'); assert.deepEqual(await names(), ['other.pdf']);
+    await open(7); await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+    assert.equal(await r.p.locator('#pedido').inputValue(), refused ? 'Typed answer' : ''); assert.deepEqual(await names(), refused ? ['card.pdf'] : []);
+    assert.deepEqual(r.erros, []);
+  }
+});
+
+test('task chat: a new request refused after the person opened another chat waits in New chat', sem, async (t) => {
+  let held;
+  const r = await abrir(t, '/conversa?agente=desenvolvedor-2&nova=1', { preparar: async (p) => {
+    await stubEsteira({ card: CARD() })(p);
+    held = await segurarRota(p, '/api/esteira/criar', (x) => x.fulfill({ status: 503, json: { erro: 'GitHub is not connected' } }));
+  } });
+  await r.p.locator('#pedido').fill('fix the footer'); await r.p.locator('#pedido').press('Enter'); await held.chegada;
+  await r.p.locator(`#historico li[data-id="${ID(8)}"] .hist-abrir`).click(); await r.p.locator('#pedido').fill('draft of the other');
+  held.soltar(); await r.p.getByText('GitHub is not connected').waitFor();
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'draft of the other');
+  await r.p.locator('#sb-nova').click(); assert.equal(await r.p.locator('#pedido').inputValue(), 'fix the footer');
+  assert.deepEqual(r.erros, []);
 });
 
 test('esteira: a foto anexada vai com o Novo pedido e com a mensagem do card, e sai do campo depois', sem, async (t) => {
@@ -4627,6 +4663,23 @@ for (const [quem, caminho, extras] of [['Revy', '/conversa', {}], ['agente inven
     assert.deepEqual(r.erros, []);
   });
 }
+
+// Accept with the turn still running and something typed: both engines get the answer in that turn, and what was typed stays.
+test('approval accepted with the turn running: the answer goes midway in both engines and the field keeps the draft', { ...sem, timeout: 90_000 }, async (t) => {
+  for (const claude of [false, true]) {
+    const passos = passosDoMeio();
+    const r = await abrir(t, '/conversa?agente=zq-ouvinte-5', { maisAgentes: OUVINTE, preparar: async (p) => { await rotasDeAprovacao(() => [], [])(p); await p.route('**/api/agente/passos**', passos.rota); } });
+    if (claude) await escolherNoMenu(r.p, 'modelo', 'claude-code');
+    r[claude ? 'travarClaude' : 'travar'](() => new Promise(() => {})); r.responderMeio(() => ({ entregue: true, id: 'm1' }));
+    await r.p.locator('#pedido').fill('Ask before sending'); await r.p.locator('#enviar').click(); await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+    await r.p.locator('#pedido').fill('draft'); passos.lote.push(JSON.parse(JSON.stringify(eventoDaAprovacao(pedidoDoZap()))));
+    await r.p.locator(`.cv-aprov[data-id="${ZAP_ID}"] .cv-aprov-sim`).click();
+    const { corpo } = await esperarPost(r, claude ? '/api/claude-code/no-meio' : '/api/agente/no-meio');
+    await esperarQue(r, () => r.meio.length === 1); // the page's request is seen before the server notes it
+    assert.deepEqual(corpo, { conversa: r.meio[0].conversa, texto: 'Aprovado: Você quer mandar esta mensagem no WhatsApp?. Pode fazer.' });
+    assert.equal(await r.p.locator('#pedido').inputValue(), 'draft'); assert.equal(mensagensAoAgente(r).length, 1); assert.deepEqual(r.erros, []);
+  }
+});
 
 // The production case: the stored speech does not bring the request (the step was lost) and it stays pending on the server.
 test('pedido pendente que a fala não traz: abrir a conversa desenha o cartão; o Aceitar do sino e da Equipe decide por ele', sem, async (t) => {

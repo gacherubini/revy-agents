@@ -270,7 +270,7 @@ html[data-secao] .painel{opacity:1;visibility:visible;transform:none;transition:
 
 /* Wide screens in page (Team, Connections): background, title, two columns and agent avatar. Values from the agentes-fiel mockup. */
 html:has(body.casa),body.casa{height:auto;overflow:auto}
-.casa{margin:0;box-sizing:border-box;min-height:100dvh;padding:32px 40px 64px calc(var(--sb-ocupa) + 40px);font-family:Manrope,system-ui,sans-serif;font-size:15px;color:var(--ink);background:var(--bg) url(/background.svg);background-attachment:fixed}
+.casa{margin:0;box-sizing:border-box;min-height:100dvh;padding:32px 40px 64px calc(var(--sb-ocupa) + 40px);font-family:Manrope,system-ui,sans-serif;font-size:15px;color:var(--ink);background:var(--bg) var(--backdrop);background-attachment:fixed}
 .casa::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(960px 720px at 56% 44%,color-mix(in srgb,var(--text) 9%,transparent),transparent 70%)}
 .casa *{box-sizing:border-box}
 .casa [hidden]{display:none!important}

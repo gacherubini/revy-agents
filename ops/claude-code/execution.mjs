@@ -3,8 +3,8 @@
 // The exception is `provedor` (Claude Code with OpenCode Go's DeepSeek): the key is OpenCode's and only goes to its base.
 import { spawn, spawnSync } from "node:child_process";
 import { contextoECache, criarFluxo, usoDoTranscript } from "./stream.mjs";
-import { homedir, tmpdir } from "node:os";
-import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, rmSync, writeFileSync } from "node:fs";
+import os, { homedir, tmpdir } from "node:os";
+import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { lideraGrupo, matarArvore } from "../common/tree.mjs";
@@ -13,6 +13,7 @@ import { JANELA_DE_COMPACTACAO, modeloDoClaudeCode } from "../agent/model.mjs";
 import { ambienteDoAjudante } from "../agent/helpers.mjs";
 import { TEMPO_MAX_DO_TURNO_MS } from "./turn-time.mjs";
 import { porQueNao } from "./folder-only.mjs";
+import { turnMemory } from "../pipeline/machine-limits.mjs";
 
 // API keys in the environment would make Claude Code charge the API instead of using the subscription.
 export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN_API_KEY"];
@@ -111,6 +112,14 @@ const TEM_SYSTEMD_RUN = existsSync("/usr/bin/systemd-run") || existsSync("/bin/s
 // without that variable `systemd-run --user` fails, and a conversation without a cap is better than all of them failing.
 // A single probe per dashboard process: if systemd-run refuses the cap (memory controller delegation, MemorySwapMax, bus),
 // every turn would fail before exec. It failed: warns once and then runs directly, without a cap.
+// The cap itself: CLAUDE_MEMORIA_MAX written by hand, otherwise what this computer gives each turn (turnMemory). The container's own limit counts
+// when it is smaller than the computer. A synchronous reading, because every `claude` and check starts with it.
+export function memoryCeiling({ env = process.env, so = os, read = () => readFileSync("/sys/fs/cgroup/memory.max", "utf8") } = {}) {
+  if (env.CLAUDE_MEMORIA_MAX !== undefined) return env.CLAUDE_MEMORIA_MAX;
+  let total = so.totalmem();
+  try { const limit = Number(read()); if (limit > 0) total = Math.min(total, limit); } catch { /* no cgroup limit here */ }
+  return turnMemory({ total, nucleos: so.cpus().length });
+}
 // Without this, a scope process killed for memory (the test or the Chrome claude opened) makes systemd stop the whole scope,
 // with claude along (code 143, card 24). This way only what overflowed dies, and claude sees the command fail.
 const OOM_SO_O_CULPADO = ["-p", "OOMPolicy=continue"];
@@ -242,7 +251,7 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // Turn answered (pipeline or open input: the last `result` arrived and stdin closed) with the process still alive: claude
 // is waiting for a background task nobody will read. After `esperaDoFechamento` the tree stops and the reply goes; a
 // `tempoMax` or silence that catches this process also delivers. A cut mid-turn still fails.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, soNaPasta = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, entradaAberta = false, aoLida = () => {}, aoPergunta = null, aoControle = () => {}, aoProcesso = () => {}, silencioMax = 30 * 60_000, esperando = null, tempoMax = TEMPO_MAX_DO_TURNO_MS, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, soNaPasta = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, entradaAberta = false, aoLida = () => {}, aoPergunta = null, aoControle = () => {}, aoProcesso = () => {}, silencioMax = 30 * 60_000, esperando = null, tempoMax = TEMPO_MAX_DO_TURNO_MS, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = memoryCeiling(), temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     if (restrito && (esteira || entradaAberta)) return falha(new Error("o modo restrito não roda como esteira"));

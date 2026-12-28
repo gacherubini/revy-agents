@@ -82,6 +82,15 @@ a.aj-estado{text-decoration:none;min-height:40px}a.aj-estado:hover{text-decorati
 .aj-estado.ok{color:var(--ok)}.aj-estado.ok i{background:var(--ok)}
 .aj-estado.atencao{color:var(--warn)}.aj-estado.atencao i{background:var(--warn)}
 .aj-estado.problema{color:var(--error)}.aj-estado.problema i{background:var(--error)}
+/* What "Check now" answered, under its line and aligned with its text. */
+.aj #aj-version-line{border-bottom:0}
+.aj-version{display:grid;gap:10px;padding:0 0 20px 56px}.aj-version:empty{display:none}
+.aj-version p{margin:0;font-size:.875rem;color:var(--text-muted);text-wrap:pretty}
+.aj-version .aj-estado{align-items:baseline;color:var(--text)}.aj-version .aj-estado i{flex:none}
+.aj-version .aj-estado.ok{color:var(--ok)}.aj-version .aj-estado.atencao{color:var(--warn)}.aj-version .aj-estado.problema{color:var(--error)}
+.aj-command{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.aj-command code{min-width:0;padding:10px 14px;border-radius:12px;background:var(--campo);overflow-wrap:anywhere}
+@media(max-width:760px){.aj-version{padding-left:0}}
 .aj-nota-curta{font-style:normal;font-size:.8125rem;color:var(--text-muted)}
 
 /* Agent face in its color field. */

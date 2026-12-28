@@ -154,7 +154,7 @@ const TOOLS = [
   },
   {
     name: "buscar",
-    description: "Busca por palavra na pasta do brain, nos arquivos de projeto (PDF, docx, xlsx, pptx, csv) e no histórico das suas conversas. Devolve até 10 trechos, cada um com o caminho do arquivo (ou a conversa e a data) e a linha. Use quando não souber em que arquivo está. Cite o caminho como fonte; sem resultado, diga que não achou.",
+    description: "Busca por palavra na pasta do brain, nos arquivos de projeto (PDF, docx, xlsx, pptx, csv) e no histórico das suas conversas. Devolve até 10 trechos, cada um com o caminho do arquivo (ou a conversa e a data) e a página, o slide ou a linha. Use quando não souber em que arquivo está. Cite o caminho como fonte; sem resultado, diga que não achou.",
     inputSchema: { type: "object", properties: { texto: texto("palavras a buscar, por exemplo entrevista vaga"), onde: { type: "string", enum: ["empresa", "conversas"], description: "só a pasta do brain e os arquivos, ou só as suas conversas; vazio busca nos dois" } }, required: ["texto"] },
     rodar: (a) => buscar({ raiz: RAIZ, pessoa: PESSOA, abrirBanco, texto: a.texto, onde: a.onde }),
   },

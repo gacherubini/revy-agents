@@ -47,6 +47,7 @@ jobs:
       - name: Montar
         run: |
           docker build -t revy:local \
+            --build-arg "REVY_COMMIT=$(git log -1 --format='%H %cI')" \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
 

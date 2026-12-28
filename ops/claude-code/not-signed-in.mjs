@@ -18,6 +18,7 @@ const MOTIVO = {
   "git lock": "seus arquivos estavam sendo salvos naquela hora",
   "detached HEAD": "a pasta dos seus arquivos precisa de um conserto antes",
   "out of memory": "faltou memória neste computador para conferir",
+  "out of time": "a conferência demorou demais",
   "skills:teste": "uma skill não passou na conferência",
   "npm test": "a conferência automática falhou",
   "npm ci": "a conferência automática falhou",

@@ -152,17 +152,18 @@ export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar 
     corte.addEventListener("abort", c.parar, { once: true });
     try {
       const r = await executar(c.comando, c.args, { cwd: onde, tempo, ambiente: c.env, sinal: sinal ?? new AbortController().signal });
-      const { semMemoria, saida } = c.lerFim({ codigo: r.status, saida: r.stderr });
-      return { ...r, stderr: saida, semMemoria: semMemoria && !r.timeout && !sinal?.aborted };
+      const { semMemoria, saida, memoryLimit } = c.lerFim({ codigo: r.status, saida: r.stderr });
+      return { ...r, stderr: saida, semMemoria: semMemoria && !r.timeout && !sinal?.aborted, memoryLimit };
     } finally { corte.removeEventListener("abort", c.parar); await c.parar(); }
   };
-  const cortado = (r) => (sinal?.aborted ? { ok: false, parado: true, erro: "parado pelo dono" } : r?.semMemoria ? { ok: false, semMemoria: true, etapa: "out of memory", erro: FALTOU_MEMORIA } : null);
+  const cortado = (r) => (sinal?.aborted ? { ok: false, parado: true, erro: "parado pelo dono" } : r?.semMemoria ? { ok: false, semMemoria: true, memoryLimit: r.memoryLimit, etapa: "out of memory", erro: FALTOU_MEMORIA } : null);
   async function passarNoLint() {
-    const lintar = (onde) => noEscopo(process.execPath, [join(motor, "ops", "skills", "lint.mjs"), "--json"], { tempo: 300_000, onde });
+    const LINT_MS = 300_000;
+    const lintar = (onde) => noEscopo(process.execPath, [join(motor, "ops", "skills", "lint.mjs"), "--json"], { tempo: LINT_MS, onde });
     // A broken lint is an error like the others: if it breaks the same on main, the conversation did not do it.
     const errosDe = (r) => { try { return errosDo(JSON.parse(r.stdout)); } catch { return [{ regra: "lint", chave: "lint|quebrou", mensagem: fim(r.stderr || r.stdout) || "não terminou" }]; } };
     let r = await lintar(cwd);
-    if (cortado(r)) return cortado(r);
+    if (cut(r, "lint", LINT_MS)) return cut(r, "lint", LINT_MS);
     if (r.status === 0) return { ok: true, velhos: [] };
     const antes = naBase ? await naBase(lintar) : null;
     if (cortado(antes)) return cortado(antes);
@@ -171,11 +172,17 @@ export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar 
     let novos = errosNovos(errosDe(r), velhos);
     if (novos.length && consertar && await consertar(novos)) {
       r = await lintar(cwd);
-      if (cortado(r)) return cortado(r);
+      if (cut(r, "lint", LINT_MS)) return cut(r, "lint", LINT_MS);
       novos = errosNovos(errosDe(r), velhos);
     }
     if (novos.length) return { ok: false, etapa: "lint", novos, erro: `lint falhou:\n${novos.map(textoDoErro).join("\n").slice(0, 4000)}` };
     return { ok: true, velhos };
+  }
+  // Stopped, out of memory, or a step that passed its own limit: the code did not fail, so nobody is asked to fix it.
+  function cut(r, nome, tempo) {
+    if (cortado(r) || !r.timeout) return cortado(r);
+    const minutes = tempo / 60_000, saida = fim(r.stdout || r.stderr);
+    return { ok: false, semTempo: true, minutes, fase: { "npm ci": "preparo", lint: "lint" }[nome] ?? "checagem", etapa: "out of time", saida, erro: `${nome} não terminou em ${minutes} minutos:\n${saida}` };
   }
   const link = join(cwd, "node_modules");
   let criouLink = false;
@@ -186,7 +193,7 @@ export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar 
         try { symlinkSync(join(raiz, "node_modules"), link, "junction"); criouLink = true; } catch (x) { return { ok: false, etapa: "node_modules", erro: `ligar node_modules falhou: ${x.message}` }; }
       } else {
         const r = await noEscopo(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--no-audit", "--no-fund"], { tempo: 300_000 });
-        if (cortado(r)) return cortado(r);
+        if (cut(r, "npm ci", 300_000)) return cut(r, "npm ci", 300_000);
         if (r.status !== 0) return { ok: false, etapa: "npm ci", erro: `npm ci falhou:
 ${fim(r.stdout || r.stderr)}` };
       }
@@ -201,7 +208,7 @@ ${fim(r.stdout || r.stderr)}` };
     for (const [nome, args, tempo] of etapas) {
       if (cortado()) return cortado();
       const r = await noEscopo(process.execPath, args, { tempo });
-      if (cortado(r)) return cortado(r);
+      if (cut(r, nome, tempo)) return cut(r, nome, tempo);
       if (r.status !== 0) return { ok: false, etapa: nome, erro: `${nome} falhou:
 ${fim(r.stdout || r.stderr)}` };
     }

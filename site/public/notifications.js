@@ -7,16 +7,15 @@
 import { escolherSozinho } from './timezone.mjs';
 import { locale, tx, txDado } from './language.mjs';
 import { semJson } from './reply.mjs';
-import { decidirPedido } from '/decide-approval.mjs';
+import { decidirPedido, urlDaConversa } from '/decide-approval.mjs';
 import { agruparColheita, resumoDaProposta, tipoDe } from '/model-queue.mjs';
 import { dispensado, versaoDe } from '/bell-dismiss.mjs';
-import { mostrarAviso } from '/toast.mjs';
 import { chegaram, tocar } from '/sounds.mjs';
 import { vigiarBanco } from '/database-notice.mjs';
 import { lerJunto } from '/joined-reading.mjs';
 import { abrirReview, ESCOLHAS_DO_REVIEW } from '/review-popup.mjs';
 import { OBRIGATORIOS, contaNoPlacar, placar, pronto as prontoDaConfig } from '/setup-model.mjs';
-import { itemDaConfiguracao, itemDoPedido, itemDoAvisoDeProspeccao, itemDoCardEsperando, cardNoSino, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, com } from '/bell-items.mjs';
+import { itemDaConfiguracao, itemDoPedido, itemDoAvisoDeProspeccao, itemDoCardEsperando, cardNoSino, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, montarRosto, com } from '/bell-items.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
 const TIPO_PROPOSTA = { 'skill nova': tx('Nova skill'), 'edição': tx('Edição de arquivo'), rotina: tx('Nova rotina'), linha: tx('Linha para a memória'), anexo: tx('Anexo'), 'ainda vale?': tx('Ainda vale?') };
 function gruposDaColheita(g) {
@@ -42,7 +41,7 @@ const resumoDaColheita = (g) => {
 const conversaDoLink = link => /[?&]abrir=([0-9a-f-]{8,64})/i.exec(link ?? '')?.[1] ?? null;
 if (botao) {
   const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined && texto !== null) n.textContent = texto; if (classe) n.className = classe; return n; };
-  let csrf = '', conhecidas = null, fila = null, gaveta, fundo, avisos;
+  let csrf = '', conhecidas = null, fila = null, gaveta, fundo;
   // What each source brought on the previous read: only what appears after the first one sounds.
   const lidos = {};
   const chaveDoCard = c => `card-${c.conversa ?? c.numero}:${c.tipo}`;
@@ -379,7 +378,7 @@ if (botao) {
       const d = await r.json(); feed = d.avisos ?? []; novosAvisos = gaveta?.classList.contains('aberta') ? 0 : d.novos ?? 0;
       if (avisosVistos && !gaveta?.classList.contains('aberta')) {
         const chegou = feed.filter(a => !avisosVistos.has(a.id));
-        if (chegou.length) toast(chegou.length === 1 ? itemDoAviso(chegou[0]).titulo : tx`${chegou.length} avisos novos`);
+        if (chegou.length) avisarChegada(tx`${chegou.length} avisos novos`, chegou.map(a => { const m = itemDoAviso(a, { agentes }); return { m, href: m.pri?.href }; }));
       }
       avisosVistos = new Set(feed.map(a => a.id)); contar(); pintarSaber();
       soarNovos({ avisos: feed.map(a => [`aviso-${a.id}`, conversaDoLink(a.link)]) });
@@ -414,25 +413,53 @@ if (botao) {
       colheita = { grupos: gruposDaColheita(g), resumo: resumoDaColheita(g) }; pintarSaber(true);
     } catch {}
   }
-  function toast(texto) {
-    botao.classList.remove('tem'); void botao.offsetWidth; botao.classList.add('tem');
-    mostrarAviso(texto, { ms: 7000, acao: { texto: tx('Ver'), fazer: () => abrir() } });
+  const balancar = () => { botao.classList.remove('tem'); void botao.offsetWidth; botao.classList.add('tem'); };
+  // The container is there before the first card: a screen reader often mutes a live region created with its text.
+  const avisos = document.body.appendChild(el('div', undefined, 'notif-avisos')); avisos.setAttribute('aria-live', 'polite');
+  // Puts a card under the bell. It leaves after `ms`, but waits while the mouse is over it or the focus is inside. Returns how to take it out now.
+  function porCartao(t, ms) {
+    let prazo, mouse = false;
+    const some = () => { clearTimeout(prazo); t.classList.add('saindo'); setTimeout(() => t.remove(), 250); };
+    const esperar = () => { clearTimeout(prazo); if (!mouse && !t.contains(document.activeElement)) prazo = setTimeout(some, ms); };
+    // Only a real mouse holds it: on touch, the emulated one would only leave on the next tap outside.
+    t.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { mouse = true; clearTimeout(prazo); } });
+    t.addEventListener('pointerleave', () => { mouse = false; esperar(); });
+    t.addEventListener('focusin', () => clearTimeout(prazo)); t.addEventListener('focusout', () => setTimeout(esperar));
+    avisos.append(t); esperar(); return some;
+  }
+  const botaoFechar = () => { const x = el('button', '×', 'notif-cartao-x'); x.type = 'button'; x.setAttribute('aria-label', tx('Dispensar aviso')); return x; };
+  // What arrived with the page open: up to three lines, each one a link to its own page (`href`); what has no page opens the drawer. With more
+  // than one, the header says how many and opens the drawer with all. Nothing in the card is a dead area. A new arrival replaces the previous
+  // card, unless the person is using it.
+  const MAX_CHEGADAS = 3;
+  function avisarChegada(titulo, itens) {
+    balancar();
+    for (const velho of avisos.querySelectorAll('.notif-chegada')) if (!velho.matches(':hover') && !velho.contains(document.activeElement)) velho.remove();
+    const t = el('div', undefined, 'notif-chegada'), x = botaoFechar();
+    if (itens.length > 1) {
+      const topo = el('button', undefined, 'notif-ch-topo'); topo.type = 'button'; topo.append(el('strong', titulo), el('span', tx('Ver todos')));
+      topo.addEventListener('click', () => abrir()); t.append(topo);
+    }
+    for (const { m, href, id } of itens.slice(0, MAX_CHEGADAS)) {
+      const linha = el(href ? 'a' : 'button', undefined, 'notif-ch-linha'), texto = el('span', undefined, 'notif-ch-texto');
+      if (href) linha.href = href; else { linha.type = 'button'; linha.addEventListener('click', () => abrir(id)); }
+      texto.append(el('b', m.titulo)); if (m.onde) texto.append(el('small', m.onde));
+      linha.append(montarRosto(m.quem), texto); t.append(linha);
+    }
+    t.append(x);
+    const some = porCartao(t, 12000); x.addEventListener('click', some);
   }
   // Shared queue: card with bold title and bullets; "See more" opens the proposal popup, or the drawer when
   // there are several. Stopped with the mouse over, does not vanish.
   function toastDaProposta({ titulo, itens = [], id }) {
-    botao.classList.remove('tem'); void botao.offsetWidth; botao.classList.add('tem');
-    avisos ||= document.body.appendChild(el('div', undefined, 'notif-avisos'));
-    const t = el('div', undefined, 'notif-cartao'); t.setAttribute('role', 'status');
-    const some = () => { t.classList.add('saindo'); setTimeout(() => t.remove(), 250); };
-    let prazo; const esperar = () => { prazo = setTimeout(some, 12000); };
-    const x = el('button', '×', 'notif-cartao-x'); x.type = 'button'; x.setAttribute('aria-label', tx('Dispensar aviso')); x.addEventListener('click', some);
-    const ver = el('button', tx('Ver mais'), 'notif-cartao-ver'); ver.type = 'button'; t.addEventListener('click', e => { if (e.target.closest('.notif-cartao-x')) return; some(); abrir(id); });
+    balancar();
+    const t = el('div', undefined, 'notif-cartao'), x = botaoFechar();
+    const ver = el('button', tx('Ver mais'), 'notif-cartao-ver'); ver.type = 'button';
     t.append(el('strong', titulo));
     if (itens.length) { const ul = el('ul'); for (const i of itens) { const li = el('li'); if (i.rotulo) li.append(el('b', tx(i.rotulo) + ': ')); li.append(i.valor); ul.append(li); } t.append(ul); }
     t.append(ver, x);
-    t.addEventListener('mouseenter', () => clearTimeout(prazo)); t.addEventListener('mouseleave', esperar);
-    avisos.append(t); esperar();
+    const some = porCartao(t, 12000); x.addEventListener('click', some);
+    t.addEventListener('click', e => { if (e.target.closest('.notif-cartao-x')) return; some(); abrir(id); });
   }
   function avisoDasPropostas(novas) {
     if (novas.length === 1) { const r = resumoDaProposta(novas[0]); return { titulo: r.titulo, itens: [{ rotulo: tx('Tipo'), valor: r.rotulo }, ...r.itens].slice(0, 3), id: novas[0].id }; }
@@ -481,10 +508,10 @@ if (botao) {
       contar(); pintarVoce(); pintarSaber();
       if (conhecidas && !gaveta?.classList.contains('aberta')) {
         const novas = pendentes.filter(p => !conhecidas.has(p.id)), novosPedidos = aprovacoes.filter(a => !conhecidas.has(`aprov-${a.id}`));
-        if (novosPedidos.length) toast(novosPedidos.length === 1 ? itemDoPedido(novosPedidos[0], ctx()).titulo : tx`${novosPedidos.length} pedidos esperando você`);
+        if (novosPedidos.length) avisarChegada(tx`${novosPedidos.length} pedidos esperando você`, novosPedidos.map(a => ({ m: itemDoPedido(a, ctx()), href: a.caminho === 'painel' && !a.aprovador && a.sessao ? urlDaConversa(a) : null })));
         else if (novas.length) {
           if (multipessoa === true) toastDaProposta(avisoDasPropostas(novas));
-          else toast(novas.length === 1 ? tx`Nova proposta de @${novas[0].pessoa}` : tx`${novas.length} novas propostas para revisar`);
+          else avisarChegada(tx`${novas.length} novas propostas para revisar`, novas.map(p => ({ m: modeloDaProposta(p, false), id: p.id })));
         }
       }
       conhecidas = ids;
@@ -572,6 +599,7 @@ if (botao) {
       aoResolver: () => { conhecidas = null; ler(); } });
   }
   async function abrir(idProposta) {
+    for (const c of avisos.querySelectorAll('.notif-chegada')) c.remove(); // the drawer has it all
     if (!gaveta) await montar();
     fundo.classList.add('aberta'); gaveta.classList.add('aberta'); botao.setAttribute('aria-expanded', 'true');
     document.body.classList.add('notif-aberta'); destaque = novosAvisos; avisosMostrar = 8; pintarSaber(true);

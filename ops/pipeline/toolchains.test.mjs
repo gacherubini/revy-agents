@@ -14,6 +14,10 @@ test("unsuitable version: notice only when command is that language", () => {
   assert.deepEqual(r("dotnet test x", "A compatible .NET SDK was not found."), { lingua: ".NET", ferramenta: ".NET", versao: true });
   assert.equal(r("npm test", "go: go.mod requires go >= 1.99 (running go 1.22)"), null, "a frase dentro de um teste de outra linguagem");
   assert.equal(r("go test ./...", "--- FAIL: TestX"), null);
+  const poetry = { ok: false, preparo: "poetry install", comando: "poetry run pytest", saida: "The currently activated Python version 3.9.2 is not supported by the project (^3.12).\nTrying to find and use a compatible version." };
+  assert.equal(naoServeAqui(poetry).lingua, "Python");
+  assert.equal(naoServeAqui({ ...poetry, semTempo: true }), null, "cut by time: the tests did run");
+  assert.equal(naoServeAqui({ ...poetry, semMemoria: true }), null, "killed for memory: the tests did run");
   assert.equal(naoServeAqui({ ok: true, comando: "go test", saida: "requires go >= 1.99 (running go 1)" }), null);
 });
 test("failure base already had also recognized in pytest, go, cargo, vitest and jest; what did not even load, no", () => {

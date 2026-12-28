@@ -8,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual, stripVTControlCharacters } from "node:util";
 import { lerAgentes } from "../agent/agents.mjs";
 import { ehClaudeCodeOpencode } from "../agent/model.mjs";
 import { contaEfetiva, lerContas, pastaDaConta, prepararPastaDoOpencode } from "../claude-code/accounts.mjs";
@@ -26,7 +26,7 @@ import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, e
 import { linkDoCard } from "./notices.mjs";
 import { criarNoAr } from "./live.mjs";
 import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
-import { FALTOU_MEMORIA } from "../claude-code/scopes.mjs";
+import { outOfMemory } from "../claude-code/scopes.mjs";
 import { bancoDaChecagem, checagemDoBrain, rodarChecagem } from "./check.mjs";
 import { comandosDoCard, detectarComandos } from "./commands.mjs";
 import { marcaDoSpec, oQueFalta, faltaAlgo, achadosDaSeguranca, relidosDaSeguranca, levesDoCommit, relevantesDoCommit, commitDaPR, ultimoFecho } from "./verification.mjs";
@@ -41,7 +41,7 @@ import {
 } from "./stages.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./brakes.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./level.mjs";
-import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, projetosComRepos, publicar } from "./folder.mjs";
+import { MAX_TEST_MINUTES, TEST_MINUTES, anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, projetosComRepos, publicar, testMinutes } from "./folder.mjs";
 import { guardarReceita, pedidoDoRepo } from "./app-recipe.mjs";
 import { caminhosDoPlano, limparPlano, versaoDoPlano } from "./plan.mjs";
 import { copiarFontes, verTela } from "./view-screen.mjs";
@@ -519,8 +519,17 @@ function discordanciasDe(resultado, retorno) {
 const SEM_REDE = /\b(?:ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT)\b/;
 const SEM_DISCO = /\bENOSPC\b|no space left on device/i;
 function faltouNoComputador(r) {
-  if (r?.ok !== false || r.fase !== "preparo") return null;
+  if (r?.ok !== false || r.fase !== "preparo" || r.semTempo) return null;
   return SEM_DISCO.test(r.saida) ? "acabou o espaço em disco" : SEM_REDE.test(r.saida) ? "a internet ou o servidor de pacotes não respondeu" : null;
+}
+
+// The check was cut by time: what did not finish, the limit, how to raise it (only when it can go up: `canRaise`, the card has a project) and where it was.
+const DID_NOT_FINISH = { preparo: "A instalação das dependências não terminou", lint: "A conferência dos arquivos não terminou" };
+function ranOutOfTime({ fase, minutes, saida }, canRaise) {
+  const lines = stripVTControlCharacters(String(saida ?? "")).replace(/\n?tempo esgotado$/, "").split(/\r?\n/).filter((l) => l.trim()).slice(-5).join("\n").slice(-600);
+  const next = canRaise && minutes < MAX_TEST_MINUTES
+    ? `Para dar mais tempo, ponha a linha Test time limit: ${Math.min(minutes * 2, MAX_TEST_MINUTES)} nas instruções do projeto e retome o card.` : "Retome o card para tentar de novo.";
+  return `${DID_NOT_FINISH[fase] ?? "Os testes não terminaram"} em ${minutes} minutos. Isso não é um teste que falhou. ${next} Últimas linhas da saída: ${lines || "nenhuma"}`;
 }
 
 export function criarEsteira({
@@ -1486,10 +1495,10 @@ export function criarEsteira({
     if (cmds.semFerramenta) return { pronto: { ok: true, semFerramenta: true, comando: null, saida: cmds.avisos.map(fraseDoAviso).join("\n"), assinatura: "", avisos } };
     if (cmds.semTestes) return { pronto: { ok: true, semTestes: true, comando: null, saida: SEM_TESTES, assinatura: "" } };
     if (cmds.nadaLigado) return { pronto: { ok: true, nadaLigado: true, comando: null, saida: NADA_LIGADO, assinatura: "" } };
-    const doTeste = bancoDaChecagem(cwd, { env });
+    const doTeste = bancoDaChecagem(cwd, { env }), minutes = testMinutes(raiz, card.projeto);
     return { rodar: async (sinal) => {
-      const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, banco: doTeste, sinal, marca: despacho, aoProcesso: guardarPid(card.numero, despacho) });
-      const feito = { comando: cmds.checagem, preparo: cmds.preparo, cwd, banco: doTeste, ...r, ...comAvisos };
+      const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, banco: doTeste, tempoMs: minutes * 60_000, sinal, marca: despacho, aoProcesso: guardarPid(card.numero, despacho) });
+      const feito = { comando: cmds.checagem, preparo: cmds.preparo, cwd, banco: doTeste, minutes, ...r, ...comAvisos };
       const falta = naoServeAqui(feito);
       return falta ? { ok: true, semFerramenta: true, comando: null, saida: fraseDoAviso(falta), assinatura: "", avisos: [...avisos, falta] } : feito;
     } };
@@ -1505,10 +1514,11 @@ export function criarEsteira({
   }
   // The card check failed: runs on the repo's default branch (origin/main, origin/master...) only the test files that failed (in `node --test`; otherwise the same command).
   // Returns `{ falhas }` if the failure already exists there, otherwise null. The database is the same as the card check's: without it a test would fail here and skip there.
+  // A project that raised its limit has a suite main can't finish in 10 minutes either: main gets the same limit.
   async function rodarNaBaseDoCard(card, r, sinal) {
     try {
       const arquivos = arquivosQueFalharam(r.linhasDeFalha ?? r.saida, r.comando);
-      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: `origin/${ciclo.estadoDe?.(card.conversa)?.padrao ?? "main"}`, comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: (o) => checagem.rodarChecagem({ ...o, banco: r.banco }), arquivos });
+      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: `origin/${ciclo.estadoDe?.(card.conversa)?.padrao ?? "main"}`, comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: (o) => checagem.rodarChecagem({ ...o, banco: r.banco }), arquivos, tempoMs: r.minutes > TEST_MINUTES ? r.minutes * 60_000 : undefined });
       return falhaSoDaBase(r, b) ? { falhas: testesQueFalharam(b.linhasDeFalha ?? b.saida) } : null;
     } catch { return null; }
   }
@@ -1616,7 +1626,7 @@ export function criarEsteira({
     let r, instaveis = null;
     // A failure main also has is not the card's: check against origin/main and, if that is all, go on as green.
     let daBase = null;
-    const podeSerDeFora = () => !r.ok && !r.travar && !r.semMemoria && !faltouNoComputador(r) && !ehOBrain(card.repo) && r.comando && r.cwd && !entrada?.parar.signal.aborted && !r.interrompida;
+    const podeSerDeFora = () => !r.ok && !r.travar && !r.semMemoria && !r.semTempo && !faltouNoComputador(r) && !ehOBrain(card.repo) && r.comando && r.cwd && !entrada?.parar.signal.aborted && !r.interrompida;
     const passou = () => { r.ok = true; r.saida = ""; r.assinatura = ""; };
     try {
       await naFase(numero, "testes", async (daFase) => {
@@ -1637,11 +1647,12 @@ export function criarEsteira({
       throw e;
     }
     if (r.travar) return travar(numero, r.travar, despacho);
-    if (r.semMemoria) return travarSemChecagem(numero, `${FALTOU_MEMORIA} Feche o que não usa no computador e retome o card.`, despacho);
+    if (r.semMemoria) return travarSemChecagem(numero, outOfMemory(r.memoryLimit), despacho);
     // Dev does not fix the network or the disk: returning to it spent three loops and locked with a reason that was not it.
     const faltou = faltouNoComputador(r);
     if (faltou) return travarSemChecagem(numero, `Não consegui instalar as dependências do projeto: ${faltou}. Retome o card quando isso voltar.`, despacho);
-    // The check may take up to 20 min: whoever lost the card in between does not even save the event.
+    if (r.semTempo) return travarSemChecagem(numero, mascarar(ranOutOfTime(r, card.projeto != null && !ehOBrain(card.repo)), segredos()), despacho);
+    // The check may take long (testMinutes): whoever lost the card in between does not even save the event.
     if (!(await aindaDono(numero, despacho))) return null;
     const mudou = houveMudanca;
     // The HEAD that passed the check: QA and Review cannot change it.

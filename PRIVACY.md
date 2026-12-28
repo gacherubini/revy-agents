@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: December 24, 2026. [Em português](PRIVACY.pt.md).
+Last updated: December 28, 2026. [Em português](PRIVACY.pt.md).
 
 Revy Agents is free software that runs on your computer or your server. There is no account with us, no telemetry, no
 analytics and no ads. We can't see your conversations, files or keys. The only address of ours it uses is the one that completes
@@ -27,6 +27,7 @@ the feature that needs them is used:
 | Google and `entrar.revyapp.com.br`, our address | Your Google account's email and ID, and the address of your dashboard | When you use "Continue with Google" |
 | Your browser's push service | The notification, encrypted | When you turn notifications on |
 | GitHub | Your IP address and the app's version | The desktop app looks for updates 30 seconds after it opens and every 4 hours; installing and updating also download files |
+| GitHub | Your IP address | On Docker or a server, when the owner clicks "Check now" in Settings › Updates. The request doesn't say which version you have |
 
 Google only returns people to an address registered in advance, so "Continue with Google" passes through `entrar.revyapp.com.br`, which
 hands the answer to your dashboard. That address stores nothing and keeps no logs. It leaves one cookie in your browser, with a

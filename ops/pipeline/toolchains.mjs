@@ -55,7 +55,7 @@ const NAO_SERVE = [
 // The sentence only counts if the command uses that language: a test that prints it does not erase its failure.
 const USA = { Python: /python|\buv |poetry|pipenv/, Go: /\bgo /, Rust: /\bcargo /, PHP: /\bphp |composer/, Ruby: /\bbundle /, ".NET": /\bdotnet /, Java: /gradle|mvn/, Elixir: /\bmix / };
 export function naoServeAqui(r) {
-  if (r?.ok !== false || r.interrompida) return null;
+  if (r?.ok !== false || r.interrompida || r.semTempo || r.semMemoria) return null; // cut or killed: the command was running, so it does work here
   const achado = NAO_SERVE.find(([re, lingua]) => re.test(r.saida ?? "") && USA[lingua].test(`${r.preparo ?? ""} ${r.comando ?? ""}`));
   return achado ? { lingua: achado[1], ferramenta: achado[2] ?? achado[1], ...(!achado[2] && { versao: true }) } : null;
 }

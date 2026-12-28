@@ -396,6 +396,11 @@ Conte à pessoa antes de terminar:
 node ops/operations/terminal.mjs ligar
 ```
 
+- **A memória de cada tarefa**, só no Linux com systemd: cada sessão do Claude Code e cada rodada de testes tem um limite, calculado pela memória do
+  computador e por quantas tarefas rodam juntas. Com 8 GB são 2,5 GB, e nunca é menos. Um computador maior usa a memória a mais para rodar mais tarefas
+  juntas, para dar mais a cada uma, ou os dois. Se uma tarefa parar citando esse limite e o computador tiver memória sobrando, a
+  pessoa põe um valor maior no `.env` do workspace, como `CLAUDE_MEMORIA_MAX=4G`, e reinicia o painel. `0` tira o limite, e aí uma tarefa sozinha pode
+  derrubar o computador. Mac, Windows e Docker não têm esse limite.
 - **Gemini** (quando entrar): no plano grátis do AI Studio, o Google pode usar os dados para treinar os modelos dele.
 
 ## 12. Sem terminal: o app Revy Agents

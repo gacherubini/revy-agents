@@ -1,6 +1,8 @@
 /* Common dashboard shell: tokens, glass and the sidebar. Home adds dashboard.css;
    Conversation and the skill editor add their own CSS and the .editor-page block from here. */
 @import url(/revy-tokens.css);
+/* The honeycomb with lights behind the screens and the Map; one picture per theme. */
+:root{--backdrop:url(/background.svg)}[data-theme="light"]{--backdrop:url(/background-light.svg)}
 @font-face{font-family:Manrope;src:url(/fonts/manrope.ttf);font-weight:200 800;font-display:swap}
 @font-face{font-family:Sora;src:url(/fonts/sora.ttf);font-weight:100 800;font-display:swap}
 @font-face{font-family:"JetBrains Mono";src:url(/fonts/jetbrains-mono.ttf);font-weight:100 800;font-display:swap}
@@ -204,7 +206,7 @@
 
 /* Skill editor (and the other shell pages): the same world as home, with glass panels over the mesh. Conversation is plain (below). */
 html{background:var(--bg)}
-.editor-page{margin:0;font-family:Manrope,system-ui,sans-serif;font-synthesis:none;color:var(--ink);height:100dvh;min-height:0;display:flex;flex-direction:column;gap:12px;padding:12px 12px 12px calc(var(--sb-ocupa) + 12px);background:var(--bg) url(/background.svg);background-attachment:fixed;font-size:13px}
+.editor-page{margin:0;font-family:Manrope,system-ui,sans-serif;font-synthesis:none;color:var(--ink);height:100dvh;min-height:0;display:flex;flex-direction:column;gap:12px;padding:12px 12px 12px calc(var(--sb-ocupa) + 12px);background:var(--bg) var(--backdrop);background-attachment:fixed;font-size:13px}
 .editor-page::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(960px 720px at 56% 44%,color-mix(in srgb,var(--text) 9%,transparent),transparent 70%)}
 .editor-page .editor-header{min-height:40px;padding:0 6px;gap:14px;background:none;border:0;flex-shrink:0}
 .editor-page .editor-heading{align-items:baseline;gap:10px}

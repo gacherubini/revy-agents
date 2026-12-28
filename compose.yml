@@ -5,7 +5,10 @@ name: revy
 services:
   # Runs once: creates the database password in volume `segredos`.
   preparar:
-    build: .
+    build:
+      context: .
+      args:
+        REVY_COMMIT: ${REVY_COMMIT:-} # which version this is; ops/docker/update.sh fills it in
     image: ${REVY_IMAGEM:-revy:local}
     command: segredos
     network_mode: none
@@ -54,6 +57,7 @@ services:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-} # Cloudflare Tunnel token
       REVY_GOOGLE_ENTRADA: ${REVY_GOOGLE_ENTRADA:-} # only for who runs their own Google address (signin/README.md)
       REVY_GOOGLE_CLIENTE: ${REVY_GOOGLE_CLIENTE:-}
+      REVY_IMAGEM: ${REVY_IMAGEM:-} # so "Check now" in the dashboard knows the image is not built here
       TZ: ${TZ:-America/Sao_Paulo}
     ports:
       - "127.0.0.1:${REVY_PORTA:-8787}:8787" # this computer only; never remove 127.0.0.1 without HTTPS in front
