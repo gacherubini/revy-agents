@@ -295,10 +295,10 @@ test("github: what the owner chose per repository; an invalid entry is dropped a
   assert.deepEqual(validarEsteira({ github }).github, { "acme/app": { on: true }, "acme/site": { on: false, workflows: [".github/workflows/ci.yml"] }, "acme/y": { on: true } });
   for (const g of [undefined, null, [], "x", {}]) assert.equal("github" in validarEsteira({ github: g }), false);
 });
-test("githubCheck: the owner's choice wins; without one, it is off for every repository until a real card has gone through", () => {
+test("githubCheck: the owner's choice wins; without one, it is on for a public repository, and off for a private one or one GitHub did not tell about", () => {
   const block = validarEsteira({ github: { "acme/app": { on: true }, "acme/site": { on: false, workflows: [".github/workflows/ci.yml"] } } });
   assert.deepEqual(githubCheck(block, "ACME/App", { privado: true }), { on: true, chosen: true, workflows: null });
   assert.deepEqual(githubCheck(block, "acme/site", { privado: false }), { on: false, chosen: true, workflows: [".github/workflows/ci.yml"] });
-  for (const privado of [true, false, undefined]) assert.deepEqual(githubCheck(block, "acme/new", { privado }), { on: false, chosen: false, workflows: null });
+  for (const privado of [true, false, undefined]) assert.deepEqual(githubCheck(block, "acme/new", { privado }), { on: privado === false, chosen: false, workflows: null });
   assert.equal(githubCheck(undefined, null, {}).on, false);
 });

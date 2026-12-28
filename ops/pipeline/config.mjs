@@ -69,8 +69,8 @@ function githubChoices(v) {
   }
   return Object.keys(chosen).length ? chosen : null;
 }
-// Without a choice. Public repositories turn on by themselves only after one real card has gone through (part 2 of the capacity design).
-export const GITHUB_CHECK_DEFAULT = Object.freeze({ public: false, private: false });
+// Without a choice: tests on GitHub are free for a public repository, and use up a quota on a private one.
+export const GITHUB_CHECK_DEFAULT = Object.freeze({ public: true, private: false });
 export function githubCheck(block, repo, { privado } = {}) {
   const c = block?.github?.[String(repo ?? "").toLowerCase()];
   return { on: c ? c.on : privado === false ? GITHUB_CHECK_DEFAULT.public : GITHUB_CHECK_DEFAULT.private, chosen: Boolean(c), workflows: c?.workflows ?? null };

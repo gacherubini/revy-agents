@@ -21,7 +21,7 @@ comBanco("the settings list each repository once, with what tests it and what th
   choose(m.raiz, { "acme/bare": { on: true, workflows: [LINT.path] }, "acme/old": { on: false } });
   const list = Object.fromEntries((await m.esteira.githubRepos("dev")).map((r) => [r.repo, r]));
   assert.deepEqual(Object.keys(list).sort(), ["acme/app", "acme/bare", "acme/gone", "acme/old"]);
-  assert.deepEqual(list["acme/app"], { repo: "acme/app", privado: false, resting: false, on: false, chosen: false, tests: [CI.path], asked: false, workflows: [CI.path, LINT.path] });
+  assert.deepEqual(list["acme/app"], { repo: "acme/app", privado: false, resting: false, on: true, chosen: false, tests: [CI.path], asked: false, workflows: [CI.path, LINT.path] });
   assert.deepEqual(list["acme/bare"], { repo: "acme/bare", privado: true, resting: false, on: true, chosen: true, tests: [LINT.path], asked: true, workflows: [LINT.path] });
   assert.deepEqual([list["acme/gone"].tests, list["acme/old"].tests, list["acme/old"].chosen], [null, null, true]);
 });
@@ -55,12 +55,18 @@ function world(t, banco, { on = true, readings = [], etapas = {}, privado = fals
 }
 
 comBanco("off, private without a choice, or no push allowed: the same path as before, and GitHub is not read", async (t, banco) => {
-  for (const o of [{ on: false }, { on: null }, { ciclo: { alcancaRepo: async () => ({ ok: true, privado: false, permissao: "READ", dono: "acme" }) } }, { ciclo: { workflowFiles: async () => [LINT] } }]) {
+  for (const o of [{ on: false }, { on: null, privado: true }, { ciclo: { alcancaRepo: async () => ({ ok: true, privado: false, permissao: "READ", dono: "acme" }) } }, { ciclo: { workflowFiles: async () => [LINT] } }]) {
     const w = world(t, banco, { readings: [GREEN], ...o }), c = await w.card();
     assert.equal((await w.run(c)).estado, "pr-pronta");
     assert.equal(w.path(), "dev computer review qa conflict deliver", JSON.stringify(o));
     assert.deepEqual([(await w.m.tipos(c, "last-check")).length, (await w.m.tipos(c, "checagem"))[0].deferred], [0, undefined]);
   }
+});
+
+comBanco("public and nobody chose: the last check goes to GitHub", async (t, banco) => {
+  const w = world(t, banco, { on: null, readings: [GREEN] }), c = await w.card();
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.deepEqual([(await w.last(c)).where, w.checks], ["github", 0]);
 });
 
 comBanco("on: review, conflict check, draft, GitHub, QA, ready; the computer runs no test", async (t, banco) => {
