@@ -8,9 +8,14 @@ import { GB, RESERVA, cabeMais } from "./resources.mjs";
 //   the server's checks (94): half up to 0.6 GB, 9 in 10 up to 0.95, the largest 2.3
 //   system and services with no task: 3.4 GB in use
 // On a Mac, 26 Dec: an open `claude` 0.25 to 0.5 GB; tests without a screen 0.5; tests with a browser up to 2.8 (shared memory counted twice).
+// On a Mac with 16 GB and 8 cores, 28 Dec 2026, `claude` 2.1.358: 8 sessions together, each reading six large files of a big project and running a test
+// file. 7 of the 8 stayed up to 0.42 GB with all they opened, the largest reached 0.85, and all together 3.5. At the worst moment 46% of the memory was free,
+// and swap did not grow. Sessions open for more than a day: 0.23.
 // Not measured: Windows with tests, and several tasks together on a bigger computer.
 const PARA_O_SISTEMA = 4; // GB: system, gateway, dashboard, database and shared browser
 export const POR_TAREFA = 1.5 * GB; // the light-task cost: 3 in 4 long sessions fit, and so does a review with both sides together (0.7 each)
+const PER_TASK_ON_MAC = 0.8 * GB; // twice what 7 in 8 used; with 16 GB it gives the 8 tasks that were measured together
+export const taskCost = (medida) => (medida?.mac ? PER_TASK_ON_MAC : POR_TAREFA);
 const POR_PESADA_GB = 2.5; // GB: the least memory cap a turn has on Linux with systemd (turnMemory may give more)
 const POR_GRUPO = 6; // GB beyond the system's for each heavy turn: its own 2.5, and the rest for light tasks
 const NUCLEOS_POR_PESADA = 2; // each check already runs 2 test files together
@@ -34,7 +39,7 @@ export function limitesDaMaquina(medida, { teto, duasCom8 = DUAS_TAREFAS_COM_8_G
     // The system keeps a piece for itself: a server sold as 8 GB reports about 7.6, and a 16 GB one about 15.x. Rounding up gives the size sold.
     const gb = Math.ceil(medida.total / GB), sobra = gb - PARA_O_SISTEMA, grupos = Math.max(1, sobra / POR_GRUPO);
     // `grupos` keeps its fraction here: rounded, a 16 GB computer would get fewer tasks than a 15 GB one. Cores stay out of the tasks.
-    tarefas = Math.min(MAX_TAREFAS, Math.max(duasCom8 && gb >= 8 ? 2 : 1, Math.floor((sobra - grupos * POR_PESADA_GB) / (POR_TAREFA / GB))));
+    tarefas = Math.min(MAX_TAREFAS, Math.max(duasCom8 && gb >= 8 ? 2 : 1, Math.floor((sobra - grupos * POR_PESADA_GB) / (taskCost(medida) / GB))));
     pesadas = Math.max(1, Math.min(Math.floor(grupos), Math.floor(medida.nucleos / NUCLEOS_POR_PESADA)));
   }
   if (Number.isInteger(teto) && teto >= 1) tarefas = Math.min(tarefas, teto);
@@ -46,7 +51,7 @@ export function limitesDaMaquina(medida, { teto, duasCom8 = DUAS_TAREFAS_COM_8_G
 // an 8 GB computer gives. Fewer cores means fewer heavy turns, and more memory for each. Without a reading, 2.5 GB.
 export function turnMemory(medida) {
   const { tarefas, pesadas } = limitesDaMaquina(medida);
-  const each = (medida?.total / GB - PARA_O_SISTEMA - (tarefas * POR_TAREFA) / GB) / pesadas;
+  const each = (medida?.total / GB - PARA_O_SISTEMA - (tarefas * taskCost(medida)) / GB) / pesadas;
   return `${Math.floor(Math.max(POR_PESADA_GB, medida?.nucleos > 0 && Number.isFinite(each) ? each : 0) * 1000)}M`;
 }
 

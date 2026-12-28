@@ -1,5 +1,6 @@
 // What is left of the computer now, so the pipeline knows how many `claude` fit at once. Read only, stateless.
 //   medirRecursos() -> { livre, total } in bytes, or null if it could not measure (the caller assumes nothing else fits)
+//     On macOS also { mac: true }: a card costs less there (machine-limits.mjs)
 //   medirRecursos({ cpu: true }) -> also { nucleos, cpu }: how many processors there are and how much of them is in use (0 to 1, null without a measure)
 // Linux: MemAvailable, and what is left to the cgroup limit (container) when it is smaller. macOS: os.freemem does not count what the
 // system gives back at once (inactive pages), so vm_stat applies. Windows: os.freemem is already available memory.
@@ -66,6 +67,6 @@ export async function medirRecursos({ cpu = false, plataforma = process.platform
       livre = Math.min(total, pagina * paginas.reduce((s, n) => s + (Number.isFinite(n) ? n : 0), 0));
     }
     if (!Number.isFinite(livre) || !Number.isFinite(total) || total <= 0) return null;
-    return { livre, total, ...(cpu && { nucleos: await nucleosDe(so, plataforma, ler), cpu: await usoDaCpu(so, esperar) }) };
+    return { livre, total, ...(plataforma === "darwin" && { mac: true }), ...(cpu && { nucleos: await nucleosDe(so, plataforma, ler), cpu: await usoDaCpu(so, esperar) }) };
   } catch { return null; }
 }

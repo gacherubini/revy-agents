@@ -21,7 +21,7 @@ test("Linux in container: cgroup limit counts (v2 and v1), without inactive cach
 });
 test("macOS: sums pages system returns at once; without vm_stat, null", async () => {
   const saida = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                  10000.\nPages active:               900000.\nPages inactive:             200000.\nPages speculative:            5000.\nPages purgeable:              1000.\n";
-  assert.deepEqual(await medirRecursos({ plataforma: "darwin", rodarVmStat: async () => saida, so: so(1, 32 * GB) }), { livre: 216000 * 16384, total: 32 * GB });
+  assert.deepEqual(await medirRecursos({ plataforma: "darwin", rodarVmStat: async () => saida, so: so(1, 32 * GB) }), { livre: 216000 * 16384, total: 32 * GB, mac: true });
   assert.equal(await medirRecursos({ plataforma: "darwin", rodarVmStat: async () => "", so: so(1, 32 * GB) }), null);
 });
 test("Windows: system available memory", async () => {

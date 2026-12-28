@@ -8,6 +8,7 @@ test("cabeOutroCard: asks free memory for one more card besides the reserve; bus
   assert.equal(cabeOutroCard({ livre: 2.9 * GB, cpu: 0.3 }), false);
   assert.equal(cabeOutroCard({ livre: 3 * GB, cpu: 0.95 }), true);
   assert.equal(cabeOutroCard({ livre: 3 * GB, cpu: null }), true);
+  assert.deepEqual([2.4, 2.2].map((free) => cabeOutroCard({ livre: free * GB, mac: true })), [true, false], "a Mac asks for its own cost");
   for (const nada of [null, {}, { total: 32 * GB, nucleos: 8 }]) assert.equal(cabeOutroCard(nada), false);
 });
 
