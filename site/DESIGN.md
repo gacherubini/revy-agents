@@ -74,6 +74,7 @@ Depth comes from glass panels over a hexagonal grid, subtle radial glows and low
 
 **Key Characteristics:**
 - Full-screen map over a hexagonal grid.
+- **Background (27 Dec 2026):** a faint honeycomb with small colored lights on some corners, the same on the screens, the sign-in and the Map. It is the `--backdrop` token (`shell.css`), one picture per theme: `background.svg` and `background-light.svg`. The sign-in is always dark and uses the first. The Map paints that picture on its canvas and moves it slowly with the camera. The Conversation stays flat.
 - Section sidebar; one section open at a time, in a glass panel.
 - The same nodes in four views, with animated transitions.
 - Color accompanied by a name, shape or textual status.

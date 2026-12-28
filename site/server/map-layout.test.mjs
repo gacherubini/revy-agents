@@ -17,7 +17,7 @@ let navegador;
 test.after(async () => { await navegador?.close(); });
 const PERSONAGENS = ['carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao'];
 
-async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, nomes = [], falhas = [], movimento = false, skills = [] } = {}) {
+async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, nomes = [], falhas = [], movimento = false, skills = [], tema } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'mapa-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
@@ -45,6 +45,7 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, 
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: movimento ? 'no-preference' : 'reduce' });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
+  if (tema) await ctx.addInitScript((x) => localStorage.setItem('revy-tema', x), tema);
   const p = await ctx.newPage(); await p.goto(url + '/mapa'); await p.waitForSelector('#nos-do-mapa li[data-id^="pessoa:"]', { state: 'attached' });
   await p.waitForFunction(() => document.querySelectorAll('#nos-do-mapa li[data-id^="pessoa:"][data-caixa]').length >= 1);
   await p.waitForTimeout(1500);
@@ -216,6 +217,20 @@ test('/mapa#pessoas: choosing person keeps record open after next read', { skip:
   await leitura.response();
   await p.waitForFunction(() => !document.getElementById('atualizar').disabled);
   assert.equal(await p.locator('#ficha.on').count(), 1);
+});
+
+// Share of the canvas's left strip, away from every node, that is not the plain page color.
+const drawn = (p) => p.evaluate(() => {
+  const cv = document.getElementById('mapa'), d = cv.getContext('2d').getImageData(0, Math.round(cv.height * .3), Math.round(cv.width * .2), Math.round(cv.height * .6)).data;
+  const plain = document.documentElement.dataset.theme === 'light' ? 255 : 0; let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] !== plain || d[i + 1] !== plain || d[i + 2] !== plain) n++;
+  return n / (d.length / 4);
+});
+for (const tema of ['dark', 'light']) test(`Map in the ${tema} theme: the honeycomb of the other screens is behind the nodes`, { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { agentes: 2, largura: 1440, altura: 900, tema });
+  const share = await drawn(p);
+  assert.ok(share > .05, `only ${(share * 100).toFixed(2)}% of the strip is drawn`);
+  if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, `map-honeycomb-${tema}.png`) });
 });
 
 test('Map without tab bar: Consumption, Health, Errors and Activity addresses open section; menu leads to Settings', { skip: !CHROME, timeout: 90000 }, async t => {
