@@ -8,9 +8,9 @@ const flow = (on, steps, { job = "tests", name = "CI" } = {}) => ({ path: ".gith
 const RUN = "      - run: npm test", jobsOf = (f) => testWorkflows([f]).map((w) => w.jobs.map((j) => j.id));
 
 test("a workflow counts when it runs on pull_request, however `on` is written", () => {
-  for (const on of ["on: pull_request", "on: [push, pull_request]", "on:\n  - push\n  - pull_request", "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, synchronize]", "'on': pull_request", '"on":\n  pull_request:', "on: { push: {}, pull_request: {} }", "on:   # when\n  pull_request: # always"])
+  for (const on of ["on: pull_request", "on: [push, pull_request]", "on:\n  - push\n  - pull_request", "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, synchronize]", "on:\n  pull_request: { types: [opened, synchronize], branches: [main] }", "on: { pull_request: { branches: [main] } }", "'on': pull_request", '"on":\n  pull_request:', "on: { push: {}, pull_request: {} }", "on:   # when\n  pull_request: # always"])
     assert.deepEqual(jobsOf(flow(on, RUN)), [["tests"]], on);
-  for (const on of ["on: push", "on:\n  push:\n    branches: [pull_request]", "on: pull_request_target", "on:\n  pull_request:\n    types: [ready_for_review]", "on:\n  pull_request:\n    types:\n      - labeled\n      - opened", "on:\n  workflow_dispatch:\n  # pull_request:"]) assert.deepEqual(jobsOf(flow(on, RUN)), [], on);
+  for (const on of ["on: push", "on:\n  push:\n    branches: [pull_request]", "on: pull_request_target", "on:\n  pull_request: { types: [ready_for_review] }", "on: { pull_request: { types: [labeled] } }", "on:\n  pull_request:\n    types: [ready_for_review]", "on:\n  pull_request:\n    types:\n      - labeled\n      - opened", "on:\n  workflow_dispatch:\n  # pull_request:"]) assert.deepEqual(jobsOf(flow(on, RUN)), [], on);
 });
 
 test("only a step that runs a test command makes it a test workflow", () => {
@@ -25,6 +25,17 @@ test("a workflow with a lint job and a test job names only the test job", () => 
   const f = flow("on: pull_request", "      - run: npx eslint .", { job: "lint" });
   f.text += "  # the suite\n  unit-tests:\n    name: Unit\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\nenv:\n  A: npm test\n";
   assert.deepEqual(testWorkflows([f]), [{ path: ".github/workflows/ci.yml", name: "CI", jobs: [{ id: "unit-tests", name: "Unit" }] }]);
+});
+
+test("a test job whose name cannot be told from another job's is not recognised", () => {
+  const two = (name, other) => { const f = flow("on: pull_request", RUN); f.text = f.text.replace("  tests:\n", `  tests:\n    name: ${name}\n`) + `  other:\n    name: ${other}\n    steps:\n      - run: npx eslint .\n`; return testWorkflows([f]).length; };
+  assert.equal(two("${{ matrix.name }}", "lint"), 0);
+  assert.equal(two("${{ matrix.os }} / ${{ matrix.node }}", "lint / format"), 0);
+  assert.equal(two("Unit", "${{ matrix.name }}"), 0);
+  assert.equal(two("Test ${{ matrix.node }}", "Lint ${{ matrix.node }}"), 1);
+  // Alone in the file, any name is the tests'.
+  const alone = flow("on: pull_request", RUN); alone.text = alone.text.replace("  tests:\n", "  tests:\n    name: ${{ matrix.name }}\n");
+  assert.equal(testWorkflows([alone]).length, 1);
 });
 
 test("without a name, the workflow is named by its path; Windows line ends and broken files do not stop it", () => {
@@ -60,6 +71,8 @@ test("green needs one test that passed, and none that failed", () => {
   assert.deepEqual(ask([job("a", "success"), job("b", "skipped"), job("c", "skipped", { path: "e2e.yml" })]), { do: "green", passed: [{ path: "ci.yml", jobs: ["a"] }], skipped: ["b", "c"] });
   // The owner's file, with no test recognised in it: a skipped job there may be the tests.
   assert.deepEqual(ask([job("a", "success", { whole: true }), job("b", "skipped", { whole: true })]), { do: "computer", reason: "skipped" });
+  assert.deepEqual(ask([job("a / tests", "success", { whole: true }), job("deploy", "skipped", { whole: true })]), { do: "green", passed: [{ path: "ci.yml", jobs: ["a / tests"] }], skipped: ["deploy"] });
+  assert.equal(ask([job("a / tests", "success", { whole: true }), job("e2e", "skipped", { whole: true })]).do, "computer");
   assert.deepEqual(ask([job("a", "skipped"), job("b", "skipped")]), { do: "computer", reason: "skipped" });
   assert.deepEqual(ask([job("a", "neutral")]), { do: "computer", reason: "skipped" });
 });
@@ -82,15 +95,23 @@ test("red on main too is not the card's: only when every failed job is red there
   const jobs = [job("a", "failure", { attempt: 2 }), job("b", "failure", { attempt: 2 }), job("c", "success", { attempt: 2 })], main = (o) => new Map(Object.entries(o));
   assert.deepEqual(ask(jobs, { onMain: main({ "ci.yml a": "failure", "ci.yml b": "timed_out" }) }), { do: "green", passed: [{ path: "ci.yml", jobs: ["c"] }], skipped: [], excused: ["a", "b"], ids: [7] });
   assert.deepEqual(ask(jobs, { onMain: main({ "ci.yml a": "failure", "ci.yml b": "success" }) }), { do: "red", failed: ["b"], ids: [7] });
-  assert.deepEqual(ask(jobs, { onMain: main({ "other.yml a": "failure", "other.yml b": "failure" }) }), { do: "red", failed: ["a", "b"], ids: [7] });
+  assert.deepEqual(ask(jobs, { onMain: main({ "other.yml a": "failure", "other.yml b": "failure" }) }), { do: "compare", failed: ["a", "b"], ids: [7] });
   // Another job of that run failed, one that is not a test: the watcher still has to look at the run.
   assert.deepEqual(ask(jobs.map((x) => ({ ...x, otherRed: true })), { onMain: main({ "ci.yml a": "failure", "ci.yml b": "failure" }) }).ids, []);
 });
 
-test("red with nothing on main to compare with is settled on the computer", () => {
-  const jobs = [job("a", "failure", { attempt: 2 })];
-  assert.deepEqual(ask(jobs, { onMain: null }), { do: "computer", reason: "noMain" });
-  assert.deepEqual(ask(jobs, { onMain: undefined }), { do: "red", failed: ["a"], ids: [7] }, "not asked yet");
+test("red with no answer from main has to be compared; one main passes is the card's at once", () => {
+  const jobs = [job("a", "failure", { attempt: 2 }), job("b", "failure", { attempt: 2 })];
+  assert.deepEqual(ask(jobs, { onMain: new Map() }), { do: "compare", failed: ["a", "b"], ids: [7] });
+  assert.deepEqual(ask(jobs, { onMain: new Map([["ci.yml a", "failure"]]) }), { do: "compare", failed: ["b"], ids: [7] });
+  assert.deepEqual(ask(jobs, { onMain: new Map([["ci.yml a", "success"]]) }), { do: "red", failed: ["a", "b"], ids: [7] });
+  assert.deepEqual(ask(jobs, { onMain: undefined }), { do: "red", failed: ["a", "b"], ids: [7] }, "not asked yet");
+});
+
+test("a job that is not a test and kept the tests from running: the card's when main passes it, no proof when main fails it too", () => {
+  const jobs = [job("lint", "failure", { attempt: 2, gate: true })];
+  assert.equal(ask(jobs, { onMain: new Map([["ci.yml lint", "success"]]) }).do, "red");
+  assert.deepEqual(ask(jobs, { onMain: new Map([["ci.yml lint", "failure"]]) }), { do: "computer", reason: "skipped" });
 });
 
 test("what is not an answer about the code goes to the computer", () => {
@@ -112,7 +133,7 @@ test("no run, or no reading, for 10 minutes goes to the computer; so does one pa
   assert.deepEqual(ask([job("a", "success")], { now: T0 + 90 * MIN }).do, "green");
 });
 
-test("every reason has its sentence", () => assert.deepEqual(Object.keys(FALLBACK).sort(), ["approval", "cancelled", "internet", "noMain", "noRun", "push", "quota", "skipped", "tooLong"]));
+test("every reason has its sentence", () => assert.deepEqual(Object.keys(FALLBACK).sort(), ["approval", "cancelled", "internet", "noDraft", "noRun", "push", "quota", "skipped", "tooLong"]));
 
 test("the last check is due until one passes on this commit", () => {
   const ev = (tipo, dados) => ({ tipo, dados });

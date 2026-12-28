@@ -1,6 +1,8 @@
 // The last check of a card on GitHub: settings, path, fallbacks. GitHub and the repository are fake; the database is real.
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { arquivoAgentes } from "../common/paths.mjs";
 import { FALLBACK } from "./github-check.mjs";
 import { evento, eventos } from "./cards.mjs";
@@ -116,11 +118,10 @@ comBanco("red on main too is not the card's: it goes on, and the watcher does no
 });
 
 comBanco("without an answer from GitHub the whole card is tested on the computer, in the heavy turn, and the card says why", async (t, banco) => {
-  const cases = { cancelled: [[job("cancelled")]], approval: [[job(null, { status: "waiting" })]], quota: [[job("failure", { steps: 0 })]], skipped: [[job("skipped")]], noRun: [[]], internet: [null], tooLong: [[job(null)]], noMain: [RED] };
+  const cases = { cancelled: [[job("cancelled")]], approval: [[job(null, { status: "waiting" })]], quota: [[job("failure", { steps: 0 })]], skipped: [[job("skipped")]], noRun: [[]], internet: [null], tooLong: [[job(null)]] };
   for (const [reason, readings] of Object.entries(cases)) {
     const turns = [], line = criarVezPesada({ limite: () => 1, medir: async () => null }), vez = { ...line, pedir: (n, o) => { turns.push(n); return line.pedir(n, o); } };
     const w = world(t, banco, { readings, etapas: { qa: false }, montar: { vez } }), c = await w.card();
-    if (reason === "noMain") w.onMain = null;
     assert.equal((await w.run(c)).estado, "pr-pronta", reason);
     assert.deepEqual([w.checks, turns.length], [1, 1], reason);
     const { ok, where, reason: said } = await w.last(c);
@@ -315,4 +316,62 @@ comBanco("turned off, closing Dev reads nothing from GitHub", async (t, banco) =
   await w.run(c);
   const until = w.log.slice(w.log.indexOf("dev"), w.log.indexOf("review"));
   assert.deepEqual(until, ["dev", "computer"]);
+});
+
+comBanco("a card whose draft was merged by hand can work again: the new change is tested and opens another PR", async (t, banco) => {
+  const w = world(t, banco, { readings: [GREEN], ciclo: { estadoDaPR: async (pr) => (pr === PR ? "mergeada" : "aberta"), mergeDaPR: async () => ({ commit: "m9" }) }, deliver: () => ({ pr: PR.replace(/1$/, "2") }) }), c = await w.card();
+  await evento(banco, c.numero, "draft-pr", { pr: PR, commit: "old" });
+  assert.equal((await w.run(c)).estado, "feito");
+  assert.equal(w.log.includes("draft"), false);
+  await banco.consultar("update esteira_cards set estado = 'na-fila', etapa = 'dev', fim = null, motivo = null where numero = $1", [c.numero]);
+  const end = await w.run(c);
+  assert.deepEqual([end.estado, end.pr], ["pr-pronta", PR.replace(/1$/, "2")]);
+  assert.ok(w.log.includes("draft"));
+});
+
+comBanco("red with nothing on main to compare: the failures are compared here, and only what main fails too is let through", async (t, banco) => {
+  const dir = mkdtempSync(join(tmpdir(), "gh-main-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "a.test.mjs"), "");
+  const lines = (...l) => l.map((x) => `unit\tRun\t2026-12-28T00:00:00.1Z ${x}`).join("\n");
+  const log = lines("# Subtest: /home/runner/work/x/x/a.test.mjs", "    not ok 1 - adds", "# Subtest: /home/runner/work/x/x/$(id).test.mjs", "# fail 1");
+  for (const [main, state] of [["# Subtest: a.test.mjs\n    not ok 1 - adds\n# fail 1", "pr-pronta"], ["# Subtest: a.test.mjs\n    not ok 1 - other\n# fail 1", "travou"], [null, "travou"]]) {
+    const asked = [];
+    const w = world(t, banco, { readings: [RED], etapas: { qa: false }, github: { logDaFalha: async () => log }, ciclo: { estadoDe: () => ({ worktree: dir, padrao: "main" }) },
+      montar: { detectar: () => ({ checagem: "node --test --test-concurrency=2 linked.test.mjs", preparo: null }), base: { rodarNaBase: async (o) => { asked.push(o.comando); return main && { ok: false, saida: main, assinatura: "x" }; } } } }), c = await w.card({ projeto: null });
+    w.onMain = new Map();
+    assert.equal((await w.run(c, 14)).estado, state, String(main));
+    assert.ok(asked.length && asked.every((x) => x === "node --test --test-concurrency=2 a.test.mjs"), asked.join());
+    assert.equal(w.checks, 0);
+    const last = await w.last(c);
+    if (state === "pr-pronta") {
+      assert.deepEqual([last.ok, last.where, last.excused, last.passed], [true, "github", ["unit"], []]);
+      assert.match(w.deliveries.at(-1).corpo, /No test passed on GitHub/);
+      const said = (await w.m.tipos(c, "andamento")).map((x) => x.texto);
+      assert.deepEqual([said.some((x) => /já falham na main/.test(x)), said.includes("Testes passaram.")], [true, false]);
+    } else assert.deepEqual([last.ok, last.failed], [false, ["unit"]]);
+    await banco.consultar("delete from esteira_eventos where tipo = 'last-check'");
+  }
+});
+
+comBanco("main's tests could not be read: it asks again before comparing here", async (t, banco) => {
+  let n = 0;
+  const w = world(t, banco, { readings: [RED], github: { mainJobs: async () => (++n < 3 ? null : new Map([[`${CI.path} unit`, "failure"]])) } }), c = await w.card();
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.deepEqual([n, (await w.last(c)).excused], [3, ["unit"]]);
+});
+
+comBanco("a card GitHub gave no test waits for it only once, however many times it goes back to Dev", async (t, banco) => {
+  let n = 0;
+  const w = world(t, banco, { readings: [[]], qa: (o) => { if (n++) QA_OK(o); else writeFileSync(`${o.extraDirs[0]}/qa.md`, "## Summary\nBad.\n## Criteria\n- C1 [fail] CSV — evidence: vi\n"); } }), c = await w.card();
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.deepEqual([w.log.filter((x) => x === "draft").length, w.log.filter((x) => x === "computer").length, n], [1, 2, 2]);
+});
+
+comBanco("a push that fails does not rest the repository; one that takes no drafts does", async (t, banco) => {
+  for (const [erro, reason, rests] of [["A branch foi empurrada, mas a PR falhou: Could not resolve host: github.com", "push", false], ["A branch foi empurrada, mas a PR falhou: GraphQL: Draft pull requests are not supported in this repository. (createPullRequest)", "noDraft", true]]) {
+    const w = world(t, banco, { readings: [GREEN], deliver: (o) => (o.draft ? { erro } : { pr: PR }) });
+    for (let i = 0; i < 2; i++) { const c = await w.card(); assert.equal((await w.run(c)).estado, "pr-pronta"); assert.equal((await w.last(c)).reason, reason); await w.m.esteira.cancelar(c.numero); }
+    assert.equal((await w.m.esteira.githubRepos("dev")).find((r) => r.repo === "acme/x").resting, rests, reason);
+    await banco.consultar("delete from esteira_eventos where tipo = 'last-check'");
+  }
 });

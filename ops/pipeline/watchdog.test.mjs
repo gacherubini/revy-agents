@@ -245,6 +245,18 @@ test("testJobs: while the run goes on, a job GitHub does not list yet keeps the 
   assert.equal(say(await read(running, aJob(1, "lint"))), "wait", "the tests need lint");
   assert.equal(say(await read({}, aJob(1, "part (1)"))), "green");
   assert.equal(say(await read({}, aJob(1, "lint"))), "computer", "no test ran");
+  // Every test is there and passed; what waits for an approval is another job.
+  assert.equal(say(await read({ status: "waiting", conclusion: null }, aJob(1, "part (1)"), aJob(2, "deploy", { status: "waiting", conclusion: null }))), "green");
+  assert.equal(say(await read({ status: "waiting", conclusion: null }, aJob(1, "lint"), aJob(2, "deploy", { status: "waiting", conclusion: null }))), "computer");
+});
+
+test("testJobs: tests that never started because the run was cancelled, or another job failed, say so", async () => {
+  const read = async (run, ...jobs) => criarLeitorGitHub(falso({ [LIST]: listed(aRun(9, run)), "actions/runs/9/jobs": listed(...jobs) })).testJobs({ slug: SLUG, sha: "abc", workflows: [CI] });
+  const names = (jobs) => jobs.map((j) => [j.name, j.conclusion, j.gate === true]);
+  assert.deepEqual(names(await read({ conclusion: "cancelled" }, aJob(1, "lint", { conclusion: "cancelled" }), aJob(2, "part", { conclusion: "skipped" }))), [["part", "cancelled", false]]);
+  assert.deepEqual(names(await read({ conclusion: "cancelled" }, aJob(1, "lint", { conclusion: "cancelled" }))), [["CI", "cancelled", false]]);
+  assert.deepEqual(names(await read({ conclusion: "failure" }, aJob(1, "lint", { conclusion: "failure" }), aJob(2, "part", { conclusion: "skipped" }))), [["lint", "failure", true]]);
+  assert.deepEqual(names(await read({ conclusion: "failure" }, aJob(1, "lint", { conclusion: "failure" }), aJob(2, "part (1)"))), [["part (1)", "success", false]]);
 });
 
 test("testJobs: gh failing, or a list that came cut, is null and never an empty list", async () => {
@@ -257,7 +269,8 @@ test("mainJobs: the last finished run of the default branch, never one of a pull
   const f = falso({ [route]: listed(aRun(9, { event: "pull_request" }), aRun(8, { event: "push", conclusion: "cancelled" }), aRun(7, { event: "push", conclusion: "failure" }), aRun(6, { event: "push" })),
     "actions/runs/7/jobs": listed(aJob(1, "part (1)", { conclusion: "failure" }), aJob(2, "part (2)")) });
   assert.deepEqual([...await criarLeitorGitHub(f).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] })], [[`${CI.path} part (1)`, "failure"], [`${CI.path} part (2)`, "success"]]);
-  assert.equal(await criarLeitorGitHub(falso({ [route]: listed(aRun(9)) })).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] }), null);
+  assert.equal((await criarLeitorGitHub(falso({ [route]: listed(aRun(9, { event: "pull_request" })) })).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] })).size, 0, "read, and no run to compare with");
+  assert.equal(await criarLeitorGitHub(falso({ [route]: listed(aRun(9, { event: "push" })) })).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] }), null, "the jobs could not be read");
   assert.equal(await criarLeitorGitHub(falso({})).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] }), null);
 });
 

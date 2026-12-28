@@ -59,12 +59,12 @@ export async function reposUsados(banco, { agente, limite = 8 }) {
 export async function cardsWithDraft(banco) {
   const { rows } = await banco.consultar(
     `select c.numero, (select e.dados->>'pr' from esteira_eventos e where e.card = c.numero and e.tipo = 'draft-pr'
-       and e.id > coalesce((select max(p.id) from esteira_eventos p where p.card = c.numero and p.tipo = 'pr'), 0) order by e.id desc limit 1) as pr
+       and e.id > coalesce((select max(p.id) from esteira_eventos p where p.card = c.numero and p.tipo in ('pr', 'draft-closed')), 0) order by e.id desc limit 1) as pr
      from esteira_cards c where c.estado in ('fazendo', 'na-fila', 'travou')`);
   return Promise.all(rows.filter((r) => r.pr).map(async (r) => ({ card: await lerCard(banco, Number(r.numero)), pr: r.pr })));
 }
 
-// The last two cards of this repository that asked GitHub got no test (skipped, never started, or no draft PR), the newest after `since`: it rests, and the
+// The last two cards of this repository that asked GitHub got no test (skipped, never started, or no draft PR there), the newest after `since`: it rests, and the
 // check goes straight to the computer. One alone may be a change with nothing to test.
 export async function githubRests(banco, { repo, since }) {
   const { rows } = await banco.consultar(
@@ -72,7 +72,7 @@ export async function githubRests(banco, { repo, since }) {
        select distinct on (e.card) e.id, e.dados, e.quando from esteira_eventos e join esteira_cards c on c.numero = e.card
        where e.tipo = 'last-check' and lower(c.repo) = lower($1) and (e.dados->>'where' = 'github' or e.dados->>'reason' is not null) order by e.card, e.id desc) x
      order by id desc limit 2`, [repo]);
-  return rows.length === 2 && rows.every((r) => ["skipped", "noRun", "push"].includes(r.reason)) && new Date(rows[0].quando) > since;
+  return rows.length === 2 && rows.every((r) => ["skipped", "noRun", "noDraft"].includes(r.reason)) && new Date(rows[0].quando) > since;
 }
 
 export const lerCard = (banco, numero) => um(banco, "select * from esteira_cards where numero = $1", [numero]);

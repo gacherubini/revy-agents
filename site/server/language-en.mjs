@@ -88,7 +88,7 @@ export default {
   "O GitHub não começou nenhum teste em 10 minutos. Vou testar no computador.": "GitHub didn't start any test in 10 minutes. I'll test on the computer.",
   "O GitHub pulou testes desta PR. Vou testar no computador.": "GitHub skipped tests of this PR. I'll test on the computer.",
   "Os testes no GitHub passaram do tempo. Vou testar no computador.": "The tests on GitHub took too long. I'll test on the computer.",
-  "Os testes falharam no GitHub, e não achei testes da main para comparar. Vou conferir no computador.": "The tests failed on GitHub, and I found no tests of main to compare with. I'll check on the computer.",
+  "Este repositório não aceita PR de rascunho. Vou testar no computador.": "This repository doesn't accept draft PRs. I'll test on the computer.",
   "O GitHub não testou as últimas PRs deste repositório. Por um dia, testo no computador.": "GitHub didn't test the latest PRs of this repository. For one day, I'll test on the computer.",
   "Não consegui abrir a PR de rascunho no GitHub. Vou testar no computador.": "Couldn't open the draft PR on GitHub. I'll test on the computer.",
   "Não consegui marcar a PR como pronta: {0}": "Couldn't mark the PR as ready: {0}",

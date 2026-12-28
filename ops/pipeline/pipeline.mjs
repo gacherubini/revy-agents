@@ -26,7 +26,7 @@ import { erro, ehObjeto as objeto, gravarAtomico } from "../common/util.mjs";
 import { cardsWithDraft, comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, lugarNaFila, mudarComAntes, nasceuNoChat, githubRests, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./notices.mjs";
 import { criarNoAr } from "./live.mjs";
-import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
+import { arquivosQueFalharam, comandoParaRepetir, falhasDaSaida, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
 import { outOfMemory } from "../claude-code/scopes.mjs";
 import { bancoDaChecagem, checagemDoBrain, rodarChecagem } from "./check.mjs";
 import { comandosDoCard, detectarComandos } from "./commands.mjs";
@@ -47,7 +47,7 @@ import { guardarReceita, pedidoDoRepo } from "./app-recipe.mjs";
 import { caminhosDoPlano, limparPlano, versaoDoPlano } from "./plan.mjs";
 import { copiarFontes, verTela } from "./view-screen.mjs";
 import { ABRA_O_PLANO, PLANO_MUDOU, instrucoesDaEtapa, planoDoDono, textoDaEtapa, versaoVista } from "./owner-plan.mjs";
-import { FALLBACK, lastTested, openDraft, owesLastCheck, testWorkflows, verdict, workflowsToWait } from "./github-check.mjs";
+import { FALLBACK, jobKey, lastTested, openDraft, owesLastCheck, testFilesIn, testOutput, testWorkflows, verdict, workflowsToWait } from "./github-check.mjs";
 import { numeroDaPR } from "./watchdog.mjs";
 import { avaliarCI, estadoDosTestes, separarComentarios } from "./watchdog-rules.mjs";
 import { cabeMais, medirRecursos } from "./resources.mjs";
@@ -1538,7 +1538,7 @@ export function criarEsteira({
     if (cmds.semTestes) return { pronto: { ok: true, semTestes: true, comando: null, saida: SEM_TESTES, assinatura: "" } };
     if (cmds.nadaLigado) return { pronto: { ok: true, nadaLigado: true, comando: null, saida: NADA_LIGADO, assinatura: "" } };
     const doTeste = bancoDaChecagem(cwd, { env }), minutes = testMinutes(raiz, card.projeto);
-    return { rodar: async (sinal) => {
+    return { pedido: { comando: cmds.checagem, preparo: cmds.preparo, cwd, banco: doTeste, minutes }, rodar: async (sinal) => {
       const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, banco: doTeste, tempoMs: minutes * 60_000, sinal, marca: despacho, aoProcesso: guardarPid(card.numero, despacho) });
       const feito = { comando: cmds.checagem, preparo: cmds.preparo, cwd, banco: doTeste, minutes, ...r, ...comAvisos };
       const falta = naoServeAqui(feito);
@@ -1563,6 +1563,24 @@ export function criarEsteira({
       const b = await base.rodarNaBase({ repoDir: r.cwd, ref: `origin/${ciclo.estadoDe?.(card.conversa)?.padrao ?? "main"}`, comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: (o) => checagem.rodarChecagem({ ...o, banco: r.banco }), arquivos, tempoMs: r.minutes > TEST_MINUTES ? r.minutes * 60_000 : undefined });
       return falhaSoDaBase(r, b) ? { falhas: testesQueFalharam(b.linhasDeFalha ?? b.saida) } : null;
     } catch { return null; }
+  }
+  // The tests that failed on GitHub, compared here with main: only what the log names counts, and what cannot be compared is the card's.
+  // true, false, or null: cut in the middle.
+  async function githubFailsOnMain(card, despacho, entrada, log) {
+    try {
+      return await naFase(card.numero, "testes", async (daFase) => {
+        const sinal = juntos(entrada?.parar.signal, daFase), { pedido } = await prepararChecagem(card, { despacho });
+        const saida = testOutput(log), files = pedido ? testFilesIn(saida, pedido.cwd) : [];
+        if (!pedido || !falhasDaSaida(saida).length) return false;
+        const words = pedido.comando.split(/\s+/), node = /^node --test\b/.test(pedido.comando.trim());
+        if (node && !files.length) return false;
+        const comando = node ? [...words.filter((x) => !/\.test\.[cm]?js$/.test(x)), ...files].join(" ") : pedido.comando;
+        return naVez(card.numero, sinal, async () => {
+          const same = await rodarNaBaseDoCard(card, { ...pedido, comando, ok: false, saida }, sinal);
+          return sinal?.aborted ? null : Boolean(same);
+        });
+      }, { semSegurar: true });
+    } catch (e) { if (e?.cancelado) return null; throw e; }
   }
   // Account whose login expired -> { ate, espera }: the first card locks with the notice and the others of it wait in the queue, instead of locking one by
   // one. Released by a stage that passes on this account or by the owner's Resume.
@@ -1819,6 +1837,8 @@ export function criarEsteira({
     const alcance = await alcanceDoRepo(card.repo, agora());
     const choice = githubCheck(block, card.repo, { privado: alcance?.privado });
     if (!repoRecebePush(alcance) || !choice.on) return null;
+    // GitHub gave this card no test, or too late: its next loops do not wait for it again.
+    if ((await eventos(banco, card.numero)).some((e) => e.tipo === "last-check" && ["noRun", "skipped", "tooLong"].includes(e.dados?.reason))) return null;
     if (await rests(card.repo)) { await avisarSoNoCard(card.numero, GITHUB_RESTS, { interno: true }); return null; }
     const files = await Promise.resolve(ciclo.workflowFiles({ conversa: card.conversa })).catch(() => []);
     const workflows = workflowsToWait(files, choice.workflows);
@@ -1840,6 +1860,11 @@ export function criarEsteira({
       catch (e) { if (e?.cancelado) return null; throw e; }
     }
     if (g.do === "end") return g.card;
+    if (g.do === "compare") {
+      const same = await githubFailsOnMain(atual, despacho, entrada, g.log);
+      if (same === null || !(await aindaDono(numero, despacho))) return null;
+      g = same ? { ...g.ifMain, pr: g.pr } : { ...g, do: "red" };
+    }
     const save = (dados) => anotar(numero, "last-check", { cabeca, ...dados });
     let red = null;
     if (g.do === "green") await save({ ok: true, where: "github", pr: g.pr, passed: g.passed, ...(g.skipped.length && { skipped: g.skipped }), ...(g.excused && { excused: g.excused, excusedRuns: g.ids }) });
@@ -1863,7 +1888,7 @@ export function criarEsteira({
       if (c) await dizer(numero, "testes-falharam", LINHAS.testesFalharam(c.estado !== "travou"));
       return c;
     }
-    await dizer(numero, "testes-passaram", LINHAS.testesPassaram);
+    await dizer(numero, "testes-passaram", g.do === "green" && !g.passed.length ? LINHAS.failsOnMain : LINHAS.testesPassaram);
     return seguir(atual, despacho, entrada);
   }
 
@@ -1887,6 +1912,7 @@ export function criarEsteira({
     const workflows = workflowsToWait((await ciclo.workflowFiles({ conversa: card.conversa })) ?? [], choice.workflows);
     if (slug && draft.commit && workflows.length) await github.cancelRuns({ slug, sha: draft.commit, workflows });
     const r = close ? await ciclo.closeDraft({ conversa: card.conversa }) : null;
+    if (r?.ok) await anotar(card.numero, "draft-closed", { pr: draft.pr });
     if (r?.erro) console.error(`esteira: a PR de rascunho do card ${card.numero} ficou aberta: ${mascarar(r.erro, segredos())}`);
   }
   const leaving = (...a) => acompanhar(leaveGithub(...a).catch((e) => console.error(`esteira: não parei os testes do card ${a[0].numero} no GitHub: ${e?.message ?? e}`)));
@@ -1899,7 +1925,7 @@ export function criarEsteira({
     // Like before the PR: GitHub does not start the tests of one that conflicts.
     const j = await conferirConflito(card, cabeca);
     if (j.estado === "conflito") return { do: "end", card: await devolverConflito(card, j, { despacho }) };
-    const lidos = await eventos(banco, numero), before = lidos.findLast((e) => e.tipo === "draft-pr");
+    const lidos = await eventos(banco, numero), draft = openDraft(lidos), before = draft && lidos.findLast((e) => e.dados === draft);
     const closed = await draftClosed(card, lidos);
     if (closed) return { do: "end", card: closed.card };
     let pr = before?.dados.commit === cabeca ? before.dados.pr : null, sentAt = pr ? new Date(before.quando).getTime() : agora();
@@ -1911,7 +1937,7 @@ export function criarEsteira({
       if (e?.semMudanca) return { do: "computer", reason: null };
       if (!e?.pr) {
         if (e?.erro) console.error(`esteira: a PR de rascunho do card ${numero} não abriu: ${mascarar(e.erro, segredos())}`);
-        return { do: "computer", reason: "push" };
+        return { do: "computer", reason: /draft pull requests are not supported/i.test(e?.erro ?? "") ? "noDraft" : "push" };
       }
       ({ pr } = e);
       sentAt = agora();
@@ -1923,7 +1949,7 @@ export function criarEsteira({
     const f = fases.get(numero);
     if (f?.nome === "github") f.link = pr;
     const limitMs = Math.max(MIN_GITHUB_WAIT, 2 * testMinutes(raiz, card.projeto) * 60_000), rerun = new Map();
-    let readAt = agora(), onMain, revive = reused;
+    let readAt = agora(), onMain, mainReads = 0, revive = reused;
     const revived = new Map(); // run -> the attempt that had been cancelled
     for (;;) {
       cut();
@@ -1933,8 +1959,9 @@ export function criarEsteira({
       const read = () => verdict({ jobs, onMain, rerun, sentAt, readAt, now: agora(), limitMs });
       let v = read();
       if (v.do === "red" && onMain === undefined) {
-        onMain = (await Promise.resolve(github.mainJobs({ slug, branch: ciclo.estadoDe?.(card.conversa)?.padrao ?? "main", workflows })).catch(() => null)) ?? null;
-        v = read();
+        const found = await Promise.resolve(github.mainJobs({ slug, branch: ciclo.estadoDe?.(card.conversa)?.padrao ?? "main", workflows })).catch(() => null);
+        onMain = found ?? (++mainReads < 3 ? undefined : new Map());
+        v = onMain ? read() : { do: "wait" };
       }
       // Stopped before (leaveGithub) and resumed on the same commit: the cancelled runs start again, once.
       if (v.reason === "cancelled" && revive) {
@@ -1943,10 +1970,12 @@ export function criarEsteira({
         if (revived.size) { sentAt = agora(); v = { do: "wait" }; }
       }
       if (v.do === "rerun") for (const id of v.ids) rerun.set(id, (await github.rodarDeNovo({ slug, id }))?.ok === true);
-      else if (v.do === "red") {
+      else if (v.do === "red" || v.do === "compare") {
         const logs = [];
         for (const id of v.ids) logs.push((await github.logDaFalha({ slug, id })) ?? "");
-        return { ...v, pr, saida: mascarar(`Os testes falharam no GitHub (${v.failed.join(", ")}):\n${logs.join("\n")}`, segredos()) };
+        // Should main fail them too: what the rest of the answer is worth.
+        const ifMain = v.do === "compare" ? verdict({ jobs, onMain: new Map([...onMain, ...jobs.filter((x) => v.failed.includes(x.name) && !onMain.has(jobKey(x))).map((x) => [jobKey(x), "failure"])]), rerun, sentAt, readAt, now: agora(), limitMs }) : null;
+        return { ...v, pr, ...(ifMain && { ifMain, log: logs.join("\n") }), saida: mascarar(`Os testes falharam no GitHub (${v.failed.join(", ")}):\n${logs.join("\n")}`, segredos()) };
       } else if (v.do !== "wait") return { ...v, pr };
       if (!(await aindaDono(numero, despacho))) return { do: "end", card: null };
       cut();
@@ -2846,6 +2875,7 @@ export function criarEsteira({
     if (c) {
       vigiados.delete(card.numero);
       await anotar(card.numero, fim.estado, { motivo: fim.motivo, pr: card.pr });
+      if (draft) await anotar(card.numero, "draft-closed", { pr: card.pr });
       // gh down: the commit stays null and the card does not wait for deploy.
       if (enviado) await entrou(card, { commit: enviado.commit ?? null, por: "main" });
       if (estado === "mergeada") {

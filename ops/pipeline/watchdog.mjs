@@ -2,7 +2,7 @@
 // Every failure becomes null (or { erro }): the watcher tries again on the next pass, nothing here throws.
 import { executar as executarPadrao } from "../claude-code/proc.mjs";
 import { ambienteGit } from "../claude-code/safe-git.mjs";
-import { jobKey, onlyTests } from "./github-check.mjs";
+import { APPROVAL, jobKey, onlyTests } from "./github-check.mjs";
 import { FALHAS_DE_CI, semSuperados } from "./watchdog-rules.mjs";
 
 const UMA_HORA = 3_600_000;
@@ -149,9 +149,17 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     const same = { run: run.id, path: w.path, attempt: run.attempt ?? 1 }, itself = { ...same, id: `run-${run.id}`, name: w.name, status: run.status, conclusion: run.conclusion || null, steps: 0 };
     if (!jobs.length) return [itself];
     const tests = onlyTests(w, jobs), otherRed = jobs.some((j) => !tests.includes(j) && FALHAS_DE_CI.includes(j.conclusion));
-    const list = tests.map((j) => ({ ...same, id: j.id, name: j.name, status: j.status, conclusion: j.conclusion || null, steps: j.steps ?? 0, ...(otherRed && { otherRed }), ...(!w.jobs.length && { whole: true }) }));
-    if (!list.length && run.status === "completed") return [{ ...itself, conclusion: "skipped" }]; // it ended, and no test was in it
-    return run.status !== "completed" && list.every((j) => j.status === "completed") ? [...list, itself] : list;
+    const done = run.status === "completed", cancelled = done && run.conclusion === "cancelled";
+    // Cancelled before the tests started: GitHub shows them as skipped, or does not show them.
+    const told = (j) => ({ ...same, id: j.id, name: j.name, status: j.status, conclusion: (cancelled && j.conclusion === "skipped" ? "cancelled" : j.conclusion) || null, steps: j.steps ?? 0 });
+    const list = tests.map((j) => ({ ...told(j), ...(otherRed && { otherRed }), ...(!w.jobs.length && { whole: true }) }));
+    if (done && !cancelled && otherRed && !list.some((j) => j.conclusion === "success" || FALHAS_DE_CI.includes(j.conclusion))) {
+      return jobs.filter((j) => FALHAS_DE_CI.includes(j.conclusion)).map((j) => ({ ...told(j), gate: true }));
+    }
+    if (!list.length && done) return [{ ...itself, conclusion: cancelled ? "cancelled" : "skipped" }]; // it ended, and no test was in it
+    // What waits for an approval is another job: every test is already in the list.
+    if (APPROVAL.includes(run.status) && w.jobs.length && w.jobs.every((t) => onlyTests({ jobs: [t] }, jobs).length)) return list;
+    return !done && list.every((j) => j.status === "completed") ? [...list, itself] : list;
   }
   async function testJobs({ slug, sha, workflows }) {
     const runs = await runsAt({ slug, sha, workflows });
@@ -159,19 +167,22 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     const all = await Promise.all(runs.map((x) => jobsOf(slug, x)));
     return all.includes(null) ? null : all.flat();
   }
-  // How each test job ended in the last finished run of `branch`: Map(jobKey -> conclusion), or null with nothing to compare.
+  // How each test job ended in the last finished run of `branch`: Map(jobKey -> conclusion), of all its jobs. null: could not read.
   async function mainJobs({ slug, branch, workflows }) {
     const found = new Map();
     for (const w of workflows) {
       const route = `repos/${slug}/actions/workflows/${encodeURIComponent(w.path.split("/").pop())}/runs?branch=${encodeURIComponent(branch)}&status=completed&per_page=20`;
       const r = await gh(["api", route, "--jq", `.workflow_runs[] | ${RUN}`]);
-      let runs = [];
-      try { runs = r && !r.cortado ? linhas(r.stdout).map((l) => JSON.parse(l)) : []; } catch { /* nothing to compare */ }
+      let runs;
+      try { runs = r && !r.cortado ? linhas(r.stdout).map((l) => JSON.parse(l)) : null; } catch { runs = null; }
+      if (!runs) return null;
       // A pull request from a fork may come from a branch with the same name.
       const run = runs.find((x) => x.event !== "pull_request" && x.event !== "pull_request_target" && ["success", ...FALHAS_DE_CI].includes(x.conclusion));
-      for (const j of (run && await jobsOf(slug, { w, run })) || []) found.set(jobKey(j), j.conclusion);
+      const jobs = run ? await jobsOf(slug, { w: { ...w, jobs: [] }, run }) : [];
+      if (!jobs) return null;
+      for (const j of jobs) found.set(jobKey(j), j.conclusion);
     }
-    return found.size ? found : null;
+    return found;
   }
   async function cancelRuns({ slug, sha, workflows }) {
     for (const { run } of (await runsAt({ slug, sha, workflows })) ?? []) if (run.status !== "completed") await gh(["run", "cancel", String(run.id), "--repo", slug]);

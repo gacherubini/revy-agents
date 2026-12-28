@@ -143,6 +143,7 @@ export default {
   "Mandando para a main": "Sending to main",
   "Rodando os testes do que mudou.": "Running the tests for what changed.",
   "Testes passaram.": "Tests passed.",
+  "Os testes que falharam já falham na main.": "The tests that failed already fail on main.",
   "Um teste falhou.": "A test failed.",
   "Um teste falhou. Voltei para arrumar.": "A test failed. I went back to fix it.",
   "Testando como um usuário.": "Testing as a user would.",
