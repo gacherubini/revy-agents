@@ -2,7 +2,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { raizDoMotor } from "../common/roots.mjs";
 
 // The PDF must use the Chrome installed (CHROME_PATH), else the browser the app downloads (PLAYWRIGHT_BROWSERS_PATH), else say what to do.
@@ -35,6 +35,18 @@ function navegadorFalso(caminho, marca) {
   return caminho;
 }
 
+// The download is complete only with Playwright's INSTALLATION_COMPLETE marker in its chromium-<version> folder.
+function navegadorBaixadoFalso(caminho, marca) {
+  navegadorFalso(caminho, marca);
+  for (let d = dirname(caminho); d !== dirname(d); d = dirname(d)) {
+    if (/^chromium-\d+$/.test(basename(d))) {
+      writeFileSync(join(d, "INSTALLATION_COMPLETE"), "");
+      break;
+    }
+  }
+  return caminho;
+}
+
 async function gerarPdf(raiz) {
   return gerarArquivo({ raiz, pessoa: "ana", formato: "pdf", conteudo: { titulo: "Teste", secoes: [{ titulo: "Um", paragrafos: ["Texto."] }] } });
 }
@@ -45,8 +57,9 @@ function criarRaiz() {
   return raiz;
 }
 
-test("pdf: uses the downloaded browser when Chrome is not installed", async () => {
-  const falso = navegadorFalso(chromium.executablePath(), "baixado");
+// The fake browsers are #!/bin/sh scripts, which Windows cannot run directly.
+test("pdf: uses the downloaded browser when Chrome is not installed", { skip: process.platform === "win32" }, async () => {
+  const falso = navegadorBaixadoFalso(chromium.executablePath(), "baixado");
   const raiz = criarRaiz();
   delete process.env.CHROME_PATH;
   try {
@@ -58,8 +71,8 @@ test("pdf: uses the downloaded browser when Chrome is not installed", async () =
   }
 });
 
-test("pdf: uses the Chrome installed (CHROME_PATH) before the downloaded browser", async () => {
-  const baixado = navegadorFalso(chromium.executablePath(), "baixado");
+test("pdf: uses the Chrome installed (CHROME_PATH) before the downloaded browser", { skip: process.platform === "win32" }, async () => {
+  const baixado = navegadorBaixadoFalso(chromium.executablePath(), "baixado");
   const chromeDir = mkdtempSync(join(tmpdir(), "chrome-"));
   const chrome = navegadorFalso(join(chromeDir, "chrome"), "instalado");
   const raiz = criarRaiz();
