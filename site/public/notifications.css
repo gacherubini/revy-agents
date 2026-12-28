@@ -29,12 +29,30 @@
 .notif-desfazer:hover{background:var(--raised)}
 .notif-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:clip;overscroll-behavior:contain;scrollbar-gutter:stable}
 .notif-avisos{position:fixed;z-index:9;right:16px;top:64px;display:flex;flex-direction:column;gap:8px}
-/* The bell's simple notice is the same toast as the rest of the dashboard (toast.mjs, shell.css); here only the proposal card. */
+/* What arrived with the page open (notifications.js, avisarChegada): a card under the bell, each line a link to its own page. */
+.notif-chegada{position:relative;width:min(380px,calc(100vw - 32px));padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font:500 14px/1.4 Manrope,system-ui,sans-serif;box-shadow:0 12px 34px rgba(0,0,0,.35);animation:notif-entra .3s var(--mola);transition:opacity .25s,transform .25s;box-sizing:border-box}
+.notif-chegada.saindo{opacity:0;transform:translateY(-6px)}
+.notif-ch-topo,.notif-ch-linha{display:flex;align-items:center;width:100%;box-sizing:border-box;border:0;border-radius:9px;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none;cursor:pointer}
+.notif-ch-topo{gap:10px;min-height:44px;padding:0 44px 0 10px}
+.notif-ch-topo strong{flex:1;font:650 15px/1.3 Sora,Manrope,system-ui,sans-serif;letter-spacing:-.02em}
+.notif-ch-topo span{color:var(--muted);font-size:13px;font-weight:600}
+.notif-ch-linha{gap:12px;min-height:60px;padding:10px}
+.notif-ch-topo:hover,.notif-ch-linha:hover{background:var(--hover)}
+.notif-ch-topo:hover span{color:var(--ink)}
+.notif-ch-topo:focus-visible,.notif-ch-linha:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px}
+.notif-ch-linha .notif-rosto{flex:none}
+.notif-ch-texto{display:grid;gap:2px;min-width:0}
+.notif-ch-texto b{font-weight:650;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.notif-ch-texto small{color:var(--muted);font-size:12.5px}
+.notif-chegada>.notif-ch-linha:first-child{padding-right:48px}
+.notif-chegada .notif-cartao-x{position:absolute;top:6px;right:6px;width:44px;height:44px;border:0;border-radius:9px;background:none;color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
+.notif-chegada .notif-cartao-x:hover{color:var(--ink);background:var(--hover)}
+.notif-chegada .notif-cartao-x:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px}
 .notif-cartao{font:600 13px Manrope,system-ui,sans-serif;color:var(--ink);border:1px solid var(--claro);border-radius:10px;backdrop-filter:blur(14px);animation:notif-entra .3s var(--mola);transition:opacity .25s,transform .25s}
 .notif-cartao.saindo{opacity:0;transform:translateY(-6px)}
 @keyframes notif-entra{from{opacity:0;transform:translateY(-8px)}}
-@media(max-width:700px){.notif{left:8px;right:8px;top:56px;bottom:12px;width:auto}.notif-sino{right:8px;top:8px}}
-@media(prefers-reduced-motion:reduce){.notif,.notif-fundo,.notif-cartao,.notif-sino svg{transition:none;animation:none}}
+@media(max-width:700px){.notif{left:8px;right:8px;top:56px;bottom:12px;width:auto}.notif-sino{right:8px;top:8px}.notif-avisos{left:8px;right:8px;top:60px}.notif-chegada{width:auto}}
+@media(prefers-reduced-motion:reduce){.notif,.notif-fundo,.notif-cartao,.notif-chegada,.notif-sino svg{transition:none;animation:none}}
 /* Weekly harvest, inside: grouped by type. */
 .notif-colheita-corpo{display:grid;gap:14px;padding:4px 12px 14px}
 .notif-colheita-corpo>p{margin:0;color:var(--muted);font-size:12px}

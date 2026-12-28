@@ -271,14 +271,21 @@ export function itemDaProposta(p, { tipo, resumo, multi = false, agentes = {}, a
   return { ...base, titulo: ponto(resumo.titulo), fazer: '', pri: { rotulo: tx('Aprovar'), acao: 'aprovar' } };
 }
 
+// Whose it is: the character's face, or the initial over its color. The color and initial stay below if the image does not come.
+export function montarRosto(quem) {
+  const rosto = document.createElement('span'); rosto.className = `notif-rosto cor-${quem.cor}${quem.foto ? ' com-foto' : ''}`; rosto.setAttribute('aria-hidden', 'true');
+  if (!quem.foto) { rosto.textContent = quem.ini; return rosto; }
+  const img = document.createElement('img'); img.src = quem.foto; img.alt = ''; img.width = 32; img.height = 32;
+  img.addEventListener('error', () => { img.remove(); rosto.textContent = quem.ini; rosto.classList.remove('com-foto'); });
+  rosto.append(img); return rosto;
+}
+
 // ---------- the <li> ----------
 // `acoes`: { pri(model, button), sec(model, button), dispensar(model, button), mais: Node | () => void } — each optional.
 export function montarItem(m, acoes = {}) {
   const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined && texto !== null) n.textContent = texto; if (classe) n.className = classe; return n; };
   const li = el('li', undefined, `notif-item${m.novo ? ' novo' : ''}${m.falhou ? ' falhou' : ''}`); li.dataset.chave = m.chave;
-  const rosto = el('span', m.quem.foto ? undefined : m.quem.ini, `notif-rosto cor-${m.quem.cor}${m.quem.foto ? ' com-foto' : ''}`); rosto.setAttribute('aria-hidden', 'true');
-  // The character face (agent notice); color and initial stay below if the image does not come.
-  if (m.quem.foto) { const img = el('img'); img.src = m.quem.foto; img.alt = ''; img.width = 32; img.height = 32; img.addEventListener('error', () => { img.remove(); rosto.textContent = m.quem.ini; rosto.classList.remove('com-foto'); }); rosto.append(img); }
+  const rosto = montarRosto(m.quem);
   li.append(rosto, el('p', m.titulo, 'notif-titulo'));
   if (m.fazer) li.append(el('p', m.fazer, 'notif-fazer'));
   if (m.citacao) li.append(el('p', m.citacao, 'notif-citacao'));
