@@ -67,6 +67,11 @@ It ships in two steps, so the first does not wait for the measure.
 **Kept as is:** another card starts only if free memory, less the 1.5 GB reserve, fits it; the 45 seconds between two starts;
 `CLAUDE_PROCESSOS_MAX`; and the slots for the chat and for the stage with the owner.
 
+**Measured** on 28 Dec 2026, on a Mac with 16 GB and 8 cores. Not with 2, 4, 6 and 8 whole cards, as planned: 8 small cards in one queue never had more than 3 working at once, because
+they start 45 seconds apart and finish in about 90. So the measure is of 8 `claude` sessions opened together, each reading six large files of a big project and running a test file. 7 of the 8 stayed up to
+0.42 GB with all they opened, the largest reached 0.85, all together 3.5; 46% of the memory was free at the worst moment, and swap did not grow. The Mac's cost became 0.8 GB, twice what 7 in 8 used: 8 cards with 16 GB, still 1
+with 8 GB. The free memory is still checked before each card starts. Not measured: 8 long cards together, for hours, and Windows.
+
 ## Part 2: last check on GitHub
 
 ### What it really saves

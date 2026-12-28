@@ -1,7 +1,7 @@
 // Is there room for one more background card now, and which ones cannot move together. Pure functions; resources.mjs measures,
 // machine-limits.mjs says how many this computer takes and despacharFila (pipeline.mjs) decides.
 import { tx } from "../../site/public/language.mjs";
-import { POR_TAREFA } from "./machine-limits.mjs";
+import { taskCost } from "./machine-limits.mjs";
 import { cabeMais } from "./resources.mjs";
 
 // A card that just started does not yet use the memory it will use: another only starts after this.
@@ -9,7 +9,7 @@ export const ENTRE_PARTIDAS = 45_000;
 
 // Is there memory now for one more card writing code? The CPU does not count: another card's tests fill it, and writing code does not need it.
 // Tests and browser ask for their own room (heavy-turn.mjs). Without a measure, no.
-export const cabeOutroCard = (r) => cabeMais(r, 1, { cada: POR_TAREFA });
+export const cabeOutroCard = (r) => cabeMais(r, 1, { cada: taskCost(r) });
 
 // The files a plan cites: a path with folder and extension, anywhere in the text, or a loose name between backticks (package.json).
 const COM_PASTA = /(?:[\w@.()[\]-]+\/)+[\w@.()[\]-]*\.[A-Za-z]\w{0,9}\b/g;

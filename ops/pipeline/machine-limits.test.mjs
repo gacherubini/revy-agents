@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DUAS_TAREFAS_COM_8_GB, POR_TAREFA, cabeOutraPesada, limitesDaMaquina, turnMemory } from "./machine-limits.mjs";
+import { DUAS_TAREFAS_COM_8_GB, POR_TAREFA, cabeOutraPesada, limitesDaMaquina, taskCost, turnMemory } from "./machine-limits.mjs";
 import { GB } from "./resources.mjs";
 
 const de = (gb, nucleos, opcoes) => limitesDaMaquina({ total: gb * GB, livre: gb * GB, nucleos, cpu: 0 }, opcoes);
@@ -34,6 +34,19 @@ test("a bigger computer never gets less", () => {
     const a = de(gb, 16), b = de(gb + 0.5, 16);
     assert.ok(b.tarefas >= a.tarefas && b.pesadas >= a.pesadas, `${gb} GB`);
   }
+});
+
+test("a Mac has its own measured cost: 8 tasks with 16 GB, still 1 with 8 GB, and the same heavy turns", () => {
+  const mac = (gb, cores) => limitesDaMaquina({ total: gb * GB, nucleos: cores, mac: true });
+  assert.deepEqual([8, 16, 24, 32, 64].map((gb) => mac(gb, 8).tarefas), [1, 8, 10, 10, 10]);
+  assert.equal(mac(16, 8).processos, 10);
+  for (let gb = 4; gb < 80; gb += 0.5) {
+    assert.equal(mac(gb, 8).pesadas, de(gb, 8).pesadas, `${gb} GB`);
+    assert.ok(mac(gb, 8).tarefas >= de(gb, 8).tarefas && mac(gb + 0.5, 8).tarefas >= mac(gb, 8).tarefas, `${gb} GB`);
+    // Every light task and every heavy turn at its cost still leaves the system its part.
+    if (gb >= 8) assert.ok(mac(gb, 8).tarefas * taskCost({ mac: true }) + mac(gb, 8).pesadas * 2.5 * GB + 4 * GB <= Math.ceil(gb) * GB, `${gb} GB`);
+  }
+  assert.deepEqual([taskCost(null), taskCost({ total: 1 }), taskCost({ mac: true }) / GB], [POR_TAREFA, POR_TAREFA, 0.8]);
 });
 
 // "2500M" as systemd reads it: M is 1024 * 1024.
