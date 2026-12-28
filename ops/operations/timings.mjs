@@ -4,7 +4,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { medir } from "../evals/user/metrics.mjs";
+import { measure } from "../evals/user/metrics.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
 
 const CAMPOS = ["subidaMs", "turnoMs", "chamadas", "procuras"];
@@ -14,7 +14,7 @@ const arquivoDe = (raiz, mes) => join(raiz, "estado", `tempos-${mes}.log`);
 // `saiu`/`voltou`: when the dashboard sent and received. `subidaMs` goes from sending to the `inicio` step; without it, null.
 export function tempoDoTurno({ saiu, voltou, eventos }) {
   const inicio = eventos.find((e) => e?.tipo === "inicio");
-  const m = medir(eventos, saiu);
+  const m = measure(eventos, saiu);
   return { subidaMs: Number.isFinite(inicio?.t) ? inicio.t - saiu : null, turnoMs: voltou - saiu, chamadas: m.chamadas, procuras: m.procuras };
 }
 
