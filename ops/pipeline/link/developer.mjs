@@ -11,6 +11,7 @@ import { createLink } from "./server.mjs";
 const MAX_STEPS = 500, NOTICES = ["dizer", "depois", "pergunta", "plano", "resposta"];
 const TELL_AFTER_MS = 10 * 60_000;
 const AWAY = "Esperando o seu computador ligar.", PAUSED = "Pausado no seu computador.", GONE = "O computador desta tarefa foi removido.";
+const KEPT = "Guardei. Faço assim que o seu computador ligar.", CLOSED = ["feito", "cancelado"];
 const OLD_APP = "Esperando você atualizar o aplicativo do Revy no seu computador.", OLD_SERVER = "Esperando você atualizar o Revy do servidor.";
 const AWAY_NOTICE = (n) => (n === 1 ? "O seu computador está desligado ou sem internet, e uma tarefa do Desenvolvedor espera por ele:" : `O seu computador está desligado ou sem internet, e ${n} tarefas do Desenvolvedor esperam por ele:`);
 const refuse = () => Object.assign(new Error("this card does not run here"), { status: 404 });
@@ -72,10 +73,15 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
     if (removidos.length) await sincronizar({ raiz, mensagem: "Remove old card folders", apenas: removidos });
   }
   const link = createLink({ banco, computers, services, files, written: (...a) => written(...a).catch((e) => console.warn(`developer at home: cleaning failed: ${e?.message ?? e}`)), ...(waitMs && { waitMs }) });
-  one = pipelineByPlace({ raiz, banco, local, link, computers, placeOf });
+  // What was kept for later shows at once, without waiting for the next look.
+  const asking = { ...link, ask: async (...a) => { const r = await link.ask(...a); if (r?.waiting) await look(); return r; } };
+  one = pipelineByPlace({ raiz, banco, local, link: asking, computers, placeOf });
   async function drop(id) { const gone = await computers.remove(id); if (gone) { running = []; one.forget({ id }); link.hangUp(id); await look(); } return gone; }
   // Who is connected, kept for the screens, which ask for every card at once. `null` before the first look.
-  const look = async () => { now = { computer: await computers.current() }; };
+  const look = async () => {
+    const [computer, { rows }] = await Promise.all([computers.current(), banco.consultar("select distinct card from developer_link_actions where done is null and card is not null and name <> 'adotar'")]);
+    now = { computer, kept: new Set(rows.map((r) => Number(r.card))) };
+  };
   const WORKS = ["grill", "fazendo", "na-fila"];
   // A card stopped because its computer is away: told once for each time it goes away.
   async function tell() {
@@ -98,13 +104,16 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
     esteira: one, computers: { ...computers, connect: async (o) => { const r = await computers.connect(o); await look(); return r; } }, link, tell,
     nameOf: (card) => (now?.computer?.id === card.computer ? now.computer.name : null),
     // Why a card of the person's computer is still, for the same place on screen as the wait for the turn to test: { frase, tipo, desde }, or null.
-    waitOf(card) {
-      if (!card.computer || !WORKS.includes(card.estado) || !now) return null;
+    // `asking`: it waits for the person's answer, so only an answer already given and kept counts.
+    waitOf(card, asking = false) {
+      if (!card.computer || !now || CLOSED.includes(card.estado)) return null;
+      const kept = now.kept.has(card.numero);
+      if (!kept && (asking || !WORKS.includes(card.estado))) return null;
       const c = now.computer, since = new Date(c?.lastSeen ?? card.atualizado ?? 0).getTime(), wait = (frase) => ({ frase, tipo: "computador", desde: since });
       if (c?.id !== card.computer) return wait(GONE);
       if (link.updateOf(c.id)) return wait(link.updateOf(c.id) === "computer" ? OLD_APP : OLD_SERVER);
       if (paused.has(c.id)) return wait(PAUSED);
-      return link.online(c.id) ? null : wait(AWAY);
+      return link.online(c.id) ? null : wait(kept ? KEPT : AWAY);
     },
     // The conversations running there, as claudeCode.andamento lists those here.
     andamento: (pessoa) => running.filter((t) => t.dono === pessoa),

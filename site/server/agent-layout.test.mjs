@@ -1094,3 +1094,37 @@ test('Configure: Acts alone born off, turns on only with password and off at onc
   assert.equal(await novo.p.locator('[data-sozinho]').count(), 0);
   assert.doesNotMatch(await novo.p.locator('main').textContent(), /Age sozinho/);
 });
+
+test('Configure Developer: where it works, connecting from the app, the state of the computer, and removing with a yes', { skip: !CHROME, timeout: 60000 }, async t => {
+  let computador = null; const asked = [], onServer = { computador: null, noProprio: false };
+  const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor', rotas: async ctx => {
+    await ctx.addInitScript(() => { window.asked = []; window.revyApp = { developer: { state: async () => null, connect: async (ticket) => { window.asked.push(ticket); await fetch('/api/esteira/computador?connected=1'); return { ok: true }; }, prepare: async () => {} } }; });
+    await ctx.route('**/api/esteira/computador**', r => {
+      const u = new URL(r.request().url()); if (u.pathname.endsWith('/pedir')) return r.fulfill({ json: { ticket: 'T1' } });
+      if (u.pathname.endsWith('/remover')) { asked.push(r.request().postDataJSON().id); computador = null; return r.fulfill({ json: { removido: true } }); }
+      if (u.searchParams.has('connected')) computador = { id: 'c1', name: 'PC <b>de casa</b>', platform: 'win32', connected: true, paused: false };
+      return r.fulfill({ json: { ...onServer, computador } });
+    });
+  } });
+  await p.locator('#abre-esteira').click();
+  const box = p.locator('.es-onde'), choice = (n) => box.getByRole('radio', { name: n });
+  await choice('No servidor').waitFor();
+  assert.equal(await choice('No servidor').getAttribute('aria-checked'), 'true'); assert.equal(await box.locator('[data-connect]').isVisible(), false);
+  await choice('Só no meu computador').click(); await aviso(p, 'Salvo');
+  assert.equal(partes(posts).at(-1).esteira.place, 'computer');
+  await box.locator('[data-connect]').click(); await box.getByText('Windows · conectado').waitFor();
+  assert.deepEqual(await p.evaluate(() => window.asked), ['T1']); assert.equal(await box.locator('b').count(), 0, 'the name of the computer is only text');
+  assert.ok(await box.evaluate((e) => e.scrollWidth <= e.clientWidth));
+  await box.locator('[data-remove]').click(); await p.locator('dialog[open] [data-sim]').click();
+  await box.locator('[data-connect]').waitFor(); assert.deepEqual(asked, ['c1']);
+});
+
+test('Configure Developer in a browser says to open the app; a Revy that lives on the computer itself does not show the choice', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const noProprio of [false, true]) {
+    const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', rotas: ctx => ctx.route('**/api/esteira/computador', r => r.fulfill({ json: { computador: null, noProprio } })) });
+    await p.locator('#abre-esteira').click(); await p.locator('#dlg-esteira [data-etapa]').first().waitFor();
+    if (noProprio) { await p.waitForTimeout(300); assert.equal(await p.locator('.es-onde').isVisible(), false); continue; }
+    await p.locator('.es-onde').getByRole('radio', { name: 'Só no meu computador' }).click();
+    await p.locator('.es-onde').getByText('abra esta tela pelo aplicativo do Revy').waitFor(); assert.equal(await p.locator('.es-onde [data-connect]').count(), 0);
+  }
+});

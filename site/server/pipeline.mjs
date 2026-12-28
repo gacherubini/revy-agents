@@ -331,7 +331,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
   };
   // `lidos`: the card events, already read (all, or those of the list, DA_LISTA). `comentarios`: the third-party ones waiting for the owner.
   const resumo = (c, lidos, { comentarios, ...mais }) => {
-    const pergunta = perguntaDo(c, lidos), parado = c.estado === "travou" && c.motivo === PARADO_PELO_DONO, espera = (pergunta ? null : atHome?.waitOf(c)) ?? esperaDaVez(c, pergunta);
+    const pergunta = perguntaDo(c, lidos), parado = c.estado === "travou" && c.motivo === PARADO_PELO_DONO, espera = atHome?.waitOf(c, pergunta !== null) ?? esperaDaVez(c, pergunta);
     return {
       // Where it runs: null is this server.
       computador: c.computer ? atHome?.nameOf(c) ?? null : null,
@@ -347,7 +347,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
       espera: espera ?? (c.estado === "na-fila" && ehEspera(c.motivo) ? { frase: c.motivo } : null),
       // Stopped by the owner's Stop: the screen says "Stopped" and not "Stuck" (the state is the same: the message or Resume go on).
       parado,
-      esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || c.estado === "conferir" || pergunta !== null || comentarios.length > 0,
+      // `computador`: what the person did is kept until their computer is on; nothing else is asked of them.
+      esperandoVoce: espera?.tipo !== "computador" && (c.estado === "spec-para-aprovar" || c.estado === "travou" || c.estado === "conferir" || pergunta !== null || comentarios.length > 0),
       // progresso { pct, corrigindo, frase }, modo { nivel, motivo, por } and tempo { tipo, ... }: ops/pipeline/progress.mjs and time.mjs.
       ...andamentoDoCard(c, lidos, { ...mais, pergunta: pergunta !== null, parado, espera }),
       // Who has the task and what it waits for from the owner (chat-conversation.mjs). `entregou`: the last check that closed, for the ready task to say whom it came from.

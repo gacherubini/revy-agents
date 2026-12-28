@@ -214,15 +214,14 @@ export function salvarAgente(raiz, id, dados) {
   if (dados?.esteira === undefined && gravado[id]?.esteira !== undefined) novo.esteira = esteiraLida(id, gravado[id].esteira);
   // The dashboard does not edit the brakes and sends the pipeline without them: what is already saved stays, instead of going back to the default.
   if (dados?.esteira !== undefined && dados.esteira.freios === undefined && gravado[id]?.esteira?.freios !== undefined) novo.esteira = { ...novo.esteira, freios: esteiraLida(id, gravado[id].esteira).freios };
-  // Same for the pipeline chat and its terminal, which the screen does not know.
-  for (const k of ["chat", "terminal"]) {
+  // Same for the pipeline chat and its terminal, which the screen does not know, and for where it works, which only comes when it changes.
+  for (const k of ["chat", "terminal", "place"]) {
     const salvo = gravado[id]?.esteira === undefined ? undefined : esteiraLida(id, gravado[id].esteira)[k];
     if (dados?.esteira !== undefined && dados.esteira[k] === undefined && salvo !== undefined) novo.esteira = { ...novo.esteira, [k]: salvo };
   }
   // The choices about GitHub are one per repository: the ones that came change, and the others stay.
-  const { github: chosen, place } = gravado[id]?.esteira === undefined ? {} : esteiraLida(id, gravado[id].esteira);
+  const chosen = gravado[id]?.esteira === undefined ? null : esteiraLida(id, gravado[id].esteira).github;
   if (chosen && novo.esteira) novo.esteira = { ...novo.esteira, github: { ...chosen, ...novo.esteira.github } };
-  if (place && novo.esteira && !novo.esteira.place) novo.esteira = { ...novo.esteira, place };
   // Same for `prospeccao`: saving without the block does not erase it.
   if (dados?.prospeccao === undefined && gravado[id]?.prospeccao !== undefined) novo.prospeccao = prospeccaoLida(id, gravado[id].prospeccao);
   else conferirContaDaProspeccao(raiz, novo.prospeccao, gravado[id]?.prospeccao !== undefined ? prospeccaoLida(id, gravado[id].prospeccao) : null);

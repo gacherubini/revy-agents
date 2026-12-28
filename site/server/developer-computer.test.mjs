@@ -63,6 +63,7 @@ dbTest('a task goes to the computer, the screens say what it waits for, and it w
   let c = await shown();
   assert.deepEqual([c.computador, c.espera.frase, c.espera.tipo, c.conta], ['Mac de casa', 'Esperando o seu computador ligar.', 'computador', null]);
   assert.equal((await p.ana.post('/api/esteira/mensagem', { numero, texto: 'com cabeçalho' })).body.waiting, true);
+  assert.deepEqual([(c = await shown()).espera.frase, c.esperandoVoce], ['Guardei. Faço assim que o seu computador ligar.', false]);
   assert.equal((await p.ana.get('/api/esteira/opcoes?agente=dev')).body.semAcesso, null);
   const done = [], home = connectHome({ url: p.url, key, onAction: async (name, args) => { done.push([name, args[0]?.texto ?? args[0]]); return { entregue: true }; } }); t.after(() => home.close());
   await ate(async () => (await shown()).espera === null && done.length === 2);

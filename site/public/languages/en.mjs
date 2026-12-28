@@ -3536,6 +3536,7 @@ export default {
   "Ir para um agente ou uma tela": "Go to an agent or a screen",
   "Agentes e telas": "Agents and screens",
   "Nenhum agente ou tela com esse nome.": "No agent or screen with that name.",
+  "Esperando o computador": "Waiting for the computer",
   "Onde o Desenvolvedor trabalha": "Where the Developer works",
   "No servidor": "On the server",
   "Funciona com o seu computador desligado.": "Works with your computer off.",

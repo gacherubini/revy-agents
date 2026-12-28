@@ -135,11 +135,13 @@ test('every pipeline refusal, lock and notice reaching screen has English', () =
   const recusa = (erro) => traduzirResposta('en', '/api/esteira/nivel', { erro }).erro;
   assert.equal(recusa('Este card mexe em login e senha e banco. Ele precisa da conferência completa.'), 'This card touches login and passwords and the database. It needs the full review.');
   const falta = [], raiz = join(PUBLICA, '../..');
-  for (const f of ['ops/pipeline/pipeline.mjs', 'ops/pipeline/config.mjs', 'ops/pipeline/new-repo.mjs', 'ops/pipeline/level.mjs', 'ops/pipeline/link/router.mjs', 'ops/pipeline/link/computers.mjs', 'site/server/pipeline.mjs']) {
+  for (const f of ['ops/pipeline/pipeline.mjs', 'ops/pipeline/config.mjs', 'ops/pipeline/new-repo.mjs', 'ops/pipeline/level.mjs', 'ops/pipeline/link/router.mjs', 'ops/pipeline/link/computers.mjs', 'site/server/pipeline.mjs', 'ops/pipeline/link/developer.mjs']) {
     const fonte = readFileSync(join(raiz, f), 'utf8');
     // What goes in erro(4xx, …), travar(…, …), avisarSoNoCard/avisarUmaVez(…, …) and notice `texto`: sentence right there or its constant.
     const TEXTO = '("(?:[^"\\\\]|\\\\.)+"|`(?:[^`$]|\\$\\{[^}]*\\})+`|[A-Z][A-Z_]{4,})';
     const onde = [`erro\\(\\d{3}, ${TEXTO}`, `(?:travar|travarSemChecagem|avisarSoNoCard|avisarUmaVez)\\([\\w.]+, ${TEXTO}`, `"aviso", \\{ texto: ${TEXTO}`, `exigirEstado\\([^)]*, ${TEXTO}\\)`];
+    // What the computer of a card says on screen and in the notice.
+    if (f.endsWith('developer.mjs')) for (const [, a] of fonte.matchAll(/("\p{Lu}[^"]{12,}[.:]"|`\p{Lu}[^`]{12,}:`)/gu)) { const frase = a.slice(1, -1).replace(/\$\{[^}]*\}/g, '3'); if (traduzirFrase('en', frase) === frase) falta.push(`${f}: ${frase}`); }
     for (const re of onde) for (const [, achado] of fonte.matchAll(new RegExp(re, 'g'))) {
       const nome = /^[A-Z_]+$/.test(achado) ? new RegExp(`const ${achado} = (?:\\([^)]*\\) => )?("(?:[^"\\\\]|\\\\.)+"|\`[^\`]+\`)`).exec(fonte)?.[1] : achado;
       if (!nome) continue; // comes from another file

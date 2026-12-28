@@ -25,7 +25,7 @@ export function ondeDoCard({ repo, projeto } = {}) {
 // the account limit ends. `trabalhando` uses the work card; `volta` is a speech with the time (the device's); `vez` is the wait for its turn to test,
 // with the time since `desde`. Plain text.
 const DEMOROU = 90_000; // the queue moves every minute: past that, another card is ahead
-/** The card's wait for its turn to test, { frase, tipo: 'vez' | 'folga' | 'lugar', desde }, or null. The wait of a card in the queue brings no `tipo`. */
+/** The card's wait for its turn to test, { frase, tipo: 'vez' | 'folga' | 'lugar' | 'computador', desde }, or null. The wait of a card in the queue brings no `tipo`. */
 export const esperaDaVez = (card) => (card?.espera?.tipo && card.espera.frase ? card.espera : null);
 /** The sentence of a wait in two: up to the colon, which the screen makes stand out, and the rest. */
 export function partesDaEspera(frase) { const i = String(frase).indexOf(':') + 1; return [String(frase).slice(0, i), String(frase).slice(i)]; }
@@ -79,7 +79,7 @@ export function situacaoDoCard({ card, perguntaAberta } = {}) {
   // when QA wants to undo what the owner asked): waits for their answer, also not an error.
   if (estado === 'travou') return card?.parado === true ? { situacao: 'voce', rotulo: tx('Parado') } : perguntaAberta?.id ? { situacao: 'voce', rotulo: tx('Esperando você') } : { situacao: 'travou', rotulo: tx('Travou') };
   // Waiting for its turn to test, nobody works on it: the point does not breathe.
-  if (esperaDaVez(card)) return { situacao: null, rotulo: tx('Esperando a vez') };
+  if (esperaDaVez(card)) return { situacao: null, rotulo: card.espera.tipo === 'computador' ? tx('Esperando o computador') : tx('Esperando a vez') };
   if (card?.esperandoVoce === true || Boolean(perguntaAberta?.id) || ['spec-para-aprovar', 'pr-pronta'].includes(estado)) return { situacao: 'voce', rotulo: tx('Esperando você') };
   if (estado === 'na-fila') return { situacao: null, rotulo: tx('Na fila') };
   // The card with a ready PR returned only to answer the owner (`respondendo`, from server): stages stay all done and the trail
