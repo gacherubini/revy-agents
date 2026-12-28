@@ -193,7 +193,7 @@ function animacao(v, barra, botao) {
   caps.forEach((b, i) => b.addEventListener("click", async () => { const id = ++pedido, querTocar = esperando; await carregar(); if (id !== pedido) return; esperando = false; v.currentTime = ini[i]; marcar(); if (querTocar || !calmo) { parado = false; tocarFilme().then(pintarBotao); } else pintarBotao(); }));
   v.addEventListener("click", alternar);
   let aparece; new IntersectionObserver(async (e) => { aparece = e.at(-1).isIntersecting; if (!aparece) { esperando = false; pedido++; pintarBotao(); return v.pause(); } if (parado) return; const id = ++pedido; esperando = true; pintarBotao(); await carregar(); if (id === pedido && aparece && !parado) { esperando = false; tocarFilme().then(pintarBotao); } }, { threshold: .3 }).observe(v);
-  return (doComeco) => { if (doComeco) v.currentTime = 0; parado = false; esperando = false; pedido++; pintarBotao(); tocarFilme().then(pintarBotao); };
+  return (doComeco) => { if (doComeco) v.currentTime = 0; parado = false; if (esperando) return; pintarBotao(); tocarFilme().then(pintarBotao); };
 }
 {
   const v = $("caso");
