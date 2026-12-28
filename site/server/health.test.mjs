@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { snapshot } from './state.mjs';
+import { snapshot as readSnapshot } from './state.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 
 const AGORA = Date.parse('2026-10-10T15:00:00Z');
@@ -25,9 +25,12 @@ function raiz(t, haMin = 3) {
 const pronto = async () => ({ json: async () => ({ ready: true, failing: [] }) });
 const falhando = (...nomes) => async () => ({ json: async () => ({ ready: false, failing: nomes }) });
 const caido = async () => { throw new Error('ECONNREFUSED 127.0.0.1:18789'); };
+// The disk of the machine running the tests must not decide them.
+const LOW_DISK = () => ({ bavail: 1_200_000, bsize: 1000 });
+const snapshot = options => readSnapshot({ readDiskStats: () => ({ bavail: 120_000_000, bsize: 1000 }), ...options });
 
-async function saude(t, { haMin, buscar = pronto, ambiente = EMAIL } = {}) {
-  return (await snapshot({ raiz: raiz(t, haMin), agora: AGORA, buscar, ambiente })).saude;
+async function saude(t, { haMin, buscar = pronto, ambiente = EMAIL, ...options } = {}) {
+  return (await snapshot({ raiz: raiz(t, haMin), agora: AGORA, buscar, ambiente, ...options })).saude;
 }
 const item = (s, id) => s.itens.find(i => i.id === id);
 const resumoDe = s => s.itens.map(i => [i.id, i.estado, i.texto]);
@@ -36,12 +39,15 @@ test('health: all working', async t => {
   const s = await saude(t);
   assert.equal(s.estado, 'ok');
   assert.equal(s.resumo, 'Tudo funcionando');
-  assert.deepEqual(s.itens.map(i => [i.id, i.nome]), [['agente', 'Agente'], ['telegram', 'Telegram'], ['rotinas', 'Rotinas automáticas'], ['avisos', 'Avisos']]);
+  assert.deepEqual(s.itens.map(i => [i.id, i.nome]), [['agente', 'Agente'], ['telegram', 'Telegram'], ['rotinas', 'Rotinas automáticas'], ['avisos', 'Avisos'], ['backup', 'Backup'], ['disk', 'Disco'], ['database', 'Banco de dados']]);
   assert.deepEqual(resumoDe(s), [
     ['agente', 'ok', 'Respondendo'],
     ['telegram', 'ok', 'Sem falha detectada'],
     ['rotinas', 'ok', 'Última verificação há 3 min'],
     ['avisos', 'ok', 'Ligados'],
+    ['backup', 'sem-informacao', 'Não configurado.'],
+    ['disk', 'ok', '120 GB livres'],
+    ['database', 'sem-informacao', 'Não configurado.'],
   ]);
   assert.equal(item(await saude(t, { haMin: 0 }), 'rotinas').texto, 'Última verificação há menos de 1 min');
 });
@@ -145,18 +151,67 @@ test('health: no technical term reaches screen, in any state', async t => {
     { haMin: null },
     { ambiente: {} },
     { buscar: caido, haMin: 45, ambiente: {} },
+    { ambiente: { ...EMAIL, BACKUP_DESTINO: join(tmpdir(), 'saude-backup-nao-existe'), BRAIN_DB_URL: 'postgres://brain:SEGREDO@127.0.0.1:1/brain' }, readDiskStats: LOW_DISK },
   ];
   for (const cenario of cenarios) {
     const s = await saude(t, cenario);
     const texto = JSON.stringify(s).toLowerCase();
     for (const termo of ['readyz', 'gateway', 'sidecar', 'timer', '127.0.0.1', 'alerta_', 'cron', 'smtp', 'http', '18789', 'econnrefused', 'exemplo.com', 'segredo', 'detalhe', '.json', '.git'])
       assert.ok(!texto.includes(termo), `${termo} em ${texto}`);
-    assert.equal(s.itens.length, 4);
+    assert.equal(s.itens.length, 7);
     for (const i of s.itens) {
       assert.deepEqual(Object.keys(i), ['id', 'nome', 'estado', 'texto']);
       assert.ok(['ok', 'atencao', 'problema', 'sem-informacao'].includes(i.estado));
     }
   }
+});
+
+// A backup folder whose last file was written `hoursAgo` hours ago (null: empty folder).
+function backups(t, hoursAgo) {
+  const folder = mkdtempSync(join(tmpdir(), 'saude-backup-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
+  if (hoursAgo !== null) {
+    const file = join(folder, 'openclaw-2026-10-09.tgz'), when = new Date(AGORA - hoursAgo * 60 * MIN);
+    writeFileSync(file, 'x'); utimesSync(file, when, when);
+  }
+  return folder;
+}
+
+test('health: backup shows the date of the last one, and late, missing or closed folder is a problem', async t => {
+  const line = async folder => { const i = item(await saude(t, { ambiente: { ...EMAIL, BACKUP_DESTINO: folder } }), 'backup'); return [i.estado, i.texto]; };
+  assert.deepEqual(await line(backups(t, 10)), ['ok', 'Último em 10/10, 02:00']);
+  assert.deepEqual(await line(backups(t, 40)), ['problema', 'Atrasado. O último foi em 08/10, 20:00.']);
+  assert.deepEqual(await line(backups(t, null)), ['problema', 'Nenhum arquivo na pasta de backup.']);
+  assert.deepEqual(await line(join(tmpdir(), 'saude-backup-nao-existe')), ['problema', 'A pasta de backup não abre.']);
+});
+
+test('health: a local installation shows its own daily backup, which no setting names, and reading creates nothing', async t => {
+  const r = raiz(t), home = mkdtempSync(join(tmpdir(), 'saude-casa-'));
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
+  writeFileSync(join(r, 'config', 'cliente.json'), JSON.stringify({ local: true }));
+  const line = async () => { const i = item((await snapshot({ raiz: r, agora: AGORA, buscar: pronto, ambiente: EMAIL, home })).saude, 'backup'); return [i.estado, i.texto]; };
+  assert.deepEqual(await line(), ['sem-informacao', 'Nenhum ainda. Ele sai sozinho uma vez por dia.']);
+  assert.deepEqual(readdirSync(home), []);
+  const folder = join(home, 'Revy-backups'), file = join(folder, 'openclaw-2026-10-10.tgz.gbb'), when = new Date(AGORA - 10 * 60 * MIN);
+  mkdirSync(folder); writeFileSync(file, 'x'); utimesSync(file, when, when);
+  assert.deepEqual(await line(), ['ok', 'Último em 10/10, 02:00']);
+});
+
+test('health: full disk and database down are problems; unreadable disk says nothing', async t => {
+  const s = await saude(t, { readDiskStats: LOW_DISK, ambiente: { ...EMAIL, BRAIN_DB_URL: 'postgres://brain:x@127.0.0.1:1/brain' } });
+  assert.deepEqual(resumoDe(s).slice(-2), [
+    ['disk', 'problema', 'Quase cheio: 1.2 GB livres. Libere espaço no computador onde o Revy Agents roda.'],
+    ['database', 'problema', 'Fora do ar. Se não voltar em alguns minutos, reinicie o Revy Agents.'],
+  ]);
+  assert.equal(s.resumo, 'Atenção: 2 problemas');
+  const unread = await saude(t, { readDiskStats: () => { throw new Error('EACCES'); } });
+  assert.deepEqual(resumoDe(unread).at(-2), ['disk', 'sem-informacao', 'Sem informação']);
+});
+
+test('health: the new lines have an English version', async () => {
+  const { traduzirFrase } = await import('./language.mjs');
+  for (const phrase of ['Disco', 'Banco de dados', 'Não configurado.', 'Último em 10/10, 02:00', 'Atrasado. O último foi em 08/10, 20:00.', 'Nenhum arquivo na pasta de backup.', 'A pasta de backup não abre.', 'Nenhum ainda. Ele sai sozinho uma vez por dia.', '120 GB livres', 'Quase cheio: 1.2 GB livres. Libere espaço no computador onde o Revy Agents roda.', 'No ar, mas falta uma atualização: conversas e aprovações não abrem.'])
+    assert.notEqual(traduzirFrase('en', phrase), phrase, phrase);
 });
 
 test('health: server passes injected query and delivers block in /api/estado', async t => {
@@ -189,7 +244,6 @@ test('health: new install, no model or channels: only model pending, nothing tel
 });
 
 test('with dashboard-checked Telegram state, item states what was read', async () => {
-  const { snapshot } = await import('./state.mjs');
   const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
@@ -229,7 +283,7 @@ const ATIVO = { modulos: { whatsapp: true } };
 const zap = (r, { canalWhatsapp, buscar = pronto } = {}) => snapshot({ raiz: r, agora: AGORA, buscar, ambiente: EMAIL, canalWhatsapp }).then(e => item(e.saude, 'canal-whatsapp'));
 
 test('health: without active channel list is today\'s, even with channel state in hand', async t => {
-  const chavesHoje = ['agente', 'telegram', 'rotinas', 'avisos'];
+  const chavesHoje = ['agente', 'telegram', 'rotinas', 'avisos', 'backup', 'disk', 'database'];
   for (const cfg of [{}, { modulos: { whatsapp: true }, pessoas: { ana: { dono: true } } }, { modulos: {} }]) {
     const e = await snapshot({ raiz: raizZap(t, cfg), agora: AGORA, buscar: pronto, ambiente: EMAIL, canalWhatsapp: 'desconectado' });
     assert.deepEqual(e.saude.itens.map(i => i.id), chavesHoje);
@@ -241,7 +295,7 @@ test('health: active channel, Revy WhatsApp line comes after Telegram with read 
   const { TEXTOS } = await import('./whatsapp-channel.mjs');
   const r = raizZap(t, ATIVO);
   const e = await snapshot({ raiz: r, agora: AGORA, buscar: pronto, ambiente: EMAIL, canalWhatsapp: 'desconectado' });
-  assert.deepEqual(e.saude.itens.map(i => i.id), ['agente', 'telegram', 'canal-whatsapp', 'rotinas', 'avisos']);
+  assert.deepEqual(e.saude.itens.map(i => i.id), ['agente', 'telegram', 'canal-whatsapp', 'rotinas', 'avisos', 'backup', 'disk', 'database']);
   assert.deepEqual(item(e.saude, 'canal-whatsapp'), { id: 'canal-whatsapp', nome: 'WhatsApp da Revy', estado: 'problema', texto: TEXTOS.desconectado.texto });
   assert.equal(e.saude.estado, 'problema');
   assert.deepEqual(await zap(r, { canalWhatsapp: 'conectado' }), { id: 'canal-whatsapp', nome: 'WhatsApp da Revy', estado: 'ok', texto: TEXTOS.conectado.texto });
@@ -283,7 +337,7 @@ test('server health: without active channel gateway not read and line absent', a
     const p = await painelZap(t, cfg);
     const e = await p.ler(); await p.quieto(); await p.ler();
     assert.equal(p.lidas(), 0);
-    assert.deepEqual(e.saude.itens.map(i => i.id), ['agente', 'telegram', 'rotinas', 'avisos']);
+    assert.deepEqual(e.saude.itens.map(i => i.id), ['agente', 'telegram', 'rotinas', 'avisos', 'backup', 'disk', 'database']);
   }
 });
 

@@ -457,14 +457,14 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   const parada = existentes.find((c) => c.id === cortada);
   if (parada) {
     registrar({ id: parada.id, pessoa: parada.pessoa, erro: "parou no meio", quando: new Date(anterior).toISOString() });
-    falhas.push({ id: parada.id, erro: "a rodada morreu com ela no ar", causa: "parou no meio" });
+    falhas.push({ id: parada.id, erro: "a rodada morreu com ela no ar", causa: "parou no meio", inBell: true });
     anotar(parada, "parou no meio");
     registrarAviso(raiz, { tipo: "alerta", titulo: parada.nome || parada.pedido, texto: tx`A rotina "${parada.nome || parada.pedido}" parou no meio, porque o servidor reiniciou. Ela não rodou de novo: veja se o que ela ia fazer ficou pronto.`, agora });
   }
   // `quando` is the time it missed: the screen joins by id and time, and the same routine may well run in this run.
   for (const { c, vez } of perdidas) {
     registrar({ id: c.id, pessoa: c.pessoa, erro: NAO_RODOU, quando: new Date(vez).toISOString() });
-    falhas.push({ id: c.id, erro: NAO_RODOU, causa: NAO_RODOU });
+    falhas.push({ id: c.id, erro: NAO_RODOU, causa: NAO_RODOU, inBell: true });
     anotar(c, NAO_RODOU);
   }
   if (perdidas.length) {
@@ -505,7 +505,7 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
     const { agente, perdido } = agenteDaRotina(raiz, c), noPainel = Boolean(chat) && agente !== REVY && !perdido && chat.rodaNoPainel(c);
     if (c.soLe === true && !noPainel) {
       registrar({ id: c.id, pessoa: c.pessoa, erro: SO_LE_NO_PAINEL });
-      falhas.push({ id: c.id, erro: SO_LE_NO_PAINEL, causa: SO_LE_NO_PAINEL });
+      falhas.push({ id: c.id, erro: SO_LE_NO_PAINEL, causa: SO_LE_NO_PAINEL, inBell: true });
       anotar(c, SO_LE_NO_PAINEL);
       registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: tx`A rotina "${c.nome || c.pedido}" não rodou: ${txFrase(SO_LE_NO_PAINEL)}.`, agora });
       continue;

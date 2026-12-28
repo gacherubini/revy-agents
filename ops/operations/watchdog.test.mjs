@@ -6,6 +6,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { lerCliente } from "../common/client.mjs";
 import { registrarErro } from "../common/errors.mjs";
+import { idiomaDeTeste } from "../tests/language-fixture.mjs";
+import { bellForProblem, bellForReturn } from "./bell-texts.mjs";
+import { lerAvisos } from "./notices.mjs";
 import { montarResumo, rodadaDoVigia as runWatchdog, verificar as checkWatchdog } from "./watchdog.mjs";
 import { reiniciar } from "./service.mjs";
 import { migrar } from "../common/database.mjs";
@@ -156,6 +159,62 @@ test("without configured email problem shows in result anyway", async () => {
   const segunda = await rodadaDoVigia({ raiz: r, agora: AGORA + MIN, buscar: caido, ambiente: {} });
   assert.deepEqual(segunda.problemas.map((p) => p.chave), ["gateway"]);
   assert.deepEqual(segunda.emails, [{ chave: "gateway", resultado: "sem-canal" }]);
+});
+
+// Rounds five minutes apart, with the timer alive: only what each test breaks is a problem.
+async function rounds(r, list) {
+  const { error } = console;
+  console.error = () => {};
+  try {
+    for (const { at, ...options } of list) {
+      writeFileSync(join(r, ".git/brain-crons-estado.json"), JSON.stringify({ ultimaRodada: AGORA + at * MIN }));
+      await rodadaDoVigia({ raiz: r, agora: AGORA + at * MIN, buscar: pronto, ambiente: {}, saudeDoBanco: async () => true, ...options });
+    }
+  } finally { console.error = error; }
+}
+const titles = (r) => lerAvisos(r).avisos.map((a) => a.titulo).sort();
+
+test("without a channel, late backup, full disk and database down reach the bell once a day", async () => {
+  const r = raiz();
+  const broken = { ambiente: { BACKUP_DESTINO: destinoComBackup(40) }, saudeDoBanco: async () => false, readDiskStats: () => ({ bavail: 1_200_000, bsize: 1000 }) };
+  await rounds(r, [{ at: 0, ...broken }]);
+  assert.deepEqual(titles(r), []);
+  await rounds(r, [5, 10, 15].map((at) => ({ at, ...broken })));
+  const all = titles(r);
+  assert.equal(all.length, 3, all.join("\n"));
+  assert.match(all.join("\n"), /O banco de dados está fora do ar\.\nO disco está quase cheio: 1\.2 GB livres\.\nbackup atrasado: último em 08\/10,? 20:00/);
+  await rounds(r, [{ at: 24 * 60, ...broken }]);
+  assert.equal(titles(r).length, 6);
+});
+
+test("a channel that never works does not repeat the return notice in the bell, not even on the next days", async () => {
+  const r = raiz();
+  const enviar = async () => { throw new Error("canal fora"); };
+  const down = { saudeDoBanco: async () => false, enviar };
+  await rounds(r, [{ at: 0, ...down }, { at: 5, ...down }, { at: 10, enviar }, { at: 15, enviar }, { at: 24 * 60, enviar }, { at: 48 * 60, enviar }]);
+  assert.deepEqual(titles(r), ["O banco de dados está fora do ar.", "O banco de dados voltou."]);
+});
+
+test("a problem that comes and goes says it is back once a day in the bell, and every time in the channel", async () => {
+  const r = raiz(), sent = [];
+  const enviar = async (m) => { sent.push(m.assunto); }, down = { saudeDoBanco: async () => false, enviar };
+  const day = (start) => [0, 5].map((at) => ({ at: start + at, ...down })).concat([{ at: start + 10, enviar }], [15, 20].map((at) => ({ at: start + at, ...down })), [{ at: start + 25, enviar }]);
+  await rounds(r, day(0));
+  assert.deepEqual(titles(r), ["O banco de dados está fora do ar.", "O banco de dados voltou."]);
+  assert.equal(sent.filter((s) => s === "[brain] voltou: banco").length, 2);
+  await rounds(r, day(24 * 60));
+  assert.equal(titles(r).length, 4);
+});
+
+test("every watchdog problem has plain words in the bell for when it breaks and when it is back, in both languages", (t) => {
+  const keys = ["banco", "banco:migracao", "gateway", "gateway:telegram", "gateway:nao-pronto", "gateway:agente-travado", "timer", "timer-lento", "backup", "disk", "provedor:openai", "provedor:openai:piso", "cliente:repos"];
+  // The backup and disk problems keep the watchdog's own sentence, already plain and translated by the alert.
+  const texts = () => keys.flatMap((chave) => [...(["backup", "disk"].includes(chave) ? [] : bellForProblem({ chave }).lines), ...bellForReturn(chave).lines]);
+  const pt = texts();
+  for (const text of pt) assert.doesNotMatch(text, /gateway|timer|readyz|config\/|cliente\.json|provedor:|travado:|openai/i);
+  assert.equal(new Set(keys.map((chave) => bellForReturn(chave).title)).size, keys.length);
+  idiomaDeTeste(t, { instalacao: "en" });
+  assert.deepEqual(texts().filter((text, i) => text === pt[i]), []);
 });
 
 test("digest brings only last 24 hours counts", () => {
