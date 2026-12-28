@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ESPEROU, REMEDIR_MS, PRAZO_DA_MEDIDA_MS, RECENTE_MS, SAIU, criarDiarioDaVez, criarVezPesada, esperaAberta } from "./heavy-turn.mjs";
+import { ESPEROU, FRASE_DA_ESPERA, REMEDIR_MS, PRAZO_DA_MEDIDA_MS, RECENTE_MS, SAIU, criarDiarioDaVez, criarVezPesada, esperaAberta } from "./heavy-turn.mjs";
 import { GB } from "./resources.mjs";
 
 const FOLGA = { livre: 40 * GB, cpu: 0.1 }, APERTO = { livre: 1 * GB, cpu: 0.1 };
@@ -245,4 +245,55 @@ test("diary: a wait opens and closes, in order per card even with a slow or fail
   assert.equal(escritas.length, 4);
   const lidos = (...tipos) => tipos.map((tipo) => ({ tipo }));
   assert.deepEqual([lidos(), lidos(ESPEROU, "gasto"), lidos(ESPEROU, SAIU), lidos(ESPEROU, SAIU, ESPEROU)].map(esperaAberta), [false, true, false, true]);
+});
+
+test("who does not fit is passed over, keeps its place and gets the turn after review()", async (t) => {
+  const { vez, m, pedir } = montar(t);
+  let open = false;
+  const first = pedir(1, { fits: () => open }), second = await pedir(2);
+  pedir(3);
+  await assentar();
+  assert.deepEqual(m.chegou, [2]);
+  assert.deepEqual([vez.situacao(1).espera, vez.situacao(3).espera], ["vez", "vez"]);
+  second(); await assentar();
+  assert.deepEqual(m.chegou, [2, 3], "the one that fits goes on");
+  vez.largar(3); await assentar();
+  assert.equal(vez.situacao(1).espera, "lugar");
+  assert.equal(FRASE_DA_ESPERA.lugar, "Esperando lugar para testar: outras tarefas estão usando o computador.");
+  vez.review(); await assentar();
+  assert.equal(vez.situacao(1).espera, "lugar", "nothing changed outside");
+  open = true; vez.review();
+  (await first)();
+  assert.deepEqual(m.chegou, [2, 3, 1]);
+  vez.review();
+  assert.equal(vez.situacao(1), null);
+});
+
+test("a fits that throws counts as no, and does not stop the queue", async (t) => {
+  const { vez, m, pedir } = montar(t);
+  pedir(1, { fits: () => { throw new Error("x"); } }); pedir(2);
+  await assentar();
+  assert.deepEqual(m.chegou, [2]);
+  assert.equal(vez.situacao(1).espera, "vez");
+});
+
+test("two turns: the second goes to the one that fits, and nobody is measured when none does", async (t) => {
+  const { vez, m, pedir } = montar(t, { limite: 2 });
+  await pedir(1);
+  pedir(2, { fits: () => false }); await assentar();
+  assert.deepEqual([m.medidas, vez.situacao(2).espera], [0, "lugar"]);
+  pedir(3); await assentar();
+  assert.deepEqual([m.chegou, m.medidas], [[1, 3], 1]);
+  assert.equal(vez.situacao(2).espera, "vez");
+  vez.largar(3); await assentar();
+  assert.equal(vez.situacao(2).espera, "lugar");
+});
+
+test("low memory: who does not fit waits for a place, who fits waits for memory", async (t) => {
+  const { vez, m, pedir, passar } = montar(t, { limite: 2, medida: APERTO });
+  await pedir(1);
+  pedir(2, { fits: () => false }); pedir(3); await assentar();
+  assert.deepEqual([vez.situacao(2).espera, vez.situacao(3).espera], ["lugar", "folga"]);
+  m.medida = FOLGA; await passar(RECENTE_MS);
+  assert.deepEqual(m.chegou, [1, 3]);
 });
