@@ -9,9 +9,9 @@ import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { lerPessoas } from '../../ops/people/person.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const AGORA = Date.parse('2026-11-11T15:00:00Z');
 
 async function subir(t, { ligado = true } = {}) {

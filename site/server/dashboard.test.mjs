@@ -915,7 +915,7 @@ test('/ opens Team and map lives at /mapa', async t=>{
  const regras=await (await fetch(url+'/especulacao.json',{headers})).json(); assert.ok(regras.prerender[0].where.and[1].not.href_matches.includes('/mapa\\?fila*'));
 });
 test('old links /#secao fall on /mapa#secao and /#conexoes on /conexoes', async t=>{
- const {encontrarChrome}=await import('../../ops/files/files.mjs'); const CHROME=encontrarChrome(); if(!CHROME) return t.skip('sem Chrome');
+ const {findChrome}=await import('../../ops/files/files.mjs'); const CHROME=findChrome(); if(!CHROME) return t.skip('sem Chrome');
  const {chromium}=await import('playwright'); const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const {cookie}=await sessao();
  const navegador=await chromium.launch({executablePath:CHROME,headless:true}); t.after(()=>navegador.close());
  const contexto=await navegador.newContext(); await contexto.addCookies([{name:cookie.split('=')[0],value:cookie.split('=').slice(1).join('='),url}]); const p=await contexto.newPage();

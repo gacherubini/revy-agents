@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { encontrarChrome } from "../../ops/files/files.mjs";
+import { findChrome } from "../../ops/files/files.mjs";
 import { arquivoAgentes, arquivoPessoas } from "../../ops/common/paths.mjs";
 import { definirSenha } from "../../ops/people/password.mjs";
 import { importar } from "../../ops/prospecting/import.mjs";
@@ -17,7 +17,7 @@ import { salvarListas, salvarNicho } from "../../ops/prospecting/niches.mjs";
 import { bancoDeTeste, semBanco } from "../../ops/tests/database-fixture.mjs";
 import { criarServidor } from "./server.mjs";
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const sem = { skip: semBanco || (!CHROME && "sem Chrome"), timeout: 60_000 };
 const nicho = (slug, nome, cidades = []) => ({ slug, nome, canal: "whatsapp", buscas: [nome], cidades, entra: ["."], corta: [] });
 const AGORA = Date.parse("2026-12-03T15:00:00Z");

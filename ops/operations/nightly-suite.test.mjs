@@ -90,9 +90,9 @@ test("falhasDoTap: without root path stays whole; repeated failure comes once", 
 test("ehDeTela: who imports playwright or seeks Chrome; citing playwright MCP in text does not count", () => {
   assert.equal(ehDeTela("import { chromium } from 'playwright';"), true);
   assert.equal(ehDeTela('const { chromium } = await import("playwright");'), true);
-  assert.equal(ehDeTela("const CHROME = encontrarChrome();"), true);
+  assert.equal(ehDeTela("const CHROME = findChrome();"), true);
   assert.equal(ehDeTela('assert.equal(cfg.mcpServers.navegador.command, "@playwright/mcp");'), false);
-  assert.equal(ehDeTela("import { encontrarChrome } from '../files/files.mjs';"), false);
+  assert.equal(ehDeTela("import { findChrome } from '../files/files.mjs';"), false);
 });
 
 test("arquivosDaSuite: inteira has all *.test.*js outside node_modules and .git; sem-tela removes screen ones; wrong mode throws", (t) => {
@@ -101,7 +101,7 @@ test("arquivosDaSuite: inteira has all *.test.*js outside node_modules and .git;
   pôr("ops/a.test.mjs", "import test from 'node:test';");
   pôr("site/b-layout.test.mjs", "import { chromium } from 'playwright';");
   pôr("site/d-layout-2.test.mjs", "await import('./teste/d-layout.mjs');");
-  pôr("ops/pdf.test.mjs", "const CHROME = encontrarChrome();");
+  pôr("ops/pdf.test.mjs", "const CHROME = findChrome();");
   pôr("ops/c.test.js");
   pôr("ops/c.mjs");
   pôr("node_modules/x/y.test.mjs");

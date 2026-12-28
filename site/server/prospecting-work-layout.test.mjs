@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { encontrarChrome } from "../../ops/files/files.mjs";
+import { findChrome } from "../../ops/files/files.mjs";
 import { arquivoAgentes, arquivoPessoas } from "../../ops/common/paths.mjs";
 import { definirSenha } from "../../ops/people/password.mjs";
 import { avisar } from "../../ops/prospecting/notices.mjs";
@@ -17,7 +17,7 @@ import { inserirLead, mudarLead } from "../../ops/prospecting/leads.mjs";
 import { bancoDeTeste, semBanco } from "../../ops/tests/database-fixture.mjs";
 import { criarServidor } from "./server.mjs";
 
-const CHROME = process.env.BRAIN_PRINT_CHROMIUM || encontrarChrome();
+const CHROME = process.env.BRAIN_PRINT_CHROMIUM || findChrome();
 const sem = { skip: semBanco || (!CHROME && "sem Chrome"), timeout: 60_000 };
 const PRINTS = process.env.PRINT_TRABALHO;
 const MIN = 60_000;

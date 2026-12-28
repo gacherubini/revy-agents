@@ -6,13 +6,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { publica } from '../../ops/approval/approval.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { criarServidor } from './server.mjs';
 
-const CHROME = encontrarChrome(), onScreen = { skip: !CHROME, timeout: 120_000 };
+const CHROME = findChrome(), onScreen = { skip: !CHROME, timeout: 120_000 };
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const NOW = Date.parse('2026-12-28T12:00:00Z');
 const chat = (n, text, agente = null) => ({ id: ID(n), titulo: text, agente, quando: new Date(NOW - n * 60_000).toISOString(), mensagens: [{ role: 'user', texto: text }, { role: 'assistant', texto: `re: ${text}` }] });

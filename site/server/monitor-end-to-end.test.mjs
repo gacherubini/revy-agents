@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarFluxo } from '../../ops/claude-code/stream.mjs';
 import { databaseTurns, useTurns } from '../../ops/observability/turns.mjs';
 import { S, comBanco } from '../../ops/tests/pipeline-fixture.mjs';
@@ -47,7 +47,7 @@ comBanco('good and failed chat answers show in Monitor, with each one\'s steps',
   assert.equal(boa.passos.filter((x) => x.ok === false).length, 1);
   assert.equal((await p.get(`/api/monitor/turno?id=${daResposta.turnos[0]}`)).resultado, 'falhou');
 
-  const chrome = encontrarChrome();
+  const chrome = findChrome();
   if (!chrome) return;
   const nav = await chromium.launch({ executablePath: chrome, headless: true }); t.after(() => nav.close());
   const ctx = await nav.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' }), [name, value] = p.cookie.split('=');

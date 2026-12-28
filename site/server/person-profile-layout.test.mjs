@@ -10,10 +10,10 @@ import { chromium } from 'playwright';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { PERSONAGENS } from '../../ops/agent/agents.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const sem = { skip: !CHROME, timeout: 60000 };
 let navegador;
 test.after(async () => { await navegador?.close(); });

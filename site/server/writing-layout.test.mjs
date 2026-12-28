@@ -8,13 +8,13 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { registrarPasso } from '../../ops/agent/steps.mjs';
 
-const CHROME = encontrarChrome(), FOTOS = process.env.ESCRITA_FOTOS;
+const CHROME = findChrome(), FOTOS = process.env.ESCRITA_FOTOS;
 const sem = { skip: !CHROME, timeout: 90_000 };
 const AGENTE = 'zq-floricultura-9', COM_CARD = 'zq-marcenaria-4';
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;

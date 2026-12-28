@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { encontrarChrome } from "../../ops/files/files.mjs";
+import { findChrome } from "../../ops/files/files.mjs";
 import { lerAgentes } from "../../ops/agent/agents.mjs";
 import { arquivoAgentes, arquivoPessoas } from "../../ops/common/paths.mjs";
 import { definirSenha } from "../../ops/people/password.mjs";
@@ -15,7 +15,7 @@ import { bancoDeTeste, semBanco } from "../../ops/tests/database-fixture.mjs";
 import { criarServidor } from "./server.mjs";
 import { AVISO_SEM_CHAVE_DOS_DOIS } from "../../ops/agent/model.mjs";
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 // Photos: PROSPECCAO_CONFIG_FOTOS=<folder>.
 const FOTOS = process.env.PROSPECCAO_CONFIG_FOTOS;
 const sem = { skip: semBanco || (!CHROME && "sem Chrome"), timeout: 60_000 };

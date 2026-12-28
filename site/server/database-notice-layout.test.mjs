@@ -6,12 +6,12 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { criarServidor } from './server.mjs';
 
-const CHROME = encontrarChrome(), sem = CHROME ? {} : { skip: 'sem Chrome' };
+const CHROME = findChrome(), sem = CHROME ? {} : { skip: 'sem Chrome' };
 let navegador;
 test.after(async () => { await navegador?.close(); });
 

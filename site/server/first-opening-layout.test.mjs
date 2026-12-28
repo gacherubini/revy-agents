@@ -12,9 +12,9 @@ import { normalizeCode, newCode } from '../../ops/docker/signin.mjs';
 import { lerGoogle } from '../../ops/people/google.mjs';
 import { ficouParaDepois, semConta } from '../../ops/people/account.mjs';
 import { lerSenhas, quemEntra } from '../../ops/people/password.mjs';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 
-const CHROME = encontrarChrome(), sem = { skip: !CHROME, timeout: 90000 }, TELAS = [[1280, 720], [390, 844], [320, 640]], SENHA = 'senha-da-ana-123';
+const CHROME = findChrome(), sem = { skip: !CHROME, timeout: 90000 }, TELAS = [[1280, 720], [390, 844], [320, 640]], SENHA = 'senha-da-ana-123';
 let navegador; test.after(async () => { await navegador?.close(); });
 
 async function abrir(t, { largura = 1280, altura = 720, idioma = 'pt', google = true, supervisor = 'desktop' } = {}) {

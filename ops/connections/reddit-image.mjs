@@ -4,7 +4,7 @@
 // (ops/approval): this module only runs after it. The upload form is a temporary key: it never goes to a log or to the agent.
 import { randomUUID } from "node:crypto";
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
-import { arquivoDoAgente } from "../files/agent-file.mjs";
+import { agentFile } from "../files/agent-file.mjs";
 import { buscaPublica } from "../common/public-address.mjs";
 import { tx } from "../common/text.mjs";
 import { listarAtivas } from "./composio-owners.mjs";
@@ -74,7 +74,7 @@ async function baixar(endereco, buscar, ms) {
 }
 /** The reader of a local image for one entry: `pessoa` talking to `agente`. */
 export const leitorDeImagem = ({ raiz, pessoa, agente }) => async (caminho) => {
-  const real = await arquivoDoAgente({ raiz, pessoa, agente }, caminho);
+  const real = await agentFile({ raiz, pessoa, agente }, caminho);
   if (!real) return null;
   const fd = openSync(real, "r");
   try { const s = fstatSync(fd); if (s.size > MAX_IMAGEM) throw grande(); return s.isFile() ? readFileSync(fd) : null; } finally { closeSync(fd); }

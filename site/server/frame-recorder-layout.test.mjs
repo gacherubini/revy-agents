@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { GRAVADOR, analisarQuadros } from './frame-recorder.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 
 async function medir(t, prende) {
   const navegador = await chromium.launch({ executablePath: CHROME, headless: true });

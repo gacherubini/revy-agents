@@ -7,17 +7,17 @@ import { raizDoMotor } from "../common/roots.mjs";
 
 // The PDF must use the Chrome installed (CHROME_PATH), else the browser the app downloads (PLAYWRIGHT_BROWSERS_PATH), else say what to do.
 // playwright-core reads PLAYWRIGHT_BROWSERS_PATH when it loads, so the variable is set before the first import.
-const navegadores = mkdtempSync(join(tmpdir(), "navegadores-"));
-process.env.PLAYWRIGHT_BROWSERS_PATH = navegadores;
+const browsersFolder = mkdtempSync(join(tmpdir(), "navegadores-"));
+process.env.PLAYWRIGHT_BROWSERS_PATH = browsersFolder;
 
-after(() => rmSync(navegadores, { recursive: true, force: true }));
+after(() => rmSync(browsersFolder, { recursive: true, force: true }));
 
 const { chromium } = await import("playwright-core");
-const { gerarArquivo } = await import("./files.mjs");
+const { generateFile } = await import("./files.mjs");
 
-// encontrarChrome() looks in the usual install folders for the host OS, which may hold a Chrome on this machine.
+// findChrome() looks in the usual install folders for the host OS, which may hold a Chrome on this machine.
 // Pretend to be an OS without those folders, so the test does not depend on what is installed here.
-async function semChromeDoSistema(fn) {
+async function withoutSystemChrome(fn) {
   const original = Object.getOwnPropertyDescriptor(process, "platform");
   Object.defineProperty(process, "platform", { value: "freebsd", configurable: true });
   try {
@@ -27,80 +27,80 @@ async function semChromeDoSistema(fn) {
   }
 }
 
-// Fake browser: writes a PDF with `marca` to the --print-to-pdf path, as Chrome would.
-function navegadorFalso(caminho, marca) {
-  mkdirSync(dirname(caminho), { recursive: true });
-  writeFileSync(caminho, `#!/bin/sh\nfor a in "$@"; do case "$a" in --print-to-pdf=*) printf '%%PDF-1.4 ${marca}' > "\${a#--print-to-pdf=}";; esac; done\n`);
-  chmodSync(caminho, 0o755);
-  return caminho;
+// Fake browser: writes a PDF with `mark` to the --print-to-pdf path, as Chrome would.
+function fakeBrowser(path, mark) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `#!/bin/sh\nfor a in "$@"; do case "$a" in --print-to-pdf=*) printf '%%PDF-1.4 ${mark}' > "\${a#--print-to-pdf=}";; esac; done\n`);
+  chmodSync(path, 0o755);
+  return path;
 }
 
 // The download is complete only with Playwright's INSTALLATION_COMPLETE marker in its chromium-<version> folder.
-function navegadorBaixadoFalso(caminho, marca) {
-  navegadorFalso(caminho, marca);
-  for (let d = dirname(caminho); d !== dirname(d); d = dirname(d)) {
+function fakeDownloadedBrowser(path, mark) {
+  fakeBrowser(path, mark);
+  for (let d = dirname(path); d !== dirname(d); d = dirname(d)) {
     if (/^chromium-\d+$/.test(basename(d))) {
       writeFileSync(join(d, "INSTALLATION_COMPLETE"), "");
       break;
     }
   }
-  return caminho;
+  return path;
 }
 
-async function gerarPdf(raiz) {
-  return gerarArquivo({ raiz, pessoa: "ana", formato: "pdf", conteudo: { titulo: "Teste", secoes: [{ titulo: "Um", paragrafos: ["Texto."] }] } });
+async function generatePdf(raiz) {
+  return generateFile({ raiz, pessoa: "ana", formato: "pdf", conteudo: { titulo: "Teste", secoes: [{ titulo: "Um", paragrafos: ["Texto."] }] } });
 }
 
-function criarRaiz() {
-  const raiz = mkdtempSync(join(tmpdir(), "arquivos-"));
-  cpSync(join(raizDoMotor(), "ops", "files", "fixtures", "design"), join(raiz, "Resources", "design"), { recursive: true });
-  return raiz;
+function makeRoot() {
+  const root = mkdtempSync(join(tmpdir(), "arquivos-"));
+  cpSync(join(raizDoMotor(), "ops", "files", "fixtures", "design"), join(root, "Resources", "design"), { recursive: true });
+  return root;
 }
 
 // The fake browsers are #!/bin/sh scripts, which Windows cannot run directly.
 test("pdf: uses the downloaded browser when Chrome is not installed", { skip: process.platform === "win32" }, async () => {
-  const falso = navegadorBaixadoFalso(chromium.executablePath(), "baixado");
-  const raiz = criarRaiz();
+  const fake = fakeDownloadedBrowser(chromium.executablePath(), "baixado");
+  const root = makeRoot();
   delete process.env.CHROME_PATH;
   try {
-    const f = await semChromeDoSistema(() => gerarPdf(raiz));
+    const f = await withoutSystemChrome(() => generatePdf(root));
     assert.equal(readFileSync(f.caminho, "utf8"), "%PDF-1.4 baixado");
   } finally {
-    rmSync(raiz, { recursive: true, force: true });
-    rmSync(falso, { force: true });
+    rmSync(root, { recursive: true, force: true });
+    rmSync(fake, { force: true });
   }
 });
 
 test("pdf: uses the Chrome installed (CHROME_PATH) before the downloaded browser", { skip: process.platform === "win32" }, async () => {
-  const baixado = navegadorBaixadoFalso(chromium.executablePath(), "baixado");
+  const downloaded = fakeDownloadedBrowser(chromium.executablePath(), "baixado");
   const chromeDir = mkdtempSync(join(tmpdir(), "chrome-"));
-  const chrome = navegadorFalso(join(chromeDir, "chrome"), "instalado");
-  const raiz = criarRaiz();
+  const chrome = fakeBrowser(join(chromeDir, "chrome"), "instalado");
+  const root = makeRoot();
   process.env.CHROME_PATH = chrome;
   try {
-    const f = await semChromeDoSistema(() => gerarPdf(raiz));
+    const f = await withoutSystemChrome(() => generatePdf(root));
     assert.equal(readFileSync(f.caminho, "utf8"), "%PDF-1.4 instalado");
   } finally {
     delete process.env.CHROME_PATH;
-    rmSync(raiz, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
     rmSync(chromeDir, { recursive: true, force: true });
-    rmSync(baixado, { force: true });
+    rmSync(downloaded, { force: true });
   }
 });
 
 test("pdf: with no Chrome and no downloaded browser, the error says what to do", async () => {
-  const raiz = criarRaiz();
+  const root = makeRoot();
   delete process.env.CHROME_PATH;
   assert.equal(existsSync(chromium.executablePath()), false);
   try {
     await assert.rejects(
-      () => semChromeDoSistema(() => gerarPdf(raiz)),
+      () => withoutSystemChrome(() => generatePdf(root)),
       (e) => {
         assert.match(e.message, /^PDF indisponível: Chrome não encontrado \(CHROME_PATH\)\. Instale o Chrome ou baixe o navegador na configuração do Developer$/);
         return true;
       },
     );
   } finally {
-    rmSync(raiz, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 });

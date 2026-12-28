@@ -5,14 +5,14 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { arquivoAgentes, arquivoComposioContas, relativo } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { registroEmMemoria, conferir, pedidoDeReview } from '../../ops/approval/approval.mjs';
 import { previa } from '../../ops/company/conversations.mjs';
 import { criarServidor } from './server.mjs';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 // One Chrome per file and one context per test: opening Chrome per test was good part of check time.
 let navegador;
 test.after(async () => { await navegador?.close(); });

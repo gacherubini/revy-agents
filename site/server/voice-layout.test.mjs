@@ -9,14 +9,14 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { encontrarChrome } from '../../ops/files/files.mjs';
+import { findChrome } from '../../ops/files/files.mjs';
 import { erro } from '../../ops/common/util.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { fraseDaFalta, criarEntregaDeContexto, quadroDoErroDeIniciar, quadroDoErroDeMicrofone, maxDaLegenda, restanteTexto, MOTIVOS_DA_VOZ } from '../public/voice-screen.js';
 
-const CHROME = encontrarChrome();
+const CHROME = findChrome();
 const FOTOS = process.env.VOZ_FOTOS;
 const T = Date.parse('2026-11-11T15:00:00Z'); // test server time
 const GOOGLE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
