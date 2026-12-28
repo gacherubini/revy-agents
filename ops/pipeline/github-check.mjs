@@ -1,10 +1,7 @@
 // The last check of a card on GitHub: which workflows of a repository test a pull request, what their jobs say about a commit, and whether a card
-// still owes that check. Pure, but for testFilesIn; watchdog.mjs reads GitHub and pipeline.mjs acts.
+// still owes that check. Pure; watchdog.mjs reads GitHub and pipeline.mjs acts.
 //   testWorkflows(files) -> [{ path, name, jobs: [{ id, name }] }]      onlyTests(workflow, jobs) -> the test ones
 //   verdict({ jobs, ... }) -> { do, ... }      lastCheckDue(lidos, cabeca)
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { falhasDaSaida } from "./base.mjs";
 import { ehComandoPesado } from "../claude-code/heavy-command.mjs";
 import { ESPERA_DOS_TESTES, FALHAS_DE_CI } from "./watchdog-rules.mjs";
 
@@ -111,17 +108,16 @@ export function onlyTests(workflow, jobs) {
 
 // --- What the test jobs of a commit say.
 export const APPROVAL = ["waiting", "action_required"];
-const TESTY = /test|spec|e2e/i;
+const TESTY = /\b(tests?|testes?|specs?|e2e|unit|integration|check)\b/i, NOT_TESTS = /\b(deploy|release|publish|preview|pages|docs|upload|notify|comment|label|cleanup)\b/i;
 const failed = (j) => FALHAS_DE_CI.includes(j.conclusion);
 // The key of a job in `onMain`: two workflows may have a job with the same name.
 export const jobKey = (j) => `${j.path} ${j.name}`;
 // jobs: { run, path, id, name, status, conclusion, steps, attempt, otherRed?, whole?, gate? } of the commit's test workflows, latest attempt; null: could not read. `steps`: how many the job started.
-// `otherRed`: a job of that run that is not a test failed. `whole`: from a file of the owner's where no test was recognised (onlyTests).
+// `otherRed`: the jobs of that run that are not tests and failed. `whole`: from a file of the owner's where no test was recognised (onlyTests).
 // `gate`: not a test, but it failed and the tests of its run never started.
 // onMain: Map(jobKey -> conclusion) of main's last finished run; undefined: not read yet. rerun: Map(run -> did GitHub accept the new attempt).
 // sentAt: when the commit was pushed. readAt: the last time GitHub answered. Returns { do }:
-//   "wait"   "rerun" (ids: runs)   "green" (passed: [{ path, jobs }], skipped: job names; excused: jobs also red on main, ids: their runs with nothing else red)   "red" (failed: job names, ids: runs)
-//   "compare" (the same: main does not say how those jobs go there)   "computer" (reason: a key of FALLBACK)
+//   "wait"   "rerun" (ids: runs)   "green" (passed: [{ path, jobs }], skipped: job names; excused: jobs also red on main, ids: their runs where nothing else is newly red)   "red" (failed: job names, ids: runs, unsure: those main has no answer for)   "computer" (reason: a key of FALLBACK)
 export function verdict({ jobs, onMain, rerun = new Map(), sentAt, readAt = sentAt, now, limitMs }) {
   const computer = (reason) => ({ do: "computer", reason }), wait = () => (now - sentAt >= limitMs ? computer("tooLong") : { do: "wait" });
   if (!Array.isArray(jobs)) return now - readAt >= ESPERA_DOS_TESTES ? computer("internet") : wait();
@@ -135,33 +131,19 @@ export function verdict({ jobs, onMain, rerun = new Map(), sentAt, readAt = sent
     if (ask.length) return { do: "rerun", ids: ask };
     if (again.length) return wait();
     const there = (j) => onMain?.get(jobKey(j)), mine = red.filter((j) => !FALHAS_DE_CI.includes(there(j)));
-    if (mine.length) return { do: !onMain || mine.some((j) => there(j) === "success") ? "red" : "compare", failed: mine.map((j) => j.name), ids: [...new Set(mine.map((j) => j.run))] };
+    const unsure = onMain ? mine.filter((j) => there(j) !== "success").map((j) => j.name) : [];
+    if (mine.length) return { do: "red", failed: mine.map((j) => j.name), ids: [...new Set(mine.map((j) => j.run))], ...(unsure.length && { unsure }) };
     if (red.some((j) => j.gate)) return computer("skipped");
   }
   if (jobs.some((j) => APPROVAL.includes(j.status) || APPROVAL.includes(j.conclusion))) return computer("approval");
   if (jobs.some((j) => j.conclusion === "cancelled" || j.conclusion === "stale")) return computer("cancelled");
   const good = jobs.filter((j) => j.conclusion === "success"), rest = jobs.filter((j) => !failed(j) && j.conclusion !== "success");
   // In a file where no test was recognised, a skipped job may be the tests, unless the names say that they ran and it is something else.
-  const maybeTests = (j) => j.whole && (TESTY.test(j.name) || !good.some((g) => g.path === j.path && TESTY.test(g.name)));
+  const maybeTests = (j) => j.whole && !(NOT_TESTS.test(j.name) && !TESTY.test(j.name) && good.some((g) => g.path === j.path && TESTY.test(g.name)));
   if ((!good.length && !red.length) || rest.some(maybeTests)) return computer("skipped");
+  const newlyRed = (j) => j.otherRed?.some((name) => !FALHAS_DE_CI.includes(onMain?.get(jobKey({ path: j.path, name }))));
   const passed = [...new Set(good.map((j) => j.path))].map((path) => ({ path, jobs: good.filter((j) => j.path === path).map((j) => j.name) }));
-  return { do: "green", passed, skipped: rest.map((j) => j.name), ...(red.length && { excused: red.map((j) => j.name), ids: [...new Set(red.filter((j) => !j.otherRed).map((j) => j.run))] }) };
-}
-
-// The log of `gh run view --log-failed` as the test runner wrote it: without `job<TAB>step<TAB>time` and colours.
-export const testOutput = (log) => String(log ?? "").split(/\r?\n/).map((l) => l.replace(/^[^\t]*\t[^\t]*\t\uFEFF?\d{4}-\S+Z ?/, "").replace(/\u001b\[[\d;]*m/g, "")).join("\n");
-// The Node test files where the failures of that output are, as paths of `cwd`. They go into a command: only plain names, of files that exist there.
-export function testFilesIn(saida, cwd) {
-  const found = new Set();
-  for (const { arquivo, nome } of falhasDaSaida(saida)) {
-    let parts = String(arquivo ?? nome).replace(/^file:\/\//, "").split("/").filter(Boolean);
-    if (parts.includes("..") || !/\.test\.[cm]?js$/.test(parts.at(-1) ?? "")) continue;
-    for (; parts.length; parts = parts.slice(1)) {
-      const path = parts.join("/");
-      if (/^[\w@.][\w@./-]*$/.test(path) && existsSync(join(cwd, path))) { found.add(path); break; }
-    }
-  }
-  return [...found];
+  return { do: "green", passed, skipped: rest.map((j) => j.name), ...(red.length && { excused: red.map((j) => j.name), ids: [...new Set(red.filter((j) => !newlyRed(j)).map((j) => j.run))] }) };
 }
 
 // The workflows a card waits for: the owner's (`chosen`, paths), or those that test. A chosen one where no test was recognised counts whole.

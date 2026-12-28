@@ -148,18 +148,20 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     // Waiting for approval, or refused before starting: the run has no job, and speaks for itself.
     const same = { run: run.id, path: w.path, attempt: run.attempt ?? 1 }, itself = { ...same, id: `run-${run.id}`, name: w.name, status: run.status, conclusion: run.conclusion || null, steps: 0 };
     if (!jobs.length) return [itself];
-    const tests = onlyTests(w, jobs), otherRed = jobs.some((j) => !tests.includes(j) && FALHAS_DE_CI.includes(j.conclusion));
+    const tests = onlyTests(w, jobs), otherRed = jobs.filter((j) => !tests.includes(j) && FALHAS_DE_CI.includes(j.conclusion)).map((j) => j.name);
     const done = run.status === "completed", cancelled = done && run.conclusion === "cancelled";
     // Cancelled before the tests started: GitHub shows them as skipped, or does not show them.
     const told = (j) => ({ ...same, id: j.id, name: j.name, status: j.status, conclusion: (cancelled && j.conclusion === "skipped" ? "cancelled" : j.conclusion) || null, steps: j.steps ?? 0 });
-    const list = tests.map((j) => ({ ...told(j), ...(otherRed && { otherRed }), ...(!w.jobs.length && { whole: true }) }));
-    if (done && !cancelled && otherRed && !list.some((j) => j.conclusion === "success" || FALHAS_DE_CI.includes(j.conclusion))) {
+    const list = tests.map((j) => ({ ...told(j), ...(otherRed.length && { otherRed }), ...(!w.jobs.length && { whole: true }) }));
+    if (done && !cancelled && otherRed.length && !list.some((j) => j.conclusion === "success" || FALHAS_DE_CI.includes(j.conclusion))) {
       return jobs.filter((j) => FALHAS_DE_CI.includes(j.conclusion)).map((j) => ({ ...told(j), gate: true }));
     }
     if (!list.length && done) return [{ ...itself, conclusion: cancelled ? "cancelled" : "skipped" }]; // it ended, and no test was in it
+    const unseen = w.jobs.filter((t) => !onlyTests({ jobs: [t] }, jobs).length);
+    if (done) return [...list, ...unseen.map((t) => ({ ...itself, id: `run-${run.id}-${t.id}`, name: t.name, conclusion: cancelled ? "cancelled" : "skipped" }))];
     // What waits for an approval is another job: every test is already in the list.
-    if (APPROVAL.includes(run.status) && w.jobs.length && w.jobs.every((t) => onlyTests({ jobs: [t] }, jobs).length)) return list;
-    return !done && list.every((j) => j.status === "completed") ? [...list, itself] : list;
+    if (APPROVAL.includes(run.status) && w.jobs.length && !unseen.length) return list;
+    return list.every((j) => j.status === "completed") ? [...list, itself] : list;
   }
   async function testJobs({ slug, sha, workflows }) {
     const runs = await runsAt({ slug, sha, workflows });

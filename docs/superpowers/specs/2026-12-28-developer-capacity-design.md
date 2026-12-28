@@ -100,8 +100,9 @@ write code -> code and security review -> last check -> QA -> PR ready
 2. The server checks for a conflict with main, because GitHub does not start the tests of a PR that conflicts. Then it pushes the branch and opens a **draft** PR.
 3. **Green:** QA starts, and hears what already passed on that commit. Then the server marks the PR as ready.
 4. **Red:** the failed jobs run once more. Red again, the log goes to Dev, and the fix is reviewed again, only what changed.
-5. **Red on main too:** if the same job is also red in main's latest run, the failure is not the card's, and it goes on. If main has no run to compare,
-   today's comparison on the computer applies, when the log names the files. The excuse is kept for that commit, so the watcher does not send the
+5. **Red on main too:** if the same job is also red in main's latest run, the failure is not the card's, and it goes on. If main has no result
+   for that job, the failure is the card's, and Dev is told that it could not be compared. (Changed while building: the log is cut and rarely names the files, so comparing it on the
+   computer let real failures through.) The excuse is kept for that commit, so the watcher does not send the
    card back after QA. "Send to main" keeps refusing a red PR.
 
 ### When GitHub does not answer

@@ -1,8 +1,6 @@
 // The last check of a card on GitHub: settings, path, fallbacks. GitHub and the repository are fake; the database is real.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
 import { arquivoAgentes } from "../common/paths.mjs";
 import { FALLBACK } from "./github-check.mjs";
 import { evento, eventos } from "./cards.mjs";
@@ -329,28 +327,32 @@ comBanco("a card whose draft was merged by hand can work again: the new change i
   assert.ok(w.log.includes("draft"));
 });
 
-comBanco("red with nothing on main to compare: the failures are compared here, and only what main fails too is let through", async (t, banco) => {
-  const dir = mkdtempSync(join(tmpdir(), "gh-main-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, "a.test.mjs"), "");
-  const lines = (...l) => l.map((x) => `unit\tRun\t2026-12-28T00:00:00.1Z ${x}`).join("\n");
-  const log = lines("# Subtest: /home/runner/work/x/x/a.test.mjs", "    not ok 1 - adds", "# Subtest: /home/runner/work/x/x/$(id).test.mjs", "# fail 1");
-  for (const [main, state] of [["# Subtest: a.test.mjs\n    not ok 1 - adds\n# fail 1", "pr-pronta"], ["# Subtest: a.test.mjs\n    not ok 1 - other\n# fail 1", "travou"], [null, "travou"]]) {
-    const asked = [];
-    const w = world(t, banco, { readings: [RED], etapas: { qa: false }, github: { logDaFalha: async () => log }, ciclo: { estadoDe: () => ({ worktree: dir, padrao: "main" }) },
-      montar: { detectar: () => ({ checagem: "node --test --test-concurrency=2 linked.test.mjs", preparo: null }), base: { rodarNaBase: async (o) => { asked.push(o.comando); return main && { ok: false, saida: main, assinatura: "x" }; } } } }), c = await w.card({ projeto: null });
-    w.onMain = new Map();
-    assert.equal((await w.run(c, 14)).estado, state, String(main));
-    assert.ok(asked.length && asked.every((x) => x === "node --test --test-concurrency=2 a.test.mjs"), asked.join());
-    assert.equal(w.checks, 0);
-    const last = await w.last(c);
-    if (state === "pr-pronta") {
-      assert.deepEqual([last.ok, last.where, last.excused, last.passed], [true, "github", ["unit"], []]);
-      assert.match(w.deliveries.at(-1).corpo, /No test passed on GitHub/);
-      const said = (await w.m.tipos(c, "andamento")).map((x) => x.texto);
-      assert.deepEqual([said.some((x) => /já falham na main/.test(x)), said.includes("Testes passaram.")], [true, false]);
-    } else assert.deepEqual([last.ok, last.failed], [false, ["unit"]]);
-    await banco.consultar("delete from esteira_eventos where tipo = 'last-check'");
-  }
+comBanco("red with nothing on main to compare: it is the card's, Dev hears that it could not be compared, and the computer does not overrule GitHub", async (t, banco) => {
+  const asked = [], w = world(t, banco, { readings: [RED], dev: (o) => { asked.push(o.texto); } }), c = await w.card();
+  w.onMain = new Map();
+  assert.equal((await w.run(c, 14)).estado, "travou");
+  assert.equal(w.checks, 0);
+  assert.match(asked[1], /A main não tem resultado de unit para comparar/);
+  assert.match(asked[1], /not ok 1 - adds/);
+});
+
+comBanco("everything that failed already fails on main, and nothing passed: the card and the PR say that", async (t, banco) => {
+  const w = world(t, banco, { readings: [RED], etapas: { qa: false } }), c = await w.card();
+  w.onMain = new Map([[`${CI.path} unit`, "failure"]]);
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.match(w.deliveries.at(-1).corpo, /No test passed on GitHub/);
+  const said = (await w.m.tipos(c, "andamento")).map((x) => x.texto);
+  assert.deepEqual([said.some((x) => /já falham na main/.test(x)), said.includes("Testes passaram.")], [true, false]);
+});
+
+comBanco("a slow run keeps the card off GitHub only until its PR is ready", async (t, banco) => {
+  const w = world(t, banco, { readings: [GREEN] }), c = await w.card();
+  await evento(banco, c.numero, "last-check", { ok: true, where: "computer", reason: "tooLong", cabeca: "old" });
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.equal(w.log.includes("draft"), false);
+  await banco.consultar("update esteira_cards set estado = 'na-fila', etapa = 'dev' where numero = $1", [c.numero]);
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.equal(w.log.includes("draft"), true);
 });
 
 comBanco("main's tests could not be read: it asks again before comparing here", async (t, banco) => {

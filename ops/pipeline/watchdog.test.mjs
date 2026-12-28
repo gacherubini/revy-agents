@@ -225,8 +225,8 @@ test("testJobs reads only the test jobs of the newest run of each test workflow"
   const { executar, chamadas } = falso({ [LIST]: listed(aRun(5), aRun(9), aRun(10, { path: ".github/workflows/labels.yml" })),
     "actions/runs/9/jobs": listed(aJob(1, "part (1)"), aJob(2, "part (2)", { status: "in_progress", conclusion: null }), aJob(3, "lint", { conclusion: "failure" })) });
   assert.deepEqual(await criarLeitorGitHub({ executar }).testJobs({ slug: SLUG, sha: "abc", workflows: [CI] }), [
-    { run: 9, path: CI.path, id: 1, name: "part (1)", status: "completed", conclusion: "success", steps: 4, attempt: 1, otherRed: true },
-    { run: 9, path: CI.path, id: 2, name: "part (2)", status: "in_progress", conclusion: null, steps: 4, attempt: 1, otherRed: true }]);
+    { run: 9, path: CI.path, id: 1, name: "part (1)", status: "completed", conclusion: "success", steps: 4, attempt: 1, otherRed: ["lint"] },
+    { run: 9, path: CI.path, id: 2, name: "part (2)", status: "in_progress", conclusion: null, steps: 4, attempt: 1, otherRed: ["lint"] }]);
   assert.equal(chamadas.length, 2);
   assert.ok(chamadas[1].args.includes("--paginate") && chamadas[1].args.some((a) => a.includes("filter=latest")));
 });
@@ -255,6 +255,9 @@ test("testJobs: tests that never started because the run was cancelled, or anoth
   const names = (jobs) => jobs.map((j) => [j.name, j.conclusion, j.gate === true]);
   assert.deepEqual(names(await read({ conclusion: "cancelled" }, aJob(1, "lint", { conclusion: "cancelled" }), aJob(2, "part", { conclusion: "skipped" }))), [["part", "cancelled", false]]);
   assert.deepEqual(names(await read({ conclusion: "cancelled" }, aJob(1, "lint", { conclusion: "cancelled" }))), [["CI", "cancelled", false]]);
+  // One that GitHub does not even list did not run.
+  const two = { ...CI, jobs: [...CI.jobs, { id: "e2e", name: "e2e" }] }, cutShort = falso({ [LIST]: listed(aRun(9, { conclusion: "cancelled" })), "actions/runs/9/jobs": listed(aJob(1, "part (1)")) });
+  assert.deepEqual(names(await criarLeitorGitHub(cutShort).testJobs({ slug: SLUG, sha: "abc", workflows: [two] })), [["part (1)", "success", false], ["e2e", "cancelled", false]]);
   assert.deepEqual(names(await read({ conclusion: "failure" }, aJob(1, "lint", { conclusion: "failure" }), aJob(2, "part", { conclusion: "skipped" }))), [["lint", "failure", true]]);
   assert.deepEqual(names(await read({ conclusion: "failure" }, aJob(1, "lint", { conclusion: "failure" }), aJob(2, "part (1)"))), [["part (1)", "success", false]]);
 });
