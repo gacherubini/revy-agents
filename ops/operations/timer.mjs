@@ -31,9 +31,10 @@ import { lerModelo } from "../agent/model.mjs";
 import { liberacoesVencidas } from "../approval/permissions.mjs";
 import { pathToFileURL } from "node:url";
 import { alertar } from "./alert.mjs";
+import { bellForTimer } from "./bell-texts.mjs";
 import { backupLocal } from "./backup.mjs";
 import { rodarTarefas } from "./tasks.mjs";
-import { abrir, bancoPreguicoso, migrar, urlDoBanco } from "../common/database.mjs";
+import { abrir, bancoPreguicoso, isDatabaseDown, migrar, urlDoBanco } from "../common/database.mjs";
 import { estadoDoOpenClaw } from "./spending.mjs";
 import { configDoTelegram, enviarTelegram } from "../channel/telegram.mjs";
 import { copiarHistorico as copiarConversas } from "../channel/history.mjs";
@@ -506,7 +507,8 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
     try {
       return await fn();
     } catch (err) {
-      erros.push({ tipo: "erro", detalhe: `${nome}: ${err.message}`, novo: true });
+      // Database down stops almost every step at once: the watchdog already tells the owner, so these only go to the channel.
+      erros.push({ tipo: "erro", detalhe: `${nome}: ${err.message}`, novo: true, ...(isDatabaseDown(err) && { bell: false }) });
       registrarErro(raiz, { origem: "timer", tipo: nome, frase: "passo timer falhou", agora, unico: true });
       return valorSeFalhar;
     }
@@ -542,7 +544,7 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   if (lenta && limpeza) await passo("limpeza", limpeza);
   // Local installation: the day's backup, on the first run after 2:30 with the computer on. A failure becomes a run alert.
   const copia = lenta && backup ? await passo("backup", () => backup(agora), null) : null;
-  if (copia?.status === "falhou") erros.push({ tipo: "erro", detalhe: `backup: ${copia.causa}`, novo: true });
+  if (copia?.status === "falhou") erros.push({ tipo: "erro", detalhe: `backup: ${copia.causa}`, novo: true, bell: false }); // backup.mjs already rang the bell
   if (rapida && rotinas) await passo("retomar", () => rotinas.retomar(perguntar));
   // A collaborator request the owner let expire: the person gets the notice once (ops/approval/resume-request.mjs).
   if (rapida && vencidos) await passo("vencidos", () => vencidos(agora));
@@ -580,7 +582,7 @@ export async function avisarPorEmail(raiz, r, { agora = Date.now(), enviar, ambi
   const resultados = [];
   for (const a of r.alertas) {
     const chave = `timer:${a.tipo}:${a.tipo === "erro" ? a.detalhe.split(": ")[0] : a.detalhe}`;
-    resultados.push(await alertar(raiz, { chave, assunto: `${a.tipo}: ${a.detalhe}`, linhas: [`${a.tipo}: ${a.detalhe}`, "Um aviso por dia enquanto durar. Detalhe: node ops/common/errors.mjs listar"], agora, enviar, ambiente, bell: a.bell }));
+    resultados.push(await alertar(raiz, { chave, assunto: `${a.tipo}: ${a.detalhe}`, linhas: [`${a.tipo}: ${a.detalhe}`, "Um aviso por dia enquanto durar. Detalhe: node ops/common/errors.mjs listar"], agora, enviar, ambiente, bell: a.bell ?? bellForTimer(a, raiz) }));
   }
   return resultados;
 }

@@ -192,14 +192,50 @@ test("without Telegram and email: sem-canal", async () => {
   assert.equal(await alertar(raizComTelegram(), { chave: "k", assunto: "a", linhas: ["b"], ambiente: {} }), "sem-canal");
 });
 
-test("sent alertar also becomes bell notice; repeated and failure no", async () => {
+const AT = Date.parse("2026-10-10T15:00:00Z");
+const PROBLEM = { chave: "vigia:gateway", assunto: "gateway não respondeu", linhas: ["gateway não respondeu"] };
+const refuse = async () => { throw new Error("canal fora"); };
+async function quietly(run) {
+  const { error } = console;
+  console.error = () => {};
+  try { return await run(); } finally { console.error = error; }
+}
+
+test("sent alertar also becomes one bell notice; repeated on the same day does not", async () => {
   const r = raiz();
-  const agora = Date.parse("2026-10-10T15:00:00Z");
-  const pedido = { chave: "vigia:gateway", assunto: "gateway não respondeu", linhas: ["gateway não respondeu"], enviar: async () => {} };
-  await alertar(r, { ...pedido, agora });
-  await alertar(r, { ...pedido, agora: agora + 60_000 });
-  await alertar(r, { ...pedido, chave: "outra", agora, enviar: async () => { throw new Error("canal fora"); } });
+  await alertar(r, { ...PROBLEM, agora: AT, enviar: async () => {} });
+  assert.equal(await alertar(r, { ...PROBLEM, agora: AT + 60_000, enviar: async () => {} }), "repetido");
   const { avisos } = lerAvisos(r);
   assert.equal(avisos.length, 1);
   assert.equal(avisos[0].tipo, "alerta");
+});
+
+test("without a channel the problem still reaches the bell, once a day per problem", async () => {
+  const r = raiz();
+  const alert = (dados) => alertar(r, { ...PROBLEM, ambiente: {}, ...dados });
+  assert.equal(await alert({ agora: AT }), "sem-canal");
+  assert.equal(await alert({ agora: AT + 60_000 }), "sem-canal");
+  assert.deepEqual(lerAvisos(r).avisos.map((a) => a.titulo), ["gateway não respondeu"]);
+  await alert({ agora: AT, chave: "vigia:disk", assunto: "disco cheio" });
+  assert.equal(lerAvisos(r).avisos.length, 2);
+  await alert({ agora: AT + DIA });
+  assert.equal(lerAvisos(r).avisos.length, 3);
+});
+
+test("a failing channel reaches the bell once, and the retry that works does not repeat it", async () => {
+  const r = raiz();
+  await quietly(async () => {
+    for (let i = 0; i < 3; i++) assert.equal(await alertar(r, { ...PROBLEM, agora: AT + i * 60_000, enviar: refuse }), "falhou");
+  });
+  assert.equal(lerAvisos(r).avisos.length, 1);
+  assert.equal(await alertar(r, { ...PROBLEM, agora: AT + 5 * 60_000, enviar: async () => {} }), "enviado");
+  assert.equal(lerAvisos(r).avisos.length, 1);
+});
+
+test("bell: false only sends; the secret-looking line does not reach the bell either", async () => {
+  const r = raiz();
+  assert.equal(await alertar(r, { ...PROBLEM, bell: false, agora: AT, enviar: async () => {} }), "enviado");
+  assert.equal(lerAvisos(r).avisos.length, 0);
+  await alertar(r, { chave: "x", assunto: "passo falhou", linhas: ["sync: token=abc123def456ghi789"], ambiente: {} });
+  assert.doesNotMatch(JSON.stringify(lerAvisos(r)), /abc123/);
 });
