@@ -11,24 +11,24 @@ import { readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const PASTA_DO_ROOT = "/var/lib/revy";
-export const COMANDO = "docker compose exec -u root revy revy entrar";
-export const BILHETE_MS = 60_000, CODIGO_MS = 24 * 3_600_000;
-export const hashDaProva = (texto) => createHash("sha256").update(texto).digest("hex");
-export const novoBilhete = () => randomBytes(32).toString("base64url");
+export const ROOT_FOLDER = "/var/lib/revy";
+export const SIGNIN_COMMAND = "docker compose exec -u root revy revy entrar";
+export const TICKET_MS = 60_000, CODE_MS = 24 * 3_600_000;
+export const proofHash = (text) => createHash("sha256").update(text).digest("hex");
+export const newTicket = () => randomBytes(32).toString("base64url");
 
 // 12 letters and numbers (60 bits), without the confusable ones: whoever types O, I or L gets it right anyway.
-const LETRAS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-export const novoCodigo = () => Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => LETRAS[randomInt(LETRAS.length)]).join("")).join("-");
-export const normalizarCodigo = (texto) => String(texto ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "").replaceAll("O", "0").replace(/[IL]/g, "1");
+const LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+export const newCode = () => Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join("")).join("-");
+export const normalizeCode = (text) => String(text ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "").replaceAll("O", "0").replace(/[IL]/g, "1");
 
 // The internet address as the dashboard knows it: some paste it with https:// and a trailing slash.
-export const limparDominio = (texto) => String(texto ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
-export const enderecoDoBilhete = (origem, bilhete) => `${origem}/entrar/bilhete#${bilhete}`;
-export const enderecoDoCodigo = (origem, codigo) => `${origem}/entrar/criar#${codigo}`;
+export const cleanDomain = (text) => String(text ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+export const ticketAddress = (origin, ticket) => `${origin}/entrar/bilhete#${ticket}`;
+export const codeAddress = (origin, code) => `${origin}/entrar/criar#${code}`;
 
 const EN = {
-  root: `This opens the dashboard as the owner, so it only works from outside the container:\n  ${COMANDO}`,
+  root: `This opens the dashboard as the owner, so it only works from outside the container:\n  ${SIGNIN_COMMAND}`,
   terminal: "Run this in your own terminal: the address opens the dashboard.",
   parado: "The dashboard isn't answering yet. Wait a moment and try again.",
   bilhete: "Open this address within 60 seconds. It works once:",
@@ -38,7 +38,7 @@ const EN = {
   digitar: "Or type the code on that page:",
 };
 const PT = {
-  root: `Isto abre o painel como dono, então só funciona de fora do container:\n  ${COMANDO}`,
+  root: `Isto abre o painel como dono, então só funciona de fora do container:\n  ${SIGNIN_COMMAND}`,
   terminal: "Rode no seu próprio terminal: o endereço abre o painel.",
   parado: "O painel ainda não está respondendo. Espere um pouco e tente de novo.",
   bilhete: "Abra este endereço em até 60 segundos. Ele vale uma vez:",
@@ -48,46 +48,46 @@ const PT = {
   digitar: "Ou digite o código nessa página:",
 };
 
-function gravar(pasta, nome, texto) {
-  const arquivo = join(pasta, nome);
-  writeFileSync(`${arquivo}.novo`, `${hashDaProva(texto)}\n`, { mode: 0o644 });
-  renameSync(`${arquivo}.novo`, arquivo);
+function write(folder, name, text) {
+  const file = join(folder, name);
+  writeFileSync(`${file}.novo`, `${proofHash(text)}\n`, { mode: 0o644 });
+  renameSync(`${file}.novo`, file);
 }
 
 // `podeCriar()`: the dashboard still accepts creating an account (true), already has one (false) or did not answer (null).
-export async function entrar(args, { env = process.env, uid = process.getuid?.(), tty = process.stdout.isTTY, pasta = PASTA_DO_ROOT, idioma = "en", podeCriar, log = console.log }) {
-  const t = idioma === "pt" ? PT : EN, dominio = limparDominio(env.REVY_DOMINIO), falhar = (texto) => { throw new Error(texto); };
-  if (uid !== 0) falhar(t.root);
-  const comCodigo = args.includes("--codigo");
+export async function signIn(args, { env = process.env, uid = process.getuid?.(), tty = process.stdout.isTTY, pasta = ROOT_FOLDER, idioma = "en", podeCriar, log = console.log }) {
+  const t = idioma === "pt" ? PT : EN, domain = cleanDomain(env.REVY_DOMINIO), fail = (text) => { throw new Error(text); };
+  if (uid !== 0) fail(t.root);
+  const withCode = args.includes("--codigo");
   // The address cannot end up in a cron or CI log. The code the server installer keeps to show.
-  if (!comCodigo && !tty) falhar(t.terminal);
-  const semConta = await podeCriar();
-  if (semConta === null) falhar(t.parado);
-  if (comCodigo) {
-    if (!semConta) falhar(t.temConta);
-    if (!dominio) falhar(t.semDominio);
-    const codigo = novoCodigo();
-    gravar(pasta, "codigo", normalizarCodigo(codigo));
-    return log(`${t.codigo}\n  ${enderecoDoCodigo(`https://${dominio}`, codigo)}\n${t.digitar} ${codigo}`);
+  if (!withCode && !tty) fail(t.terminal);
+  const noAccount = await podeCriar();
+  if (noAccount === null) fail(t.parado);
+  if (withCode) {
+    if (!noAccount) fail(t.temConta);
+    if (!domain) fail(t.semDominio);
+    const code = newCode();
+    write(pasta, "codigo", normalizeCode(code));
+    return log(`${t.codigo}\n  ${codeAddress(`https://${domain}`, code)}\n${t.digitar} ${code}`);
   }
-  const bilhete = novoBilhete();
-  gravar(pasta, "bilhete", bilhete);
+  const ticket = newTicket();
+  write(pasta, "bilhete", ticket);
   // Without an account, the internet address does not open with a ticket: only the create account screen shows there.
-  const origens = [`http://localhost:${env.REVY_PORTA || 8787}`, ...(dominio && !semConta ? [`https://${dominio}`] : [])];
-  log(`${t.bilhete}\n${origens.map((o) => `  ${enderecoDoBilhete(o, bilhete)}`).join("\n")}`);
+  const origins = [`http://localhost:${env.REVY_PORTA || 8787}`, ...(domain && !noAccount ? [`https://${domain}`] : [])];
+  log(`${t.bilhete}\n${origins.map((o) => `  ${ticketAddress(o, ticket)}`).join("\n")}`);
 }
 
-async function podeCriarNoPainel() {
+async function dashboardAcceptsAccount() {
   try {
     const { status } = await fetch("http://127.0.0.1:8787/entrar/criar", { redirect: "manual", signal: AbortSignal.timeout(5_000) });
     return status === 200 ? true : status === 404 ? false : null;
   } catch { return null; }
 }
 // The workspace one, if root reaches it; otherwise the installation request.
-function idiomaDaqui(env) {
+function localLanguage(env) {
   try { return JSON.parse(readFileSync("/home/revy/brain/config/cliente.json", "utf8")).idioma; } catch { return env.REVY_IDIOMA; }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  entrar(process.argv.slice(2), { idioma: idiomaDaqui(process.env), podeCriar: podeCriarNoPainel }).catch((e) => { console.error(e.message); process.exit(2); });
+  signIn(process.argv.slice(2), { idioma: localLanguage(process.env), podeCriar: dashboardAcceptsAccount }).catch((e) => { console.error(e.message); process.exit(2); });
 }

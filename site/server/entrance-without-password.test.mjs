@@ -9,7 +9,7 @@ import { criarServidor } from './server.mjs';
 import { DOMINIO, MINUTO, pote, subir } from './fixtures/without-password.mjs';
 import { ambienteDoFilho, ambienteLivre } from '../../ops/claude-code/environment.mjs';
 import { arquivoConexao, arquivoPessoas } from '../../ops/common/paths.mjs';
-import { hashDaProva, normalizarCodigo, novoBilhete, novoCodigo } from '../../ops/docker/signin.mjs';
+import { proofHash, normalizeCode, newTicket, newCode } from '../../ops/docker/signin.mjs';
 import { lerSenhas, quemEntra } from '../../ops/people/password.mjs';
 
 const semSessao = (r, status) => { assert.equal(r.status, status, r.texto.slice(0, 120)); assert.ok(!pote(r.cookies, 'painel_sessao'), 'sem sessão'); };
@@ -51,7 +51,7 @@ test('who entered by ticket or created account and stops being owner leaves at o
   assert.equal(await comBilhete.status(), 401);
   assert.equal((await noApp.pedir('/mapa', { cabecalhos: { cookie: comBilhete.cookie } })).vai, '/entrar');
 
-  const p = await subir(t, { supervisor: 'docker', env: { PAINEL_DOMINIO: DOMINIO } }), codigo = await p.doRoot('codigo', normalizarCodigo(novoCodigo()));
+  const p = await subir(t, { supervisor: 'docker', env: { PAINEL_DOMINIO: DOMINIO } }), codigo = await p.doRoot('codigo', normalizeCode(newCode()));
   const conta = { codigo, usuario: 'ana@exemplo.com', senha: 'senha-da-ana-123' }, r = await p.formulario(p.fora, '/entrar/criar', conta); assert.equal(r.status, 303, r.texto.slice(0, 200));
   const criou = await p.dentro(pote(r.cookies, 'painel_sessao'), p.fora);
   assert.equal(await criou.status(), 200); await outroDono(p);
@@ -61,8 +61,8 @@ test('who entered by ticket or created account and stops being owner leaves at o
 
 test('ticket and create account screens carry dashboard headers; HSTS https only', async (t) => {
   const p = await subir(t, { supervisor: 'docker', env: { PAINEL_DOMINIO: DOMINIO } });
-  const bilhete = await p.doRoot('bilhete', novoBilhete());
-  const respostas = { 'tela do bilhete': await p.pedir('/entrar/bilhete'), 'bilhete errado': await p.trocar(novoBilhete()), 'bilhete certo': await p.trocar(bilhete), 'origem de fora': await p.trocar(bilhete, p.pedir, { origin: 'https://mau.com' }),
+  const bilhete = await p.doRoot('bilhete', newTicket());
+  const respostas = { 'tela do bilhete': await p.pedir('/entrar/bilhete'), 'bilhete errado': await p.trocar(newTicket()), 'bilhete certo': await p.trocar(bilhete), 'origem de fora': await p.trocar(bilhete, p.pedir, { origin: 'https://mau.com' }),
     'nome de fora': await p.pedir('/entrar/bilhete', { host: 'mau.com' }), 'tela de criar': await p.fora('/entrar/criar'), 'código errado': await p.formulario(p.fora, '/entrar/criar', { codigo: 'x' }), 'bilhete por fora': await p.fora('/entrar/bilhete') };
   assert.deepEqual(Object.values(respostas).map((r) => r.status), [200, 401, 303, 403, 421, 200, 401, 200]);
   const deFora = ['tela de criar', 'código errado', 'bilhete por fora'];
@@ -132,7 +132,7 @@ test('only app and Docker start without password; unreadable password file never
 // Agent with terminal: talks to 127.0.0.1 like app, reads disk and environment it gets.
 test('agent with terminal: no route, file or variable gives it a ticket', async (t) => {
   for (const supervisor of ['desktop', 'docker']) {
-    const inicial = novoBilhete(), p = await subir(t, { supervisor, antes: (r) => ({ REVY_BILHETE_INICIAL: `${hashDaProva(inicial)}.${r.agora + 15 * MINUTO}` }) });
+    const inicial = newTicket(), p = await subir(t, { supervisor, antes: (r) => ({ REVY_BILHETE_INICIAL: `${proofHash(inicial)}.${r.agora + 15 * MINUTO}` }) });
     const doApp = p.bilheteDoApp(), porta = p.s.address().port, segredos = [doApp, inicial];
     const vistos = [];
     for (const caminho of ['/entrar', '/entrar/bilhete', '/entrar/criar', '/entrar/esqueci', '/saude', '/api/perfil', '/api/entrar', '/api/bilhete']) for (const metodo of ['GET', 'POST']) {
@@ -140,7 +140,7 @@ test('agent with terminal: no route, file or variable gives it a ticket', async 
       assert.ok(!pote(r.cookies, 'painel_sessao'), `${metodo} ${caminho}`); vistos.push(r.texto + JSON.stringify(r.cookies));
     }
     // Hash, which it can read, does not open.
-    for (const x of segredos) semSessao(await p.trocar(hashDaProva(x)), 401);
+    for (const x of segredos) semSessao(await p.trocar(proofHash(x)), 401);
     for (const e of await readdir(p.raiz, { recursive: true, withFileTypes: true })) if (e.isFile()) vistos.push(await readFile(join(e.parentPath, e.name), 'utf8'));
     vistos.push(JSON.stringify(ambienteLivre(p.ambiente)), JSON.stringify(ambienteDoFilho(p.ambiente)));
     for (const x of segredos) assert.ok(!vistos.join('\n').includes(x), supervisor);
@@ -151,13 +151,13 @@ test('agent with terminal: no route, file or variable gives it a ticket', async 
 test('on Docker ticket comes from root file; app one does not count there, nor Docker one in app', async (t) => {
   const p = await subir(t, { supervisor: 'docker' }), porta = await p.pedir('/entrar');
   assert.match(porta.texto, /<code>docker compose exec -u root revy revy entrar<\/code>/);
-  p.relogio.agora += 1000; const x = await p.doRoot('bilhete', novoBilhete());
+  p.relogio.agora += 1000; const x = await p.doRoot('bilhete', newTicket());
   assert.equal(await (await p.entrar(x)).status(), 200); semSessao(await p.trocar(x), 401);
-  const app = await subir(t); app.relogio.agora += 1000; semSessao(await app.trocar(await app.doRoot('bilhete', novoBilhete())), 401);
+  const app = await subir(t); app.relogio.agora += 1000; semSessao(await app.trocar(await app.doRoot('bilhete', newTicket())), 401);
 });
 
 test('first start ticket lasts 15 minutes, until someone enters', async (t) => {
-  const x = novoBilhete(), criar = () => subir(t, { supervisor: 'docker', antes: (r) => ({ REVY_BILHETE_INICIAL: `${hashDaProva(x)}.${r.agora + 15 * MINUTO}` }) });
+  const x = newTicket(), criar = () => subir(t, { supervisor: 'docker', antes: (r) => ({ REVY_BILHETE_INICIAL: `${proofHash(x)}.${r.agora + 15 * MINUTO}` }) });
   const p = await criar(); p.relogio.agora += 14 * MINUTO; await p.entrar(x);
   await p.reabrir(); semSessao(await p.trocar(x), 401);
   const q = await criar(); q.relogio.agora += 15 * MINUTO; semSessao(await q.trocar(x), 401);
@@ -165,7 +165,7 @@ test('first start ticket lasts 15 minutes, until someone enters', async (t) => {
 
 test('without account, by domain or network only create account screen exists, even with session cookie', async (t) => {
   const p = await subir(t, { supervisor: 'docker', env: { PAINEL_DOMINIO: DOMINIO } });
-  p.relogio.agora += 1000; const ana = await p.entrar(await p.doRoot('bilhete', novoBilhete())), cookie = ana.cookie;
+  p.relogio.agora += 1000; const ana = await p.entrar(await p.doRoot('bilhete', newTicket())), cookie = ana.cookie;
   const PROXY = { cabecalhos: { 'x-forwarded-for': '203.0.113.9' } };
   for (const jeito of [(c, o) => p.fora(c, o), (c, o) => p.pedir(c, { ...o, cabecalhos: { ...PROXY.cabecalhos, ...o?.cabecalhos } })]) {
     for (const caminho of ['/', '/conversa', '/configuracoes', '/perfil']) assert.equal((await jeito(caminho, { cabecalhos: { cookie } })).vai, '/entrar', caminho);
@@ -176,7 +176,7 @@ test('without account, by domain or network only create account screen exists, e
   const rede = (c) => p.pedir(c, { host: '192.168.0.10:8787', cabecalhos: { cookie } });
   assert.deepEqual([(await rede('/')).vai, (await rede('/api/perfil')).status, (await rede('/entrar/criar')).status], ['/entrar', 401, 421]);
   // Not even right ticket opens from outside, and it is not spent in attempt.
-  p.relogio.agora += 1000; const x = await p.doRoot('bilhete', novoBilhete()), de = await p.trocar(x, p.fora);
+  p.relogio.agora += 1000; const x = await p.doRoot('bilhete', newTicket()), de = await p.trocar(x, p.fora);
   semSessao(de, 303); assert.equal(de.vai, '/entrar'); assert.equal((await p.trocar(x)).status, 303);
   assert.equal(await ana.status(), 200, 'neste computador segue aberto');
 });
@@ -191,7 +191,7 @@ test('on app, from outside without account: door does not open and no code to ty
 });
 
 test('create account on server: with code, once, then route does not exist', async (t) => {
-  const codigo = novoCodigo(), p = await subir(t, { supervisor: 'docker', env: { PAINEL_DOMINIO: DOMINIO }, antes: (r) => ({ REVY_CODIGO_INICIAL: `${hashDaProva(normalizarCodigo(codigo))}.${r.agora + 24 * 60 * MINUTO}` }) });
+  const codigo = newCode(), p = await subir(t, { supervisor: 'docker', env: { PAINEL_DOMINIO: DOMINIO }, antes: (r) => ({ REVY_CODIGO_INICIAL: `${proofHash(normalizeCode(codigo))}.${r.agora + 24 * 60 * MINUTO}` }) });
   const criar = (campos, cabecalhos) => p.formulario(p.fora, '/entrar/criar', { codigo, usuario: 'Ana@Exemplo.com ', senha: 'senha-da-ana-123', ...campos }, cabecalhos);
   semSessao(await criar({}, { origin: 'https://mau.com' }), 403);
   const errado = await criar({ codigo: 'AAAA-AAAA-AAAA', usuario: '"><b>x' }); semSessao(errado, 401); assert.match(errado.texto, /Este código não vale/);
@@ -217,8 +217,8 @@ const nada = (r, onde) => { semSessao(r, 421); assert.equal(r.texto, '', onde); 
 test('without account, name not the install\'s gets nothing from dashboard, not with right ticket or code', async (t) => {
   for (const [supervisor, env] of [['desktop', {}], ['docker', {}], ['docker', { PAINEL_DOMINIO: DOMINIO }]]) {
     const p = await subir(t, { supervisor, env }), dono = supervisor === 'desktop' ? await p.entrar() : null;
-    const bilhete = supervisor === 'desktop' ? p.bilheteDoApp() : await p.doRoot('bilhete', novoBilhete()), codigo = novoCodigo();
-    if (supervisor === 'docker') await p.doRoot('codigo', normalizarCodigo(codigo));
+    const bilhete = supervisor === 'desktop' ? p.bilheteDoApp() : await p.doRoot('bilhete', newTicket()), codigo = newCode();
+    if (supervisor === 'docker') await p.doRoot('codigo', normalizeCode(codigo));
     for (const nome of ['mau.com', 'localhost.mau.com', '127.0.0.1.nip.io', `${DOMINIO}.mau.com`, 'localhost@mau.com']) {
       const por = comoSiteDeFora(p, nome);
       for (const caminho of ['/', '/entrar', '/entrar/bilhete', '/entrar/criar', '/entrar/esqueci', '/signin.js', '/saude', '/api/perfil', '/x']) nada(await por(caminho, { cabecalhos: dono ? { cookie: dono.cookie } : {} }), `${supervisor} ${nome}${caminho}`);
@@ -250,13 +250,13 @@ test('without account, by network IP: door says how to enter, and sends to no sc
 });
 
 test('wrong code many times: place waits, others not; expired does not count', async (t) => {
-  const codigo = novoCodigo(), p = await subir(t, { supervisor: 'docker', env: { PAINEL_DOMINIO: DOMINIO } });
-  await p.doRoot('codigo', normalizarCodigo(codigo));
+  const codigo = newCode(), p = await subir(t, { supervisor: 'docker', env: { PAINEL_DOMINIO: DOMINIO } });
+  await p.doRoot('codigo', normalizeCode(codigo));
   const criar = (c, ip) => p.formulario(p.fora, '/entrar/criar', { codigo: c, usuario: 'ana', senha: 'senha-da-ana-123' }, { 'cf-connecting-ip': ip });
-  for (let i = 0; i < 5; i++) semSessao(await criar(novoCodigo(), '198.51.100.7'), 401);
+  for (let i = 0; i < 5; i++) semSessao(await criar(newCode(), '198.51.100.7'), 401);
   semSessao(await criar(codigo, '198.51.100.7'), 429);
   p.relogio.agora += 24 * 60 * MINUTO; semSessao(await criar(codigo, '198.51.100.8'), 401);
-  const outro = novoCodigo(); await p.doRoot('codigo', normalizarCodigo(outro)); assert.equal((await criar(outro.toLowerCase(), '198.51.100.8')).status, 303);
+  const outro = newCode(); await p.doRoot('codigo', normalizeCode(outro)); assert.equal((await criar(outro.toLowerCase(), '198.51.100.8')).status, 303);
 });
 
 test('in English nothing of door stays Portuguese', async (t) => {

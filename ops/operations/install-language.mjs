@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { lerCliente } from "../common/client.mjs";
-import { criarNoIdioma } from "../docker/language.mjs";
+import { makeTranslator } from "../docker/language.mjs";
 import { MODELO_WORKSPACE } from "./install-workspace.mjs";
 import { lerEscondido, perguntarNaTela } from "../common/terminal.mjs";
 
@@ -242,7 +242,7 @@ export const EN = {
   "resolva isso e rode {0} de novo: ele continua de onde parou": "fix that and run {0} again: it continues where it stopped",
 };
 
-export const noIdioma = criarNoIdioma(EN);
+export const noIdioma = makeTranslator(EN);
 
 /** The installation language in `ws`; a folder that does not exist yet: REVY_IDIOMA, otherwise the model's. */
 export function idiomaDoInstalador(ws, env = process.env) {

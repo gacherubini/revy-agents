@@ -7,7 +7,7 @@ import { request } from 'node:http';
 import { criarServidor } from '../server.mjs';
 import { emMemoria } from '../../../ops/approval/autonomy-database.mjs';
 import { arquivoPessoas } from '../../../ops/common/paths.mjs';
-import { hashDaProva, novoBilhete } from '../../../ops/docker/signin.mjs';
+import { proofHash, newTicket } from '../../../ops/docker/signin.mjs';
 import { definirSenha } from '../../../ops/people/password.mjs';
 
 export const DOMINIO = 'painel.exemplo.com.br', MINUTO = 60_000;
@@ -41,8 +41,8 @@ export async function subir(t, { supervisor = 'desktop', env = {}, senha, senhaA
   // From outside: as Caddy and cloudflared deliver.
   p.fora = (caminho, o = {}) => p.pedir(caminho, { ...o, host: DOMINIO, cabecalhos: { 'cf-connecting-ip': '203.0.113.9', ...o.cabecalhos } });
   p.formulario = (por, caminho, campos, cabecalhos = {}) => por(caminho, { metodo: 'POST', corpo: new URLSearchParams(campos).toString(), cabecalhos: { origin: por === p.fora ? `https://${DOMINIO}` : `http://localhost:${p.s.address().port}`, 'content-type': 'application/x-www-form-urlencoded', ...cabecalhos } });
-  p.bilheteDoApp = () => { const b = novoBilhete(); p.s.guardarBilhete(hashDaProva(b)); return b; };
-  p.doRoot = async (nome, texto) => { const f = join(doContainer, nome); await writeFile(f, `${hashDaProva(texto)}\n`); await utimes(f, p.relogio.agora / 1000, p.relogio.agora / 1000); return texto; };
+  p.bilheteDoApp = () => { const b = newTicket(); p.s.guardarBilhete(proofHash(b)); return b; };
+  p.doRoot = async (nome, texto) => { const f = join(doContainer, nome); await writeFile(f, `${proofHash(texto)}\n`); await utimes(f, p.relogio.agora / 1000, p.relogio.agora / 1000); return texto; };
   p.trocar = (bilhete, por = p.pedir, cabecalhos) => p.formulario(por, '/entrar/bilhete', { bilhete }, cabecalhos);
   p.entrar = async (bilhete = p.bilheteDoApp()) => {
     const r = await p.trocar(bilhete); assert.equal(r.status, 303, r.texto.slice(0, 200));

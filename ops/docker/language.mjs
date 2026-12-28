@@ -49,25 +49,25 @@ const EN = {
   "uso: revy [subir | entrar [--codigo] | senha | backup | chave | registro <serviço> | terminal <ligar | desligar | on | off> | restaurar <arquivo.gbb> [--substituir]]": "usage: revy [subir (start) | entrar (sign in without a password) [--codigo (another code to create the account)] | password (change it) | backup | key (show the backup key) | logs <service> (show a service's log) | terminal <on | off> (turn the agents' shell on or off) | restore <file.gbb> [--replace (even if there is an installation here)]]",
 };
 
-/** noIdioma(language, line) with this list: what is not in it comes out as it came. The value of a {0} may also be a sentence from the list;
- * `valor` fixes what is left of it (the order of the day, in alerts). */
-export function criarNoIdioma(textos, valor = (v) => v) {
-  const escapar = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const padroes = Object.keys(textos).filter((c) => c.includes("{0}")).sort((a, b) => b.length - a.length)
-    .map((c) => [c, new RegExp(`^${c.split(/\{\d\}/).map(escapar).join("([\\s\\S]*?)")}$`)]);
-  return function noIdioma(idioma, linha) {
-    if (idioma !== "en" || typeof linha !== "string") return linha;
-    if (Object.hasOwn(textos, linha)) return textos[linha];
+/** inLanguage(language, line) with this list: what is not in it comes out as it came. The value of a {0} may also be a sentence from the list;
+ * `value` fixes what is left of it (the order of the day, in alerts). */
+export function makeTranslator(texts, value = (v) => v) {
+  const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patterns = Object.keys(texts).filter((c) => c.includes("{0}")).sort((a, b) => b.length - a.length)
+    .map((c) => [c, new RegExp(`^${c.split(/\{\d\}/).map(escapeRegex).join("([\\s\\S]*?)")}$`)]);
+  return function inLanguage(language, line) {
+    if (language !== "en" || typeof line !== "string") return line;
+    if (Object.hasOwn(texts, line)) return texts[line];
     // List separated by "; ": each item on its own, if all are in the list.
-    const itens = linha.split("; "), traduzidos = itens.length > 1 ? itens.map((x) => noIdioma(idioma, x)) : [];
-    if (traduzidos.length && traduzidos.every((x, i) => x !== itens[i])) return traduzidos.join("; ");
-    for (const [chave, regex] of padroes) {
-      const m = regex.exec(linha);
-      if (m) return textos[chave].replace(/\{(\d)\}/g, (_, i) => valor(noIdioma(idioma, m[Number(i) + 1])));
+    const items = line.split("; "), translated = items.length > 1 ? items.map((x) => inLanguage(language, x)) : [];
+    if (translated.length && translated.every((x, i) => x !== items[i])) return translated.join("; ");
+    for (const [key, regex] of patterns) {
+      const m = regex.exec(line);
+      if (m) return texts[key].replace(/\{(\d)\}/g, (_, i) => value(inLanguage(language, m[Number(i) + 1])));
     }
-    return linha;
+    return line;
   };
 }
 
 /** The line in the requested language; what is not in the list comes out as it came. */
-export const noIdioma = criarNoIdioma(EN);
+export const inLanguage = makeTranslator(EN);

@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 import { criarServidor } from './server.mjs';
 import { emMemoria } from '../../ops/approval/autonomy-database.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
-import { hashDaProva, normalizarCodigo, novoBilhete, novoCodigo } from '../../ops/docker/signin.mjs';
+import { proofHash, normalizeCode, newTicket, newCode } from '../../ops/docker/signin.mjs';
 import { definirSenha, lerSenhas, quemEntra } from '../../ops/people/password.mjs';
 import { deixarParaDepois } from '../../ops/people/account.mjs';
 import { encontrarChrome } from '../../ops/files/files.mjs';
@@ -34,8 +34,8 @@ async function abrir(t, { supervisor = 'desktop', largura = 1440, altura = 800, 
   await ctx.addInitScript((v) => { try { localStorage.setItem('revy-tema', v); } catch { /* blank page */ } }, tema === 'escuro' ? 'dark' : 'light');
   const p = await ctx.newPage(), falhas = []; p.on('pageerror', (e) => falhas.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') falhas.push(m.text()); });
   t.after(() => assert.deepEqual(falhas.filter((f) => !/^Failed to load resource/.test(f)), []));
-  const bilhete = () => { const b = novoBilhete(); s.guardarBilhete(hashDaProva(b)); return b; };
-  const codigo = async () => { const c = novoCodigo(), f = join(doRoot, 'codigo'); await writeFile(f, hashDaProva(normalizarCodigo(c))); await utimes(f, agora() / 1000, agora() / 1000); return c; };
+  const bilhete = () => { const b = newTicket(); s.guardarBilhete(proofHash(b)); return b; };
+  const codigo = async () => { const c = newCode(), f = join(doRoot, 'codigo'); await writeFile(f, proofHash(normalizeCode(c))); await utimes(f, agora() / 1000, agora() / 1000); return c; };
   const foto = async (nome) => { if (process.env.FOTOS_ENTRADA) { await p.evaluate(() => document.fonts.ready); await p.screenshot({ path: join(process.env.FOTOS_ENTRADA, `${nome}.png`) }); } };
   return { p, url, raiz, ctx, relogio, bilhete, codigo, foto };
 }

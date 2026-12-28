@@ -1,6 +1,6 @@
 // The English of the alerts going to the owner (Telegram, email and bell): the code's Portuguese sentence is the key, and the value of a
 // {0} may also be a sentence from here. What is not in the list (program error, file name) goes out as it came.
-import { criarNoIdioma } from "../docker/language.mjs";
+import { makeTranslator } from "../docker/language.mjs";
 import { diaEmIngles } from "../../site/public/language.mjs";
 
 export const EN = {
@@ -110,4 +110,4 @@ export const EN = {
   "conflito: o ramo {0} divergiu do remoto e o rebase automático não resolveu": "conflict: the branch {0} diverged from the remote and the automatic rebase didn't solve it",
   "Um aviso por dia enquanto durar. Detalhe: node ops/common/errors.mjs listar": "One notice a day while it lasts. Details: node ops/common/errors.mjs listar",
 };
-export const alertaNoIdioma = criarNoIdioma(EN, diaEmIngles);
+export const alertaNoIdioma = makeTranslator(EN, diaEmIngles);

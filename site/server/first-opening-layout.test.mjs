@@ -8,7 +8,7 @@ import { MINUTO, subir } from './fixtures/without-password.mjs';
 import { CLIENTE, criarGoogle, ouvir } from './fixtures/fake-google.mjs';
 import { servirEntrar } from '../../signin/local.mjs';
 import { criarGoogleDoApp } from '../../desktop/google.mjs';
-import { normalizarCodigo, novoCodigo } from '../../ops/docker/signin.mjs';
+import { normalizeCode, newCode } from '../../ops/docker/signin.mjs';
 import { lerGoogle } from '../../ops/people/google.mjs';
 import { ficouParaDepois, semConta } from '../../ops/people/account.mjs';
 import { lerSenhas, quemEntra } from '../../ops/people/password.mjs';
@@ -47,7 +47,7 @@ for (const [largura, altura] of TELAS) test(`create account screens at${largura}
       const claros = await pg.locator('.lado button:visible').evaluateAll((bs) => bs.filter((b) => { const [r, v, z] = getComputedStyle(b).backgroundColor.match(/[\d.]+/g).map(Number); return r + v + z > 600; }).map((b) => b.className)); assert.deepEqual(claros, [google ? 'google' : 'acao'], oque);
     };
     await conferir(a.pg, [...(google ? ['.google'] : []), '#usuario', '#senha', '.acao', '#agora-nao'], 'primeira abertura'); assert.equal(await a.pg.evaluate(() => document.querySelectorAll('.passo p').length), 0, 'sem textinho explicando'); await a.foto(`comecar-${nome}`);
-    const b = await abrir(t, { ...o, supervisor: 'docker' }), codigo = novoCodigo(); await b.p.doRoot('codigo', normalizarCodigo(codigo)); await b.pg.goto(`${b.url}/entrar/criar#${codigo}`); await b.pg.evaluate(() => document.fonts.ready);
+    const b = await abrir(t, { ...o, supervisor: 'docker' }), codigo = newCode(); await b.p.doRoot('codigo', normalizeCode(codigo)); await b.pg.goto(`${b.url}/entrar/criar#${codigo}`); await b.pg.evaluate(() => document.fonts.ready);
     await conferir(b.pg, ['#codigo', ...(google ? ['.google'] : []), '#usuario', '#senha', '.acao'], 'criar com código'); await b.foto(`criar-${nome}`);
   }
 });
@@ -78,7 +78,7 @@ test('email and password: Enter creates account (not opening Google); short pass
 });
 
 test('create account on server with Google: code goes with click, empty does not move', sem, async (t) => {
-  const { p, pg, url } = await abrir(t, { supervisor: 'docker' }), codigo = novoCodigo(); await p.doRoot('codigo', normalizarCodigo(codigo)); await pg.goto(`${url}/entrar/criar`);
+  const { p, pg, url } = await abrir(t, { supervisor: 'docker' }), codigo = newCode(); await p.doRoot('codigo', normalizeCode(codigo)); await pg.goto(`${url}/entrar/criar`);
   await botao(pg, 'Continuar com Google').click(); assert.equal(pg.url(), `${url}/entrar/criar`); assert.equal(await pg.evaluate(() => document.activeElement.id), 'codigo');
   await pg.locator('#codigo').fill('ZZZZ-ZZZZ-ZZZZ'); await botao(pg, 'Continuar com Google').click(); await pg.getByRole('alert').getByText('Este código não vale').waitFor();
   await pg.goto(`${url}/entrar/criar#${codigo}`); await botao(pg, 'Continuar com Google').click(); await pg.waitForURL(`${url}/`); assert.equal(lerGoogle(p.raiz).contas.ana.email, 'ana@gmail.com'); assert.deepEqual(lerSenhas(p.raiz), {});

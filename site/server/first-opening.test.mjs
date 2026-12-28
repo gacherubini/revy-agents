@@ -11,7 +11,7 @@ import { DOMINIO, MINUTO, pote, subir as subirPainel } from './fixtures/without-
 import { CLIENTE, CONTA, criarGoogle, ouvir } from './fixtures/fake-google.mjs';
 import { servirEntrar } from '../../signin/local.mjs';
 import { arquivoConexao } from '../../ops/common/paths.mjs';
-import { hashDaProva, normalizarCodigo, novoCodigo } from '../../ops/docker/signin.mjs';
+import { proofHash, normalizeCode, newCode } from '../../ops/docker/signin.mjs';
 import { ficouParaDepois, semConta, usuarioDaPessoa } from '../../ops/people/account.mjs';
 import { definirSenha, lerSenhas, quemEntra } from '../../ops/people/password.mjs';
 import { ligarGoogle, lerGoogle } from '../../ops/people/google.mjs';
@@ -27,7 +27,7 @@ async function subir(t, { env = {}, google = true, ...o } = {}) {
   let p; const g = criarGoogle({ agora: () => p.relogio.agora }), meio = await ouvir(t, servirEntrar({ cliente: CLIENTE }));
   p = await subirPainel(t, { ...o, buscarGoogle: g.buscar, env: { REVY_GOOGLE_CLIENTE: google ? CLIENTE : 'desligado', REVY_GOOGLE_ENTRADA: `http://127.0.0.1:${meio}`, ...env } });
   p.google = g;
-  p.codigo = () => { const c = novoCodigo(); return p.doRoot('codigo', normalizarCodigo(c)).then(() => c); };
+  p.codigo = () => { const c = newCode(); return p.doRoot('codigo', normalizeCode(c)).then(() => c); };
   // From middle address to what returns after #. From outside, page confirming dashboard comes first.
   p.passear = async (ida) => {
     const u = new URL(ida), r = await cru(meio, u.pathname + u.search), form = { 'content-type': 'application/x-www-form-urlencoded' };
@@ -105,7 +105,7 @@ test('create account on server with Google: code checked on exit and does not le
   assert.match((await p.fora('/entrar/criar')).texto, /form="ida".*Continuar com Google/); assert.equal((await p.fora('/entrar/google')).vai, '/entrar', 'sem o POST com o código não há ida');
   for (const errado of ['', 'ZZZZ-ZZZZ-ZZZZ']) { const r = await p.ir(null, { codigo: errado }, p.fora); assert.equal(r.status, 401); assert.match(r.texto, /Este código não vale/); assert.equal(r.cookies.length, 0); }
   const ida = await p.ir(null, { codigo }, p.fora); assert.equal(ida.status, 200); const url = doHtml(ida.texto), nu = codigo.replaceAll('-', '');
-  for (const onde of [url, ...ida.cookies.map((c) => Buffer.from(c.split('=')[1].split('.')[0], 'base64url').toString())]) for (const c of [codigo, nu, hashDaProva(normalizarCodigo(codigo))]) assert.ok(!onde.includes(c), 'o código não vai junto');
+  for (const onde of [url, ...ida.cookies.map((c) => Buffer.from(c.split('=')[1].split('.')[0], 'base64url').toString())]) for (const c of [codigo, nu, proofHash(normalizeCode(codigo))]) assert.ok(!onde.includes(c), 'o código não vai junto');
   // Two returns at once, of two accounts: only one becomes owner.
   const outra = await p.ir(null, { codigo }, p.fora), a = await p.passear(url); p.google.conta = { sub: '777777', email: 'outro@gmail.com', email_verified: true }; const b = await p.passear(doHtml(outra.texto));
   const rs = await Promise.all([p.voltar(a, ida, '', p.fora), p.voltar(b, outra, '', p.fora)]);
@@ -198,7 +198,7 @@ test('connecting Google without password: asks and creates none, only recent ent
 });
 
 // ---- by desktop app: outbound in computer browser, return is ticket to app window ----
-const segredoDoApp = () => { const segredo = randomBytes(32).toString('base64url'); return { segredo, app: { app_porta: '45678', app_prova: hashDaProva(segredo) } }; };
+const segredoDoApp = () => { const segredo = randomBytes(32).toString('base64url'); return { segredo, app: { app_porta: '45678', app_prova: proofHash(segredo) } }; };
 async function noNavegador(p, ir, por = p.pedir) {
   const u = new URL(ir), pagina = await por(u.pathname); assert.equal(pagina.status, 200); const ida = await p.formulario(por, u.pathname, Object.fromEntries(new URLSearchParams(u.hash.slice(1))));
   if (!doHtml(ida.texto)) return ida;
