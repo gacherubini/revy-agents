@@ -169,8 +169,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   vez sempre sai, mesmo com pouca memória; as outras pedem folga na hora. Coisa nova que rode teste ou navegador pede a vez antes de abrir processo e a devolve em todo fim.
 - What takes one of the computer's places (`occupies`, `pipeline.mjs`): a background card, until it asks for the heavy turn with no `claude` open (`noPlace`). It takes one again
   when a stage opens (`conferirVaga`); one that goes on in its own place is not refused. On a computer that takes 1 card, every live card has a place. QA gets the heavy turn,
-  a place and a `claude` slot together (`fits`); without them it waits as `lugar`, and the turn goes to the next one that can use it. New cards leave places for the QAs that wait
-  (`keptForQa`). Live cards stop at twice the number of places. `freios.processos` counts every live card. Tests ended with every place taken: the card waits in the queue for its
+  a place and a `claude` slot together (`fits`); without them it waits as `lugar`, and the turn goes to the next one that can use it. New cards leave places for the QAs that may get
+  the turn next (`keptForQa`). A stage that has to reopen and finds no `claude` slot waits in the queue and keeps its notice (`reopen`). Live cards stop at twice the number of places. `freios.processos` counts every live card. Tests ended with every place taken: the card waits in the queue for its
   next stage, and who has not started does not touch its files first.
 - Quem espera a vez continua na etapa em que está. O diário abre a espera com `ESPEROU` (de novo se o motivo muda) e fecha com `SAIU`; o que uma queda ou um
   Parar deixou aberto fecha no evento seguinte (`esperasDaVez`, `time.mjs`). A tela lê `espera: { frase, tipo, desde }` de `vez.situacao`, na hora, e `progresso.frase` diz o mesmo.

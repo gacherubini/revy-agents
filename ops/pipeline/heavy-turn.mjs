@@ -6,6 +6,7 @@
 //      in line that can use it, and the card keeps its place. Without it, the card always fits
 //   review()            something outside the queue changed: asks each `fits` again
 //   situacao(numero) -> null | { com: true } | { espera: "vez" | "folga" | "lugar", desde }
+//   limit()             how many turns at once, now
 //   largar(numero)      any end: leaves the queue and returns the turn, whatever is still open in it
 // The first turn always goes out, even with low memory: so the queue never stops. The next ones need room at that moment.
 // Whoever got the turn returns it: an abort after that does not.
@@ -135,5 +136,5 @@ export function criarVezPesada({ limite, medir, agora = Date.now, aoMudar = () =
     const v = naFila(numero);
     return v ? { espera: v.espera ?? "folga", desde: v.desde } : null;
   }
-  return { pedir, situacao, largar, review: andar };
+  return { pedir, situacao, largar, review: andar, limit: maximo };
 }

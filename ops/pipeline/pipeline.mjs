@@ -840,10 +840,10 @@ export function criarEsteira({
   const qaWithTurn = (v) => v.etapa === "qa" && vez?.situacao(v.numero)?.com === true;
   const occupies = (v) => cardLimit() < 2 || fechando(v.numero) || !v.noPlace || qaWithTurn(v);
   const occupying = (menos) => emSegundoPlano(menos).filter(occupies).length + fechandoFora(menos);
-  // The places kept for the QAs that wait for the turn: as many as may get it next, and at least one. No new card takes them.
+  // The places kept for the QAs that wait for the turn: as many as may get it next (one that has it hands over its place too). No new card takes them.
   const keptForQa = (menos) => {
     const qas = emSegundoPlano(menos).filter((v) => v.etapa === "qa"), waiting = qas.filter((v) => !occupies(v)).length;
-    return Math.min(waiting, Math.max(1, limitesDaMaquina(maquina).pesadas - qas.filter(qaWithTurn).length));
+    return Math.min(waiting, Math.max(0, (vez?.limit() ?? 0) - qas.filter(qaWithTurn).length));
   };
   // The free `claude` slots, less one for each other card that has a place, or one kept for it, and is between two processes: it will ask for it.
   const vagasDeSobra = (menos) => vagas.livres() - emSegundoPlano(menos).filter((v) => occupies(v) && !fechando(v.numero)).length - keptForQa(menos);
@@ -1030,7 +1030,7 @@ export function criarEsteira({
     // place on the computer and a slot for its `claude` (`fits`): with the turn and nowhere to run, it would hold back whoever tests inside their own session.
     let soltarVez = null;
     if (etapa === "qa") {
-      entrada.noPlace = Boolean(vez);
+      entrada.noPlace = Boolean(vez); // also when it starts over in a new session
       const asked = pedirVez(card.numero, { sinal: entrada.parar.signal, fits: () => cardLimit() < 2 || (occupying(card.numero) < cardLimit() && !(vagas && vagas.livres() < 1)) });
       vagaLiberou();
       soltarVez = await asked;
@@ -1210,7 +1210,8 @@ export function criarEsteira({
       return null;
     }
     for (const outra of conferirVaga(numero, comDono, freiosDe(card.agente))) encerrar(outra, "preemptada");
-    const entrada = { numero, etapa, pessoa: card.pessoa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, ...ouvidos() };
+    // QA gets its place with the heavy turn (umProcesso): taking one while it only prepares would make the turn skip a QA that already waits.
+    const entrada = { numero, etapa, pessoa: card.pessoa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, noPlace: etapa === "qa" && Boolean(vez), ...ouvidos() };
     vivas.set(numero, entrada);
     let pego = null; // this stage's dispatch, after being saved on the card
     try {
@@ -1230,6 +1231,9 @@ export function criarEsteira({
       // (check, QA, Review or the owner's decision). The message already going inside the loop does not go in the list again.
       const lidos = await eventos(banco, numero);
       const desde = lidos.findLastIndex((e) => e.tipo === "etapa");
+      // It closed with something missing and waited in the queue for a slot (reopen): the notice still has to reach the session.
+      const missing = retomar && card.sessao && !texto ? lidos.findLast((e) => e.tipo === "incompleta" || DEPOIS_DO_DEV.includes(e.tipo)) : null;
+      if (missing?.tipo === "incompleta" && missing.dados?.etapa === etapa) texto = reopenNotice(missing.dados);
       const abertas = pendentes(lidos).map((m) => m.id);
       const comResposta = (r) => (r?.origem === "dono" && r.ids?.length && !r.ids.some((id) => abertas.includes(id)) ? { ...r, respondida: true } : r);
       let retorno = etapa === "dev" ? ultimoRetorno(lidos) : null;
@@ -1404,7 +1408,7 @@ export function criarEsteira({
       if (p.travar) return travar(numero, `A etapa ${etapa} não fechou: ${p.motivo}.`, despacho);
       if (await jaReabriu(numero, etapa)) return travar(numero, `A etapa ${etapa} não fechou duas vezes: ${p.motivo}.`, despacho);
       if (entrada?.encerrada) return null;
-      return iniciar(dono, etapa, { retomar: true, substituir: entrada, dono: despacho, texto: `[Painel: a etapa ainda não fechou: ${p.motivo}. Termine o que falta antes de encerrar.]` });
+      return reopen(dono, etapa, p, despacho, entrada);
     }
     if (conferencia) return fecharQa(dono, despacho, entrada, pasta);
     if (etapa === "design") {
@@ -1607,7 +1611,7 @@ export function criarEsteira({
     // New delivery without a change: Dev is told once, in the same session. It closed again without changing anything, so it did not need to.
     if (!commit?.mudou && !entrada?.encerrada && semTrabalho(await eventos(banco, numero))) {
       await anotar(numero, "incompleta", { etapa: "dev", motivo: "nada mudou no código", semMudanca: true });
-      return iniciar(card, "dev", { retomar: true, substituir: entrada, dono: despacho, texto: SEM_MUDANCA });
+      return reopen(card, "dev", { semMudanca: true }, despacho, entrada);
     }
     // Only the last speech: it is where Dev says whether it disagrees with a finding.
     const fechou = { mudou: commit?.mudou === true, final: mascarar(resultado?.textos?.length ? resultado.textos.at(-1) : resultado?.texto, segredos()) };
@@ -1773,6 +1777,17 @@ export function criarEsteira({
     return abrirPR(card, despacho, entrada);
   }
 
+  // A stage that closed with something missing goes on in its session, with the notice of what it is. With no slot for its `claude`, the card waits in
+  // the queue, and gets the notice from the last `incompleta` event when it reopens (iniciar).
+  const reopenNotice = ({ motivo, semMudanca }) => (semMudanca ? SEM_MUDANCA : `[Painel: a etapa ainda não fechou: ${motivo}. Termine o que falta antes de encerrar.]`);
+  async function reopen(card, etapa, missing, despacho, entrada) {
+    try { return await iniciar(card, etapa, { retomar: true, substituir: entrada, dono: despacho, texto: reopenNotice(missing) }); }
+    catch (e) {
+      if (e?.status !== 409) throw e;
+      return mudar(banco, card.numero, { estado: "na-fila", etapa, retomar: true, motivo: null }, { despacho });
+    }
+  }
+
   async function abrirOuEsperar(card, prox, despacho, entrada, { daFila = false, retomar = false, abrir = (o) => iniciar(card, prox, o) } = {}) {
     if (entrada?.encerrada) return null;
     try { return await abrir({ substituir: entrada, dono: despacho }); }
@@ -1792,6 +1807,8 @@ export function criarEsteira({
   // The phase starts before everything: a level change already in progress ends and is read here, and from then on it is refused.
   async function abrirPR(card, despacho, entrada = null) {
     const numero = card.numero;
+    // Only the server works from here: the place goes to who needs one.
+    if (entrada && vivas.get(numero) === entrada) { entrada.noPlace = true; vagaLiberou(); }
     const r = await naFase(numero, "pr", async () => {
       await trocas.get(numero);
       const atual = await aindaDono(numero, despacho);
@@ -2506,8 +2523,10 @@ export function criarEsteira({
   async function despacharFila(t, { naHora = false } = {}) {
     const ms = t.getTime();
     const parados = [], arquivos = new Map();
-    // Cards back in the queue with their code written, waiting for a check: who has not started does not touch their files first.
-    const waiting = await listarCards(banco, { estados: ["na-fila"], fila: true }), written = waiting.filter((c) => CONFERENCIAS.includes(c.etapa)).map((c) => c.numero);
+    // Cards back in the queue with their code written, waiting only for room to be checked: who has not started does not touch their files first.
+    // One held by its account's limit or login may take days, and holds nobody.
+    const canRunNow = (c) => !(c.retomarEm && new Date(c.retomarEm).getTime() > ms) && (noDeepseek(c) || !semLogin.has(contaDe(c)));
+    const waiting = await listarCards(banco, { estados: ["na-fila"], fila: true }), written = waiting.filter((c) => CONFERENCIAS.includes(c.etapa) && canRunNow(c)).map((c) => c.numero);
     let cheio = null, medida; // cheio: why no other background card gets in on this pass (ESPERA)
     const esperar = async (card, motivo) => {
       if (card.motivo !== motivo) await mudar(banco, card.numero, { motivo }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
