@@ -445,7 +445,7 @@ function receberAgente(a, o) {
   agente = a; opcoes = o;
   for (const c of opcoes.contas) g.receber(`conta:${c.id}`, a.contas.some((x) => x.id === c.id));
   for (const c of a.contas) g.receber(`conta:${c.id}`, true);
-  g.receber('personagem', a.personagem); g.receber('aprende', a.aprende === true); if (a.esteira && !g.ocupado('esteira')) { esteira.receber(a.esteira); g.receber('esteira', esteira.estado().esteira); }
+  g.receber('personagem', a.personagem); g.receber('aprende', a.aprende === true); if (a.esteira && !g.ocupado('esteira')) { esteira.receber(a.esteira, { fresh: true }); g.receber('esteira', esteira.estado().esteira); }
   receiveOpenSource(a.openSource); receberTexto(a); pintarNome(); pintarCena(); pintarAprende(); pintarEsteira(); sozinho.receber(a); pintarContas();
   const grupos = $('cf-grupos'); if (grupos) grupos.innerHTML = (opcoes.grupos ?? []).map((x) => `<option value="${escapar(x)}">`).join('');
 }

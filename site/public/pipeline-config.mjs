@@ -46,7 +46,7 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar, readGithub, comp
   const comSkills = ETAPAS.filter(([id]) => opcoes.skills?.[id]?.length);
   const detalhes = comSkills.length ? txHtml`<details class="es-detalhes"><summary>Detalhes</summary><dl>${comSkills.map(([id, nome]) => `<dt>${nome}</dt><dd class="es-skills-lista">${escapar(opcoes.skills[id].join(', '))}</dd>`).join('')}</dl></details>` : '';
   raiz.innerHTML = txHtml`<p class="es-nota">Ele pode rodar qualquer comando no computador em que trabalha, sem trava. Ligue só as etapas que você quer.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul>${detalhes}<section hidden data-place></section><section class="es-github" hidden></section>`;
-  let moved = false;
+  let moved = false, stored = esteira?.place;
   const where = computer && mountPlace({ ...computer, box: raiz.querySelector('[data-place]'), value: esteira?.place, onChange: () => { moved = true; aoMudar?.(); } });
 
   // Only what the person changed here: the agent on screen may come from the browser's copy, and the server keeps the choices that do not come.
@@ -75,10 +75,11 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar, readGithub, comp
   return {
     // Goes on the agent save. Without `freios` (the server keeps the stored) and without `repos` (the old list vanishes on this save).
     estado: () => ({ esteira: { etapas: { ...etapas }, ...(moved && { place: where.value() }), ...(Object.keys(github).length && { github: { ...github } }) } }),
-    // What was stored: the switch the server refused flips back.
-    receber(novo) {
+    // What was stored: the switch the server refused flips back. `fresh`: the whole block, just read from the server.
+    receber(novo, { fresh = false } = {}) {
       Object.assign(etapas, novo?.etapas);
-      if (moved) where.receive(novo?.place);
+      if (fresh) { stored = novo?.place; moved = false; }
+      where?.receive(novo?.place ?? stored);
       for (const [key, mine] of Object.entries(github)) {
         const stored = novo?.github?.[key], r = repos.find((x) => keyOf(x) === key);
         if (JSON.stringify(stored) === JSON.stringify(mine)) continue;

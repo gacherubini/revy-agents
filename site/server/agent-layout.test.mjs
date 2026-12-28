@@ -161,7 +161,7 @@ test('Configure Developer: stages in "Como ele trabalha", without Repos, and eac
   assert.equal(await p.locator('#abre-esteira small').textContent(), '7 ligadas');
   await p.locator('#abre-esteira').click();
   await p.getByRole('heading', { name: 'Como ele trabalha' }).waitFor();
-  const nota = await p.locator('.es-nota').textContent();
+  const nota = await p.locator('.es-nota').first().textContent();
   assert.match(nota, /qualquer comando/);
   assert.doesNotMatch(nota, /VPS|sandbox|shell/i, 'aviso em palavras do dono');
   // Each stage says what it does; skill names (ids) stay in "Details", closed.
@@ -1097,7 +1097,7 @@ test('Configure: Acts alone born off, turns on only with password and off at onc
 
 test('Configure Developer: where it works, connecting from the app, the state of the computer, and removing with a yes', { skip: !CHROME, timeout: 60000 }, async t => {
   let computador = null; const asked = [], onServer = { computador: null, noProprio: false };
-  const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor', rotas: async ctx => {
+  const { p, posts, agentes } = await subir(t, { caminho: '/agente?id=desenvolvedor', rotas: async ctx => {
     await ctx.addInitScript(() => { window.asked = []; window.revyApp = { developer: { state: async () => null, connect: async (ticket) => { window.asked.push(ticket); await fetch('/api/esteira/computador?connected=1'); return { ok: true }; }, prepare: async () => {} } }; });
     await ctx.route('**/api/esteira/computador**', r => {
       const u = new URL(r.request().url()); if (u.pathname.endsWith('/pedir')) return r.fulfill({ json: { ticket: 'T1' } });
@@ -1112,6 +1112,10 @@ test('Configure Developer: where it works, connecting from the app, the state of
   assert.equal(await choice('No servidor').getAttribute('aria-checked'), 'true'); assert.equal(await box.locator('[data-connect]').isVisible(), false);
   await choice('Só no meu computador').click(); await aviso(p, 'Salvo');
   assert.equal(partes(posts).at(-1).esteira.place, 'computer');
+  // The page opens from the copy the browser kept, from before the choice; what the server says next counts.
+  agentes.desenvolvedor.esteira = { ...agentes.desenvolvedor.esteira, place: 'computer' };
+  await p.reload(); await p.locator('#abre-esteira').click();
+  await p.waitForFunction(() => document.querySelector('.es-lugares [data-v=computer]')?.getAttribute('aria-checked') === 'true', null, { timeout: 5000 });
   await box.locator('[data-connect]').click(); await box.getByText('Windows · conectado').waitFor();
   assert.deepEqual(await p.evaluate(() => window.asked), ['T1']); assert.equal(await box.locator('b').count(), 0, 'the name of the computer is only text');
   assert.ok(await box.evaluate((e) => e.scrollWidth <= e.clientWidth));

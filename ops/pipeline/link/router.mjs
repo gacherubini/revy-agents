@@ -61,9 +61,9 @@ export function pipelineByPlace({ raiz, banco, local, link, computers, placeOf }
       if (card.computer && card.repo) await link.ask(c.id, "adotar", [card.numero], { card: card.numero, ms: 0 });
       return card;
     },
-    fase: (numero) => (alive.has(Number(numero)) ? liveOf(numero).fase : local.fase(numero)),
-    podeParar: (numero, card = null) => local.podeParar(numero, card) || liveOf(numero)?.ocupado === true,
-    vivo: (numero) => local.vivo(numero) || liveOf(numero)?.ocupado === true,
+    fase: (numero) => (alive.has(Number(numero)) ? liveOf(numero).fase : local.fase?.(numero)),
+    podeParar: (numero, card = null) => local.podeParar?.(numero, card) || liveOf(numero)?.ocupado === true,
+    vivo: (numero) => local.vivo?.(numero) || liveOf(numero)?.ocupado === true,
     // The heavy turn of each side: { situacao }.
     turn: (here) => here && { ...here, situacao: (numero) => (alive.has(Number(numero)) ? liveOf(numero).espera : here.situacao(numero)) },
     // Home tells what is alive there (pipeline.retrato), with its clock: the times come out in this one's.
