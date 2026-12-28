@@ -122,7 +122,10 @@ which side to update. The database's shape never reaches the home side, so an or
 - The link is plain HTTPS requests, one of them long. The app sends the cookie of Cloudflare Access along, and says "sign in to the server again" when it ends. This was tested with a cookie of pretend, not behind a real Cloudflare Access.
 - When both sides changed the same file of a card, home wins and the server's stays beside it as `<name>.server`.
 - Pausing ends the program on the computer; continuing resumes each card at its stage.
-- The same computer connected again after being removed gets its cards back.
+- The same computer connected again after being removed, or after another one took its place, gets its cards back: the app keeps the old key, locked, for that server only.
+- Each server has a folder of its own on the computer, because the numbers of the cards start again on every server.
+- Sending to main happens now or not at all: the computer asks the server right before doing it. Once it started, the person is not told that it failed; a failure after that is written on the card and sent as a notice.
+- Creating cards stays on the server, and the computer can't change whose a card is.
 - A notice may go out twice if the server stops between sending it and writing down that it did.
 
 ## Testing

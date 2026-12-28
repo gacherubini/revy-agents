@@ -67,4 +67,4 @@ Files: the Developer's settings, card state, languages.
 - [x] "Onde o Desenvolvedor trabalha", the connected computer, remove; "Esperando o seu computador ligar" on cards; one notice after 10 minutes; "Abrir o app" explains where it works.
 
 ### Task 8: Ready for everyone
-- [ ] Fresh reviewer on the whole branch; one round of fixes, test first. Real cards on a Mac, with sleep and return. Docs in both languages. Remove the switch or say why it stays.
+- [x] Fresh reviewer on the whole branch; one round of fixes, test first. Real cards on a Mac, with sleep and return. Docs in both languages. Remove the switch or say why it stays.
