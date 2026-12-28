@@ -146,6 +146,8 @@ export default {
   "Um teste falhou.": "A test failed.",
   "Um teste falhou. Voltei para arrumar.": "A test failed. I went back to fix it.",
   "Testando como um usuário.": "Testing as a user would.",
+  "Testando no GitHub": "Testing on GitHub",
+  "Testando no GitHub.": "Testing on GitHub.",
   "Revisando o código.": "Reviewing the code.",
   "Procurando falhas de segurança.": "Looking for security problems.",
   "O teste achou 1 problema.": "Testing found 1 problem.",

@@ -660,13 +660,14 @@ export function pedidoDeContinuacao({ card, motivo, retorno, ticket, tickets, at
 const oQueNaoRodou = (frases) => `Nem todos os testes rodaram neste computador:\n${frases.map((f) => `- ${f}`).join("\n")}\nNão conte com eles, olhe com mais cuidado o que eles cobririam e não trate isso como achado nem como falha do card.`;
 
 // What the green check already proved on this same commit, so QA does not run everything again: the verification-before-completion skill asks
-// for fresh proof, and the server's is. `passaram`: { comando, falhas, pulados } (passouNaChecagem).
+// for fresh proof, and the server's is. `passaram`: { comando, falhas, pulados }, or { github: paths, falhas } (passouNaChecagem).
 const MAX_COMANDO = 1500;
-const oQueJaPassou = ({ comando, falhas = [], pulados = 0 }) => [
-  `O servidor acabou de rodar os testes automáticos neste mesmo commit, e ${!pulados ? "eles passaram" : pulados > 1 ? `nenhum falhou, mas ${pulados} foram pulados` : "nenhum falhou, mas 1 foi pulado"}:\n\`${comando.length > MAX_COMANDO ? `${comando.slice(0, MAX_COMANDO)}…` : comando}\``,
+const oQueJaPassou = ({ comando, falhas = [], pulados = 0, github = null }) => [
+  github ? `Os testes automáticos acabaram de rodar no GitHub neste mesmo commit, e passaram. Rodou só o que está nestes arquivos do repo:\n${github.map((w) => `- ${w}`).join("\n")}`
+    : `O servidor acabou de rodar os testes automáticos neste mesmo commit, e ${!pulados ? "eles passaram" : pulados > 1 ? `nenhum falhou, mas ${pulados} foram pulados` : "nenhum falhou, mas 1 foi pulado"}:\n\`${comando.length > MAX_COMANDO ? `${comando.slice(0, MAX_COMANDO)}…` : comando}\``,
   "Essa é a prova fresca que a skill pede: não rode de novo esses arquivos nem a suíte, porque só atrasa e não prova nada novo. Se o \"Como verificar\" de um critério é um desses testes, abra o teste, veja se ele cobre mesmo o critério e cite-o na evidence. " +
     "Gaste o tempo no que o teste não vê: use o que mudou como o dono usaria.",
-  `${pulados ? "Teste pulado não prova nada, e o arquivo dele diz quando ele pula. " : ""}Rode um teste só se um critério depende dele e ele ficou de fora desse comando ou foi pulado: só aquele caso, uma vez. Se ele pular de novo, diga isso na evidence em vez de contar como prova.`,
+  `${pulados ? "Teste pulado não prova nada, e o arquivo dele diz quando ele pula. " : ""}Rode um teste só se um critério depende dele e ele ficou de fora ${github ? "desses arquivos" : "desse comando"} ou foi pulado: só aquele caso, uma vez. Se ele pular de novo, diga isso na evidence em vez de contar como prova.`,
   ...(falhas.length ? [`Estes não passaram de primeira, ou já falham na branch padrão; não os use como prova:\n${falhas.map((x) => `- ${x}`).join("\n")}`] : []),
 ].join("\n");
 
@@ -708,7 +709,7 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   if (nasceuNoChat(card) && ["dev", ...CONFERENCIAS].includes(etapa)) partes.push(TELA_NAO_MANDA(pasta));
   if (typeof instrucoes === "string" && instrucoes) partes.push(`Instruções do projeto no brain: ${instrucoes}. Leia antes de começar.`);
   if (situacao) partes.push(situacao);
-  if (passaram?.comando && etapa === "qa") partes.push(oQueJaPassou(passaram));
+  if ((passaram?.comando || passaram?.github) && etapa === "qa") partes.push(oQueJaPassou(passaram));
   if (naoRodou.length && CONFERENCIAS.includes(etapa)) partes.push(oQueNaoRodou(naoRodou));
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
   if (anexos?.length) partes.push("Anexos do dono (abra com Read antes de começar):\n" + anexos.map((a) => `- ${a}`).join("\n"));
@@ -810,7 +811,7 @@ export function areaDoLote(tickets, { inicio, fim }) {
 // without it, the batch is only ticket `subcard`.
 export function desdeDaChecagem(lidos, { tickets = 0, subcard = 0, fim = null } = {}) {
   if (tickets <= (fim ?? (subcard ?? 0) + 1)) return null;
-  return (lidos ?? []).findLast((e) => e.tipo === "checagem" && e.dados?.ok === true && typeof e.dados?.cabeca === "string")?.dados.cabeca ?? null;
+  return (lidos ?? []).findLast((e) => ((e.tipo === "checagem" && !e.dados?.deferred) || e.tipo === "last-check") && e.dados?.ok === true && typeof e.dados?.cabeca === "string")?.dados.cabeca ?? null;
 }
 export const lerCriterios = (textoSpec) => itensDaSecao(textoSpec, SECAO_CRITERIOS);
 export const criteriosDoSpec = (textoSpec) => numeradosDaSecao(textoSpec, SECAO_CRITERIOS);

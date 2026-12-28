@@ -14,6 +14,7 @@ export const FALLBACK = Object.freeze({
   noRun: "O GitHub não começou nenhum teste em 10 minutos. Vou testar no computador.",
   skipped: "O GitHub pulou todos os testes desta PR. Vou testar no computador.",
   tooLong: "Os testes no GitHub passaram do tempo. Vou testar no computador.",
+  push: "Não consegui abrir a PR de rascunho no GitHub. Vou testar no computador.",
 });
 
 // --- Workflow files. There is no YAML reader in the project: this reads only what it needs, line by line, and when in doubt finds no test.
@@ -88,7 +89,7 @@ const failed = (j) => FALHAS_DE_CI.includes(j.conclusion);
 // jobs: { run, id, name, status, conclusion, steps, attempt } of the commit's test workflows, latest attempt; null: could not read. `steps`: how many the job started.
 // onMain: Map(job name -> conclusion) of main's last finished run, or null. rerun: Map(run -> did GitHub accept the new attempt).
 // sentAt: when the commit was pushed. readAt: the last time GitHub answered. Returns { do }:
-//   "wait"   "rerun" (ids: runs)   "green" (excused: jobs also red on main)   "red" (failed: job names, ids: runs)   "computer" (reason: a key of FALLBACK)
+//   "wait"   "rerun" (ids: runs)   "green" (excused: jobs also red on main, ids: their runs)   "red" (failed: job names, ids: runs)   "computer" (reason: a key of FALLBACK)
 export function verdict({ jobs, onMain = null, rerun = new Map(), sentAt, readAt = sentAt, now, limitMs }) {
   const computer = (reason) => ({ do: "computer", reason }), wait = () => (now - sentAt >= limitMs ? computer("tooLong") : { do: "wait" });
   if (!Array.isArray(jobs)) return now - readAt >= ESPERA_DOS_TESTES ? computer("internet") : wait();
@@ -106,9 +107,20 @@ export function verdict({ jobs, onMain = null, rerun = new Map(), sentAt, readAt
   }
   if (jobs.some((j) => APPROVAL.includes(j.status) || APPROVAL.includes(j.conclusion))) return computer("approval");
   if (jobs.some((j) => j.conclusion === "cancelled" || j.conclusion === "stale")) return computer("cancelled");
-  if (red.length) return { do: "green", excused: red.map((j) => j.name) };
+  if (red.length) return { do: "green", excused: red.map((j) => j.name), ids: [...new Set(red.map((j) => j.run))] };
   return jobs.some((j) => j.conclusion === "success") ? { do: "green" } : computer("skipped");
 }
+
+// The workflows a card waits for: the owner's (`chosen`, paths), or those that test. A chosen one where no test was recognised counts whole.
+export function workflowsToWait(files, chosen = null) {
+  const found = testWorkflows(files);
+  if (!chosen) return found;
+  return chosen.filter((path) => files.some((f) => f.path === path)).map((path) => found.find((w) => w.path === path) ?? { path, name: path, jobs: [] });
+}
+// The last event that says what ran: a deferred check ran nothing.
+export const lastTested = (lidos) => lidos.findLast((e) => e.tipo === "last-check" || (e.tipo === "checagem" && !e.dados?.deferred))?.dados ?? null;
+// Dev closed with its check left for the end (`deferred`), and the code at `cabeca` was not tested yet.
+export const owesLastCheck = (lidos, cabeca) => Boolean(lidos.findLast((e) => e.tipo === "checagem" && e.dados?.ok === true)?.dados.deferred) && lastCheckDue(lidos, cabeca);
 
 // Does the code at `cabeca` still owe its last check? A check that ran whole on the computer, as before this one existed, counts.
 export const lastCheckDue = (lidos, cabeca) => !cabeca || !lidos.some((e) => e.dados?.ok === true && e.dados.cabeca === cabeca

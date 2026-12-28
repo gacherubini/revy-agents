@@ -1,11 +1,18 @@
 // The last check of a card on GitHub: settings, path, fallbacks. GitHub and the repository are fake; the database is real.
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { arquivoAgentes } from "../common/paths.mjs";
-import { comBanco, montar } from "../tests/pipeline-fixture.mjs";
+import { FALLBACK } from "./github-check.mjs";
+import { evento, eventos } from "./cards.mjs";
+import { criarVezPesada } from "./heavy-turn.mjs";
+import { NADA, SPEC, achado, ate, comBanco, fala, montar, portao } from "../tests/pipeline-fixture.mjs";
 
 const CI = { path: ".github/workflows/ci.yml", text: "on: pull_request\njobs:\n  unit:\n    steps:\n      - run: npm test\n" }, LINT = { path: ".github/workflows/lint.yml", text: "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: npx eslint .\n" };
-const choose = (raiz, github) => writeFileSync(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "", instrucoes: "", contas: [], esteira: { github } } } }));
+const choose = (raiz, github) => {
+  const file = arquivoAgentes(raiz), all = JSON.parse(readFileSync(file, "utf8"));
+  all.agentes.dev.esteira.github = github;
+  writeFileSync(file, JSON.stringify(all));
+};
 
 comBanco("the settings list each repository once, with what tests it and what the owner chose", async (t, banco) => {
   const files = { "acme/app": [CI, LINT], "acme/bare": [LINT], "acme/gone": null };
@@ -17,4 +24,235 @@ comBanco("the settings list each repository once, with what tests it and what th
   assert.deepEqual(list["acme/app"], { repo: "acme/app", privado: false, on: false, chosen: false, tests: [CI.path], asked: false, workflows: [CI.path, LINT.path] });
   assert.deepEqual(list["acme/bare"], { repo: "acme/bare", privado: true, on: true, chosen: true, tests: [LINT.path], asked: true, workflows: [LINT.path] });
   assert.deepEqual([list["acme/gone"].tests, list["acme/old"].tests, list["acme/old"].chosen], [null, null, true]);
+});
+
+// --- The path of a card. A fake GitHub answers the jobs of each reading; its clock only moves when the pipeline waits.
+const MIN = 60_000, PR = "https://github.com/acme/x/pull/1", QA_OK = (o) => writeFileSync(`${o.extraDirs[0]}/qa.md`, "## Summary\nOk.\n## Criteria\n- C1 [pass] CSV — evidence: vi\n");
+const job = (conclusion, extra = {}) => ({ run: 7, id: 1, name: "unit", status: conclusion ? "completed" : "in_progress", conclusion, steps: 3, attempt: 1, ...extra });
+const RED = [job("failure", { attempt: 2 })], GREEN = [job("success")];
+function world(t, banco, { on = true, readings = [], etapas = {}, privado = false, ...extra } = {}) {
+  const w = { log: [], now: Date.now(), readings, state: "OPEN", ready: [], reruns: [], onMain: null, checks: 0, waits: 0 };
+  const github = {
+    testJobs: async ({ sha }) => { w.log.push("read"); w.sha = sha; return typeof w.readings === "function" ? w.readings(sha) : w.readings.length > 1 ? w.readings.shift() : w.readings[0] ?? null; },
+    mainJobs: async () => w.onMain, cancelRuns: async () => { w.log.push("cancel"); w.cancelled = true; }, rodarDeNovo: async ({ id }) => { w.reruns.push(id); return { ok: true }; },
+    lerPR: async () => ({ estado: w.state, sha: w.sha, branch: "b" }), logDaFalha: async () => "unit\tRun\t2026-12-28T00:00:00Z not ok 1 - adds", runsDoCommit: async () => [], comentarios: async () => [], quemSouEu: async () => "ana", temTestes: async () => true, temWorkflows: async () => true, ...extra.github,
+  };
+  const m = montar(t, banco, { etapas: { qa: true, review: true, seguranca: false, ...etapas }, github, agora: () => w.now, waitForGithub: async (ms, signal) => { w.waits++; if (extra.still) await new Promise((ok) => setTimeout(ok, 5)); else w.now += ms; await extra.onWait?.(w, signal); if (signal?.aborted) throw Object.assign(new Error("cancelado"), { cancelado: true }); await new Promise(setImmediate); },
+    checar: () => { w.checks++; w.log.push("computer"); return extra.computer?.(w) ?? { ok: true, saida: "ok", assinatura: "" }; },
+    rodar: { review: async () => { w.log.push("review"); return extra.review?.() ?? fala(NADA); }, qa: async (o) => { w.log.push("qa"); return extra.qa ? extra.qa(o, w) : (QA_OK(o), undefined); }, dev: async (o) => { w.log.push("dev"); return extra.dev?.(o, w) ?? fala("feito\nCommit: Add x"); } }, ...extra.montar,
+    ciclo: { alcancaRepo: async () => ({ ok: true, privado, permissao: "WRITE", dono: "acme" }), workflowFiles: async () => [CI, LINT], estadoDaPR: async () => "aberta",
+      conflitoComPadrao: async () => { w.log.push("conflict"); return { estado: "limpo", main: "m1", arquivos: [] }; },
+      entregarCard: async (o) => { w.log.push(o.draft ? "draft" : "deliver"); w.deliveries = [...(w.deliveries ?? []), o]; return extra.deliver?.(o, w) ?? { pr: PR }; },
+      markReady: async () => { w.log.push("ready"); return { ok: true }; }, closeDraft: async () => { w.log.push("close"); return { ok: true }; }, ...extra.ciclo } });
+  if (on !== null) choose(m.raiz, { "acme/x": { on } });
+  w.m = m;
+  w.card = (campos = {}, o) => m.card({ nivel: "normal", ...campos }, o);
+  // The queue until the card stops moving.
+  w.run = async (c, max = 8) => { for (let i = 0; i < max; i++) { await m.rodada(w.now += MIN); const s = await m.ler(c); if (!["na-fila", "fazendo"].includes(s.estado)) return s; } return m.ler(c); };
+  w.last = async (c) => (await m.tipos(c, "last-check")).at(-1);
+  w.path = () => w.log.filter((x, i) => x !== "read" || w.log[i - 1] !== "read").join(" ");
+  return w;
+}
+
+comBanco("off, private without a choice, or no push allowed: the same path as before, and GitHub is not read", async (t, banco) => {
+  for (const o of [{ on: false }, { on: null }, { ciclo: { alcancaRepo: async () => ({ ok: true, privado: false, permissao: "READ", dono: "acme" }) } }, { ciclo: { workflowFiles: async () => [LINT] } }]) {
+    const w = world(t, banco, { readings: [GREEN], ...o }), c = await w.card();
+    assert.equal((await w.run(c)).estado, "pr-pronta");
+    assert.equal(w.path(), "dev computer review qa conflict deliver", JSON.stringify(o));
+    assert.deepEqual([(await w.m.tipos(c, "last-check")).length, (await w.m.tipos(c, "checagem"))[0].deferred], [0, undefined]);
+  }
+});
+
+comBanco("on: review, conflict check, draft, GitHub, QA, ready; the computer runs no test", async (t, banco) => {
+  const w = world(t, banco, { readings: [[], [job(null)], GREEN] }), c = await w.card();
+  const end = await w.run(c);
+  assert.deepEqual([end.estado, end.pr], ["pr-pronta", PR]);
+  assert.equal(w.path(), "dev review conflict draft read qa conflict deliver ready");
+  assert.equal(w.checks, 0);
+  assert.equal((await w.m.tipos(c, "checagem"))[0].deferred, true);
+  const { ok, where, workflows, cabeca } = await w.last(c);
+  assert.deepEqual([ok, where, workflows], [true, "github", [CI.path]]);
+  assert.equal(cabeca, w.sha);
+});
+
+comBanco("only the last batch goes to GitHub", async (t, banco) => {
+  const w = world(t, banco, { readings: [GREEN] }), spec = `${SPEC}\n## Tickets\n\n1. CSV.\n2. PDF.\n3. XLS.\n`;
+  const c = await w.card({}, { spec });
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.equal(w.path(), "dev computer dev computer dev review conflict draft read qa conflict deliver ready");
+});
+
+comBanco("with the review failing, nothing is pushed", async (t, banco) => {
+  const w = world(t, banco, { readings: [GREEN], review: () => fala(achado("R1")) }), c = await w.card();
+  assert.equal((await w.run(c, 12)).estado, "travou");
+  assert.deepEqual([w.log.includes("draft"), w.checks], [false, 0]);
+});
+
+comBanco("red twice: Dev gets the log, the change is reviewed again, and the next check goes to the same PR", async (t, banco) => {
+  let fixed = false; const asked = [];
+  const w = world(t, banco, { readings: () => (fixed ? GREEN : w.reruns.length ? RED : [job("failure")]), dev: (o) => { asked.push(o.texto); if (asked.length > 1) fixed = true; } }), c = await w.card();
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.deepEqual(w.reruns, [7]);
+  assert.match(asked[1], /not ok 1 - adds/);
+  assert.equal(w.path(), "dev review conflict draft read dev review conflict draft read qa conflict deliver ready");
+  assert.equal(w.checks, 0);
+});
+
+comBanco("the same failure again and again stops at the brakes", async (t, banco) => {
+  const w = world(t, banco, { readings: [RED] }), c = await w.card(), end = await w.run(c, 14);
+  assert.equal(end.estado, "travou");
+  assert.match(end.motivo, /mesma falha 3 vezes/);
+});
+
+comBanco("red on main too is not the card's: it goes on, and the watcher does not send it back for that", async (t, banco) => {
+  const w = world(t, banco, { readings: [RED], github: { runsDoCommit: async () => [{ id: 7, nome: "CI", status: "completed", conclusao: "failure", tentativa: 2, inicio: null }] } }), c = await w.card();
+  w.onMain = new Map([["unit", "failure"]]);
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.deepEqual((await w.last(c)).excused, ["unit"]);
+  await w.m.esteira.vigiarPRs(w.now += 10 * MIN);
+  const after = await w.m.ler(c);
+  assert.deepEqual([after.estado, (await w.m.tipos(c, "ci-falhou")).length], ["pr-pronta", 0]);
+  assert.equal((await w.m.tipos(c, "leitura-pr")).at(-1).testes.pode, false, "Send to main still sees it red");
+});
+
+comBanco("without an answer from GitHub the whole card is tested on the computer, in the heavy turn, and the card says why", async (t, banco) => {
+  const cases = { cancelled: [[job("cancelled")]], approval: [[job(null, { status: "waiting" })]], quota: [[job("failure", { steps: 0 })]], skipped: [[job("skipped")]], noRun: [[]], internet: [null], tooLong: [[job(null)]] };
+  for (const [reason, readings] of Object.entries(cases)) {
+    const turns = [], line = criarVezPesada({ limite: () => 1, medir: async () => null }), vez = { ...line, pedir: (n, o) => { turns.push(n); return line.pedir(n, o); } };
+    const w = world(t, banco, { readings, etapas: { qa: false }, montar: { vez } }), c = await w.card();
+    assert.equal((await w.run(c)).estado, "pr-pronta", reason);
+    assert.deepEqual([w.checks, turns.length], [1, 1], reason);
+    const { ok, where, reason: said } = await w.last(c);
+    assert.deepEqual([ok, where, said], [true, "computer", reason]);
+    assert.ok((await w.m.tipos(c, "aviso")).some((a) => a.texto === FALLBACK[reason]), reason);
+    await banco.consultar("delete from esteira_eventos where tipo = 'last-check'");
+  }
+});
+
+comBanco("a repository that skips drafts is remembered: the next check goes straight to the computer", async (t, banco) => {
+  const w = world(t, banco, { readings: [[job("skipped")]] }), a = await w.card();
+  await w.run(a);
+  await w.m.esteira.cancelar(a.numero);
+  w.log.length = 0;
+  const b = await w.card();
+  assert.equal((await w.run(b)).estado, "pr-pronta");
+  assert.equal(w.path(), "dev computer review qa conflict deliver");
+});
+
+comBanco("a push that fails also falls back, and the PR step tries again", async (t, banco) => {
+  const w = world(t, banco, { readings: [GREEN], deliver: (o) => (o.draft ? { erro: "sem rede" } : null) }), c = await w.card();
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.equal(w.path(), "dev review conflict draft computer qa conflict deliver");
+});
+
+comBanco("a red check on the computer after the fallback sends the card back to Dev with its output", async (t, banco) => {
+  const asked = [], w = world(t, banco, { readings: [[job("cancelled")]], dev: (o) => { asked.push(o.texto); }, computer: (x) => (x.checks === 1 ? { ok: false, saida: "not ok 1 - soma", assinatura: "a1", comando: "npm test" } : null) }), c = await w.card();
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.match(asked[1], /not ok 1 - soma/);
+});
+
+comBanco("green on one commit does not count for the next one: QA sent the card back", async (t, banco) => {
+  let n = 0;
+  const w = world(t, banco, { readings: [GREEN], qa: (o) => (n++ ? QA_OK(o) : writeFileSync(`${o.extraDirs[0]}/qa.md`, "## Summary\nNo.\n## Criteria\n- C1 [fail] CSV — evidence: vazio\n")) }), c = await w.card();
+  assert.equal((await w.run(c, 12)).estado, "pr-pronta");
+  const passed = (await w.m.tipos(c, "last-check")).filter((e) => e.ok).map((e) => e.cabeca);
+  assert.deepEqual([passed.length, new Set(passed).size, passed.at(-1)], [2, 2, w.sha]);
+});
+
+comBanco("the PR says where the tests ran, and does not say that everything was tested", async (t, banco) => {
+  const w = world(t, banco, { readings: [GREEN] }), c = await w.card();
+  await w.run(c);
+  const draft = w.deliveries.find((d) => d.draft), final = w.deliveries.at(-1);
+  assert.match(draft.corpo, /still being tested/);
+  assert.match(final.corpo, /GitHub.*\.github\/workflows\/ci\.yml/);
+  assert.doesNotMatch(final.corpo, /all tests|still being tested/i);
+});
+
+comBanco("while GitHub tests, the card takes no place, no heavy turn, and does not hold the publication", async (t, banco) => {
+  const wait = portao(); let holding = 0;
+  const vez = criarVezPesada({ limite: () => 1, medir: async () => null });
+  const w = world(t, banco, { readings: () => (wait.aberto ? GREEN : [job(null)]), onWait: () => wait.p, montar: { vez, durante: async (fn) => { holding++; try { return await fn(); } finally { holding--; } } } }), c = await w.card();
+  const running = w.m.esteira.tique(w.now);
+  await ate(() => w.waits > 0);
+  assert.deepEqual([holding, vez.situacao(c.numero), w.m.esteira.fase(c.numero)?.nome], [0, null, "github"]);
+  (await vez.pedir(999))();
+  wait.aberto = true; wait.abrir();
+  await running; await w.m.esteira.ocioso();
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+});
+
+// --- Stop, cancel, restart, and the owner's own hands on the draft.
+const waiting = async (w, c) => { const running = w.m.esteira.tique(w.now); await ate(() => w.m.esteira.fase(c.numero)?.nome === "github" && w.waits > 0); return running; };
+// A wait that only ends with `gate`, or when the signal cuts it.
+const held = (gate) => (w, signal) => Promise.race([gate.p, new Promise((ok) => signal?.addEventListener("abort", ok, { once: true }))]);
+
+comBanco("Stop cancels the run on GitHub, and Resume starts it again on the same PR, without Dev", async (t, banco) => {
+  const gate = portao(); let done = false;
+  const w = world(t, banco, { onWait: held(gate), readings: () => (done && w.reruns.length ? [job("success", { attempt: 2 })] : w.cancelled ? [job("cancelled")] : [job(null)]) }), c = await w.card();
+  await waiting(w, c);
+  const stopped = await w.m.esteira.parar(c.numero);
+  assert.equal(stopped.estado, "travou");
+  await w.m.esteira.ocioso();
+  assert.equal(w.log.at(-1), "cancel");
+  assert.equal((await w.m.ler(c)).estado, "travou");
+  done = true; gate.abrir(); w.log.length = 0;
+  await w.m.esteira.retomar({ numero: c.numero });
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  assert.deepEqual(w.reruns, [7]);
+  assert.equal(w.path(), "conflict read qa conflict deliver ready");
+  assert.equal(w.checks, 0);
+});
+
+comBanco("a restart during the wait goes on waiting: no second push, no Dev, and the time already waited counts", async (t, banco) => {
+  const w = world(t, banco, { onWait: () => new Promise(() => {}), readings: [[job(null)]] }), c = await w.card();
+  await waiting(w, c);
+  const again = world(t, banco, { readings: [[job(null)], GREEN], montar: { raiz: w.m.raiz } });
+  again.now = w.now; again.m.git.cabeca = w.m.git.cabeca;
+  await again.m.esteira.recuperar();
+  assert.equal((await again.run(c)).estado, "pr-pronta");
+  assert.equal(again.path(), "conflict read qa conflict deliver ready");
+  assert.equal(w.log.includes("cancel"), false);
+});
+
+comBanco("Cancel closes the draft and stops its run; a card with its PR ready keeps it open", async (t, banco) => {
+  const w = world(t, banco, { onWait: held(portao()), readings: [[job(null)]] }), c = await w.card();
+  await waiting(w, c);
+  await w.m.esteira.cancelar(c.numero);
+  await w.m.esteira.ocioso();
+  assert.equal((await w.m.ler(c)).estado, "cancelado");
+  assert.deepEqual([w.log.filter((x) => x === "close").length, w.log.filter((x) => x === "cancel").length], [1, 1]);
+  const r = world(t, banco, { readings: [GREEN] }), ready = await r.card();
+  await r.run(ready);
+  await r.m.esteira.cancelar(ready.numero);
+  await r.m.esteira.ocioso();
+  assert.equal(r.log.includes("close"), false);
+});
+
+comBanco("the draft merged or closed on GitHub ends the card, in the wait, in QA and while Dev fixes it", async (t, banco) => {
+  for (const [state, end] of [["mergeada", "feito"], ["fechada", "cancelado"]]) {
+    for (const where of ["wait", "qa", "dev"]) {
+      let now = "aberta", cut = 0, devs = 0;
+      const stay = (o) => { now = state; return new Promise((_, no) => o.sinal.addEventListener("abort", () => { cut++; no(Object.assign(new Error("cancelado"), { cancelado: true })); }, { once: true })); };
+      const w = world(t, banco, {
+        still: true, readings: where === "wait" ? () => { now = state; return [job(null)]; } : where === "dev" ? [RED] : [GREEN],
+        dev: (o) => (where === "dev" && ++devs > 1 ? stay(o) : null), qa: (o) => (where === "qa" ? stay(o) : QA_OK(o)),
+        ciclo: { estadoDaPR: async () => now, mergeDaPR: async () => ({ commit: "m9" }), entrouNaPadrao: async () => null },
+      }), c = await w.card();
+      const running = (async () => { for (let i = 0; i < 4; i++) await w.m.rodada(w.now += MIN); })();
+      await ate(() => now === state);
+      await ate(async () => { await w.m.esteira.tique(w.now += 6 * MIN); return (await w.m.ler(c)).estado === end; });
+      await running;
+      assert.equal((await w.m.ler(c)).estado, end, `${state} ${where}`);
+      if (where !== "wait") assert.equal(cut, 1, `${state} ${where}: its claude closes`);
+      assert.equal(w.log.includes("ready"), false);
+    }
+  }
+});
+
+comBanco("a comment on the draft waits for the PR to be ready, and then goes to Dev", async (t, banco) => {
+  const w = world(t, banco, { readings: [GREEN], github: { comentarios: async () => [{ id: "ic1", autor: "ana", texto: "troca o nome", url: "https://x", local: null }] } }), c = await w.card();
+  w.m.git.mudou = true;
+  assert.equal((await w.run(c)).estado, "pr-pronta");
+  await w.m.esteira.vigiarPRs(w.now += 10 * MIN);
+  assert.deepEqual((await w.m.tipos(c, "volta")).map((v) => v.origem), ["comentario"]);
 });

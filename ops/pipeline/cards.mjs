@@ -55,6 +55,22 @@ export async function reposUsados(banco, { agente, limite = 8 }) {
   return rows.map((r) => r.repo);
 }
 
+// The cards at work, or stuck, whose PR is still a draft: [{ card, pr }].
+export async function cardsWithDraft(banco) {
+  const { rows } = await banco.consultar(
+    `select c.numero, (select e.dados->>'pr' from esteira_eventos e where e.card = c.numero and e.tipo = 'draft-pr' order by e.id desc limit 1) as pr
+     from esteira_cards c where c.pr is null and c.estado in ('fazendo', 'na-fila', 'travou')`);
+  return Promise.all(rows.filter((r) => r.pr).map(async (r) => ({ card: await lerCard(banco, Number(r.numero)), pr: r.pr })));
+}
+
+// GitHub skipped every test of a draft of this repository since `since`: the next check goes straight to the computer.
+export async function skipsDrafts(banco, { repo, since }) {
+  const { rows } = await banco.consultar(
+    `select 1 from esteira_eventos e join esteira_cards c on c.numero = e.card
+     where e.tipo = 'last-check' and e.dados->>'reason' = 'skipped' and lower(c.repo) = lower($1) and e.quando > $2 limit 1`, [repo, since]);
+  return rows.length > 0;
+}
+
 export const lerCard = (banco, numero) => um(banco, "select * from esteira_cards where numero = $1", [numero]);
 
 export const cardDaConversa = (banco, conversa) => um(banco, "select * from esteira_cards where conversa = $1", [conversa]);

@@ -74,7 +74,7 @@ test("a failure runs once more before it counts", () => {
 
 test("red on main too is not the card's: only when every failed job is red there", () => {
   const jobs = [job("a", "failure", { attempt: 2 }), job("b", "failure", { attempt: 2 }), job("c", "success")];
-  assert.deepEqual(ask(jobs, { onMain: new Map([["a", "failure"], ["b", "timed_out"]]) }), { do: "green", excused: ["a", "b"] });
+  assert.deepEqual(ask(jobs, { onMain: new Map([["a", "failure"], ["b", "timed_out"]]) }), { do: "green", excused: ["a", "b"], ids: [...new Set(jobs.map((j) => j.run))] });
   assert.deepEqual(ask(jobs, { onMain: new Map([["a", "failure"], ["b", "success"]]) }), { do: "red", failed: ["b"], ids: [7] });
   assert.deepEqual(ask(jobs, { onMain: new Map([["a", "failure"]]) }), { do: "red", failed: ["b"], ids: [7] });
 });
@@ -98,7 +98,7 @@ test("no run, or no reading, for 10 minutes goes to the computer; so does one pa
   assert.deepEqual(ask([job("a", "success")], { now: T0 + 90 * MIN }), { do: "green" });
 });
 
-test("every reason has its sentence", () => assert.deepEqual(Object.keys(FALLBACK).sort(), ["approval", "cancelled", "internet", "noRun", "quota", "skipped", "tooLong"]));
+test("every reason has its sentence", () => assert.deepEqual(Object.keys(FALLBACK).sort(), ["approval", "cancelled", "internet", "noRun", "push", "quota", "skipped", "tooLong"]));
 
 test("the last check is due until one passes on this commit", () => {
   const ev = (tipo, dados) => ({ tipo, dados });

@@ -6,6 +6,7 @@ import { fuso } from "../common/timezone.mjs";
 export const FASES = Object.freeze({
   commit: "Guardando o que mudou",
   testes: "Rodando os testes",
+  github: "Testando no GitHub",
   pr: "Abrindo a PR",
   main: "Mandando para a main",
 });
@@ -16,6 +17,7 @@ const eVoltei = (texto, volta) => (volta ? `${texto} Voltei para arrumar.` : tex
 
 export const LINHAS = Object.freeze({
   testes: "Rodando os testes do que mudou.",
+  github: "Testando no GitHub.",
   testesPassaram: "Testes passaram.",
   testesFalharam: (volta = true) => eVoltei("Um teste falhou.", volta),
   qa: "Testando como um usuário.",
@@ -55,7 +57,7 @@ export const avisoInterno = (dados) => dados?.interno === true || (dados?.intern
 
 // The progress lines (`andamento` event, by `chave`) that tell a stage's work: they go inside the work
 // block. The others (PR ready with link, the "Li." answering the owner, the deploy and "Está no ar") stay in the conversation.
-export const linhaDaEtapa = (chave) => typeof chave === "string" && (["qa", "review", "seguranca", "conflito", "testes", "testes-falharam", "testes-passaram", "nivel"].includes(chave) || chave.endsWith("-devolveu"));
+export const linhaDaEtapa = (chave) => typeof chave === "string" && (["qa", "review", "seguranca", "conflito", "testes", "github", "testes-falharam", "testes-passaram", "nivel"].includes(chave) || chave.endsWith("-devolveu"));
 
 // The speech in place of the plan approval, on the quick task. The title is what the owner wrote: without the final punctuation.
 export const comecoDaRapida = (titulo) => `É uma tarefa rápida. Já vou fazer: ${String(titulo ?? "").trim().replace(/[.!?,;:…]+$/, "")}. Se não for isso, me fala.`;

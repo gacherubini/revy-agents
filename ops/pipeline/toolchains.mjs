@@ -104,6 +104,10 @@ const fraseNaPR = ({ lingua, ferramenta, versao, ingles }) => {
 // The PR Checks section: what ran and, on its own lines, what did not run and why.
 export function linhasDosTestes(c) {
   const avisos = (Array.isArray(c?.avisos) ? c.avisos : []).map(fraseNaPR);
+  // On GitHub (last-check event): only the workflows that ran, never "all tests".
+  if (c?.where === "github") {
+    return [`Passed on GitHub: ${c.workflows.map((w) => `\`${w}\``).join(", ")}. No other test was run.`, ...(c.excused?.length ? ["", `Failed here, and already failing on the default branch: ${c.excused.join(", ")}.`] : [])];
+  }
   if (c?.semTestes) return ["No automated tests found in this repo; no check was run."];
   if (c?.semFerramenta) return avisos;
   if (c?.nadaLigado) return ["No test covers what changed; no check was run."];
