@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { strToU8, zipSync } from "fflate";
+import ExcelJS from "exceljs";
+import { migrar, MIGRACOES } from "../common/database.mjs";
+import { lerDocumento, MAX_SEARCH_TEXT } from "../files/documents.mjs";
+import { SEARCH_TABLES } from "../operations/backup.mjs";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 import { SEM_BANCO, arquivosIndexaveis, atualizarIndice, buscar } from "./search.mjs";
 import { relativo } from "../common/paths.mjs";
@@ -56,7 +60,7 @@ test("index: extracts docx, skips unchanged and removes vanished", { skip: semBa
   const a = await atualizarIndice({ raiz: r, banco, cabeca: "aaa" });
   assert.equal(a.pulado, false);
   assert.ok(a.indexados >= 5);
-  const { rows } = await banco.consultar("select texto from busca_arquivos where caminho = 'Projects/alfa/arquivos/contrato.docx'");
+  const { rows } = await banco.consultar("select text as texto from search_pieces where path = 'Projects/alfa/arquivos/contrato.docx'");
   assert.match(rows[0].texto, /reajuste anual/);
   // Same HEAD: does not even sweep.
   assert.deepEqual(await atualizarIndice({ raiz: r, banco, cabeca: "aaa" }), { pulado: true, indexados: 0, removidos: 0 });
@@ -70,7 +74,7 @@ test("index: extracts docx, skips unchanged and removes vanished", { skip: semBa
   const c = await atualizarIndice({ raiz: r, banco, cabeca: "ccc" });
   assert.equal(c.removidos, 1);
   assert.equal(c.indexados, 1);
-  assert.equal((await banco.consultar("select 1 from busca_arquivos where caminho = 'Spaces/acme/MEMORY.md'")).rowCount, 0);
+  assert.equal((await banco.consultar("select 1 from search_pieces where path = 'Spaces/acme/MEMORY.md'")).rowCount, 0);
 });
 
 test("buscar: finds by word stem, with path and line", { skip: semBanco }, async (t) => {
@@ -202,4 +206,173 @@ test("buscar by restricted agent: finds only own conversation, and without one o
   assert.deepEqual(await achar([]), []);
   assert.equal((await achar("corredor")).length, casos.length); // in All: as usual
   assert.equal((await achar("revy")).length, casos.length);
+});
+
+// Issue #233: the search used the chat reader, so only the first 60,000 characters and 2,000 rows of a file were found.
+const workbook = (...sheets) => {
+  const wb = new ExcelJS.Workbook();
+  for (const [nome, linhas] of sheets) { const ws = wb.addWorksheet(nome); for (const [n, valores] of linhas) ws.getRow(n).values = valores; }
+  return wb.xlsx.writeBuffer();
+};
+const linesUpTo = (n, texto = (i) => `item ${i}`) => Array.from({ length: n }, (_, i) => texto(i + 1));
+const slides = (textos) => zipSync(Object.fromEntries(textos.map((t, i) => [`ppt/slides/slide${i + 1}.xml`, strToU8(`<a:p>${t}</a:p>`)])));
+// A PDF only with pages and their text; pdf.js rebuilds the cross-reference table that is missing.
+const pdfWith = (pages) => {
+  const kids = pages.map((_, i) => `${3 + i * 2} 0 R`).join(" ");
+  return `%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n2 0 obj\n<</Type/Pages/Count ${pages.length}/Kids[${kids}]>>\nendobj\n${pages.map((text, i) => {
+    const stream = `BT /F 9 Tf 20 700 Td (${text}) Tj ET`;
+    return `${3 + i * 2} 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>/Contents ${4 + i * 2} 0 R>>\nendobj\n${4 + i * 2} 0 obj\n<</Length ${stream.length}>>\nstream\n${stream}\nendstream\nendobj\n`;
+  }).join("")}trailer\n<</Root 1 0 R>>\n%%EOF`;
+};
+async function indexed(t, arquivos) {
+  const banco = await bancoDeTeste(t, { migrado: true }), r = raiz();
+  for (const [c, conteudo] of Object.entries(arquivos)) { mkdirSync(dirname(join(r, c)), { recursive: true }); writeFileSync(join(r, c), conteudo); }
+  await atualizarIndice({ raiz: r, banco, cabeca: "a" });
+  return { banco, r, find: (texto, pessoa = "ana") => buscar({ raiz: r, pessoa, abrirBanco: async () => banco, texto, onde: "empresa" }) };
+}
+
+test("buscar: finds a word that is only at the end of a long file, and says where", { skip: semBanco }, async (t) => {
+  const filler = linesUpTo(9000, (i) => `cláusula número ${i} do acordo`);
+  const { find, r } = await indexed(t, {
+    "Resources/longo.md": [...filler, "multa por zebrafish"].join("\n"),
+    "Resources/longo.docx": zipSync({ "word/document.xml": strToU8([...filler, "multa por ornitorrinco"].map((l) => `<w:p>${l}</w:p>`).join("")) }),
+    "Resources/longo.pptx": slides([...Array(79).fill("palavras de enchimento ".repeat(100)), "multa por capivara"]),
+    "Resources/contrato.pdf": pdfWith([...Array(79).fill("palavras de enchimento ".repeat(100)), "multa por suricato"]),
+    "Resources/longo.csv": [...linesUpTo(9000, (i) => `${i},cliente`), "9001,tamandua"].join("\n"),
+    "Resources/uma-linha.txt": `${"palavra solta ".repeat(10_000)}axolote no fim`,
+    "Resources/paragrafo.txt": `${"palavra solta ".repeat(100)}quokka ${"no meio ".repeat(100)}`,
+  });
+  assert.equal(await find("zebrafish"), "- Resources/longo.md (linha 9001): multa por zebrafish");
+  assert.equal(await find("ornitorrinco"), "- Resources/longo.docx: multa por ornitorrinco");
+  assert.equal(await find("capivara"), "- Resources/longo.pptx (slide 80): multa por capivara");
+  assert.equal(await find("suricato"), "- Resources/contrato.pdf (página 80): multa por suricato");
+  assert.equal(await find("tamandua"), "- Resources/longo.csv (linha 9001): 9001,tamandua");
+  assert.match(await find("axolote"), /^- Resources\/uma-linha\.txt \(linha 1\): .*axolote no fim$/);
+  assert.match(await find("quokka"), /\(linha 1\): ….*quokka no meio.*…$/);
+  // The limit that protects a chat stays for whoever reads the file.
+  assert.match(await lerDocumento({ raiz: r, pessoa: "ana", caminho: "Resources/longo.md" }), /\(cortado: vieram 60000 caracteres de \d+\)$/);
+});
+
+test("buscar: finds row 3,000 of a spreadsheet and counts blank rows as the sheet does", { skip: semBanco }, async (t) => {
+  const { find, r } = await indexed(t, {
+    "Resources/vendas.xlsx": await workbook(["Resumo", [[1, ["total"]]]], ["Vendas", [...linesUpTo(2999).map((v, i) => [i + 1, [v]]), [3000, ["zebrafish", null, 12]], [3003, ["capivara"]], [90_000, ["tamandua"]]]]),
+  });
+  assert.equal(await find("zebrafish"), "- Resources/vendas.xlsx (planilha Vendas, linha 3000): zebrafish 12");
+  assert.match(await find("vendas zebrafish"), /linha 3000\): zebrafish 12$/); // the name of the sheet counts
+  assert.match(await find("capivara"), /\(planilha Vendas, linha 3003\): capivara$/);
+  assert.match(await find("tamandua"), /\(planilha Vendas, linha 90000\): tamandua$/);
+  assert.match(await lerDocumento({ raiz: r, pessoa: "ana", caminho: "Resources/vendas.xlsx" }), /vieram 2000 linhas de 3002/);
+});
+
+test("buscar: words far apart in one file still find it, one line per file, the place with all of them first", { skip: semBanco }, async (t) => {
+  const meio = linesUpTo(3000, (i) => `enchimento ${i}`);
+  const { find } = await indexed(t, {
+    "Resources/separadas.md": ["guindaste", ...meio, "zebrafish"].join("\n"),
+    "Resources/juntas.md": ["zebrafish", ...meio, "guindaste zebrafish", ...meio, "guindaste"].join("\n"),
+    "Resources/uma-so.md": "guindaste\n",
+  });
+  const found = (await find("guindaste zebrafish")).split("\n");
+  assert.equal(found.length, 2);
+  assert.equal(found[0], "- Resources/juntas.md (linha 3002): guindaste zebrafish");
+  assert.match(found[1], /separadas\.md/);
+});
+
+test("buscar: every piece obeys the access of its file, for a person and for a restricted agent", { skip: semBanco }, async (t) => {
+  const fim = (p) => [...linesUpTo(9000, (i) => `${p} ${i}`), `${p} zebrafish`].join("\n");
+  const { find, r, banco } = await indexed(t, {
+    "Projects/alfa/arquivos/longo.md": fim("alfa"),
+    "Projects/beta/projeto.json": JSON.stringify({ nome: "Beta", colaboradores: [] }),
+    "Projects/beta/arquivos/longo.md": fim("beta"),
+    "Projects/beta/arquivos/enorme.txt": "a ".repeat(MAX_SEARCH_TEXT / 2 + 10),
+  });
+  comRestrito(r);
+  assert.ok((await banco.consultar("select 1 from search_pieces where path = 'Projects/beta/arquivos/longo.md'")).rowCount > 10);
+  assert.equal(await find("zebrafish"), "- Projects/alfa/arquivos/longo.md (linha 9001): alfa zebrafish");
+  assert.match(await find("zebrafish", "bia"), /^Não achei[^\n]*$/); // not even that a file too large exists
+  assert.match(await find("zebrafish", "gustavo"), /beta zebrafish/);
+  assert.equal(await comAgente("zelador", () => find("zebrafish", "gustavo")), "- Projects/alfa/arquivos/longo.md (linha 9001): alfa zebrafish");
+});
+
+test("buscar: a file over the ceiling is found up to it, and the answer says the rest is out", { skip: semBanco }, async (t) => {
+  const { find, banco } = await indexed(t, {
+    "Resources/enorme.txt": `zebrafish\n${"enchimento\n".repeat(Math.ceil(MAX_SEARCH_TEXT / 11))}capivara`,
+    "Resources/pesado.csv": Buffer.alloc(20 * 1024 * 1024 + 1, "a"),
+  });
+  const aviso = /\n\(grandes demais para a busca ler inteiros: Resources\/enorme\.txt \(entrou até linha 9\d{5}\); Resources\/pesado\.csv \(nada entrou\)\)$/;
+  assert.match(await find("zebrafish"), aviso);
+  const nada = await find("capivara");
+  assert.match(nada, /^Não achei/);
+  assert.match(nada, aviso);
+  assert.ok((await banco.consultar("select sum(length(text))::int n from search_pieces where path = 'Resources/enorme.txt'")).rows[0].n <= MAX_SEARCH_TEXT);
+  // Unchanged: not read again.
+  assert.equal((await atualizarIndice({ raiz: raiz(), banco, cabeca: "a" })).pulado, true);
+});
+
+test("index: a wide and sparse spreadsheet does not fill the memory", { skip: semBanco, timeout: 60_000 }, async (t) => {
+  const { find } = await indexed(t, { "Resources/larga.xlsx": await workbook(["A", linesUpTo(1000, (i) => { const v = []; v[16_384] = i === 1000 ? "zebrafish" : "x"; return [i, v]; })]) });
+  assert.equal(await find("zebrafish"), "- Resources/larga.xlsx (planilha A, linha 1000): zebrafish");
+});
+
+test("buscar: a broken cell leaves only itself out of the search, not the spreadsheet", { skip: semBanco }, async (t) => {
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Vendas");
+  for (let i = 1; i <= 2499; i++) ws.getRow(i).values = [`item ${i}`];
+  ws.getRow(2500).values = ["zebrafish", 1e15, { formula: "1/0", result: { error: "#DIV/0!" } }, "fim"];
+  ws.getCell("B2500").numFmt = "dd/mm/yyyy"; // a number too large to be a date
+  const { find } = await indexed(t, { "Resources/quebrada.xlsx": await wb.xlsx.writeBuffer() });
+  assert.equal(await find("zebrafish"), "- Resources/quebrada.xlsx (planilha Vendas, linha 2500): zebrafish #DIV/0! fim");
+});
+
+test("buscar: the number of a page is not text of the page", { skip: semBanco }, async (t) => {
+  const pages = Array.from({ length: 40 }, (_, i) => (i === 11 ? "clausula de foro e clausula de prazo" : i === 29 ? `clausula 12, multa ${"enchimento ".repeat(60)}` : "enchimento"));
+  const { find } = await indexed(t, { "Resources/contrato.pdf": pdfWith(pages), "Resources/aulas.pptx": slides(["um", "dois"]) });
+  assert.match(await find("clausula 12"), /^- Resources\/contrato\.pdf \(página 30\): clausula 12, multa/);
+  assert.match(await find("slide"), /^Não achei/);
+});
+
+// What the version before 047 runs on this table (deploy.mjs goes back to the previous code by itself and leaves the database as it is).
+const PREVIOUS_INSERT = "insert into busca_arquivos (caminho, assinatura, texto) values ($1, $2, $3) on conflict (caminho) do update set assinatura = $2, texto = $3, indexado = now()";
+const PREVIOUS_SEARCH = "select caminho, texto from busca_arquivos where to_tsvector('portuguese', texto) @@ plainto_tsquery('portuguese', $1) order by ts_rank(to_tsvector('portuguese', texto), plainto_tsquery('portuguese', $1)) desc, caminho";
+async function databaseFromBefore(t) {
+  const banco = await bancoDeTeste(t), r = raiz(), before = mkdtempSync(join(tmpdir(), "migracoes-"));
+  for (const n of readdirSync(MIGRACOES).filter((n) => n < "047")) copyFileSync(join(MIGRACOES, n), join(before, n));
+  await migrar(banco, before);
+  const longo = [...linesUpTo(9000), "zebrafish"].join("\n");
+  writeFileSync(join(r, "Spaces/longo.md"), longo);
+  await banco.consultar(PREVIOUS_INSERT, ["Spaces/longo.md", "1:1", longo.slice(0, 60_000)]);
+  await banco.consultar(PREVIOUS_INSERT, ["Spaces/sumiu.md", "1:1", "item velho"]);
+  await banco.consultar("insert into busca_estado (chave, valor) values ('cabeca', 'aaa')");
+  await migrar(banco);
+  return { banco, r, find: (texto) => buscar({ raiz: r, pessoa: "ana", abrirBanco: async () => banco, texto, onde: "empresa" }) };
+}
+
+test("index: a database from before keeps answering, and the same git HEAD reads every file again, once", { skip: semBanco }, async (t) => {
+  const { banco, r, find } = await databaseFromBefore(t);
+  assert.equal(await find("item"), "- Spaces/longo.md (linha 1): item 1"); // the search doesn't stop to read everything, nor cites a file that is gone
+  assert.match(await find("zebrafish"), /^Não achei/);
+  assert.equal((await atualizarIndice({ raiz: r, banco, cabeca: "aaa" })).pulado, false);
+  assert.match(await find("zebrafish"), /Spaces\/longo\.md \(linha 9001\)/);
+  assert.equal((await atualizarIndice({ raiz: r, banco, cabeca: "aaa" })).pulado, true);
+  assert.equal((await atualizarIndice({ raiz: r, banco, cabeca: "bbb" })).indexados, 0);
+  // A file that got shorter leaves no old piece behind.
+  writeFileSync(join(r, "Spaces/longo.md"), "curto\n");
+  await atualizarIndice({ raiz: r, banco, cabeca: "ccc" });
+  assert.equal((await banco.consultar("select 1 from search_pieces where path = 'Spaces/longo.md'")).rowCount, 1);
+});
+
+test("index: going back to the previous version keeps its insert, its search and its mark", { skip: semBanco }, async (t) => {
+  const { banco, r } = await databaseFromBefore(t);
+  await atualizarIndice({ raiz: r, banco, cabeca: "bbb" });
+  assert.equal((await banco.consultar("select valor from busca_estado where chave = 'cabeca'")).rows[0].valor, "aaa");
+  await banco.consultar(PREVIOUS_INSERT, ["Spaces/longo.md", "2:2", "capivara"]);
+  await banco.consultar(PREVIOUS_INSERT, ["Spaces/novo.md", "1:1", "capivara nova"]);
+  assert.deepEqual((await banco.consultar(PREVIOUS_SEARCH, ["capivara"])).rows.map((x) => x.caminho), ["Spaces/longo.md", "Spaces/novo.md"]);
+});
+
+test("index: a restored backup, which has no pieces, answers and builds them again by itself", { skip: semBanco }, async (t) => {
+  const { banco, r, find } = await databaseFromBefore(t);
+  await atualizarIndice({ raiz: r, banco, cabeca: "aaa" });
+  for (const table of SEARCH_TABLES) await banco.consultar(`truncate ${table}`);
+  assert.match(await find("item"), /Spaces\/longo\.md/);
+  assert.equal((await atualizarIndice({ raiz: r, banco, cabeca: "aaa" })).pulado, false);
+  assert.match(await find("zebrafish"), /linha 9001/);
 });

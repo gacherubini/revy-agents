@@ -136,7 +136,10 @@ export function pastaTemporaria(casa = homedir()) {
 
 // Personal WhatsApp conversations stay out (only the structure goes): they are a 90-day copy of the phone, and the backup without
 // BACKUP_CHAVE comes out clear. The device session does not go either: it lives outside everything the backup takes.
-const OPCOES_DO_DUMP = ["--format=custom", "--exclude-table-data=whatsapp_pessoal_*"];
+// The search index stays out the same way: it is the text of files that already go in the backup, and larger than all the rest. The pieces
+// and the mark of what was read go together: without either, the timer reads the files again after a restore.
+export const SEARCH_TABLES = ["search_pieces", "search_state"];
+const OPCOES_DO_DUMP = ["--format=custom", ...["whatsapp_pessoal_*", ...SEARCH_TABLES].map((t) => `--exclude-table-data=${t}`)];
 
 function guardarDump(r, tmp) {
   if (r.status !== 0 || !r.stdout?.length) throw falha(`pg_dump do banco saiu com código ${r.status ?? "nenhum (programa ausente ou tempo esgotado)"}`);

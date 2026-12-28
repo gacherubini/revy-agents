@@ -11,6 +11,13 @@ const MAX_DESCOMPRIMIDO = 100 * 1024 * 1024;
 const MAX_CELULAS_MESCLADAS = 100_000;
 const MAX_SAIDA = 60_000;
 const MAX_LINHAS_PLANILHA = 2000;
+// The search reads the whole file, in pieces of about a page. The ceiling (some 3,000 pages) only keeps one file from filling the
+// database and the memory; a file that passes it is found up to there, and the search says so.
+export const MAX_SEARCH_TEXT = 10_000_000;
+const PIECE_SIZE = 4000;
+const MAX_BLANK_ROWS = 100;
+
+const tooLarge = (message) => Object.assign(new Error(message), { tooLarge: true });
 
 function recusa() {
   return new Error("fora do alcance");
@@ -51,7 +58,7 @@ function abrirZip(buf, querer = () => true) {
     unzipSync(dados, { filter: (f) => { if (querer(f.name)) total += f.originalSize; return false; } });
     if (total <= MAX_DESCOMPRIMIDO) return unzipSync(dados, { filter: (f) => querer(f.name) });
   } catch { throw new Error("arquivo corrompido ou não é um documento Office"); }
-  throw new Error("arquivo grande demais depois de aberto");
+  throw tooLarge("arquivo grande demais depois de aberto");
 }
 
 function docx(buf) {
@@ -86,24 +93,34 @@ function semIntervaloEnorme(z) {
   return z;
 }
 
-async function xlsx(buf) {
+// A number too large in a cell formatted as a date comes as an invalid Date, and toISOString() throws. A formula holds its result inside.
+function textOfCell(v) {
+  if (v instanceof Date) return isNaN(v) ? "" : v.toISOString();
+  if (v && typeof v === "object") return textOfCell(v.result ?? v.error ?? v.text ?? v.richText?.map((r) => r.text).join(""));
+  return String(v ?? "").replace(/[\t\r\n]+/g, " ");
+}
+
+async function xlsx(buf, whole = false) {
   const wb = new ExcelJS.Workbook();
   const z = semIntervaloEnorme(abrirZip(buf));
   try { await wb.xlsx.load(Buffer.from(zipSync(z, { level: 0 })), { ignoreNodes: ["dataValidations"] }); } catch { throw new Error("planilha corrompida ou protegida"); }
+  let left = MAX_SEARCH_TEXT; // for all sheets together: one long text repeated in many cells is small in the file
   const tabelas = wb.worksheets.map((ws) => {
-    const linhas = [];
+    const linhas = [], maxRows = whole ? Infinity : MAX_LINHAS_PLANILHA, maxText = whole ? left : MAX_SAIDA;
     let tamanho = 0, total = 0;
     ws.eachRow({ includeEmpty: false }, (row) => {
       total++;
-      if (linhas.length >= MAX_LINHAS_PLANILHA || tamanho > MAX_SAIDA) return; // past the output: the rest would be cut anyway
+      if (linhas.length >= maxRows || tamanho > maxText) return; // past the output: the rest would be cut anyway
       const cel = [];
-      for (let i = 1; i <= row.cellCount; i++) {
-        const v = row.getCell(i).value;
-        cel.push(v == null ? "" : String(v instanceof Date ? v.toISOString() : typeof v === "object" ? (v.result ?? v.text ?? v.richText?.map((r) => r.text).join("") ?? "") : v).replace(/[\t\r\n]+/g, " "));
+      // Only the filled cells for the search: a value in column XFD of every row would become 16,384 cells a row.
+      if (whole) row.eachCell((c) => { const text = textOfCell(c.value); if (text) cel.push(text); });
+      else for (let i = 1; i <= row.cellCount; i++) {
+        cel.push(textOfCell(row.getCell(i).value));
       }
       tamanho += linhas[linhas.push({ n: row.number, texto: cel.join("\t") }) - 1].texto.length + 1;
     });
-    return { cabeca: `[planilha ${ws.name}]\n`, linhas, total };
+    left -= tamanho;
+    return { cabeca: `[planilha ${ws.name}]\n`, nome: ws.name, linhas, total };
   });
   return { tabelas };
 }
@@ -198,12 +215,52 @@ function cortarTabelas(tabelas) {
   return partes.join("\n\n");
 }
 
-export async function lerDocumento({ raiz, pessoa, caminho }) {
+async function abrirDocumento({ raiz, pessoa, caminho }, whole) {
   const abs = caminhoDe(raiz, pessoa, caminho);
-  if (statSync(abs).size > MAX_BYTES) throw new Error("arquivo passa de 20 MB");
+  if (statSync(abs).size > MAX_BYTES) throw tooLarge("arquivo passa de 20 MB");
   const ext = abs.split(".").pop().toLowerCase();
-  const leitores = { pdf, docx, xlsx, pptx }, textos = { csv, txt: textoPuro, md: textoPuro };
+  // For the search a CSV is plain text: the line it shows is the file's.
+  const leitores = { pdf, docx, xlsx, pptx }, textos = { csv: whole ? textoPuro : csv, txt: textoPuro, md: textoPuro };
   if (!leitores[ext] && !textos[ext]) throw new Error("formato não suportado (use pdf, docx, xlsx, pptx, csv, txt ou md)");
-  const lido = textos[ext] ? textos[ext](textoDe(raiz, pessoa, abs)) : await leitores[ext](readFileSync(abs));
+  return textos[ext] ? { ...textos[ext](textoDe(raiz, pessoa, abs)), numbered: true } : await leitores[ext](readFileSync(abs), whole);
+}
+
+export async function lerDocumento(pedido) {
+  const lido = await abrirDocumento(pedido);
   return lido.tabelas ? cortarTabelas(lido.tabelas) : cortar(lido);
+}
+
+// Every line of the document, with the page, slide or sheet it is in and its number there.
+function* linesOf({ paginas, rotulo, tabelas }) {
+  for (const { nome, linhas } of tabelas ?? []) for (const { n, texto } of linhas) yield { place: `planilha ${nome}`, sheet: nome, n, text: texto };
+  for (const [i, pagina] of (paginas ?? []).entries()) {
+    let n = 0;
+    for (const text of pagina.split("\n")) yield { place: rotulo && `${rotulo} ${i + 1}`, n: ++n, text };
+  }
+}
+
+// The whole text for the search index, never for a chat. A piece holds whole lines of a single place, and `line` is the number of its
+// first one, null where the number would say nothing (PDF, Word, slides). Skipped blank rows go in as empty lines, so that counting
+// lines from `line` gives the row of the file. `sheet` is a name the person wrote, so it counts as text. `truncated`: the file passes the ceiling and the rest stayed out.
+export async function piecesForSearch(pedido) {
+  const lido = await abrirDocumento(pedido, true), numbered = Boolean(lido.numbered || lido.tabelas);
+  const pieces = [];
+  let open = null, used = 0;
+  const close = () => { if (open?.text.trim()) pieces.push({ place: open.place, sheet: open.sheet, line: numbered ? open.line : null, text: open.text }); open = null; };
+  for (const { place, sheet, n, text } of linesOf(lido)) {
+    let gap = open && open.place === place ? n - open.last : Infinity;
+    if (gap > MAX_BLANK_ROWS || open.text.length + gap + text.length > PIECE_SIZE) { close(); gap = 1; }
+    let rest = text.slice(0, MAX_SEARCH_TEXT - used);
+    used += gap + text.length;
+    // A line longer than a piece: cut between words.
+    while (!open && rest.length > PIECE_SIZE) {
+      const space = rest.slice(0, PIECE_SIZE).search(/\s\S*$/), end = space > PIECE_SIZE / 2 ? space : PIECE_SIZE;
+      pieces.push({ place, sheet, line: numbered ? n : null, text: rest.slice(0, end) });
+      rest = rest.slice(end);
+    }
+    open = open ? { ...open, last: n, text: `${open.text}${"\n".repeat(gap)}${rest}` } : { place, sheet, line: n, last: n, text: rest };
+    if (used > MAX_SEARCH_TEXT) { close(); return { pieces, truncated: true }; }
+  }
+  close();
+  return { pieces, truncated: false };
 }
