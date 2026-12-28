@@ -1,8 +1,9 @@
-// GitHub reading by the PR watcher, with the server gh. Read only; the only write is `gh run rerun --failed`.
+// GitHub reading by the PR watcher and by a card's last check, with the server gh. It writes only two things: `gh run rerun --failed` and `gh run cancel`.
 // Every failure becomes null (or { erro }): the watcher tries again on the next pass, nothing here throws.
 import { executar as executarPadrao } from "../claude-code/proc.mjs";
 import { ambienteGit } from "../claude-code/safe-git.mjs";
-import { semSuperados } from "./watchdog-rules.mjs";
+import { onlyTests } from "./github-check.mjs";
+import { FALHAS_DE_CI, semSuperados } from "./watchdog-rules.mjs";
 
 const UMA_HORA = 3_600_000;
 const FIM_DO_LOG = 8000;
@@ -130,5 +131,45 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     ];
   }
 
-  return { quemSouEu, lerPR, runsDoCommit, temTestes, temWorkflows, rodarDeNovo, logDaFalha, comentarios };
+  // --- A card's last check. `workflows`: those that test (testWorkflows). Every reading is whole or null.
+  const RUN = "{id,path,name,event,status,conclusion,attempt:.run_attempt} | tojson";
+  const JOB = "{id,name,status,conclusion,attempt:.run_attempt,steps:([.steps[]? | select(.status != \"queued\" and .status != \"pending\")] | length)} | tojson";
+  const whole = (list) => (list === CORTADA ? null : list);
+  async function runsAt({ slug, sha, workflows }) {
+    const runs = whole(await itens(`repos/${slug}/actions/runs?head_sha=${sha}&event=pull_request&per_page=100`, `.workflow_runs[] | ${RUN}`));
+    // The newest run of each workflow: GitHub starts another one when the PR changes state.
+    return runs && workflows.map((w) => ({ w, run: runs.filter((r) => r.path === w.path).sort((a, b) => b.id - a.id)[0] })).filter((x) => x.run);
+  }
+  async function jobsOf(slug, { w, run }) {
+    const jobs = whole(await itens(`repos/${slug}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`, `.jobs[] | ${JOB}`));
+    if (!jobs) return null;
+    // Waiting for approval, or refused before starting: the run has no job, and speaks for itself.
+    if (!jobs.length) return [{ run: run.id, id: `run-${run.id}`, name: w.name, status: run.status, conclusion: run.conclusion || null, steps: 0, attempt: run.attempt ?? 1 }];
+    return onlyTests(w, jobs).map((j) => ({ run: run.id, id: j.id, name: j.name, status: j.status, conclusion: j.conclusion || null, steps: j.steps ?? 0, attempt: run.attempt ?? 1 }));
+  }
+  async function testJobs({ slug, sha, workflows }) {
+    const runs = await runsAt({ slug, sha, workflows });
+    if (!runs) return null;
+    const all = await Promise.all(runs.map((x) => jobsOf(slug, x)));
+    return all.includes(null) ? null : all.flat();
+  }
+  // How each test job ended in the last finished run of `branch`: Map(name -> conclusion), or null with nothing to compare.
+  async function mainJobs({ slug, branch, workflows }) {
+    const found = new Map();
+    for (const w of workflows) {
+      const route = `repos/${slug}/actions/workflows/${encodeURIComponent(w.path.split("/").pop())}/runs?branch=${encodeURIComponent(branch)}&status=completed&per_page=20`;
+      const r = await gh(["api", route, "--jq", `.workflow_runs[] | ${RUN}`]);
+      let runs = [];
+      try { runs = r && !r.cortado ? linhas(r.stdout).map((l) => JSON.parse(l)) : []; } catch { /* nothing to compare */ }
+      // A pull request from a fork may come from a branch with the same name.
+      const run = runs.find((x) => x.event !== "pull_request" && x.event !== "pull_request_target" && ["success", ...FALHAS_DE_CI].includes(x.conclusion));
+      for (const j of (run && await jobsOf(slug, { w, run })) || []) found.set(j.name, j.conclusion);
+    }
+    return found.size ? found : null;
+  }
+  async function cancelRuns({ slug, sha, workflows }) {
+    for (const { run } of (await runsAt({ slug, sha, workflows })) ?? []) if (run.status !== "completed") await gh(["run", "cancel", String(run.id), "--repo", slug]);
+  }
+
+  return { testJobs, mainJobs, cancelRuns, quemSouEu, lerPR, runsDoCommit, temTestes, temWorkflows, rodarDeNovo, logDaFalha, comentarios };
 }

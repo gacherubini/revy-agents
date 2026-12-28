@@ -212,3 +212,46 @@ test("no call carries GH_TOKEN or variable outside allowlist", async () => {
     }
   } finally { delete process.env.GH_TOKEN; delete process.env.SEGREDO_QUALQUER; }
 });
+
+// --- The last check of a card: its test jobs.
+const CI = { path: ".github/workflows/ci.yml", name: "CI", jobs: [{ id: "part", name: "part" }] };
+const LIST = `repos/${SLUG}/actions/runs?head_sha=abc&event=pull_request&per_page=100`;
+const aRun = (id, extra = {}) => ({ id, path: CI.path, name: "CI", status: "completed", conclusion: "success", attempt: 1, event: "pull_request", ...extra });
+const aJob = (id, name, extra = {}) => ({ id, name, status: "completed", conclusion: "success", attempt: 1, steps: 4, ...extra });
+const listed = (...xs) => ok(xs.map((x) => JSON.stringify(x)).join("\n"));
+
+test("testJobs reads only the test jobs of the newest run of each test workflow", async () => {
+  const { executar, chamadas } = falso({ [LIST]: listed(aRun(5), aRun(9), aRun(10, { path: ".github/workflows/labels.yml" })),
+    "actions/runs/9/jobs": listed(aJob(1, "part (1)"), aJob(2, "part (2)", { status: "in_progress", conclusion: null }), aJob(3, "lint", { conclusion: "failure" })) });
+  assert.deepEqual(await criarLeitorGitHub({ executar }).testJobs({ slug: SLUG, sha: "abc", workflows: [CI] }), [
+    { run: 9, id: 1, name: "part (1)", status: "completed", conclusion: "success", steps: 4, attempt: 1 },
+    { run: 9, id: 2, name: "part (2)", status: "in_progress", conclusion: null, steps: 4, attempt: 1 }]);
+  assert.equal(chamadas.length, 2);
+  assert.ok(chamadas[1].args.includes("--paginate") && chamadas[1].args.some((a) => a.includes("filter=latest")));
+});
+
+test("testJobs: a run with no jobs speaks for itself; no run is an empty list", async () => {
+  const waiting = falso({ [LIST]: listed(aRun(9, { status: "waiting", conclusion: null })), "actions/runs/9/jobs": ok("") });
+  assert.deepEqual(await criarLeitorGitHub(waiting).testJobs({ slug: SLUG, sha: "abc", workflows: [CI] }), [{ run: 9, id: "run-9", name: "CI", status: "waiting", conclusion: null, steps: 0, attempt: 1 }]);
+  assert.deepEqual(await criarLeitorGitHub(falso({ [LIST]: ok("") })).testJobs({ slug: SLUG, sha: "abc", workflows: [CI] }), []);
+});
+
+test("testJobs: gh failing, or a list that came cut, is null and never an empty list", async () => {
+  for (const r of [{}, { [LIST]: { ...ok(""), cortado: true } }, { [LIST]: listed(aRun(9)) }, { [LIST]: listed(aRun(9)), "actions/runs/9/jobs": { ...ok(""), cortado: true } }, { [LIST]: ok("not json") }])
+    assert.equal(await criarLeitorGitHub(falso(r)).testJobs({ slug: SLUG, sha: "abc", workflows: [CI] }), null);
+});
+
+test("mainJobs: the last finished run of the default branch, never one of a pull request or a cancelled one", async () => {
+  const route = `repos/${SLUG}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=20`;
+  const f = falso({ [route]: listed(aRun(9, { event: "pull_request" }), aRun(8, { event: "push", conclusion: "cancelled" }), aRun(7, { event: "push", conclusion: "failure" }), aRun(6, { event: "push" })),
+    "actions/runs/7/jobs": listed(aJob(1, "part (1)", { conclusion: "failure" }), aJob(2, "part (2)")) });
+  assert.deepEqual([...await criarLeitorGitHub(f).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] })], [["part (1)", "failure"], ["part (2)", "success"]]);
+  assert.equal(await criarLeitorGitHub(falso({ [route]: listed(aRun(9)) })).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] }), null);
+  assert.equal(await criarLeitorGitHub(falso({})).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] }), null);
+});
+
+test("cancelRuns cancels only what is still running for that commit's test workflows", async () => {
+  const f = falso({ [LIST]: listed(aRun(9, { status: "in_progress", conclusion: null }), aRun(5), aRun(10, { path: "x.yml", status: "queued", conclusion: null })), "run cancel": ok("") });
+  await criarLeitorGitHub(f).cancelRuns({ slug: SLUG, sha: "abc", workflows: [CI] });
+  assert.deepEqual(f.chamadas.filter((c) => c.args[1] === "cancel").map((c) => c.args), [["run", "cancel", "9", "--repo", SLUG]]);
+});

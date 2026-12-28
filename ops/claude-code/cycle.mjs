@@ -702,7 +702,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   }
 
   // `entrega` (pipeline cards): PR ready for review (without --draft), with the card title and body; a PR already open for the head is
-  // reused and only has its body updated. Without `entrega`, the usual draft PR.
+  // reused and only has its body updated. With `entrega.draft` it opens as a draft, and one already open only gets the push. Without `entrega`, the usual draft PR.
   async function abrirOuAtualizarPR(wt, e, resumo, entrega = null) {
     // Read-only repo: only to the explicit URL; the clone stays without push.
     const ub = e.repoTravado === true;
@@ -734,7 +734,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       return { erro: `Não consegui empurrar a branch: ${fim(p.stderr, 300)}` };
     }
     const atualizar = async (url) => {
-      if (!entrega) return { pr: url };
+      if (!entrega || entrega.draft) return { pr: url };
       const u = await gh(["pr", "edit", url, "--repo", repo, "--body", entrega.corpo], { cwd: e.principal, ambiente: GH });
       return u.status === 0 ? { pr: url } : { erro: `A branch foi empurrada, mas não consegui atualizar a PR ${url}: ${fim(u.stderr || u.stdout, 300)}` };
     };
@@ -749,7 +749,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const lista = await gh(["pr", "list", "--repo", repo, "--head", remota, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
     if (lista.status === 0 && lista.stdout.trim()) return atualizar(lista.stdout.trim());
     const titulo = entrega ? entrega.titulo : mensagemDeCommit(resumo);
-    const c = await gh(["pr", "create", "--repo", repo, ...(entrega ? [] : ["--draft"]), "--base", e.padrao, "--head", remota, "--title", titulo, "--body", entrega ? entrega.corpo : ""], { cwd: e.principal, ambiente: GH });
+    const c = await gh(["pr", "create", "--repo", repo, ...(entrega && !entrega.draft ? [] : ["--draft"]), "--base", e.padrao, "--head", remota, "--title", titulo, "--body", entrega ? entrega.corpo : ""], { cwd: e.principal, ambiente: GH });
     const url = c.stdout.trim().split("\n").pop();
     if (c.status !== 0 || (entrega && !/^https:\/\/\S+$/.test(url))) return { erro: `A branch foi empurrada, mas ${entrega ? "a PR" : "o PR rascunho"} falhou: ${fim(c.stderr || c.stdout, 300)}` };
     return { pr: url };
@@ -844,7 +844,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // goes through the brain origin, without gate or juntarNoBrain. Without a PR URL returns { erro }: the card does not become pr-pronta.
   // `cabeca`: the commit the checks saw. With it, only it goes to the PR: whatever is loose in the worktree is not committed, and a
   // different HEAD comes back as an error.
-  async function entregarCard({ conversa, titulo, corpo, cabeca = null }) {
+  // `draft`: the card still tests on GitHub; markReady ends it.
+  async function entregarCard({ conversa, titulo, corpo, cabeca = null, draft = false }) {
     let e = ler(conversa);
     if (!e?.branch) return { erro: "Não achei a worktree deste card." };
     try {
@@ -858,7 +859,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       // base (ref gone), goes on to the PR as before: the gh error is better than a "no change" nobody checked.
       const n = await gitWt(e, ["rev-list", "--count", `${e.base}..HEAD`]);
       if (n.status === 0 && n.stdout.trim() === "0") return { semMudanca: true };
-      const r = await abrirOuAtualizarPR(e.worktree, e, titulo, { titulo: String(titulo), corpo: String(corpo ?? "") });
+      const r = await abrirOuAtualizarPR(e.worktree, e, titulo, { titulo: String(titulo), corpo: String(corpo ?? ""), draft });
       if (!r.pr) return { erro: r.erro ?? "A PR não foi aberta." };
       if (r.pr !== e.prAberta) { e.prAberta = r.pr; gravar(e); }
       return { pr: r.pr };
@@ -1059,6 +1060,41 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch (erro) { return { erro: String(erro?.message ?? erro) }; }
   }
 
+  // The PR this card opened (`prAberta`), never one the owner brought (`e.pr`): { url, repo } or null.
+  function ownPR(conversa) {
+    const url = ler(conversa)?.prAberta, m = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+$/.exec(url ?? "");
+    return m ? { url, repo: m[1] } : null;
+  }
+  const NO_PR = "Este card não tem uma PR aberta por ele.";
+  async function markReady({ conversa }) {
+    const pr = ownPR(conversa);
+    if (!pr) return { erro: NO_PR };
+    const r = await gh(["pr", "ready", pr.url, "--repo", pr.repo], { cwd: raiz, ambiente: GH });
+    return r.status === 0 ? { ok: true } : { erro: `Não consegui marcar a PR como pronta: ${fim(r.stderr || r.stdout, 300)}` };
+  }
+  // Closes it only while it is an open draft, and leaves the branch.
+  async function closeDraft({ conversa }) {
+    const pr = ownPR(conversa);
+    if (!pr) return { erro: NO_PR };
+    const v = await gh(["pr", "view", pr.url, "--repo", pr.repo, "--json", "state,isDraft"], { cwd: raiz, ambiente: GH });
+    let now = null;
+    try { now = v.status === 0 ? JSON.parse(v.stdout) : null; } catch { /* not read: nothing is closed */ }
+    if (now?.state !== "OPEN" || now.isDraft !== true) return { erro: "A PR não é um rascunho aberto." };
+    const r = await gh(["pr", "close", pr.url, "--repo", pr.repo], { cwd: raiz, ambiente: GH });
+    return r.status === 0 ? { ok: true } : { erro: `Não consegui fechar a PR rascunho: ${fim(r.stderr || r.stdout, 300)}` };
+  }
+  // The repository's workflow files on origin's default branch, as of the last fetch: what the card changed in them does not count.
+  async function workflowFiles({ conversa }) {
+    const e = ler(conversa), files = [];
+    if (!e?.principal || !e.padrao) return files;
+    const ref = `origin/${e.padrao}`, l = await git(e.principal, ["ls-tree", "--name-only", ref, ".github/workflows/"]);
+    for (const path of l.status === 0 ? l.stdout.split("\n").filter((f) => /^\.github\/workflows\/[\w. -]+\.ya?ml$/.test(f)).slice(0, 40) : []) {
+      const f = await git(e.principal, ["show", `${ref}:${path}`]);
+      if (f.status === 0) files.push({ path, text: f.stdout });
+    }
+    return files;
+  }
+
   // PR state on GitHub. A gh error gives null: the caller tries again later.
   async function estadoDaPR(pr) {
     const g = await gh(["pr", "view", String(pr), "--json", "state"], { cwd: raiz, ambiente: GH });
@@ -1229,5 +1265,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turn stopped by the button: the flag stays in the state until the conversation's next message reads it (and erases it).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, conflitoComPadrao, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, arquivosEntre, diffDoCard, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, conflitoComPadrao, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
 }
