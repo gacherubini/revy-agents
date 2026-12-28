@@ -105,10 +105,13 @@ async function conversar(id, i, texto) {
   const guardar = () => { if (!trab || trab.classList.contains("pronto")) return; trab.classList.add("pronto"); trab.open = false; trab.firstChild.innerHTML = `${T.passos(quantos)}, ${Math.max(1, Math.round((Date.now() - comecou) / 1000))} s${ICONES.seta}`; };
   const chegou = (nome) => { const longe = id !== atual || vista !== "conversa"; if (longe) { e.conta++; pintarLados(); } tocar(longe ? "aviso" : nome); if (!longe) noFim(); };
   for (const x of c ? c.faz : [{ diz: T.semRoteiro }]) {
-    if (x.passo) { if (!trab) { trab = el("details", "trab", `<summary>${rosto(id)}<em>${T.trabalhando}</em></summary><div></div>`); trab.open = true; caixa().append(trab); }
-      const p = el("div", "passo", x.passo); trab.lastChild.append(p); noFim(); await espera(950); if (!vale()) return; p.classList.add("ok"); }
+    if (x.passo) {
+      if (!trab) { trab = el("details", "trab", `<summary>${rosto(id)}<em>${T.trabalhando}</em></summary><div></div>`); trab.open = true; caixa().append(trab); }
+      const p = el("div", "passo", x.passo); trab.lastChild.append(p); noFim(); await espera(950); if (!vale()) return; p.classList.add("ok");
+    }
     if (x.diz) { guardar(); const d = el("div", "dito", x.diz); for (const b of d.querySelectorAll("[data-l]")) b.style.width = `${b.dataset.l}%`; caixa().append(d); chegou("resposta"); await espera(900); if (!vale()) return; }
-    if (x.pedido) { guardar();
+    if (x.pedido) {
+      guardar();
       const ok = await new Promise((decidiu) => { caixa().append(cartaoPedido(x, decidiu)); chegou("aviso"); }); if (!vale()) return;
       await espera(800); if (!vale()) return; caixa().append(el("div", "dito", ok ? x.depois : x.nao)); chegou("resposta");
     }
@@ -131,7 +134,7 @@ $("denovo").addEventListener("click", () => { const e = estado[atual]; e.vez++; 
 const pintarSom = () => { $("som").innerHTML = som.ligado ? ICONES.somSim : ICONES.somNao; $("som").setAttribute("aria-pressed", String(som.ligado)); $("som").setAttribute("aria-label", som.ligado ? T.desligarSom : T.ligarSom); };
 $("som").addEventListener("click", () => { som.ligado = !som.ligado; pintarSom(); tocar("resposta"); }); pintarSom();
 $("menu").append(...Object.entries(MODELOS).map(([m, nome]) => { const b = el("button", "", `${ICONES[m]}${nome}`); b.type = "button"; b.addEventListener("click", () => { const mudou = estado[atual].modelo !== m; estado[atual].modelo = m; pintarLados(); if (mudou) { por(atual, el("div", "troca", T.usa(AGENTES[atual].nome, nome))); tocar("feito"); } $("modelo").focus(); }); return b; }));
-$("modelo").addEventListener("click", () => { const abre = $("menu").hidden; $("menu").hidden = !abre; $("modelo").setAttribute("aria-expanded", String(abre)); [...$("menu").children].forEach((b, i) => b.setAttribute("aria-checked", String(Object.keys(MODELOS)[i] === estado[atual].modelo))); });
+$("modelo").addEventListener("click", () => { const abre = $("menu").hidden; $("menu").hidden = !abre; $("modelo").setAttribute("aria-expanded", String(abre));[...$("menu").children].forEach((b, i) => b.setAttribute("aria-checked", String(Object.keys(MODELOS)[i] === estado[atual].modelo))); });
 document.addEventListener("click", (e) => { if (!e.target.closest(".escrever")) { $("menu").hidden = true; $("modelo").setAttribute("aria-expanded", "false"); } });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("menu").hidden) { $("menu").hidden = true; $("modelo").focus(); } });
 abrir("revy");
@@ -169,9 +172,9 @@ function animacao(v, barra, botao) {
   marcar(); v.addEventListener("timeupdate", marcar); v.addEventListener("seeked", marcar);
   let carregado, parado = calmo, esperando = false, pedido = 0;
   // Downloads whole before playing: so one can jump between stages on any server.
-  const carregar = () => carregado ??= fetch(v.getAttribute("src")).then((r) => { if (!r.ok) throw r.status; return r.blob(); }).then((b) => new Promise((ok) => { const onde = v.currentTime; v.addEventListener("loadedmetadata", () => { v.currentTime = onde; ok(); }, { once: true }); v.src = URL.createObjectURL(b); v.load(); })).catch(() => {});
+  const carregar = () => carregado ??= fetch(v.getAttribute("src")).then((r) => { if (!r.ok) throw r.status; return r.blob(); }).then((b) => new Promise((ok) => { const onde = v.currentTime; v.addEventListener("loadedmetadata", () => { v.currentTime = onde; ok(); }, { once: true }); v.src = URL.createObjectURL(b); v.load(); })).catch(() => { });
   // If the browser does not allow playing with sound, plays muted.
-  const tocarFilme = () => v.play().catch((e) => { if (v.muted || e?.name !== "NotAllowedError") return; v.muted = true; return v.play().catch(() => {}); });
+  const tocarFilme = () => v.play().catch((e) => { if (v.muted || e?.name !== "NotAllowedError") return; v.muted = true; return v.play().catch(() => { }); });
   const pintarBotao = () => {
     const pausado = v.paused && !esperando;
     if (botao.dataset.pausado === String(pausado)) return;
@@ -189,7 +192,7 @@ function animacao(v, barra, botao) {
   botao.hidden = false; pintarBotao();
   caps.forEach((b, i) => b.addEventListener("click", async () => { const id = ++pedido, querTocar = esperando; await carregar(); if (id !== pedido) return; esperando = false; v.currentTime = ini[i]; marcar(); if (querTocar || !calmo) { parado = false; tocarFilme().then(pintarBotao); } else pintarBotao(); }));
   v.addEventListener("click", alternar);
-  let aparece; new IntersectionObserver(async (e) => { aparece = e.at(-1).isIntersecting; if (!aparece) { esperando = false; pedido++; pintarBotao(); return v.pause(); } if (parado) return; await carregar(); if (aparece && !parado) tocarFilme().then(pintarBotao); }, { threshold: .3 }).observe(v);
+  let aparece; new IntersectionObserver(async (e) => { aparece = e.at(-1).isIntersecting; if (!aparece) { esperando = false; pedido++; pintarBotao(); return v.pause(); } if (parado) return; const id = ++pedido; esperando = true; pintarBotao(); await carregar(); if (id === pedido && aparece && !parado) { esperando = false; tocarFilme().then(pintarBotao); } }, { threshold: .3 }).observe(v);
   return (doComeco) => { if (doComeco) v.currentTime = 0; parado = false; esperando = false; pedido++; pintarBotao(); tocarFilme().then(pintarBotao); };
 }
 {
