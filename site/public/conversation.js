@@ -3161,10 +3161,11 @@ function falaDaVez({ texto, desde }) {
 }
 // The server phase: the same card of the working agent, with the phase text and time since it started. Does not animate on
 // entering: it takes the stage card's place (or "Starting…"), and the swap cannot look like a blink.
-function falaDaFase({ texto, desde }) {
+function falaDaFase({ texto, desde, link }) {
   const { fala, corpo } = falaDoAgente('');
   fala.classList.add('es-espera', 'fase-viva'); fala.setAttribute('role', 'status');
   corpo.replaceChildren(blocoVivo(txDado(texto), { desde, classe: 'fase' }));
+  if (link) { const a = elemento('a', tx('Ver no GitHub'), 'es-fase-link'); a.href = link.href; a.target = '_blank'; a.rel = 'noopener'; corpo.append(a); }
   return fala;
 }
 setInterval(() => {

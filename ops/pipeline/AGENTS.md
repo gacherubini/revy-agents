@@ -50,6 +50,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `folder.mjs`: pasta de trabalho do card em `estado/esteira/<numero>/` (fora do git); spec e decisões vão para o workspace, com a linha de cada pasta no `_indice.md` no mesmo commit.
   `limpar` apaga a pasta 7 dias depois do fim do card, menos os vídeos entregues, que saem aos 30 dias.
 - `videos.mjs`: a única regra do que é vídeo entregue: `.mp4` de nome simples direto em `videos/`, na pasta do card, sem link simbólico.
+- `github-check.mjs`: the rules of a card's last check on GitHub: which workflows test a pull request, what their jobs say (`verdict`), and whether a commit still owes the check. Pure.
 - `watchdog.mjs`: leitura do GitHub com o gh do servidor (PR, runs, se o repo tem testes, log, comentários); a única escrita é o rerun do CI.
 - `watchdog-rules.mjs`: quando repetir o CI ou devolver ao Dev, em que pé estão os testes da PR (`estadoDosTestes`) e quem escreveu cada comentário. Funções puras.
 - `view-screen.mjs`: a tela do card como ela aparece: `CSP_DA_TELA` (a do painel e a da foto), as fontes do motor (`comFontes`, `fonte:<nome>` de
@@ -172,6 +173,11 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   a place and a `claude` slot together (`fits`); without them it waits as `lugar`, and the turn goes to the next one that can use it. New cards leave places for the QAs that may get
   the turn next (`keptForQa`). A stage that has to reopen and finds no `claude` slot waits in the queue and keeps its notice (`reopen`). Live cards stop at twice the number of places. `freios.processos` counts every live card. Tests ended with every place taken: the card waits in the queue for its
   next stage, and who has not started does not touch its files first.
+- **Last check on GitHub** (`lastCheck` in `pipeline.mjs`). Each repository's choice is in the agent's `esteira.github`, off by default. With it on, the last batch runs no test here:
+  its `checagem` event is `{ ok: true, deferred: true }`, which means "Dev closed", never "tested". What ran is in `last-check` (`lastTested`). After the review and before QA, the code goes up in a
+  draft PR and the card waits at `review`, in the `github` phase, with no place, no heavy turn, and without holding the publication. `card.pr` stays empty until the PR is ready;
+  the draft is in the `draft-pr` event. No answer from GitHub (quota, cancelled, skipped, no internet) never counts as green: the check runs here (`FALLBACK`). A job red on main too is `excused`.
+  Stop cancels the run, Cancel also closes the draft, and merging or closing the draft by hand ends the card.
 - Quem espera a vez continua na etapa em que está. O diário abre a espera com `ESPEROU` (de novo se o motivo muda) e fecha com `SAIU`; o que uma queda ou um
   Parar deixou aberto fecha no evento seguinte (`esperasDaVez`, `time.mjs`). A tela lê `espera: { frase, tipo, desde }` de `vez.situacao`, na hora, e `progresso.frase` diz o mesmo.
 - Commit, checagem, PR e ida para a main (`naFase`) seguram o deploy com `cede`: o que já espera há 2 h passa (`TETO_ESPERA_CARD_MS`, `deploy.mjs`).

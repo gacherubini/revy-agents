@@ -183,11 +183,11 @@ export function linkDoAndamento(link) {
   try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'github.com' ? { texto, href: u.href } : null; } catch { return null; }
 }
 const horaNoFuso = (ms) => new Intl.DateTimeFormat(locale, { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
-// The server's live phase: { nome, texto, desde } or null; `desde` comes in ms. Without text or start time, there is nothing to show.
+// The server's live phase: { nome, texto, desde, link } or null; `desde` comes in ms. Without text or start time, there is nothing to show.
 export function faseViva(fase) {
   const desde = typeof fase?.desde === 'number' ? fase.desde : Date.parse(fase?.desde);
   if (typeof fase?.texto !== 'string' || !fase.texto.trim() || !Number.isFinite(desde)) return null;
-  return { nome: typeof fase.nome === 'string' ? fase.nome : '', texto: fase.texto.trim(), desde };
+  return { nome: typeof fase.nome === 'string' ? fase.nome : '', texto: fase.texto.trim(), desde, link: linkDoAndamento(fase.link) };
 }
 // The lines ready for screen, in received order (the server's: oldest first). While the phase is live, the line
 // starting with its text ("Running tests" and "Running tests of what changed.") stays out: only the card shows, and the line enters when the phase ends.

@@ -719,6 +719,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-msg.sem-entrada,.es-ponta.quieta .es-fala,.es-ponta.quieta .es-dita,.es-fala.vista,.es-dita.vista{animation:none}
 /* The work card before the stage has steps: same face, nothing to open. */
 .es-espera .cv-cartao{margin:0}
+.es-fase-link{display:inline-block;margin-top:calc(6*var(--u));color:var(--muted);font-size:calc(13*var(--u));text-underline-offset:3px}
 .es-espera .cv-cartao-topo{cursor:default}
 .es-ponta>[hidden]{display:none}
 .es-opcao-rotulo{min-width:0;overflow-wrap:anywhere}

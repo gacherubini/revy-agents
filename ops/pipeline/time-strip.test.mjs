@@ -95,3 +95,13 @@ test("a wait still open is the running piece; one closed by a crash, Stop, cance
   const without = timeStrip(C, [...DEV, ev("13:08:00", "andamento")], at("13:12:00"));
   assert.deepEqual(timeStrip(C, [...DEV, wait("13:05:00"), over("13:05:20"), ev("13:08:00", "andamento")], at("13:12:00")), without);
 });
+
+test("the last check is testing time, between the review and QA; red, it went back", () => {
+  const base = [ev("14:00:00", "etapa", { etapa: "dev" }), ev("14:05:00", "gasto", { etapa: "dev" }), ev("14:05:01", "checagem", { ok: true, deferred: true }),
+    ev("14:05:01", "etapa", { etapa: "review" }), ev("14:08:00", "gasto", { etapa: "review" }), ev("14:08:01", "last-check-start")];
+  const card = { numero: 1, criado: new Date(at("14:00:00")).toISOString() };
+  const pieces = (more, estado = "pr-pronta") => timeStrip({ ...card, estado }, [...base, ...more], at("14:20:00")).pieces.map((p) => [p.role, p.what, Math.round((p.to - p.from) / 60_000)]);
+  assert.deepEqual(pieces([ev("14:18:00", "last-check", { ok: true }), ev("14:18:00", "etapa", { etapa: "qa" }), ev("14:20:00", "gasto", { etapa: "qa" }), ev("14:20:00", "pr")]), [["dev", "code", 5], ["reviewer", "review-ok", 3], ["qa", "tests", 10], ["qa", "qa-ok", 2]]);
+  assert.deepEqual(pieces([], "fazendo").at(-1), ["qa", "tests", 12]);
+  assert.deepEqual(pieces([ev("14:18:00", "last-check", { ok: false }), ev("14:18:00", "volta", { origem: "checagem" }), ev("14:18:00", "etapa", { etapa: "dev" })], "fazendo").slice(2), [["qa", "tests-back", 10], ["dev", "fix-tests", 2]]);
+});

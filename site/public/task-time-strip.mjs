@@ -18,6 +18,7 @@ const WHAT = {
   review: tx('Revisou o código'), 'review-ok': tx('Aprovou'), 'review-back': tx('Achou algo e devolveu'), qa: tx('Testou como um usuário'), 'qa-ok': tx('Aprovou'), 'qa-back': tx('Achou um problema e devolveu'),
   approval: tx('O plano esperou o seu sim'), answer: tx('Esperou a sua resposta'),
   queue: tx('Na fila'), paused: tx('Parado por você'), limit: tx('Esperando o limite de uso voltar'), stuck: tx('Parado, esperando você retomar'), crash: tx('Interrompido'), turn: tx('Esperou a vez de testar'),
+  tests: tx('Rodou os testes'), 'tests-back': tx('Um teste falhou e voltou'),
 };
 const WAITING = { approval: tx('O plano espera o seu sim'), answer: tx('Esperando a sua resposta') };
 

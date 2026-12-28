@@ -13,8 +13,10 @@ export const MINIMO_DE_PARECIDOS = 8;
 // The diary of the waits for the heavy turn. SAIU ends one; the others end the one a crash or a Stop left open.
 const FECHA_A_VEZ = [SAIU, "etapa", "checagem", "recuperado", "parado", "travou", "limite", "cancelado", "pr", "feito"];
 export const TIPOS_DA_VEZ = Object.freeze([ESPEROU, ...FECHA_A_VEZ]);
+// From the start to the result of the last check (github-check.mjs).
+const LAST_CHECK = ["last-check-start", "last-check"];
 // The events that tell a finished card's story.
-export const TIPOS_DO_HISTORICO = Object.freeze([...new Set(["etapa", "gasto", "checagem", "pergunta", "pergunta-expirou", "resposta", "aprovado", "volta", "entregas", "pr", "feito", ...TIPOS_DA_VEZ])]);
+export const TIPOS_DO_HISTORICO = Object.freeze([...new Set(["etapa", "gasto", "checagem", ...LAST_CHECK, "pergunta", "pergunta-expirou", "resposta", "aprovado", "volta", "entregas", "pr", "feito", ...TIPOS_DA_VEZ])]);
 const MAX_NOS_PESOS = 100;
 const DE = 0.1, ATE = 0.9;
 // The check has a time cap; a gap bigger than this is a stopped dashboard, not work.
@@ -66,14 +68,17 @@ function liquido(intervalos, paradas) {
   const fora = unir(paradas);
   return unir(intervalos).reduce((s, [a, b]) => s + (b - a) - fora.reduce((x, p) => x + cruza([a, b], p), 0), 0);
 }
-// The pieces of work: each process (`gasto`: ends at the event and lasted `ms`) and the check that comes after Dev.
+// The pieces of work: each process (`gasto`: ends at the event and lasted `ms`), the check that comes after Dev, and the last one, which is QA's time (`tests`).
 function pedacos(eventos) {
   const lista = [], naVez = esperasDaVez(eventos, Infinity);
-  let doDev = null;
+  let doDev = null, testing = null;
   eventos.forEach((e, i) => {
     const fim = ms(e.quando), etapa = e.dados?.etapa;
     if (fim === null) return;
     if (e.tipo === "etapa") doDev = null;
+    if (e.tipo === "last-check-start") testing = fim;
+    else if (e.tipo === "last-check" && testing !== null) lista.push({ i, etapa: "qa", de: testing, ate: fim, tests: true });
+    if (e.tipo === "last-check" || (e.tipo !== SAIU && FECHA_A_VEZ.includes(e.tipo))) testing = null;
     if (e.tipo === "gasto" && ETAPAS.includes(etapa) && e.dados.ms >= 0) {
       lista.push({ i, etapa, de: fim - e.dados.ms, ate: fim });
       if (etapa === "dev") doDev = fim;
@@ -97,7 +102,7 @@ export function perfilDoCard(card, eventos) {
     const durou = liquido([[x.de, x.ate]], paradas);
     if (x.etapa === "dev" && conferiu >= 0 && x.i > conferiu) { p.conserto += durou; continue; }
     p.ms[x.etapa] = (p.ms[x.etapa] ?? 0) + durou;
-    p.vezes[x.etapa] = (p.vezes[x.etapa] ?? 0) + 1;
+    if (!x.tests) p.vezes[x.etapa] = (p.vezes[x.etapa] ?? 0) + 1;
   }
   if (!Object.keys(p.ms).length) return null;
   for (const e of ate) if (e.tipo === "entregas") p.partes = Math.max(p.partes, e.dados?.total ?? 0, e.dados?.ate ?? 0);
@@ -105,7 +110,7 @@ export function perfilDoCard(card, eventos) {
 }
 
 // The work of a card between two instants, per stage: the pieces that ended in them, without waiting for the owner. Only what has `gasto`.
-export const TIPOS_DO_TRABALHO = Object.freeze([...new Set(["etapa", "gasto", "checagem", "pergunta", "pergunta-expirou", "resposta", ...TIPOS_DA_VEZ])]);
+export const TIPOS_DO_TRABALHO = Object.freeze([...new Set(["etapa", "gasto", "checagem", ...LAST_CHECK, "pergunta", "pergunta-expirou", "resposta", ...TIPOS_DA_VEZ])]);
 export function trabalhoPorEtapa(eventos, { de, ate }) {
   const paradas = esperas(eventos, ate), porEtapa = {};
   for (const x of pedacos(eventos)) if (x.ate >= de && x.ate < ate) porEtapa[x.etapa] = (porEtapa[x.etapa] ?? 0) + liquido([[x.de, x.ate]], paradas);

@@ -6,7 +6,7 @@ import { seguinte } from "./stages.mjs";
 import { medir, soLeitura } from "./measure-time.mjs";
 import { ESPEROU, SAIU } from "./heavy-turn.mjs";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
-import { MINIMO_DE_PARECIDOS, deixarUmDeFora, esperasDaVez, gastosSemEspera, parecidos, perfilDoCard, pesosDe, tempoDoCard, trabalhoPorEtapa } from "./time.mjs";
+import { MINIMO_DE_PARECIDOS, TIPOS_DO_HISTORICO, TIPOS_DO_TRABALHO, deixarUmDeFora, esperasDaVez, gastosSemEspera, parecidos, perfilDoCard, pesosDe, tempoDoCard, trabalhoPorEtapa } from "./time.mjs";
 
 const MIN = 60_000, T0 = Date.parse("2026-12-20T10:00:00Z");
 const LIGADAS = { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false };
@@ -179,4 +179,11 @@ test("heavy turn: a wait left open ends on the crash, Stop, cancel or next stage
   assert.deepEqual(espera(ev(ESPEROU, 7, { motivo: "folga" }), gasto("resposta", 8, 1), ev(SAIU, 12, { chegou: true })), [[5, 12]]);
   assert.deepEqual(espera(), [[5, 90]], "still waiting");
   assert.deepEqual(esperasDaVez([ev(SAIU, 3, { chegou: true }), ev("etapa", 4)], +em(90)), []);
+});
+
+test("the last check counts as tests, never as Dev; one that a restart cut does not count the time it was down", () => {
+  const t = (min) => new Date(Date.UTC(2026, 11, 20, 14, min)).toISOString(), e = (min, tipo, dados = {}) => ({ quando: t(min), tipo, dados });
+  const events = [e(0, "etapa", { etapa: "dev" }), e(5, "gasto", { etapa: "dev", ms: 5 * 60_000 }), e(5, "checagem", { ok: true, deferred: true }), e(6, "last-check-start"), e(7, "recuperado"), e(20, "last-check-start"), e(30, "last-check", { ok: true }), e(31, "pr")];
+  assert.deepEqual(trabalhoPorEtapa(events, { de: Date.parse(t(0)), ate: Date.parse(t(40)) }), { dev: 5 * 60_000, qa: 10 * 60_000 });
+  for (const tipos of [TIPOS_DO_HISTORICO, TIPOS_DO_TRABALHO]) assert.ok(tipos.includes("last-check") && tipos.includes("last-check-start"));
 });

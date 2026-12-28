@@ -174,7 +174,8 @@ comBanco("while GitHub tests, the card takes no place, no heavy turn, and does n
   const w = world(t, banco, { readings: () => (wait.aberto ? GREEN : [job(null)]), onWait: () => wait.p, montar: { vez, durante: async (fn) => { holding++; try { return await fn(); } finally { holding--; } } } }), c = await w.card();
   const running = w.m.esteira.tique(w.now);
   await ate(() => w.waits > 0);
-  assert.deepEqual([holding, vez.situacao(c.numero), w.m.esteira.fase(c.numero)?.nome], [0, null, "github"]);
+  assert.deepEqual([holding, vez.situacao(c.numero), w.m.esteira.fase(c.numero)?.nome, w.m.esteira.fase(c.numero)?.link], [0, null, "github", PR]);
+  assert.equal((await w.m.tipos(c, "last-check-start")).length, 1);
   (await vez.pedir(999))();
   wait.aberto = true; wait.abrir();
   await running; await w.m.esteira.ocioso();

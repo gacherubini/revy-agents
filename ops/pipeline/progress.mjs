@@ -136,7 +136,7 @@ const CORRIGINDO = {
   qa: tx("Corrigindo o que o teste achou"), review: tx("Corrigindo o que a revisão achou"), seguranca: tx("Corrigindo o que a segurança achou"),
   ci: tx("Corrigindo o teste que falhou no GitHub"), comentario: tx("Ajustando o que pediram na PR"), conflito: tx("Juntando com o que mudou na main"),
 };
-const DA_FASE = { commit: tx("Guardando o que mudou"), testes: tx("Rodando os testes"), pr: tx("Abrindo a PR"), main: tx("Mandando para a main") };
+const DA_FASE = { commit: tx("Guardando o que mudou"), testes: tx("Rodando os testes"), github: tx("Testando no GitHub"), pr: tx("Abrindo a PR"), main: tx("Mandando para a main") };
 const DA_ETAPA = {
   grill: tx("Entendendo o pedido"), produto: tx("Montando o plano"), design: tx("Desenhando a tela"), dev: tx("Escrevendo o código"),
   qa: tx("Testando como um usuário"), review: tx("Revisando o código"), seguranca: tx("Conferindo a segurança"), pr: tx("Abrindo a PR"),

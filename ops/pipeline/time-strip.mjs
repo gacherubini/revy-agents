@@ -59,6 +59,13 @@ export function timeStrip(card, events = [], now = Date.now()) {
       if (cur.spentAt != null) cur.writing = cur.spentAt - cur.from;
       cur.spentAt = null;
       go(t, idle());
+    } else if (e.tipo === "last-check-start") {
+      // The tests of the whole card, on GitHub or here, after the review.
+      leave();
+      approveLast();
+      go(t, { role: "qa", what: "tests" });
+    } else if (e.tipo === "last-check") {
+      if (cur.what === "tests") { if (d.ok !== true) cur.what = "tests-back"; go(t, idle()); }
     } else if (e.tipo === "concluida" && (role === "pm" || role === "designer")) {
       if (cur.role === role) { cur.spentAt = null; go(t, idle()); }
       concluded = RANK[d.etapa];

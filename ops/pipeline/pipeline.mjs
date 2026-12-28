@@ -692,7 +692,7 @@ export function criarEsteira({
   };
   // Progress line in the card conversation: an event, never a message (the screen only receives the latest messages).
   const dizer = (numero, chave, texto, extra = {}) => anotar(numero, "andamento", { chave, texto: mascarar(texto, segredos()), ...extra });
-  // number -> { nome, texto, desde, parar }: what the server is doing now on the card, between one process and another. Goes away when `fn` finishes or
+  // number -> { nome, texto, desde, parar, link? }: what the server is doing now on the card, between one process and another. Goes away when `fn` finishes or
   // throws. `fn` receives the phase signal: Stop aborts it, also when no run owns the phase (the Resume PR).
   const fases = new Map();
   // `semSegurar`: the phase waits for the heavy turn inside it, and holds the publication on its own only from there (naVez).
@@ -1825,6 +1825,7 @@ export function criarEsteira({
     const atual = await mudar(banco, numero, { etapa: "review", retomar: false }, { despacho });
     if (!atual) return null;
     const workflows = await githubTests(atual);
+    await anotar(numero, "last-check-start", {});
     let g = { do: "computer", reason: null };
     if (workflows) {
       try { g = await naFase(numero, "github", (daFase) => testOnGithub(atual, despacho, juntos(entrada?.parar.signal, daFase), workflows, cabeca), { semSegurar: true }); }
@@ -1901,6 +1902,8 @@ export function criarEsteira({
     const { slug } = numeroDaPR(pr) ?? {};
     if (!slug || !cabeca) return { do: "computer", reason: "internet" };
     await dizer(numero, "github", LINHAS.github, { link: pr });
+    const f = fases.get(numero);
+    if (f?.nome === "github") f.link = pr;
     const limitMs = Math.max(MIN_GITHUB_WAIT, 2 * testMinutes(raiz, card.projeto) * 60_000), rerun = new Map();
     let readAt = agora(), onMain, revive = reused;
     const revived = new Map(); // run -> the attempt that had been cancelled

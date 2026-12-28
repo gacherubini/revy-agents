@@ -2402,6 +2402,22 @@ test('andamento: repintar não refaz a animação das linhas que já estavam, ne
   assert.ok(Math.abs(depois.y - antes.y) <= 1, `${antes.y} -> ${depois.y}`);
 });
 
+test('phase on GitHub: the text, the time so far and the link to the PR; an address outside GitHub is not a link', { ...sem, timeout: 60_000 }, async (t) => {
+  const pr = 'https://github.com/acme/loja/pull/7', since = Date.now() - 62_000, line = LINHA('g', 'Testando no GitHub.', since);
+  const estado = { card: comAndamento([{ ...line, link: pr, etapa: true }], { nome: 'github', texto: 'Testando no GitHub', desde: since, link: pr }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, MUITAS(4, AGORA - 3_000_000)) });
+  const phase = r.p.locator('#esteira-ponta .fase-viva');
+  await phase.waitFor();
+  assert.match(await phase.innerText(), /Testando no GitHub[\s\S]*1 min[\s\S]*Ver no GitHub/);
+  assert.equal(await phase.locator('a').getAttribute('href'), pr);
+  assert.equal(await r.p.getByText('Testando no GitHub').count(), 1, 'said once');
+  await foto(r.p, 'phase-github-390.png');
+  await r.p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await foto(r.p, 'phase-github-390-light.png');
+  tique(estado, comAndamento([line], { nome: 'github', texto: 'Testando no GitHub', desde: since, link: 'https://example.com/pull/7' }));
+  await r.p.waitForFunction(() => !document.querySelector('#esteira-ponta .fase-viva a'), null, { timeout: 8000 });
+});
+
 const FASE_VIVA = 'Rodando os testes'; // the phase text on the server (ops/pipeline/voice.mjs), with `desde` in ms
 test('fase: o cartão ao vivo mostra o texto e o tempo correndo; a linha igual à fase só aparece quando a fase acaba, sem pisca nem pulo', { ...sem, timeout: 90_000 }, async (t) => {
   const msgs = MUITAS(24, AGORA - 3_000_000);
