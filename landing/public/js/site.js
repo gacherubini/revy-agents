@@ -166,7 +166,7 @@ function animacao(v, barra, botao) {
   // Downloads whole before playing: so one can jump between stages on any server.
   const carregar = () => carregado ??= fetch(v.getAttribute("src")).then((r) => { if (!r.ok) throw r.status; return r.blob(); }).then((b) => new Promise((ok) => { const onde = v.currentTime; v.addEventListener("loadedmetadata", () => { v.currentTime = onde; ok(); }, { once: true }); v.src = URL.createObjectURL(b); v.load(); })).catch(() => {});
   // If the browser does not allow playing with sound, plays muted.
-  const tocarFilme = () => v.play().catch(() => { if (v.muted) return; v.muted = true; return v.play().catch(() => {}); });
+  const tocarFilme = () => v.play().catch((e) => { if (v.muted || e?.name !== "NotAllowedError") return; v.muted = true; return v.play().catch(() => {}); });
   const pintarBotao = () => {
     const pausado = v.paused && !esperando;
     if (botao.dataset.pausado === String(pausado)) return;
