@@ -615,9 +615,20 @@ function rodarChrome(chrome, args) {
   });
 }
 
+// The browser the app downloads for the Developer (PLAYWRIGHT_BROWSERS_PATH), used when no Chrome is installed.
+async function navegadorBaixado() {
+  try {
+    const { chromium } = await import("playwright-core");
+    const caminho = chromium.executablePath();
+    return caminho && existsSync(caminho) ? caminho : null;
+  } catch {
+    return null;
+  }
+}
+
 async function pdf(html) {
-  const chrome = encontrarChrome();
-  if (!chrome) throw new Error("PDF indisponível: Chrome não encontrado (CHROME_PATH)");
+  const chrome = encontrarChrome() ?? (await navegadorBaixado());
+  if (!chrome) throw new Error("PDF indisponível: Chrome não encontrado (CHROME_PATH). Instale o Chrome ou baixe o navegador na configuração do Developer");
   const tmp = mkdtempSync(join(tmpdir(), "arquivo-pdf-"));
   try {
     const entrada = join(tmp, "entrada.html"), saida = join(tmp, "saida.pdf");
