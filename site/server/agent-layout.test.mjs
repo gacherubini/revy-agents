@@ -192,6 +192,29 @@ test('Configure Developer: stages in "Como ele trabalha", without Repos, and eac
   assert.equal(await p.locator('#abre-esteira small').textContent(), '6 ligadas');
 });
 
+test('Configure Developer: where each repository tests, with the quota warning, the file to choose, and only the choice saved', { skip: !CHROME, timeout: 60000 }, async t => {
+  const ci = '.github/workflows/ci.yml', other = '.github/workflows/build.yml';
+  const repos = [{ repo: 'Acme/App', privado: false, on: false, chosen: false, tests: [ci], asked: false, workflows: [ci] }, { repo: 'acme/site', privado: true, on: false, chosen: false, tests: [ci], asked: false, workflows: [ci] },
+    { repo: 'acme/tool', privado: false, on: false, chosen: false, tests: [], asked: false, workflows: [ci, other] }, { repo: 'acme/bare', privado: null, on: false, chosen: false, tests: null, asked: false, workflows: [] }];
+  const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor', rotas: ctx => ctx.route('**/api/esteira/github?*', r => r.fulfill({ json: { repos } })) });
+  await p.locator('#abre-esteira').click();
+  const row = (name) => p.locator('.es-github li', { hasText: name }), toggle = (name) => row(name).locator('[role=switch]');
+  await row('Acme/App').waitFor();
+  assert.match(await row('Acme/App').textContent(), /de graça/);
+  assert.match(await row('acme/site').textContent(), /gasta a cota/);
+  assert.equal(await toggle('acme/tool').isDisabled(), true);
+  assert.equal(await toggle('acme/bare').isDisabled(), true);
+  assert.match(await row('acme/bare').textContent(), /Não consegui ver/);
+  await toggle('Acme/App').click();
+  await aviso(p, 'Salvo');
+  assert.deepEqual(partes(posts).at(-1).esteira.github, { 'acme/app': { on: true } });
+  await row('acme/tool').locator('select').selectOption(ci);
+  await toggle('acme/tool').click();
+  await p.waitForFunction(() => document.querySelectorAll('.es-github [aria-checked="true"]').length === 2);
+  await aviso(p, 'Salvo');
+  await assert.doesNotReject(async () => { for (let i = 0; i < 50 && partes(posts).at(-1).esteira.github['acme/tool']?.on !== true; i++) await p.waitForTimeout(100); assert.deepEqual(partes(posts).at(-1).esteira.github['acme/tool'], { on: true, workflows: [ci] }); });
+});
+
 test('Configure: Prospecting shows four lines and closed Advanced, only with module, and Developer keeps "Como ele trabalha"', { skip: !CHROME, timeout: 90000 }, async t => {
   const rotas = ctx => ctx.route('**/api/prospeccao/vendas/config', r => r.fulfill({ json: { nichos: [], listas: { franquias: [], regiao: [], cidades: [], ignorar: [], persona: null }, textos: [], csrf: 'x' } }));
   const { p, posts } = await subir(t, { caminho: '/agente?id=vendas', prospeccao: true, rotas });

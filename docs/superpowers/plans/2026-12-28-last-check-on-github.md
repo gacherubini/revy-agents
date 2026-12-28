@@ -91,9 +91,10 @@ stay in `watchdog.mjs`; pushes stay in `cycle.mjs`.
 
 ### Task 3: The setting
 
-**Files:** Modify `ops/pipeline/folder.mjs` (or the module that reads `esteira` from `config/cliente.json`), `site/server/pipeline.mjs`, `site/public/pipeline-config.mjs`, `site/public/languages/en.mjs`; tests beside each.
+**Files:** Modify `ops/pipeline/config.mjs`, `ops/agent/agents.mjs`, `ops/pipeline/pipeline.mjs` (`githubRepos`), `site/server/pipeline.mjs`, `site/public/pipeline-config.mjs`, `site/public/languages/en.mjs`; tests beside each.
 
-**Interfaces — produces:** `githubCheck(raiz, repo) -> { on: boolean | null, workflows: string[] | null }`, from `esteira.githubCheck["owner/name"]`, compared without case. `null`: the person did not choose.
+**Interfaces — produces:** `githubCheck(block, repo, { privado }) -> { on, chosen, workflows: string[] | null }`, from the agent's `esteira.github["owner/name"]`, compared without case: the agent sheet
+already has a way to save and check it. An invalid entry is dropped, so a typo does not take the whole block to the default.
 `GITHUB_CHECK_DEFAULT = { public: false, private: false }`.
 
 - [ ] **Step 1: Failing tests:** missing, on, off, and an invalid value → not chosen; saving keeps the other repositories and settings; only the owner can save; a private repository shows the quota warning;

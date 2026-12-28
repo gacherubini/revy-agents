@@ -34,7 +34,7 @@ import { soVisivel } from "../common/invisible.mjs";
 import { modelForDev, onlyCorrections } from "./small-fix.mjs";
 import { fraseDoAviso, linhasDosTestes, naoServeAqui } from "./toolchains.mjs";
 import { opcaoDoPedido, pedeRepoNovo, tratarRepoNovo } from "./new-repo.mjs";
-import { ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
+import { ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, githubCheck, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, CONFERENCIAS, DA_REVISAO, EM_SEGUNDO_PLANO, EMBUTIDAS, NOME_DA_CONFERENCIA, SKILLS_DA_ETAPA, ehFecho, juntouComAMain, ligada, precisa, relatorioDaFala, semRelatorio, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linguaDe, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerSegurancaDoReview, comSecaoDaSeguranca, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa, pedidoDeRevisarTela,
   falasDoDono, pedeDesfazer, pendentes, pronta, respondidasEm, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, reservaDoTitulo, tituloDaPr, tituloDoPedido, ultimoRetorno, voltaDoReview,
@@ -46,6 +46,7 @@ import { guardarReceita, pedidoDoRepo } from "./app-recipe.mjs";
 import { caminhosDoPlano, limparPlano, versaoDoPlano } from "./plan.mjs";
 import { copiarFontes, verTela } from "./view-screen.mjs";
 import { ABRA_O_PLANO, PLANO_MUDOU, instrucoesDaEtapa, planoDoDono, textoDaEtapa, versaoVista } from "./owner-plan.mjs";
+import { testWorkflows } from "./github-check.mjs";
 import { numeroDaPR } from "./watchdog.mjs";
 import { avaliarCI, estadoDosTestes, separarComentarios } from "./watchdog-rules.mjs";
 import { cabeMais, medirRecursos } from "./resources.mjs";
@@ -2496,6 +2497,25 @@ export function criarEsteira({
     return [...arquivosDoPlano(specDo(card.numero)), ...(Array.isArray(mudados) ? mudados : [])];
   }
   // For the screen only: what the card branch changed so far, with the lines. null without a worktree (cleaned card or one not started yet).
+  // The repositories of an agent's cards and those with a choice, for the settings screen: { repo, privado, on, chosen, tests, workflows }. `tests`: the names of
+  // the workflows that test a pull request (the owner's, when they said which), or null when the files could not be read; `workflows`: every file, to choose from.
+  async function githubRepos(agente) {
+    const block = lerAgentes(raiz)[agente]?.esteira, used = await reposUsados(banco, { agente }), seen = new Set(), list = [];
+    for (const repo of [...used, ...Object.keys(block?.github ?? {})]) {
+      if (seen.has(repo.toLowerCase()) || ehOBrain(repo)) continue;
+      seen.add(repo.toLowerCase());
+      list.push(repo);
+    }
+    return Promise.all(list.map(async (repo) => {
+      const alcance = await alcanceDoRepo(repo, agora()), privado = typeof alcance?.privado === "boolean" ? alcance.privado : null;
+      const last = (await listarCards(banco, { agente })).findLast((c) => c.repo?.toLowerCase() === repo.toLowerCase());
+      const files = last ? await Promise.resolve(ciclo.workflowFiles?.({ conversa: last.conversa })).catch(() => null) : null;
+      const choice = githubCheck(block, repo, { privado }), found = files?.length ? testWorkflows(files) : null;
+      const tests = choice.workflows ?? found?.map((w) => w.path) ?? null;
+      return { repo, privado, on: choice.on, chosen: choice.chosen, tests, asked: Boolean(choice.workflows), workflows: (files ?? []).map((f) => f.path) };
+    }));
+  }
+
   async function arquivosMudados(numero) {
     const card = await lerCard(banco, numeroDoCard(numero));
     if (!card) throw erro(404, "Card não encontrado.");
@@ -3886,7 +3906,7 @@ export function criarEsteira({
   const perguntaAberta = (numero) => [...(perguntas.get(Number(numero))?.keys() ?? [])];
 
   return {
-    criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, reordenar, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
+    githubRepos, criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, reordenar, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
     mandarNaMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados,
   };
 }

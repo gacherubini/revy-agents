@@ -52,7 +52,28 @@ export function validarEsteira(v) {
       freios[k] = n;
     }
   }
-  return { etapas, freios, ...(v.chat === true && { chat: true }), ...desligados(v) };
+  const github = githubChoices(v.github);
+  return { etapas, freios, ...(v.chat === true && { chat: true }), ...desligados(v), ...(github && { github }) };
+}
+// `github`: where the last check of a card runs, by repository: { "owner/name": { on, workflows? } }. `workflows`: the test ones, when the owner had to say.
+// An invalid entry is dropped without an error, for the same reason as `chat`.
+const WORKFLOW = /^\.github\/workflows\/[\w. -]+\.ya?ml$/;
+function githubChoices(v) {
+  if (!objeto(v)) return null;
+  const chosen = {};
+  for (const [repo, c] of Object.entries(v)) {
+    const slug = repoValido(repo)?.toLowerCase();
+    if (!slug || typeof c?.on !== "boolean") continue;
+    const workflows = Array.isArray(c.workflows) ? c.workflows.filter((w) => typeof w === "string" && WORKFLOW.test(w)).slice(0, 10) : [];
+    chosen[slug] = { on: c.on, ...(workflows.length && { workflows }) };
+  }
+  return Object.keys(chosen).length ? chosen : null;
+}
+// Without a choice. Public repositories turn on by themselves only after one real card has gone through (part 2 of the capacity design).
+export const GITHUB_CHECK_DEFAULT = Object.freeze({ public: false, private: false });
+export function githubCheck(block, repo, { privado } = {}) {
+  const c = block?.github?.[String(repo ?? "").toLowerCase()];
+  return { on: c ? c.on : privado === false ? GITHUB_CHECK_DEFAULT.public : GITHUB_CHECK_DEFAULT.private, chosen: Boolean(c), workflows: c?.workflows ?? null };
 }
 // The switches someone turned off by hand: they hold even when the rest of the block is invalid and takes the default (esteiraLida, agents.mjs).
 export const desligados = (v) => Object.fromEntries(["chat", "terminal"].filter((k) => objeto(v) && v[k] !== undefined && v[k] !== true).map((k) => [k, false]));

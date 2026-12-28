@@ -15,6 +15,7 @@
 /* Developer pipeline (pipeline-config.mjs) */
 .esteira-config{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap-cartoes,18px)}
 .es-nota{margin:0 0 6px;color:var(--muted);font-size:13px}
+.es-github{margin-top:22px}.es-github h3{margin:0 0 4px;font-size:16px}.es-gh-arquivo{margin-top:8px;max-width:100%;min-height:40px;padding:0 12px;border:1px solid var(--line,var(--border));border-radius:10px;background:transparent;color:var(--text);font:inherit;font-size:14px}.es-gh-arquivo option{color:initial}
 .es-detalhes{margin-top:14px;font-size:13px;color:var(--muted)}
 .es-detalhes summary{cursor:pointer;width:max-content}
 .es-detalhes dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:10px 0 0}

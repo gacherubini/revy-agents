@@ -13,7 +13,21 @@ const ETAPAS = [
 // Without `opcoes.etapasNoAr` (old server), the previous list counts: design, QA, Review and Security come later.
 const NO_AR_ANTES = ['grill', 'produto', 'dev'];
 
-export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
+// Where the last check of each repository's tasks runs. A repository with no test found on GitHub cannot be turned on: the owner says which file has them.
+function githubRow(r, i) {
+  const known = Array.isArray(r.tests) && r.tests.length > 0, id = `es-gh-${i}`;
+  const what = r.tests === null && !r.workflows.length ? tx('Não consegui ver os testes deste repositório.')
+    : !known ? tx('Não achei testes que rodem numa PR. Escolha o arquivo dos testes.')
+      : r.privado === false ? tx('Público: testar no GitHub é de graça.')
+        : r.privado ? tx('Privado: gasta a cota de testes da sua conta no GitHub.') : tx('Se for privado, gasta a cota de testes da sua conta no GitHub.');
+  const choose = (!known || r.asked) && r.workflows.length
+    ? `<select class="es-gh-arquivo" data-github-file="${i}" aria-label="${escapar(tx`Arquivo dos testes de ${r.repo}`)}"><option value="">${tx('Escolher arquivo')}</option>${r.workflows.map((w) => `<option value="${escapar(w)}"${r.tests?.includes(w) ? ' selected' : ''}>${escapar(w.split('/').pop())}</option>`).join('')}</select>` : '';
+  return `<li><div class="linha fixa"><span class="txt"><strong id="${id}">${escapar(r.repo)}</strong><small>${what}</small>${choose}</span>`
+    + `<button type="button" class="troca" role="switch" data-github="${i}" aria-checked="${r.on && known}" aria-labelledby="${id}"${known ? '' : ' disabled'}></button></div></li>`;
+}
+
+// `readGithub`: () => the repositories ({ repo, privado, on, tests, asked, workflows }), read when the window is drawn. Without it, or with none, the section stays out.
+export function montarEsteira({ raiz, esteira, opcoes, aoMudar, readGithub }) {
   const padrao = opcoes.esteiraPadrao ?? {};
   const etapas = { ...padrao.etapas, ...esteira?.etapas };
   // Still without ready skill (outside etapasNoAr): show off and locked.
@@ -29,9 +43,25 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
   };
   const comSkills = ETAPAS.filter(([id]) => opcoes.skills?.[id]?.length);
   const detalhes = comSkills.length ? txHtml`<details class="es-detalhes"><summary>Detalhes</summary><dl>${comSkills.map(([id, nome]) => `<dt>${nome}</dt><dd class="es-skills-lista">${escapar(opcoes.skills[id].join(', '))}</dd>`).join('')}</dl></details>` : '';
-  raiz.innerHTML = txHtml`<p class="es-nota">Ele pode rodar qualquer comando no servidor, sem trava. Ligue só as etapas que você quer.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul>${detalhes}`;
+  raiz.innerHTML = txHtml`<p class="es-nota">Ele pode rodar qualquer comando no servidor, sem trava. Ligue só as etapas que você quer.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul>${detalhes}<section class="es-github" hidden></section>`;
+
+  const github = { ...esteira?.github }, place = raiz.querySelector('.es-github');
+  let repos = [];
+  const drawGithub = () => {
+    place.hidden = repos.length === 0;
+    if (repos.length) place.innerHTML = txHtml`<h3>Testar no GitHub</h3><p class="es-nota">Ligado, os testes finais de cada tarefa rodam no GitHub e deixam este computador livre. O código sobe antes, numa PR de rascunho.</p><ul class="linhas">${repos.map(githubRow).join('')}</ul>`;
+  };
+  const choose = (r) => { github[r.repo.toLowerCase()] = { on: r.on, ...(r.asked && r.tests?.length && { workflows: r.tests }) }; aoMudar?.(); };
+  readGithub?.().then((list) => { repos = Array.isArray(list) ? list : []; drawGithub(); }, () => {});
+  raiz.addEventListener('change', (e) => {
+    const r = repos[e.target.closest('[data-github-file]')?.dataset.githubFile]; if (!r) return;
+    Object.assign(r, { tests: e.target.value ? [e.target.value] : [], asked: Boolean(e.target.value), on: Boolean(e.target.value) && r.on });
+    choose(r); drawGithub();
+  });
 
   raiz.addEventListener('click', (e) => {
+    const g = e.target.closest('button[data-github]');
+    if (g && !g.disabled) { const r = repos[g.dataset.github]; r.on = !r.on; g.setAttribute('aria-checked', String(r.on)); choose(r); return; }
     const b = e.target.closest('button[data-etapa]'); if (!b || b.disabled) return;
     etapas[b.dataset.etapa] = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(etapas[b.dataset.etapa]));
     aoMudar?.();
@@ -39,7 +69,7 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar }) {
 
   return {
     // Goes on the agent save. Without `freios` (the server keeps the stored) and without `repos` (the old list vanishes on this save).
-    estado: () => ({ esteira: { etapas: { ...etapas } } }),
+    estado: () => ({ esteira: { etapas: { ...etapas }, ...(Object.keys(github).length && { github: { ...github } }) } }),
     // What was stored: the switch the server refused flips back.
     receber(novo) {
       Object.assign(etapas, novo?.etapas);

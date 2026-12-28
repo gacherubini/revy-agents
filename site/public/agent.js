@@ -378,7 +378,8 @@ let esteira = null, jPc = null;
 if (agente.esteira) {
   const j = criarJanela({ id: 'dlg-esteira', titulo: tx('Como ele trabalha') }), caixa = document.createElement('div');
   caixa.id = 'esteira'; j.meio.append(caixa);
-  esteira = montarEsteira({ raiz: caixa, esteira: agente.esteira, opcoes, aoMudar: () => g.mudar('esteira', esteira.estado().esteira) });
+  esteira = montarEsteira({ raiz: caixa, esteira: agente.esteira, opcoes, aoMudar: () => g.mudar('esteira', esteira.estado().esteira),
+    readGithub: () => pegar(`/api/esteira/github?agente=${encodeURIComponent(id)}`).then((r) => r.repos) });
   $('abre-esteira').addEventListener('click', () => j.abrir('[role=switch]:not([disabled])'));
 }
 if (agente.prospeccao) {
