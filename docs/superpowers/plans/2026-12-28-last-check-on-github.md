@@ -51,10 +51,11 @@ stay in `watchdog.mjs`; pushes stay in `cycle.mjs`.
 **Files:** Create `ops/pipeline/github-check.mjs`, `ops/pipeline/github-check.test.mjs`.
 
 **Interfaces — produces:**
-- `testWorkflows(files: { path, text }[]) -> { path, name, jobs: string[] }[]`: workflows with `pull_request` in `on` and a `run` step that `ehComandoPesado("Bash", { command })`
-  recognises. `jobs` holds the ids of the jobs with such a step. Line-based: `on` as a word, a list or a map; `run` on one line or as a block (`|`, `>`).
+- `testWorkflows(files: { path, text }[]) -> { path, name, jobs: { id, name }[] }[]`: workflows with `pull_request` in `on` and a `run` step that `ehComandoPesado("Bash", { command })`
+  recognises. `jobs` holds the jobs with such a step. Line-based: `on` as a word, a list or a map; `run` on one line or as a block (`|`, `>`).
 - `verdict({ jobs, onMain, rerun, sentAt, now, limitMs }) -> { do: "wait" | "rerun" | "green" | "red" | "computer", ids?, failed?, excused?, reason? }`. `jobs`: those of the commit's test
   workflows, `{ run, id, name, status, conclusion, steps }`, or null when unread. `onMain`: `Map(name -> conclusion)` of main's latest finished run, or null.
+- `onlyTests(workflow, jobs) -> jobs`: of the jobs GitHub shows for a run, the ones that test, matrix parts included; all of them when the names cannot be matched.
 - `FALLBACK`: the reasons, as on-screen sentences: `internet`, `quota`, `cancelled`, `approval`, `noRun`, `skipped`, `tooLong`.
 - `lastCheckDue(lidos, cabeca) -> boolean`.
 
