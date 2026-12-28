@@ -206,27 +206,47 @@ export function casa(horario, data) {
   const p = Object.fromEntries(FORMATO.formatToParts(data).map((x) => [x.type, x.value]));
   const { lidos } = lerHorario(horario);
   if (casaCampos(lidos, { minuto: Number(p.minute), horas: Number(p.hour), diaDoMes: Number(p.day), mesDoAno: Number(p.month), diaSemana: SEMANA[p.weekday] })) return true;
-  // The change always falls on an hour or half hour: the other minutes have nothing to look at.
-  if (Number(p.minute) % 30) return false;
+  // The change always falls on an hour or half hour of UTC (the local clock may read 03:45): the other minutes have nothing to look at.
   const t = Math.floor(data.getTime() / 60_000) * 60_000;
+  if (t % HALF_HOUR) return false;
   return casaPulada(lidos, t, deslocamento(t - 60_000), deslocamento(t));
 }
 
-// Each minute of the local day containing `agora` at which the schedule matches, in order.
-// The offset is read every half hour, which is where daylight saving changes. The test compares with casa(), which uses Intl.
+// The timezone offset, read once per half hour of UTC, which is where daylight saving changes, and kept for the next routines:
+// Intl is slow, and reading it minute by minute for each routine froze the dashboard for seconds.
+const HALF_HOUR = 1_800_000;
+let offsets = { zone: null, byHalfHour: new Map() };
+function offsetAt(ms) {
+  const zone = fuso(), key = Math.floor(ms / HALF_HOUR);
+  if (offsets.zone !== zone || offsets.byHalfHour.size > 2000) offsets = { zone, byHalfHour: new Map() };
+  if (!offsets.byHalfHour.has(key)) offsets.byHalfHour.set(key, deslocamento(key * HALF_HOUR));
+  return offsets.byHalfHour.get(key);
+}
+
+// Each minute in [start, end) at which the schedule matches, in order, as an instant (ms). The second pass of a repeated hour does not count.
+function* matchingMinutes(lidos, start, end) {
+  let offset, before, repeated;
+  for (let t = start; t < end; t += 60_000) {
+    if (t === start || t % HALF_HOUR === 0) { offset = offsetAt(t); repeated = offsetAt(t - 3_600_000) - offset === 3_600_000; }
+    before = t % HALF_HOUR === 0 ? offsetAt(t - 60_000) : offset;
+    if (!repeated && (casaNaParede(lidos, t + offset) || casaPulada(lidos, t, before, offset))) yield t;
+  }
+}
+
+// Each minute of the local day containing `agora` at which the schedule matches, in order. The test compares with casa(), which uses Intl.
 export function execucoesDoDia(horario, agora) {
   const { lidos } = lerHorario(horario);
   const inicio = instanteLocal(diaLocal(agora));
   const fim = instanteLocal(diaLocal(inicio + 36 * 3_600_000));
-  const lista = [];
-  let desloc = 0, repetida = false;
-  for (let t = inicio; t < fim; t += 60000) {
-    let antes = desloc;
-    if ((t - inicio) % 1_800_000 === 0) { antes = deslocamento(t - 60_000); desloc = deslocamento(t); repetida = horaRepetida(t); }
-    if (repetida) continue;
-    if (casaNaParede(lidos, t + desloc) || casaPulada(lidos, t, antes, desloc)) lista.push(new Date(t).toISOString());
-  }
-  return lista;
+  return [...matchingMinutes(lidos, inicio, fim)].map((t) => new Date(t).toISOString());
+}
+
+// The next time of the schedule after the minute of `agora`, within 7 days, or null.
+export function proximaExecucao(horario, agora) {
+  const { lidos } = lerHorario(horario);
+  const start = (Math.floor(agora / 60_000) + 1) * 60_000;
+  const { value } = matchingMinutes(lidos, start, start + 7 * 24 * 3_600_000).next();
+  return value === undefined ? null : new Date(value).toISOString();
 }
 
 // Crons with at least one matching minute in (desde, ate], each once. Window of at most 60 minutes.

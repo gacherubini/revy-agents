@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { casa, descreverHorario, HORARIO_PERSONALIZADO, ultimaRodada, validarHorario } from '../../ops/approval/crons.mjs';
+import { descreverHorario, HORARIO_PERSONALIZADO, proximaExecucao, ultimaRodada, validarHorario } from '../../ops/approval/crons.mjs';
 import { prontasParaLiberar } from '../../ops/approval/routines.mjs';
 import { fraseDaTool } from '../../ops/approval/approval.mjs';
 import { checkProblems, freeGb } from '../../ops/operations/watchdog.mjs';
@@ -31,7 +31,6 @@ import { fuso } from '../../ops/common/timezone.mjs';
 
 const JANELA_ERROS = 7 * 86400000;
 const MAX_GRUPOS_ERRO = 20;
-const HORIZONTE_MINUTOS = 7 * 24 * 60;
 const FONTES = [
   ['brain', 'Pasta da Revy'],
   ['telegram', 'Telegram'],
@@ -109,14 +108,6 @@ function projetarPessoas(registro, comZap = false) {
       telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
       ...(comNumero && { whatsapp: comNumero.has(id) }),
     }));
-}
-
-export function proximaExecucao(horario, agora) {
-  for (let minuto = 1; minuto <= HORIZONTE_MINUTOS; minuto++) {
-    const instante = (Math.floor(agora / 60000) + minuto) * 60000;
-    if (casa(horario, new Date(instante))) return new Date(instante).toISOString();
-  }
-  return null;
 }
 
 function resultadoDaExecucao(eventos) {

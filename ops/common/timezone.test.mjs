@@ -4,7 +4,7 @@ import { linkSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cidadeDoFuso, deslocamento, diaLocal, fuso, fusoDe, fusoValido, gravarFuso, horaRepetida, instanteLocal, noFuso, semFusoEscolhido } from "./timezone.mjs";
-import { casa, devidos, execucoesDoDia } from "../approval/crons.mjs";
+import { casa, devidos, execucoesDoDia, proximaExecucao } from "../approval/crons.mjs";
 import { deslocamento as daTela } from "../../site/public/timezone.mjs";
 
 function casaEm(t, cliente) {
@@ -16,6 +16,7 @@ function casaEm(t, cliente) {
   return raiz;
 }
 const iso = (ms) => new Date(ms).toISOString();
+const MINUTE = 60_000;
 
 test("without field, with bad value or yet to choose, São Paulo counts", (t) => {
   assert.equal(fusoDe(casaEm(t)), "America/Sao_Paulo");
@@ -104,4 +105,27 @@ test("routine at hour daylight saving skips runs once, at first minute existing 
   assert.deepEqual(execucoesDoDia("0 4 * * *", virada), ["2027-03-14T08:00:00.000Z"]);
   assert.equal(execucoesDoDia("0 * * * *", virada).length, 23);
   assert.deepEqual(execucoesDoDia("30 2 * * 1", virada), []); // Sunday is not Monday
+});
+
+test("proximaExecucao: the first minute that matches in the next 7 days, in every timezone, without the second pass of a repeated hour", (t) => {
+  // Each start is close to a daylight saving change of that timezone, when there is one.
+  for (const [zone, start] of [["America/Sao_Paulo", "2026-12-07T15:00:30Z"], ["America/New_York", "2027-03-13T20:10:00Z"], ["America/New_York", "2026-11-01T04:50:00Z"],
+    ["America/New_York", "2026-11-01T05:40:00Z"], ["Australia/Lord_Howe", "2026-10-03T14:10:00Z"], ["Pacific/Chatham", "2026-09-26T12:20:00Z"], ["Asia/Kolkata", "2026-12-07T15:07:00Z"]]) {
+    casaEm(t, { fuso: zone });
+    const now = Date.parse(start), first = Math.floor(now / MINUTE) * MINUTE;
+    for (const schedule of ["* * * * *", "*/7 * * * *", "30 1 * * *", "15 2 * * *", "30 2 * * *", "0 3 * * 0", "59 23 * * 1-5", "0 0 * * 6"]) {
+      let expected = null;
+      for (let i = 1; i <= 7 * 24 * 60 && !expected; i++) { const at = first + i * MINUTE; if (casa(schedule, new Date(at)) && !horaRepetida(at)) expected = new Date(at).toISOString(); }
+      assert.equal(proximaExecucao(schedule, now), expected, `${zone} ${start} ${schedule}`);
+    }
+  }
+  assert.throws(() => proximaExecucao("lixo", Date.now()), /horário inválido/);
+});
+
+// The dashboard asks this for every routine on each /api/estado: reading the clock minute by minute froze it for seconds.
+test("proximaExecucao: reads the timezone clock once per half hour, shared by all routines", (t) => {
+  casaEm(t, { fuso: "America/Sao_Paulo" });
+  const reads = t.mock.method(Intl.DateTimeFormat.prototype, "formatToParts"), now = Date.parse("2026-12-07T15:00:00Z");
+  for (const day of [1, 2, 3, 4, 5]) assert.equal(proximaExecucao(`0 9 ${day} 6 *`, now), null);
+  assert.ok(reads.mock.callCount() <= 7 * 48 + 4, `${reads.mock.callCount()} reads`);
 });

@@ -2,7 +2,7 @@
 // Free text does not leave here: the request, the log's `erro` and `motivo` and the hand-written destinations stay on the server;
 // the page receives only fixed labels, the routine name and times.
 import { existsSync, readFileSync } from 'node:fs';
-import { descreverHorario, HORARIO_PERSONALIZADO, eDeUmaVez, execucoesDoDia, lerCrons, rotinaLigada, validarHorario } from '../../ops/approval/crons.mjs';
+import { descreverHorario, HORARIO_PERSONALIZADO, eDeUmaVez, execucoesDoDia, lerCrons, proximaExecucao, rotinaLigada, validarHorario } from '../../ops/approval/crons.mjs';
 import { ligarRotina, mudarHorarioDaRotina } from '../../ops/approval/routines.mjs';
 import { moduloLigado } from '../../ops/common/client.mjs';
 import { arquivoCronsLog, relativo } from '../../ops/common/paths.mjs';
@@ -12,7 +12,7 @@ import { lerAgentes, tipoDoAgente, REVY } from '../../ops/agent/agents.mjs';
 import { lerPessoas } from '../../ops/people/person.mjs';
 import { describeExecutor, describeTrigger, isEventRoutine } from '../../ops/routines/event.mjs';
 import { horarioCron } from '../public/create.mjs';
-import { CONTROLE, proximaExecucao } from './state.mjs';
+import { CONTROLE } from './state.mjs';
 import { fuso } from '../../ops/common/timezone.mjs';
 import { OPEN_SOURCE } from '../../ops/open-source/config.mjs';
 
