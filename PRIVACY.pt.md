@@ -32,7 +32,7 @@ conecta ou quando a função que precisa deles é usada:
 O Google só devolve a pessoa para um endereço cadastrado antes, por isso o "Continuar com Google" passa por `entrar.revyapp.com.br`, que
 entrega a resposta ao seu painel. Esse endereço não guarda nada e não tem registro. Ele deixa um cookie no seu navegador, com um
 resumo dos painéis que você já confirmou. Ele roda na Cloudflare. Você pode entrar com senha, ou
-[usar um endereço seu](signin/README.md).
+[usar um endereço seu](signin/README.pt.md).
 
 Algumas partes opcionais procuram outros serviços públicos só quando você as usa: o agente de vendas busca fotos no Unsplash e no
 Pexels, e a tela de conexões pesquisa o registro público de MCP e carrega os logos dos apps. A instalação também baixa pacotes do

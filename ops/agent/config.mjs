@@ -275,11 +275,13 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   const revisor = [modelo.primary, ...(modelo.fallbacks ?? [])].some((m) => String(m).startsWith("opencode-go/")) ? { OPENCODE_API_KEY: "${OPENCODE_API_KEY}" } : {};
   // Prospecting: the token (and the port, if any) go by reference only to the owner's brain. Without a token, nothing.
   const comProspeccao = prospeccao.includes("PROSPECCAO_TOKEN") ? { PROSPECCAO_TOKEN: "${PROSPECCAO_TOKEN}", ...(prospeccao.includes("PROSPECCAO_PORTA") ? { PROSPECCAO_PORTA: "${PROSPECCAO_PORTA}" } : {}) } : {};
+  // Where the app keeps the browser it downloaded: gerar_arquivo prints the PDF with it when there is no Chrome.
+  const appBrowsers = comNavegadores ? { PLAYWRIGHT_BROWSERS_PATH: "${PLAYWRIGHT_BROWSERS_PATH}" } : {};
   for (const p of nomes) {
     servers[`brain_${p}`] = {
       command: "node",
       args: ["${BRAIN_MOTOR}/ops/company/brain-mcp.mjs"],
-      env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...revisor, ...(p === dono ? comProspeccao : {}) },
+      env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", ...revisor, ...appBrowsers, ...(p === dono ? comProspeccao : {}) },
     };
     // Timesheet: one server per person with login AND token in .env (a missing variable invalidates the config); the token goes by reference.
     if (comToken.includes(p) && pessoas[p].timesheet) servers[`timesheet_${p}`] = { url: "${TS_MCP_URL}", transport: "streamable-http", headers: { Authorization: `Bearer \${${variavelDoToken(p)}}` } };
@@ -346,7 +348,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       ...(navegador[dono] === "env" ? { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "${PLAYWRIGHT_MCP_EXTENSION_TOKEN}" } : {}),
       ...(navegador[dono] === "perfil" ? { BRAIN_NAVEGADOR: "${BRAIN_NAVEGADOR}", ...(perfilNavegador ? { BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}" } : {}) } : {}),
       ...(doServico ? { BRAIN_NAVEGADOR: "servico" } : {}),
-      ...(doApp ? { BRAIN_NAVEGADOR: "local", ...(perfilNavegador ? { BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}" } : {}), ...(comNavegadores ? { PLAYWRIGHT_BROWSERS_PATH: "${PLAYWRIGHT_BROWSERS_PATH}" } : {}) } : {}),
+      ...(doApp ? { BRAIN_NAVEGADOR: "local", ...(perfilNavegador ? { BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}" } : {}), ...appBrowsers } : {}),
     },
   };
 

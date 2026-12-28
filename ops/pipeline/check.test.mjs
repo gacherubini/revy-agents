@@ -127,6 +127,13 @@ test("coletorDeFalhas keeps only failure lines, with line split between chunks",
   assert.equal(c.texto(), "  ✖ quebra (2ms)\ntest at ops/a.test.mjs:3:1\nℹ fail 1");
 });
 
+test("coletorDeFalhas retains pytest's final count as well as failed IDs", () => {
+  const c = coletorDeFalhas();
+  c.escrever("FAILED tests/test_queue.py::test_retry - AssertionError\n=== 1 failed, ");
+  c.escrever("2 passed, 1 warning in 0.07s ===\n");
+  assert.equal(c.texto(), "FAILED tests/test_queue.py::test_retry - AssertionError\n=== 1 failed, 2 passed, 1 warning in 0.07s ===");
+});
+
 test("red check with long output: linhasDeFalha keep start failure output cut", async () => {
   const script = "console.log('not ok 1 - primeira'); console.log('x'.repeat(20000)); console.log('not ok 2 - ultima'); process.exit(1)";
   const r = await rodarChecagem({ cwd, checagem: `node -e "${script}"` });

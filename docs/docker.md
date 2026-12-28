@@ -219,7 +219,7 @@ Clique em **Continuar com Google** ao criar a conta, ou ligue depois em **Meu pe
 o painel é a conta que você ligou, e nenhuma outra. Com uma senha criada, os dois jeitos valem.
 
 O Google só devolve a pessoa para um endereço cadastrado, então a ida e a volta passam por `entrar.revyapp.com.br`, um endereço
-nosso que entrega o resultado ao seu painel e não guarda nada ([o código](../signin/README.md)). Na primeira vez num painel com
+nosso que entrega o resultado ao seu painel e não guarda nada ([o código](../signin/README.pt.md)). Na primeira vez num painel com
 domínio, ele mostra o endereço para onde você vai. Quem confere se o login é verdadeiro é o seu painel, pela assinatura do Google.
 Para usar o seu próprio endereço, preencha `REVY_GOOGLE_ENTRADA` e `REVY_GOOGLE_CLIENTE` no `.env`.
 

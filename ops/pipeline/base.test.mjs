@@ -24,6 +24,35 @@ test("comandoParaRepetir: only failed tests, in their file, with nothing shell r
   assert.equal(comandoParaRepetir({ ok: false, saida: "tempo esgotado", comando: "node --test b.test.mjs" }), null);
 });
 
+test("pytest retry: use exact node IDs and confirm each actually passed", () => {
+  const command = "uv run --no-sync python -m pytest";
+  const report = (ids, summary = `=== ${ids.length} failed, 2 passed in 0.05s ===`) => ({
+    ok: false, codigo: 1, comando: command, linhasDeFalha:
+      [...ids.map((id) => `FAILED ${id} - AssertionError: assert False`), summary].join("\n")
+  });
+  const one = "tests/test_queue.py::TestQueue::test_retry[small]";
+  const two = "tests/test_other.py::test_retry";
+  const retry = comandoParaRepetir(report([one, two]));
+  assert.deepEqual(retry, {
+    comando: `${command} -v -- "${one}" "${two}"`, nomes: [one, two], runner: "pytest",
+  });
+  const passed = { ok: true, saida: `${one} PASSED [ 50%]\n${two} PASSED [100%]\n=== 2 passed in 0.03s ===` };
+  assert.equal(passouNaRepeticao(passed, retry.nomes, retry.runner), true);
+  assert.equal(passouNaRepeticao({ ...passed, saida: passed.saida.replace("PASSED [100%]", "SKIPPED [100%]") }, retry.nomes, retry.runner), false);
+  assert.equal(passouNaRepeticao({ ...passed, saida: "=== 2 passed in 0.03s ===" }, retry.nomes, retry.runner), false);
+  assert.equal(passouNaRepeticao({ ...passed, ok: false }, retry.nomes, retry.runner), false);
+  assert.equal(comandoParaRepetir(report([one], "=== 2 failed in 0.05s ===")), null);
+  assert.equal(comandoParaRepetir(report([one], "")), null);
+  assert.equal(comandoParaRepetir(report([one], "=== 1 failed, 1 error in 0.05s ===")), null);
+  assert.equal(comandoParaRepetir(report([one, two, "test_a.py::test_a", "test_b.py::test_b"])), null);
+  assert.equal(comandoParaRepetir(report(["test_x.py::test_x[$(id)]"])), null);
+  assert.equal(comandoParaRepetir({ ...report([one]), codigo: 2 }), null);
+  assert.equal(comandoParaRepetir({ ...report([one]), comando: "pytest && echo ok" }), null);
+  for (const launcher of ["pytest", "python -m pytest", ".venv/bin/python -m pytest", ".venv\\Scripts\\python -m pytest", "poetry run python -m pytest", "pipenv run python -m pytest", "uv run --no-sync --with pytest python -m pytest"]) {
+    assert.equal(comandoParaRepetir({ ...report([one]), comando: launcher }).comando, `${launcher} -v -- "${one}"`);
+  }
+});
+
 test("real repeat: sometimes-failing passes second time, always-failing does not, and empty filter does not count", async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "repete-")); t.after(() => rmSync(cwd, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   writeFileSync(join(cwd, "b.test.mjs"), `import test from "node:test"; import { existsSync, writeFileSync } from "node:fs";

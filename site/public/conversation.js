@@ -188,7 +188,11 @@ const limparFechando = () => { if ($('mensagem-status').textContent === NOTA_FEC
 function avisar(texto) { $('mensagem-status').textContent = texto; $('mensagem-status').hidden = !texto; }
 function expirou(texto) { location.href = '/entrar'; avisar(texto); }
 function ajustar() {
-  const campo = $('pedido');
+  const campo = $('pedido'), contador = $('pedido-contador');
+  const n = campo.value.length, limite = campo.maxLength;
+  contador.hidden = n < limite - 500;
+  contador.textContent = contador.hidden ? '' : tx`${n} / ${limite} caracteres`;
+  contador.classList.toggle('excedido', n > limite);
   // Empty, the field has the height of one line: measured with the placeholder, it would grow by the example text.
   if (!campo.value) { campo.style.height = ''; return; }
   campo.style.height = 'auto';
@@ -250,6 +254,7 @@ function controles() {
   const rotulo = gravador ? tx('Parar gravação') : transcrevendo ? tx('Transcrevendo áudio…') : tx('Gravar áudio');
   $('gravar').setAttribute('aria-label', rotulo); $('gravar').title = rotulo;
   if (!gravador) $('gravar').querySelector('.cv-mic-t').textContent = transcrevendo ? '…' : '';
+  if ($('pedido').value.length > $('pedido').maxLength) $('enviar').disabled = true;
   ajustar(); saveDraft();
 }
 // `/name` chip in the composer: the skill going with the next message.
@@ -2409,7 +2414,7 @@ function pintarTela() {
   const b = $('selo-tela'); b.hidden = !telaAtual;
   if (telaAtual) b.replaceChildren(elemento('span', telaAtual.selo, 'cv-projeto-nome'), elemento('span', '×'));
   if (telaAtual) b.setAttribute('aria-label', tx`Contexto: ${telaAtual.selo}. Tirar`);
-  pintarExemplos(telaAtual ? telaAtual.chips.map(texto => ({ texto })) : exemplosGerais);
+  pintarExemplos(telaAtual ? telaAtual.chips.map(texto => ({ texto: telaAtual.rotina ? tx(texto) : texto })) : exemplosGerais);
 }
 function pintarExemplos(exemplos) {
   // Agent conversation: the suggestions are Revy's (Revy folder, create skill or routine), so they stay out.
@@ -2564,8 +2569,11 @@ async function abrir() {
       // Came from a screen: new conversation with its context and that screen's example requests.
       nova(); const t = dados.tela; history.replaceState(null, '', enderecoLimpo());
       if (t.de === 'projeto') { projetoAtual = t.projeto; pintarProjeto(); exemplosGerais = t.chips.map(texto => ({ texto })); pintarExemplos(exemplosGerais); }
-      else { telaAtual = { de: t.de, skill: t.skill, pessoa: t.pessoa, selo: t.selo, chips: t.chips }; pintarTela(); }
+      else { telaAtual = { de: t.de, skill: t.skill, pessoa: t.pessoa, rotina: t.rotina, selo: t.selo, chips: t.chips }; pintarTela(); }
       inicio(); renderHist();
+    } else if (deTela === 'rotinas' && new URLSearchParams(location.search).has('rotina')) {
+      // An invalid or foreign routine starts a fresh chat with no screen context.
+      nova(); history.replaceState(null, '', enderecoLimpo()); inicio(); renderHist();
     } else if (slug && projetos[slug]) {
       // New conversation already on the project; the URL goes back to normal so reloading does not open another.
       nova(); projetoAtual = slug; history.replaceState(null, '', enderecoLimpo()); inicio(); renderHist(); pintarProjeto();
@@ -4077,6 +4085,7 @@ const tentativasOcupada = new Map();
 async function enviar(evento, daFila) {
   evento?.preventDefault();
   const doCartao = daFila?.doCartao === true;
+  if (!daFila && $('pedido').value.length > $('pedido').maxLength) return;
   if (!daFila) falaComPerguntas = null;
   // With the voice screen open the conversation is its: no text turn underneath.
   if (voz?.ocupada?.()) return;
@@ -4157,7 +4166,8 @@ async function enviar(evento, daFila) {
   if (!daFila || doCartao) somDeEnvio();
   try {
     const doContinuar = daFila?.continuar === true ? { continuar: true } : {};
-    const envio = () => pedir(rotaDaMensagem(modeloAtual), { ...doContinuar, ...(ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo, tarefa }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }) }, abortar.signal);
+    const screenContext = telaAtual && { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }), ...(telaAtual.rotina && { rotina: telaAtual.rotina }) };
+    const envio = () => pedir(rotaDaMensagem(modeloAtual), { ...doContinuar, ...(screenContext && (!ehClaudeCode(modeloAtual) || screenContext.rotina) && { tela: screenContext }), ...(ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo, tarefa }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }) }, abortar.signal);
     let r;
     for (let tries = 0; ; tries++) {
       try { r = await envio(); break; } catch (e) {
@@ -4542,7 +4552,9 @@ async function transcreverGravacao(pedacos, tipo) {
     // The text goes to the field, not the agent: the person checks and sends.
     if (conversa !== chat) { toDraft(chat, { text: r.texto }, { after: true, key }); return; }
     const campo = $('pedido');
-    campo.value = (campo.value.trim() ? campo.value.trimEnd() + ' ' : '') + r.texto; ajustar();
+    campo.value = (campo.value.trim() ? campo.value.trimEnd() + ' ' : '') + r.texto;
+    if (campo.value.length > campo.maxLength) mostrarAviso(tx('A mensagem ultrapassa 4000 caracteres. Reduza o texto antes de enviar.'), { ms: 6000 });
+    ajustar();
   } catch (e) { erroDoChat(e.message); }
   finally { transcrevendo = false; controles(); if (conversa === chat) $('pedido').focus(); }
 }
@@ -5233,7 +5245,15 @@ $('anexar').addEventListener('click', () => $('arquivo').click());
 $('arquivo').addEventListener('change', () => { adicionarArquivos([...$('arquivo').files]); $('arquivo').value = ''; });
 $('pedido').addEventListener('paste', e => {
   const arquivos = [...(e.clipboardData?.files ?? [])];
-  if (!arquivos.length || e.clipboardData.getData('text/plain')) return;
+  const texto = e.clipboardData?.getData('text/plain') ?? '';
+  if (texto) {
+    const campo = $('pedido');
+    const disponivel = Math.max(0, campo.maxLength - campo.value.length + (campo.selectionEnd - campo.selectionStart));
+    // The browser normalizes line endings and applies maxlength to the actual insertion.
+    if (texto.replace(/\r\n?/g, '\n').length > disponivel) mostrarAviso(tx('O texto colado foi cortado no limite de 4000 caracteres.'), { ms: 6000 });
+    return;
+  }
+  if (!arquivos.length) return;
   e.preventDefault(); if (!$('anexar').disabled) adicionarArquivos(arquivos);
 });
 {

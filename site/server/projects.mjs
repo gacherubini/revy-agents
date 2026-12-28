@@ -5,7 +5,7 @@ import { COM_DATA, DO_CLIENTE, lerFato as lerFatoDe, situacao, TIPOS, UNICOS } f
 import { agirFato, fatosDoArquivo, gravarFato } from '../../ops/company/memory.mjs';
 import { pendentes } from '../../ops/company/brain.mjs';
 import { lerCliente } from '../../ops/common/client.mjs';
-import { adicionarArquivo, base64, criarProjeto, definirImagem, extensao, importarDoClaude, lerProjeto, listarColheita, listarProjetos, MAX_IMAGEM, MAX_REFERENCIA, removerArquivo, removerImagem, removerProjeto, salvarProjeto, TIPOS_IMAGEM } from '../../ops/company/projects.mjs';
+import { adicionarArquivo, base64, criarProjeto, definirImagem, extensao, importarDoClaude, lerProjeto, listarColheita, listarProjetos, MAX_IMAGEM, MAX_REFERENCIA, removerArquivo, removerImagem, removerProjeto, restoreProject, salvarProjeto, TIPOS_IMAGEM } from '../../ops/company/projects.mjs';
 import { lerCrons } from '../../ops/approval/crons.mjs';
 import { erro } from './skills.mjs';
 import { arquivoPessoas } from "../../ops/common/paths.mjs";
@@ -154,6 +154,7 @@ export function acaoProjeto(raiz, acao, d, hoje) {
   if (acao === 'importar') return importarDoClaude(raiz, d.nome);
   if (acao === 'salvar') { const { slug, ...resto } = d; return salvarProjeto(raiz, slug, resto); }
   if (acao === 'remover') return removerProjeto(raiz, d.slug);
+  if (acao === 'restore') return restoreProject(raiz, d.slug);
   if (acao === 'arquivo') return adicionarArquivo(raiz, d.slug, d.nome, base64(d.base64, MAX_REFERENCIA));
   if (acao === 'imagem') return definirImagem(raiz, d.slug, base64(d.base64, MAX_IMAGEM));
   if (acao === 'remover-imagem') return removerImagem(raiz, d.slug);

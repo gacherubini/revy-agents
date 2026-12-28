@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { criarConta, criarContaComGoogle, deixarParaDepois, perfilDoUsuario } from '../../ops/people/account.mjs';
 import { lerGoogle, ligarGoogle, quemEntraComGoogle } from '../../ops/people/google.mjs';
-import { COMANDO as COMANDO_ENTRAR } from '../../ops/docker/signin.mjs';
+import { SIGNIN_COMMAND as COMANDO_ENTRAR } from '../../ops/docker/signin.mjs';
 import { lerPessoas } from '../../ops/people/person.mjs';
 import { erro } from '../../ops/common/util.mjs';
 import { CAMINHO_GOOGLE, COOKIE_GOOGLE, PELO_APP, RETORNO_GOOGLE, VALIDADE_MS } from './google-login.mjs';

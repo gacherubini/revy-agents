@@ -108,7 +108,7 @@
           <label class="visually-hidden" for="pedido">Sua mensagem para o agente</label>
           <span id="chip-projeto" class="cv-chip cv-chip-projeto" hidden><span class="cv-projeto-icone"></span><span class="cv-projeto-nome"></span><button type="button" aria-label="Tirar o projeto" title="Tirar o projeto">×</button></span>
           <span id="chip-skill" class="cv-chip cv-chip-skill" hidden><span></span><button type="button" aria-label="Remover skill" title="Remover skill">×</button></span>
-          <textarea id="pedido" role="combobox" aria-autocomplete="list" aria-controls="slash" aria-expanded="false" rows="1" autocomplete="off" maxlength="4000" placeholder="Mensagem" disabled></textarea>
+          <textarea id="pedido" role="combobox" aria-autocomplete="list" aria-controls="slash" aria-expanded="false" rows="1" autocomplete="off" maxlength="4000" aria-describedby="pedido-contador" placeholder="Mensagem" disabled></textarea>
           <div class="cv-botoes">
             <input id="arquivo" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.pdf,.docx,.xlsx,.pptx,.csv">
             <div class="cv-modelo-escolha" id="modelo-escolha" hidden>
@@ -139,6 +139,7 @@
             <button id="enviar" class="cv-enviar" type="submit" aria-label="Enviar mensagem" title="Enviar (Enter)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
             <button id="cancelar" class="cv-enviar cv-parar" type="button" aria-label="Parar" title="Parar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
           </div>
+          <span id="pedido-contador" class="cv-pedido-contador" hidden></span>
         </form>
       </div>
     </section>

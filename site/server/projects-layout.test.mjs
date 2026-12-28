@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { CHROME, fecharNavegador, subir } from './projects-scenario.mjs';
+import { criarProjeto, removerProjeto } from '../../ops/company/projects.mjs';
 
 test.after(fecharNavegador);
 const opcoes = { skip: !CHROME, timeout: 90000 };
@@ -155,6 +156,46 @@ test('archive: confirms, leaves list, Undo returns; without Undo, archives', opc
   await arquivar();
   await esperar(() => existsSync(join(raiz, 'Archives/projetos/faculdade')));
   assert.equal(await p.locator('[data-v=faculdade]').count(), 0);
+});
+
+test('archived: closed at the end of the list, restore brings the project back, a name in use says so', opcoes, async (t) => {
+  const { p, raiz, semErros } = await subir(t, { largura: 390, altura: 844, idioma: 'en', preparar: (r) => { removerProjeto(r, 'faculdade'); removerProjeto(r, 'consultoria'); } });
+  const abrir = p.locator('[data-a=archived]');
+  assert.deepEqual([await abrir.textContent(), await abrir.getAttribute('aria-expanded')], ['Archived (2)', 'false']);
+  assert.equal(await p.locator('[data-a=restore]').count(), 0);
+  await foto(p, 'archived-closed');
+  await abrir.focus(); await p.keyboard.press('Enter');
+  assert.equal(await abrir.getAttribute('aria-expanded'), 'true');
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.a), 'archived', 'focus stays on the button');
+  await cabe(p, 'archived'); await foto(p, 'archived-open');
+  const botao = p.locator('[data-a=restore][data-v=faculdade]');
+  assert.match(await botao.getAttribute('aria-label'), /^Restore ./);
+  await botao.click();
+  await p.waitForSelector('.proj[data-v=faculdade]');
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.v), 'faculdade', 'focus goes to the project that came back');
+  assert.ok(existsSync(join(raiz, 'Projects/faculdade/projeto.json')));
+  assert.equal(await abrir.textContent(), 'Archived (1)');
+  // Another one took the name in the meantime: nothing moves and the reason shows.
+  criarProjeto(raiz, { ...await json(raiz, 'Archives/projetos/consultoria/projeto.json'), instrucoes: '' });
+  await p.click('[data-a=restore][data-v=consultoria]');
+  await p.waitForSelector('.toast:has-text("There\'s already a project called")');
+  assert.ok(existsSync(join(raiz, 'Archives/projetos/consultoria/projeto.json')));
+  assert.equal(await p.locator('[data-a=restore][data-v=consultoria]').isEnabled(), true);
+  semErros();
+});
+
+test('archived: the only project archived on the screen can be restored right there', opcoes, async (t) => {
+  const { p, raiz } = await subir(t, { projetos: [['casa', 'Casa', 'casa', '#0f9f95', '', [], [], []]] });
+  assert.equal(await p.locator('.archived').count(), 0, 'nothing archived, nothing shows');
+  await abrirProjeto(p, 'casa');
+  await p.click('.titulo [data-a=editar]'); await p.click('[data-a=arquivar]'); await p.click('[data-a=arquivar-sim]');
+  await p.waitForSelector('.primeiro');
+  await p.click('[data-a=archived]');
+  await foto(p, 'archived-no-projects');
+  await p.click('[data-a=restore]');
+  await p.waitForSelector('.proj[data-v=casa]');
+  assert.ok(existsSync(join(raiz, 'Projects/casa/projeto.json')));
+  assert.equal(await p.locator('.archived').count(), 0);
 });
 
 test('instructions and Improve with AI: writes, undoes suggestion, loses no text on failure', opcoes, async (t) => {

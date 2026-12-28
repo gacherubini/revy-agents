@@ -29,7 +29,7 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
   };
   // `guardado`: on opening, the list comes from what the browser kept (quick-fetch.mjs) and the network's, if changed, redraws;
   // except mid-edit or mid-Forget that can still be undone. After that, always from the network.
-  async function carregar({ guardado = false } = {}) {
+  async function carregar({ guardado = false, preservarEdicao = false, submitted = null } = {}) {
     const url = '/api/perfil/memoria';
     dados = await receber(await (guardado ? pegarRapido(url, async (r) => {
       try {
@@ -38,10 +38,29 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
         dados = novo; desenhar();
       } catch { /* error after the stored copy: the list stays on screen */ }
     }) : fetch(url, { cache: 'no-store' })));
+    // The request can take time: capture what is being typed immediately before the redraw.
+    const editors = new Set(preservarEdicao ? caderno.querySelectorAll('.mem-edita') : []);
+    if (submitted) editors.add(submitted);
+    const drafts = [...editors].map(input => input.value);
     desenhar();
+    drafts.forEach(recuperarTexto);
+  }
+  // IDs are line positions, not stable identities. Never attach a draft to a different note after reloading.
+  function recuperarTexto(draft) {
+    const recovery = el('div', 'mem-editor mem-recovery');
+    const label = el('label', null, tx('Texto não salvo. Copie-o e escolha a anotação que deseja editar.'));
+    const input = el('input', 'mem-edita'); input.value = draft; input.readOnly = true;
+    label.append(input);
+    const dismiss = el('button', 'mem-bt', tx('Descartar')); dismiss.type = 'button';
+    dismiss.addEventListener('click', () => { recovery.remove(); caderno.focus(); });
+    recovery.append(label, dismiss); estante.before(recovery); input.focus(); input.select();
   }
   // Another place changed the file: the list is reread and the person is warned.
-  const recarregar = async e => { try { await carregar(); } catch { /* the previous list stays */ } avisar(e.message); };
+  const recarregar = async (e, submitted = null) => {
+    try { await carregar({ preservarEdicao: true, submitted }); }
+    catch { avisar(tx('Não foi possível atualizar a memória. Atualize a página antes de tentar novamente.')); return; }
+    avisar(e.message);
+  };
 
   function linha(item, { rotulo = false, data = false } = {}) {
     const li = el('li', 'mem-item'); li.dataset.id = item.id;
@@ -74,7 +93,7 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
       if (!texto || texto === item.texto) return sair();
       salvar.disabled = true;
       try { await pedir('/api/perfil/memoria/editar', { id: item.id, antes: item.texto, texto }); item.texto = texto; sair(); avisar(tx('Corrigido.')); }
-      catch (e) { salvar.disabled = false; if (/mudou/.test(e.message)) return recarregar(e); erro.textContent = e.message; entrada.setAttribute('aria-invalid', 'true'); entrada.focus(); }
+      catch (e) { salvar.disabled = false; if (e.status === 409) return recarregar(e, entrada); erro.textContent = e.message; entrada.setAttribute('aria-invalid', 'true'); entrada.focus(); }
     };
     entrada.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); gravar(); } if (e.key === 'Escape') { e.preventDefault(); sair(); } });
     entrada.addEventListener('input', () => { erro.textContent = ''; entrada.removeAttribute('aria-invalid'); });
@@ -101,11 +120,17 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
           // Page leaving: a normal fetch may be cut; keepalive finishes the send (nobody reads the response).
           if (motivo === 'saida') { fetch('/api/perfil/memoria/esquecer', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf() }, body: JSON.stringify({ id: item.id, antes: item.texto }) }).catch(() => {}); return; }
           await pedir('/api/perfil/memoria/esquecer', { id: item.id, antes: item.texto });
+          // A concurrent conflict may have replaced the list while this Forget was pending.
+          if (!todos().includes(item)) {
+            try { await carregar({ preservarEdicao: true }); }
+            catch { avisar(tx('Não foi possível atualizar a memória. Atualize a página antes de tentar novamente.')); }
+            return;
+          }
           const [pref, n] = [item.id.slice(0, item.id.lastIndexOf(':')), Number(item.id.slice(item.id.lastIndexOf(':') + 1))];
           for (const o of todos()) { const k = o.id.lastIndexOf(':'); if (o !== item && o.id.slice(0, k) === pref && Number(o.id.slice(k + 1)) > n) o.id = `${pref}:${Number(o.id.slice(k + 1)) - 1}`; }
           for (const lista of listas()) { const i = lista.indexOf(item); if (i >= 0) lista.splice(i, 1); }
           if (motivo !== 'saida') { li.remove(); recontar(); if (!caderno.querySelector('.editando')) desenharCaderno(); }
-        } catch (e) { volta(); if (motivo !== 'saida') avisar(/mudou/.test(e.message) ? e.message : tx('Não consegui esquecer agora. Tente de novo.')); }
+        } catch (e) { volta(); if (motivo !== 'saida') { if (e.status === 409) await recarregar(e); else avisar(tx('Não consegui esquecer agora. Tente de novo.')); } }
       },
       voltarFoco: proximo,
     });

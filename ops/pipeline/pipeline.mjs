@@ -1543,7 +1543,7 @@ export function criarEsteira({
     if (!de) return null;
     try {
       const x = await checagem.rodarChecagem({ cwd: r.cwd, preparo: null, checagem: de.comando, banco: r.banco, tempoMs: TETO_DA_REPETICAO_MS, sinal, marca: despacho, aoProcesso: guardarPid(numero, despacho) });
-      return passouNaRepeticao(x, de.nomes) ? { falhas: de.nomes } : null;
+      return passouNaRepeticao(x, de.nomes, de.runner) ? { falhas: de.nomes } : null;
     } catch { return null; }
   }
   // The card check failed: runs on the repo's default branch (origin/main, origin/master...) only the test files that failed (in `node --test`; otherwise the same command).

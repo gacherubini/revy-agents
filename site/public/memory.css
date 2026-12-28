@@ -63,6 +63,9 @@
 .memoria .mem-bt.esquecer:hover{color:var(--red)}
 .memoria .mem-bt.forte{background:var(--acao);border-color:var(--acao);color:var(--on-accent)}
 .mem-editor{display:grid;gap:8px}
+.mem-recovery{margin-bottom:16px;max-width:460px}
+.mem-recovery label{display:grid;gap:8px;min-width:0}
+.mem-recovery .mem-bt{justify-self:start}
 .mem-edita[aria-invalid=true]{border-color:var(--red)}
 .mem-botoes{display:flex;gap:8px}
 .memoria .mem-botoes .mem-bt{min-height:36px;padding:4px 14px;border-color:var(--line)}

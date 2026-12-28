@@ -5,40 +5,40 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as dormir } from "node:timers/promises";
-import { abrirGrupo, matarGrupo } from "./processes.mjs";
+import { openGroup, killGroup } from "./processes.mjs";
 
-const pular = process.platform === "win32" ? "grupo de processos é do POSIX" : false;
-const ate = async (conferir) => { for (let i = 0; i < 100 && !conferir(); i++) await dormir(50); assert.ok(conferir()); };
+const skip = process.platform === "win32" ? "grupo de processos é do POSIX" : false;
+const until = async (check) => { for (let i = 0; i < 100 && !check(); i++) await dormir(50); assert.ok(check()); };
 
-test("exit only counts when whole tree exited: slow grandchild holds notice", { skip: pular }, async (t) => {
-  const pasta = mkdtempSync(join(tmpdir(), "grupo-"));
-  t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
-  const neto = join(pasta, "neto.sh"), pronto = join(pasta, "pronto"), fechou = join(pasta, "fechou");
-  writeFileSync(neto, `trap 'sleep 0.6; touch "${fechou}"; exit 0' TERM\ntouch "${pronto}"\nwhile :; do sleep 0.05; done\n`);
-  const p = abrirGrupo("bash", ["-c", `bash "${neto}" & wait`]);
-  await ate(() => existsSync(pronto));
-  let noAviso;
-  p.once("exit", () => { noAviso = existsSync(fechou); });
-  await matarGrupo(p);
-  assert.equal(noAviso, true);
+test("exit only counts when whole tree exited: slow grandchild holds notice", { skip: skip }, async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "grupo-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
+  const grandchild = join(folder, "neto.sh"), ready = join(folder, "pronto"), closed = join(folder, "fechou");
+  writeFileSync(grandchild, `trap 'sleep 0.6; touch "${closed}"; exit 0' TERM\ntouch "${ready}"\nwhile :; do sleep 0.05; done\n`);
+  const p = openGroup("bash", ["-c", `bash "${grandchild}" & wait`]);
+  await until(() => existsSync(ready));
+  let atNotice;
+  p.once("exit", () => { atNotice = existsSync(closed); });
+  await killGroup(p);
+  assert.equal(atNotice, true);
   assert.notEqual(p.exitCode, null);
 });
 
-test("who ignores exit request dies at deadline", { skip: pular }, async () => {
-  const p = abrirGrupo("bash", ["-c", "trap '' TERM; while :; do sleep 0.05; done"]);
+test("who ignores exit request dies at deadline", { skip: skip }, async () => {
+  const p = openGroup("bash", ["-c", "trap '' TERM; while :; do sleep 0.05; done"]);
   await dormir(200);
-  const antes = Date.now();
-  await matarGrupo(p, { prazoMs: 300 });
-  assert.ok(Date.now() - antes < 3000);
+  const before = Date.now();
+  await killGroup(p, { prazoMs: 300 });
+  assert.ok(Date.now() - before < 3000);
 });
 
-test("missing program says it exited, without taking down caller", { skip: pular }, async () => {
-  const p = abrirGrupo("/nao/existe", []);
+test("missing program says it exited, without taking down caller", { skip: skip }, async () => {
+  const p = openGroup("/nao/existe", []);
   await once(p, "exit");
   assert.equal(p.exitCode, -1);
 });
 
-test("exit code reaches waiter", { skip: pular }, async () => {
-  const [codigo] = await once(abrirGrupo("bash", ["-c", "exit 7"]), "exit");
-  assert.equal(codigo, 7);
+test("exit code reaches waiter", { skip: skip }, async () => {
+  const [code] = await once(openGroup("bash", ["-c", "exit 7"]), "exit");
+  assert.equal(code, 7);
 });

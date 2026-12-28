@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { adicionarArquivo, criarProjeto, definirImagem, MAX_IMAGEM, removerImagem, filtrarIndice, importarDoClaude, lerProjeto, listarColheita, listarProjetos, podeVer, removerArquivo, removerProjeto, salvarProjeto, slugDe } from './projects.mjs';
+import { adicionarArquivo, criarProjeto, definirImagem, MAX_IMAGEM, removerImagem, filtrarIndice, importarDoClaude, lerProjeto, listArchived, listarColheita, listarProjetos, podeVer, removerArquivo, removerProjeto, restoreProject, salvarProjeto, slugDe } from './projects.mjs';
 import { linkOuPular } from '../tests/fs-fixture.mjs';
 import { arquivoPessoas } from '../common/paths.mjs';
 
@@ -196,6 +196,69 @@ test('remove archives and moves line to Encerrados', t => {
   assert.ok(!idx.includes('](obra-sao-joao/'));
   assert.ok(idx.includes('[Solto]'));
   assert.equal(lerProjeto(raiz, slug), null);
+});
+
+test('restore brings back same files, instructions, people and index line', t => {
+  const raiz = fixture(t);
+  const { slug } = criarProjeto(raiz, dados, hoje);
+  adicionarArquivo(raiz, slug, 'notas.md', Buffer.from('oi'));
+  definirImagem(raiz, slug, Buffer.concat([Buffer.from('89504e47', 'hex'), Buffer.alloc(8)]));
+  writeFileSync(join(raiz, 'Projects', slug, 'MEMORY.md'), '# Memória\n\n- 2026-10-18 [nota]: Portão azul\n');
+  const ler = () => [lerProjeto(raiz, slug), readFileSync(join(raiz, 'Projects', slug, 'MEMORY.md'), 'utf8'), readFileSync(join(raiz, 'Projects', slug, 'arquivos', 'notas.md'), 'utf8'), readFileSync(join(raiz, 'Projects', '_indice.md'), 'utf8')];
+  const antes = ler();
+  assert.deepEqual(listArchived(raiz), []);
+  removerProjeto(raiz, slug);
+  assert.deepEqual(listArchived(raiz), [{ slug, nome: dados.nome, icone: dados.icone, cor: dados.cor }]);
+  assert.equal(podeVer(raiz, 'bia', `Archives/projetos/${slug}/MEMORY.md`), false);
+  assert.deepEqual(restoreProject(raiz, slug).mexidos, [`Archives/projetos/${slug}/`, `Projects/${slug}/`, 'Projects/_indice.md']);
+  assert.deepEqual(ler(), antes);
+  assert.deepEqual(listArchived(raiz), []);
+  assert.ok(!existsSync(join(raiz, 'Archives', 'projetos', slug)));
+  for (const [pessoa, ve] of [['gustavo', true], ['ana', true], ['bia', false]]) assert.equal(podeVer(raiz, pessoa, `Projects/${slug}/MEMORY.md`), ve, pessoa);
+  removerProjeto(raiz, slug);
+  assert.equal(listArchived(raiz).length, 1, 'it can be archived again');
+});
+
+test('restore also takes the line out of the Archives/projetos index', t => {
+  const raiz = fixture(t);
+  const { slug } = criarProjeto(raiz, dados, hoje);
+  removerProjeto(raiz, slug);
+  const indice = join(raiz, 'Archives', 'projetos', '_indice.md');
+  writeFileSync(indice, `# projetos\n\n- [${slug}](${slug}/INSTRUCOES.md)\n- [velho](velho/INSTRUCOES.md)\n`);
+  assert.ok(restoreProject(raiz, slug).mexidos.includes('Archives/projetos/_indice.md'));
+  assert.equal(readFileSync(indice, 'utf8'), '# projetos\n\n- [velho](velho/INSTRUCOES.md)\n');
+});
+
+test('restore of a project with a damaged projeto.json uses the slug as its name in the index', t => {
+  const raiz = fixture(t);
+  const { slug } = criarProjeto(raiz, dados, hoje);
+  for (const ruim of ['{', 'null']) {
+    removerProjeto(raiz, slug);
+    writeFileSync(join(raiz, 'Archives', 'projetos', slug, 'projeto.json'), ruim);
+    restoreProject(raiz, slug);
+    assert.ok(readFileSync(join(raiz, 'Projects', '_indice.md'), 'utf8').includes(`- [${slug}](${slug}/INSTRUCOES.md):\n`), ruim);
+  }
+});
+
+test('restore never goes over another project: same name or same folder', t => {
+  const raiz = fixture(t);
+  const velha = criarProjeto(raiz, { ...dados, nome: 'Casa', instrucoes: 'A velha' }, hoje).slug;
+  removerProjeto(raiz, velha);
+  const nova = criarProjeto(raiz, { ...dados, nome: 'casa', instrucoes: 'A nova' }, hoje).slug;
+  assert.notEqual(nova, velha);
+  const indice = () => readFileSync(join(raiz, 'Projects', '_indice.md'), 'utf8'), antes = indice();
+  assert.throws(() => restoreProject(raiz, velha), e => e.status === 409 && e.message.includes('Já existe um projeto chamado Casa.'));
+  mkdirSync(join(raiz, 'Projects', velha));
+  salvarProjeto(raiz, nova, { nome: 'Casa nova' });
+  assert.throws(() => restoreProject(raiz, velha), e => e.status === 409 && e.message.includes(`Projects/${velha}`));
+  assert.equal(lerProjeto(raiz, nova).instrucoes, 'A nova');
+  assert.equal(readFileSync(join(raiz, 'Archives', 'projetos', velha, 'INSTRUCOES.md'), 'utf8'), 'A velha');
+  assert.equal(indice().includes(`../Archives/projetos/${velha}/`), antes.includes(`../Archives/projetos/${velha}/`));
+  rmSync(join(raiz, 'Projects', velha), { recursive: true });
+  restoreProject(raiz, velha);
+  assert.deepEqual([lerProjeto(raiz, velha).instrucoes, lerProjeto(raiz, nova).instrucoes], ['A velha', 'A nova']);
+  rejeita(() => restoreProject(raiz, velha), 404);
+  for (const ruim of ['../Projects/casa', '..', '', null]) rejeita(() => restoreProject(raiz, ruim), 400);
 });
 
 test('files: validates name, type, bytes, duplicate and removes', t => {

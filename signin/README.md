@@ -1,57 +1,59 @@
-# entrar
+# Sign-in relay
 
-O endereço por onde passa o **Continuar com Google** de todas as instalações do Revy Agents: um Cloudflare Worker chamado
-`revy-entrar`, em `https://entrar.revyapp.com.br`.
+English · [Português](README.pt.md)
 
-O Google só devolve a pessoa para um endereço cadastrado antes, e cada painel mora num lugar (`localhost`, um domínio, um túnel).
-Este endereço é o único cadastrado. Ele recebe a pessoa do Google e a entrega ao painel que pediu, e assim ninguém precisa criar nada
-no Google Cloud.
+The address that **Continue with Google** goes through for every Revy Agents installation: a Cloudflare Worker called
+`revy-entrar` at `https://entrar.revyapp.com.br`.
 
-Ele não tem segredo, não guarda nada e não escreve registro. O email da pessoa passa por ele dentro do token do Google, que segue para
-o painel. A única coisa que fica é um cookie no navegador dela, com um resumo dos painéis que ela já confirmou.
+Google only returns the user to an address registered in advance, and each dashboard lives somewhere different (`localhost`, a domain, or a tunnel).
+This is the one registered address. It receives the user from Google and returns them to the dashboard that made the request, so no one
+needs to set anything up in Google Cloud.
 
-## O caminho
+The Worker has no secret, stores nothing, and writes no logs. The user's email passes through it inside the Google token, which is forwarded
+to the dashboard. The only thing that remains is a cookie in the user's browser containing a summary of the dashboards they have already confirmed.
 
-1. O painel sorteia `estado` e `desafio`, guarda os dois num cookie assinado e manda o navegador para
+## How it works
+
+1. The dashboard generates random `estado` and `desafio` values, stores both in a signed cookie, and sends the browser to
    `/google?volta=<painel>/entrar/google/retorno&estado=…&desafio=…&idioma=pt`.
-2. O Worker confere o endereço de volta: `https`, ou `http` só em `localhost`, `127.0.0.1` e `[::1]`, com esse caminho exato. Se o painel
-   está na internet e este navegador ainda não o viu, mostra **Entrar em painel.exemplo.com** e espera um clique. Depois manda ao
-   Google, com `nonce = sha256(volta + "\n" + desafio)`.
-3. O Google devolve o token por POST em `/google/retorno`. O Worker confere tudo de novo, inclusive se este navegador já confirmou o
-   painel, e só entrega se o `nonce` do token é o daquele
-   painel. A entrega vai depois do `#`, que não chega a registro nem a `Referer`.
-4. O painel confere a assinatura do Google, para quem o token foi feito, a hora, o `nonce` e o cookie
-   (`site/server/id-token.mjs`, `site/server/google-login.mjs`). O Worker não consegue assinar um token.
+2. The Worker checks the return address: `https`, or `http` only for `localhost`, `127.0.0.1`, and `[::1]`, with that exact path. If the
+   dashboard is on the internet and this browser has not seen it before, it displays **Sign in to painel.exemplo.com** and waits for a click.
+   It then sends the user to Google, with `nonce = sha256(volta + "\n" + desafio)`.
+3. Google returns the token by POST to `/google/retorno`. The Worker checks everything again, including whether the browser has already
+   confirmed the dashboard, and only delivers the token if its `nonce` belongs to that dashboard. Delivery uses the fragment after the
+   `#`, which does not reach logs or the `Referer` header.
+4. The dashboard verifies Google's signature, the intended audience of the token, its timestamps, the `nonce`, and the cookie
+   (`site/server/id-token.mjs`, `site/server/google-login.mjs`). The Worker cannot sign a token.
 
-Ainda assim, quem tomar este endereço fica no meio do caminho: pode trocar o pedido de uma pessoa que está entrando pelo dele, e abrir o
-painel dela. A conta da Cloudflare, o DNS do domínio e o cliente no Google guardam a porta de todas as instalações que usam o endereço:
-ligue a verificação em duas etapas nos três.
+Even so, anyone who takes control of this address is in the middle of the sign-in flow: they could replace a signing-in user's
+request with their own and gain access to the user's dashboard. The Cloudflare account, the domain's DNS, and the Google client protect the entry point for all installations using this address:
+enable two-step verification for all three.
 
-`/` e `/privacidade` levam ao site e à política de privacidade: são os links que o Google pede para mostrar na tela dele.
+`/` and `/privacidade` lead to the website and privacy policy: these are the links Google requires on its sign-in screen.
 
-## Arquivos
+## Files
 
-| Arquivo | O que é |
+| File | Purpose |
 |---|---|
-| `signin.mjs` | as regras: o que entra, para onde vai, o que não é entregue |
-| `pages.mjs` | as três páginas, em português e inglês, sem script |
-| `worker.mjs` | a porta do Worker |
-| `build.mjs` | copia da tela de entrar do painel o CSS, as fontes e o desenho para `public/` |
-| `local.mjs` | o mesmo Worker neste computador, para testar |
+| `signin.mjs` | the rules: what comes in, where it goes, and what is not delivered |
+| `pages.mjs` | the three pages, in Portuguese and English, without scripts |
+| `worker.mjs` | the Worker entry point |
+| `build.mjs` | copies CSS, fonts, and artwork from the dashboard's sign-in screen to `public/` |
+| `local.mjs` | the same Worker running on this computer, for testing |
 
-`node --test signin/signin.test.mjs` roda sem dependência nenhuma.
+`node --test signin/signin.test.mjs` runs without any dependencies.
 
-## Rodar o seu
+## Run your own
 
-1. No [Google Cloud](https://console.cloud.google.com/auth/clients), crie um cliente do tipo **Aplicativo da Web** e cadastre só um URI
-   de redirecionamento: `https://<seu endereço>/google/retorno`. As permissões são `openid` e `email`. O segredo que o Google mostra não é
-   usado em lugar nenhum. Publique o app ("Em produção"); em teste, só entram os usuários da lista.
-2. Ponha o número do cliente em `vars.CLIENTE`, no `wrangler.jsonc`.
-3. Nesta pasta, `npx wrangler deploy`. Depois ligue o seu domínio ao Worker (na Cloudflare: Workers, `revy-entrar`, Settings, Domains &
-   Routes, Custom domain). O endereço `workers.dev` fica desligado de propósito.
-4. Em cada painel, no `.env`: `REVY_GOOGLE_ENTRADA=https://<seu endereço>` e `REVY_GOOGLE_CLIENTE=<o número do cliente>`.
+1. In [Google Cloud](https://console.cloud.google.com/auth/clients), create a **Web application** client and register just one redirect URI:
+   `https://<your address>/google/retorno`. The scopes are `openid` and `email`. The secret Google displays is not used anywhere.
+   Publish the app ("In production"); while in testing, only the listed test users can sign in.
+2. Put the client ID in `vars.CLIENTE` in `wrangler.jsonc`.
+3. From this directory, run `npx wrangler deploy`. Then connect your domain to the Worker (in Cloudflare: Workers, `revy-entrar`, Settings,
+   Domains & Routes, Custom domain). The `workers.dev` address is intentionally disabled.
+4. In each dashboard's `.env`, set `REVY_GOOGLE_ENTRADA=https://<your address>` and `REVY_GOOGLE_CLIENTE=<your client ID>`.
 
-Quem não quer o Google no painel põe `REVY_GOOGLE_CLIENTE=desligado`.
+If you do not want Google sign-in on the dashboard, set `REVY_GOOGLE_CLIENTE=desligado`.
 
-No nosso, os dois valores estão em `site/server/google-login.mjs` (`ENTRADA_PADRAO` e `CLIENTE_PADRAO`). Com `CLIENTE_PADRAO` vazio, o botão do
-Google não aparece em lugar nenhum. Um teste confere que o cliente é o mesmo aqui e lá.
+In our installation, both values are in `site/server/google-login.mjs` (`ENTRADA_PADRAO` and `CLIENTE_PADRAO`). If `CLIENTE_PADRAO` is empty,
+the Google button does not appear anywhere. A test verifies that the client ID is the same in both places.

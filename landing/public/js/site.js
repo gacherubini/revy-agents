@@ -105,10 +105,13 @@ async function conversar(id, i, texto) {
   const guardar = () => { if (!trab || trab.classList.contains("pronto")) return; trab.classList.add("pronto"); trab.open = false; trab.firstChild.innerHTML = `${T.passos(quantos)}, ${Math.max(1, Math.round((Date.now() - comecou) / 1000))} s${ICONES.seta}`; };
   const chegou = (nome) => { const longe = id !== atual || vista !== "conversa"; if (longe) { e.conta++; pintarLados(); } tocar(longe ? "aviso" : nome); if (!longe) noFim(); };
   for (const x of c ? c.faz : [{ diz: T.semRoteiro }]) {
-    if (x.passo) { if (!trab) { trab = el("details", "trab", `<summary>${rosto(id)}<em>${T.trabalhando}</em></summary><div></div>`); trab.open = true; caixa().append(trab); }
-      const p = el("div", "passo", x.passo); trab.lastChild.append(p); noFim(); await espera(950); if (!vale()) return; p.classList.add("ok"); }
+    if (x.passo) {
+      if (!trab) { trab = el("details", "trab", `<summary>${rosto(id)}<em>${T.trabalhando}</em></summary><div></div>`); trab.open = true; caixa().append(trab); }
+      const p = el("div", "passo", x.passo); trab.lastChild.append(p); noFim(); await espera(950); if (!vale()) return; p.classList.add("ok");
+    }
     if (x.diz) { guardar(); const d = el("div", "dito", x.diz); for (const b of d.querySelectorAll("[data-l]")) b.style.width = `${b.dataset.l}%`; caixa().append(d); chegou("resposta"); await espera(900); if (!vale()) return; }
-    if (x.pedido) { guardar();
+    if (x.pedido) {
+      guardar();
       const ok = await new Promise((decidiu) => { caixa().append(cartaoPedido(x, decidiu)); chegou("aviso"); }); if (!vale()) return;
       await espera(800); if (!vale()) return; caixa().append(el("div", "dito", ok ? x.depois : x.nao)); chegou("resposta");
     }
@@ -131,7 +134,7 @@ $("denovo").addEventListener("click", () => { const e = estado[atual]; e.vez++; 
 const pintarSom = () => { $("som").innerHTML = som.ligado ? ICONES.somSim : ICONES.somNao; $("som").setAttribute("aria-pressed", String(som.ligado)); $("som").setAttribute("aria-label", som.ligado ? T.desligarSom : T.ligarSom); };
 $("som").addEventListener("click", () => { som.ligado = !som.ligado; pintarSom(); tocar("resposta"); }); pintarSom();
 $("menu").append(...Object.entries(MODELOS).map(([m, nome]) => { const b = el("button", "", `${ICONES[m]}${nome}`); b.type = "button"; b.addEventListener("click", () => { const mudou = estado[atual].modelo !== m; estado[atual].modelo = m; pintarLados(); if (mudou) { por(atual, el("div", "troca", T.usa(AGENTES[atual].nome, nome))); tocar("feito"); } $("modelo").focus(); }); return b; }));
-$("modelo").addEventListener("click", () => { const abre = $("menu").hidden; $("menu").hidden = !abre; $("modelo").setAttribute("aria-expanded", String(abre)); [...$("menu").children].forEach((b, i) => b.setAttribute("aria-checked", String(Object.keys(MODELOS)[i] === estado[atual].modelo))); });
+$("modelo").addEventListener("click", () => { const abre = $("menu").hidden; $("menu").hidden = !abre; $("modelo").setAttribute("aria-expanded", String(abre));[...$("menu").children].forEach((b, i) => b.setAttribute("aria-checked", String(Object.keys(MODELOS)[i] === estado[atual].modelo))); });
 document.addEventListener("click", (e) => { if (!e.target.closest(".escrever")) { $("menu").hidden = true; $("modelo").setAttribute("aria-expanded", "false"); } });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("menu").hidden) { $("menu").hidden = true; $("modelo").focus(); } });
 abrir("revy");
@@ -163,28 +166,41 @@ $("pessoas").append(...PESSOAS.map((p) => { const b = el("button", "", `<b>${p.n
   $("colunas").innerHTML = QUADRO.map((q) => `<div><p><img src="${ASSETS}team/${q.quem}-face.webp?v=2" alt="" loading="lazy" width="160" height="160"><b>${q.papel}</b></p><div><b>${q.tarefa}</b><span>${q.onde}</span>${q.botao ? `<u>${q.botao}</u>` : `<i style="--feito:${q.feito}"></i>`}</div></div>`).join("");
 }
 /* ---- The product film: plays by itself when it appears, like an animation ---- */
-function animacao(v, barra) {
+function animacao(v, barra, botao) {
   const caps = [...barra.children], ini = caps.map((b) => Number(b.dataset.t));
   const marcar = () => { const n = ini.findLastIndex((s) => v.currentTime >= s - .05); caps.forEach((b, i) => b.setAttribute("aria-pressed", String(i === n))); };
   marcar(); v.addEventListener("timeupdate", marcar); v.addEventListener("seeked", marcar);
-  let carregado, parado = calmo;
+  let carregado, parado = calmo, esperando = false, pedido = 0;
   // Downloads whole before playing: so one can jump between stages on any server.
-  const carregar = () => carregado ??= fetch(v.getAttribute("src")).then((r) => { if (!r.ok) throw r.status; return r.blob(); }).then((b) => new Promise((ok) => { const onde = v.currentTime; v.addEventListener("loadedmetadata", () => { v.currentTime = onde; ok(); }, { once: true }); v.src = URL.createObjectURL(b); v.load(); })).catch(() => {});
+  const carregar = () => carregado ??= fetch(v.getAttribute("src")).then((r) => { if (!r.ok) throw r.status; return r.blob(); }).then((b) => new Promise((ok) => { const onde = v.currentTime; v.addEventListener("loadedmetadata", () => { v.currentTime = onde; ok(); }, { once: true }); v.src = URL.createObjectURL(b); v.load(); })).catch(() => { });
   // If the browser does not allow playing with sound, plays muted.
-  const tocarFilme = () => v.play().catch(() => { if (v.muted) return; v.muted = true; v.play().catch(() => {}); });
-  caps.forEach((b, i) => b.addEventListener("click", async () => { await carregar(); v.currentTime = ini[i]; marcar(); if (!calmo) { parado = false; tocarFilme(); } }));
-  v.addEventListener("click", async () => { await carregar(); parado = !v.paused; if (parado) v.pause(); else tocarFilme(); });
-  let aparece; new IntersectionObserver(async (e) => { aparece = e.at(-1).isIntersecting; if (!aparece) return v.pause(); if (parado) return; await carregar(); if (aparece && !parado) tocarFilme(); }, { threshold: .3 }).observe(v);
-  return (doComeco) => { if (doComeco) v.currentTime = 0; parado = false; tocarFilme(); };
+  const tocarFilme = () => v.play().catch((e) => { if (v.muted || e?.name !== "NotAllowedError") return; v.muted = true; return v.play().catch(() => { }); });
+  const pintarBotao = () => {
+    const pausado = v.paused && !esperando;
+    if (botao.dataset.pausado === String(pausado)) return;
+    botao.dataset.pausado = String(pausado);
+    botao.innerHTML = `${pausado ? ICONES.tocar : ICONES.pausar}<span>${pausado ? T.verVideo : T.pausarVideo}</span>`;
+  };
+  const alternar = () => {
+    const id = ++pedido;
+    if (!v.paused || esperando) { parado = true; esperando = false; pintarBotao(); v.pause(); return; }
+    parado = false; esperando = true; pintarBotao();
+    carregar().then(() => { if (id === pedido && !parado) { esperando = false; tocarFilme().then(pintarBotao); } });
+  };
+  for (const ev of ["play", "pause"]) v.addEventListener(ev, pintarBotao);
+  botao.addEventListener("click", alternar);
+  botao.hidden = false; pintarBotao();
+  caps.forEach((b, i) => b.addEventListener("click", async () => { const id = ++pedido, querTocar = esperando; await carregar(); if (id !== pedido) return; esperando = false; v.currentTime = ini[i]; marcar(); if (querTocar || !calmo) { parado = false; tocarFilme().then(pintarBotao); } else pintarBotao(); }));
+  v.addEventListener("click", alternar);
+  let aparece; new IntersectionObserver(async (e) => { aparece = e.at(-1).isIntersecting; if (!aparece) { esperando = false; pedido++; pintarBotao(); return v.pause(); } if (parado) return; const id = ++pedido; esperando = true; pintarBotao(); await carregar(); if (id === pedido && aparece && !parado) { esperando = false; tocarFilme().then(pintarBotao); } }, { threshold: .3 }).observe(v);
+  return (doComeco) => { if (doComeco) v.currentTime = 0; parado = false; if (esperando) return; pintarBotao(); tocarFilme().then(pintarBotao); };
 }
 {
   const v = $("caso");
-  const rodar = animacao(v, $("caso-capitulos")), somBotao = $("caso-som"), ver = $("caso-ver");
-  const pintar = () => { somBotao.innerHTML = `${v.muted ? ICONES.somNao : ICONES.somSim}<span>${v.muted ? T.somDoVideo : T.semSomDoVideo}</span>`; somBotao.setAttribute("aria-pressed", String(!v.muted)); ver.hidden = !(calmo && v.paused); };
-  ver.innerHTML = ICONES.tocar; ver.setAttribute("aria-label", T.verVideo);
+  const rodar = animacao(v, $("caso-capitulos"), $("caso-ver")), somBotao = $("caso-som");
+  const pintar = () => { somBotao.innerHTML = `${v.muted ? ICONES.somNao : ICONES.somSim}<span>${v.muted ? T.somDoVideo : T.semSomDoVideo}</span>`; somBotao.setAttribute("aria-pressed", String(!v.muted)); };
   for (const ev of ["volumechange", "play", "pause"]) v.addEventListener(ev, pintar);
   somBotao.addEventListener("click", () => { v.muted = !v.muted; if (!v.muted) rodar(true); pintar(); });
-  ver.addEventListener("click", () => rodar(false));
   somBotao.hidden = false; pintar();
 }
 /* ---- Comparar ---- */

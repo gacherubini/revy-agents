@@ -4,47 +4,47 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 
-const PASSO_MS = 100;
-export const PRAZO_PARA_SAIR_MS = 10_000;
+const STEP_MS = 100;
+export const EXIT_DEADLINE_MS = 10_000;
 
 // Signal 0 only asks whether there is someone in the group.
-function sinalizar(pid, sinal) {
-  try { process.kill(-pid, sinal); return true; } catch { return false; }
+function sendSignal(pid, signal) {
+  try { process.kill(-pid, signal); return true; } catch { return false; }
 }
 
-async function esvaziar(pid, prazoMs) {
-  const fim = Date.now() + prazoMs;
-  while (sinalizar(pid, 0)) {
-    if (Date.now() >= fim) sinalizar(pid, "SIGKILL");
-    await new Promise((ok) => setTimeout(ok, PASSO_MS));
+async function emptyGroup(pid, deadlineMs) {
+  const end = Date.now() + deadlineMs;
+  while (sendSignal(pid, 0)) {
+    if (Date.now() >= end) sendSignal(pid, "SIGKILL");
+    await new Promise((resolve) => setTimeout(resolve, STEP_MS));
   }
 }
 
 // Opens `cmd` as a group leader. Returns { pid, exitCode } with the "exit"(code) event; -1 is "did not open" or "killed by signal".
-export function abrirGrupo(cmd, args, opcoes = {}) {
-  const filho = spawn(cmd, args, { stdio: "ignore", ...opcoes, detached: true });
-  const grupo = Object.assign(new EventEmitter(), { pid: filho.pid, exitCode: null, prazoMs: PRAZO_PARA_SAIR_MS });
-  const sair = (codigo) => {
-    if (grupo.exitCode !== null) return;
-    grupo.exitCode = codigo ?? -1;
-    grupo.emit("exit", grupo.exitCode);
+export function openGroup(cmd, args, options = {}) {
+  const child = spawn(cmd, args, { stdio: "ignore", ...options, detached: true });
+  const group = Object.assign(new EventEmitter(), { pid: child.pid, exitCode: null, prazoMs: EXIT_DEADLINE_MS });
+  const exit = (code) => {
+    if (group.exitCode !== null) return;
+    group.exitCode = code ?? -1;
+    group.emit("exit", group.exitCode);
   };
-  filho.once("error", () => sair(-1));
-  filho.once("exit", async (codigo) => {
-    sinalizar(filho.pid, "SIGTERM"); // what was left of a leader that fell on its own
-    await esvaziar(filho.pid, grupo.prazoMs);
-    sair(codigo);
+  child.once("error", () => exit(-1));
+  child.once("exit", async (code) => {
+    sendSignal(child.pid, "SIGTERM"); // what was left of a leader that fell on its own
+    await emptyGroup(child.pid, group.prazoMs);
+    exit(code);
   });
-  return grupo;
+  return group;
 }
 
 // Asks to exit and, past the deadline, kills. Resolves with the group empty.
-export function matarGrupo(grupo, { prazoMs = PRAZO_PARA_SAIR_MS } = {}) {
-  if (grupo.exitCode !== null) return Promise.resolve();
-  return new Promise((ok) => {
-    grupo.prazoMs = prazoMs;
-    const relogio = setTimeout(() => sinalizar(grupo.pid, "SIGKILL"), prazoMs);
-    grupo.once("exit", () => { clearTimeout(relogio); ok(); });
-    sinalizar(grupo.pid, "SIGTERM");
+export function killGroup(group, { prazoMs = EXIT_DEADLINE_MS } = {}) {
+  if (group.exitCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    group.prazoMs = prazoMs;
+    const timer = setTimeout(() => sendSignal(group.pid, "SIGKILL"), prazoMs);
+    group.once("exit", () => { clearTimeout(timer); resolve(); });
+    sendSignal(group.pid, "SIGTERM");
   });
 }

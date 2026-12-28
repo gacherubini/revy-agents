@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { criarTemporaria } from "../common/temporary.mjs";
-import { falhaDaLinha } from "./toolchains.mjs";
+import { falhaDaLinha, pytestFailureSummary } from "./toolchains.mjs";
 
 const git = promisify(execFile);
 const cache = new Map();
@@ -99,9 +99,27 @@ export function arquivosQueFalharam(saida, comando) {
 // them, or null when the failure is something else (a file that does not load, crash, many failures, incomplete output): that one is not repeated.
 // The name goes into the filter with letters, numbers and spaces; the rest becomes `.`, which matches any character and tells the shell nothing.
 export const MAX_PARA_REPETIR = 3;
+// Only known, single pytest invocations: never turn arbitrary output into new shell syntax.
+const PYTEST_COMMAND = /^(?:(?:uv run --no-sync(?: --with pytest)?|poetry run|pipenv run) )?(?:(?:python(?:3(?:\.\d+)?)?|\.venv\/bin\/python|\.venv\\Scripts\\python(?:\.exe)?) -m )?pytest$/;
+// A conservative node-id grammar works on both shells with no expansion, option injection or ambiguous IDs.
+// Other IDs (including parameter IDs with spaces or shell characters) are intentionally not retried.
+const PYTEST_ID = /^[A-Za-z0-9_.][A-Za-z0-9_./-]*\.py(?:::[A-Za-z0-9_.-]+)+(?:\[[A-Za-z0-9_.,:+/-]+\])?$/;
+function pytestRetry(r, text) {
+  if (!PYTEST_COMMAND.test(String(r.comando ?? "").trim())) return null;
+  if (r.codigo != null && r.codigo !== 1) return null;
+  const lines = String(text ?? "").split(/\r?\n/).map((line) => line.trim());
+  const summaries = lines.map(pytestFailureSummary).filter(Boolean);
+  if (summaries.length !== 1 || summaries[0].errors || !summaries[0].failed || summaries[0].failed > MAX_PARA_REPETIR) return null;
+  if (lines.some((line) => falhaDaLinha(line)?.inteiro)) return null;
+  const ids = lines.filter((line) => line.startsWith("FAILED ")).map((line) => line.slice(7).split(" - ")[0]);
+  if (ids.length !== summaries[0].failed || new Set(ids).size !== ids.length || ids.some((id) => !PYTEST_ID.test(id))) return null;
+  return { comando: `${r.comando.trim()} -v -- ${ids.map((id) => `"${id}"`).join(" ")}`, nomes: ids, runner: "pytest" };
+}
 export function comandoParaRepetir(r) {
   if (r?.ok !== false || r.fase === "preparo" || r.interrompida || naoTerminou(r)) return null;
-  const texto = r.linhasDeFalha ?? r.saida, falhas = falhasDaSaida(texto);
+  const texto = r.linhasDeFalha ?? r.saida;
+  if (PYTEST_COMMAND.test(String(r.comando ?? "").trim())) return pytestRetry(r, texto);
+  const falhas = falhasDaSaida(texto);
   if (!falhas.length || falhas.length > MAX_PARA_REPETIR || falhas.some((f) => !f.arquivo || ARQUIVO_DE_TESTE.test(f.nome))) return null;
   const n = resumoDeFalhas(texto);
   if (n == null || n > falhasBrutas(texto).length) return null;
@@ -113,9 +131,16 @@ export function comandoParaRepetir(r) {
 }
 // Passed on the retry: green and with each test that had fallen in the output, as passed. A filter that finds no test also
 // exits green (node counts the file), and that is not proof.
-export function passouNaRepeticao(r, nomes) {
+export function passouNaRepeticao(r, nomes, runner) {
   if (r?.ok !== true || !nomes?.length) return false;
   const passaram = new Set();
+  if (runner === "pytest") {
+    for (const line of String(r.saida ?? "").split(/\r?\n/)) {
+      const match = /^(.+?) PASSED(?:\s+\[\s*\d+%\])?\s*$/.exec(line.trim());
+      if (match) passaram.add(match[1]);
+    }
+    return nomes.every((name) => passaram.has(name));
+  }
   for (const linha of String(r.saida ?? "").split(/\r?\n/)) {
     const m = /^ok \d+ - (.+)$/.exec(linha.trim()) ?? /^✔ (.+?)(?: \(\d+(?:\.\d+)?m?s\))?$/.exec(linha.trim());
     if (m) passaram.add(m[1].trim());

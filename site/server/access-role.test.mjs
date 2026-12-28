@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { criarServidor } from './server.mjs';
+import { criarProjeto, removerProjeto } from '../../ops/company/projects.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { usarFila } from '../../ops/company/brain.mjs';
@@ -36,7 +38,7 @@ async function subir(t, extra = {}) {
 }
 
 const LEITURAS = ['/api/configuracoes', '/api/configuracoes/github', '/api/agente/turnos?conversa=00000000-0000-4000-8000-000000000001', '/api/whatsapp-pessoal', '/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/rotinas', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/push', '/api/limites', '/api/monitor', '/api/monitor/erros', '/api/monitor/turno?id=1'];
-const ESCRITAS = ['/api/version/check', '/api/whatsapp-pessoal/conectar', '/api/whatsapp-pessoal/agentes', '/api/whatsapp-pessoal/desconectar', '/api/whatsapp-pessoal/apagar-mensagens', '/api/composio/ligar', '/api/configuracoes/chave', '/api/configuracoes/github/entrar', '/api/configuracoes/github/esperar', '/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/pessoas/telegram', '/api/skills/remover', '/api/skills/salvar', '/api/consumo/liberar', '/api/rotinas/liberar', '/api/rotinas/remover', '/api/rotinas/ligar', '/api/rotinas/horario', '/api/fila/aprovar', '/api/agente/mensagem', '/api/conversas/salvar', '/api/fontes/buscar', '/api/composio/atualizar', '/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona', '/api/fontes/remover', '/api/fontes/entrar', '/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar'];
+const ESCRITAS = ['/api/version/check', '/api/whatsapp-pessoal/conectar', '/api/whatsapp-pessoal/agentes', '/api/whatsapp-pessoal/desconectar', '/api/whatsapp-pessoal/apagar-mensagens', '/api/composio/ligar', '/api/configuracoes/chave', '/api/configuracoes/github/entrar', '/api/configuracoes/github/esperar', '/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/pessoas/telegram', '/api/skills/remover', '/api/skills/salvar', '/api/consumo/liberar', '/api/rotinas/liberar', '/api/rotinas/remover', '/api/rotinas/ligar', '/api/rotinas/horario', '/api/fila/aprovar', '/api/agente/mensagem', '/api/conversas/salvar', '/api/fontes/buscar', '/api/composio/atualizar', '/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona', '/api/fontes/remover', '/api/fontes/entrar', '/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar', '/api/projetos/remover', '/api/projetos/restore'];
 
 // Not owner-only ones: before answered who had lost role.
 const DE_QUEM_ENTRA = ['/api/agente', '/api/ajustes', '/api/banco', '/api/perfil', '/api/perfil/preferencias', '/api/projetos', '/api/projetos/colheita', '/api/versao-painel'];
@@ -59,6 +61,20 @@ test('who stops being owner loses session at once, on every route; other owner g
   const pagina = await fetch(url + '/mapa', { headers: { cookie: ana.cookie }, redirect: 'manual' });
   assert.deepEqual([pagina.status, pagina.headers.get('location')?.split('?')[0]], [302, '/entrar']);
   assert.equal((await fetch(url + '/api/fila', { headers: { cookie: gustavo.cookie } })).status, 200);
+});
+
+test('who stops being owner cannot restore an archived project; other owner can', async (t) => {
+  const { url, entrar, tirarDono, raiz } = await subir(t);
+  const { slug } = criarProjeto(raiz, { nome: 'Obra', descricao: 'Reforma', icone: 'O', cor: '#112233', colaboradores: [], instrucoes: 'Oi' }, new Date(AGORA));
+  removerProjeto(raiz, slug);
+  const ana = await entrar('ana', 'senha-da-ana-123'), gustavo = await entrar('gustavo', 'senha-do-gustavo-123');
+  await tirarDono('ana');
+  const restaurar = async (quem) => (await fetch(url + '/api/projetos/restore', { method: 'POST', headers: { cookie: quem.cookie, 'content-type': 'application/json', 'x-painel-csrf': quem.csrf }, body: JSON.stringify({ slug }) })).status;
+  const onde = () => ['Archives/projetos', 'Projects'].filter((p) => existsSync(join(raiz, p, slug, 'projeto.json')));
+  assert.equal(await restaurar(ana), 401);
+  assert.deepEqual(onde(), ['Archives/projetos']);
+  assert.equal(await restaurar(gustavo), 200);
+  assert.deepEqual(onde(), ['Projects']);
 });
 
 test('becoming owner again asks password again; pessoas.json vanishing an instant drops nobody', async (t) => {

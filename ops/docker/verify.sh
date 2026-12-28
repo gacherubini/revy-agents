@@ -6,14 +6,14 @@ cd "$(dirname "$0")/../.."
 export COMPOSE_PROJECT_NAME=revy-conferencia
 export COMPOSE_FILE=compose.yml REVY_PORTA="${CONFERIR_PORTA:-8898}" REVY_PORTA_APPS="${CONFERIR_PORTA_APPS:-8899}" REVY_DONO=teste REVY_SENHA='' REVY_DEMO='' REVY_NAVEGADOR=1 REVY_DOMINIO='' TUNNEL_TOKEN=''
 
-fim() {
+finish() {
   status=$?
   # The address that opens the dashboard is this installation's, which vanishes here, but does not need to stay in the public log.
   if [ "$status" != 0 ]; then docker compose logs --no-color --tail 200 | grep -vE 'senha:|password:|/entrar/' || true; fi
   docker compose down -v --timeout 45 > /dev/null 2>&1 || true
   exit "$status"
 }
-trap fim EXIT
+trap finish EXIT
 
 docker compose up -d --wait --wait-timeout 300
 curl -fsS -o /dev/null "http://127.0.0.1:$REVY_PORTA/saude"

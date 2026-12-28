@@ -272,6 +272,8 @@
 .cv-composer textarea::placeholder{color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cv-composer textarea:focus,.cv-composer textarea:focus-visible{outline:0;box-shadow:none}
 .cv-composer textarea:disabled{opacity:.6}
+.cv-pedido-contador{flex-basis:100%;text-align:right;padding-inline:8px;color:var(--text-muted);font-size:calc(12*var(--u));font-variant-numeric:tabular-nums}
+.cv-pedido-contador.excedido{color:var(--error)}
 .cv-botoes{display:flex;align-items:center;gap:calc(4*var(--u));flex:none}
 .editor-page .cv-enviar{display:grid;place-items:center;width:calc(38*var(--u));height:calc(38*var(--u));min-height:calc(38*var(--u));padding:0;border-radius:50%;background:var(--acao);border:0;color:var(--on-accent);transition:background .18s,opacity .18s,transform .18s}
 .editor-page .cv-enviar:hover:not(:disabled){background:var(--accent);border:0}

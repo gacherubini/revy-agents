@@ -8,7 +8,7 @@ import { FALTOU_MEMORIA, comandoNoEscopo } from "../claude-code/scopes.mjs";
 import { lideraGrupo, matarArvore } from "../common/tree.mjs";
 import { MASCARA } from "../common/mask.mjs";
 import { CAMINHO_TEMPORARIO, criarTemporaria } from "../common/temporary.mjs";
-import { ambienteDasFerramentas, falhaDaLinha, tirarAtalhosDeInstalacao } from "./toolchains.mjs";
+import { ambienteDasFerramentas, falhaDaLinha, pytestFailureSummary, tirarAtalhosDeInstalacao } from "./toolchains.mjs";
 
 const MAX_SAIDA = 8000;
 // The lines that say which test failed, from the whole output: `saida` keeps only the end, and with many files the start of the
@@ -18,7 +18,7 @@ const MAX_LINHAS_DE_FALHA = 2000;
 export function coletorDeFalhas() {
   let resto = "";
   const linhas = [];
-  const guardar = (l) => { if (linhas.length < MAX_LINHAS_DE_FALHA && (LINHA_DE_FALHA.test(l.trim()) || falhaDaLinha(l))) linhas.push(l.replace(/\r$/, "")); };
+  const guardar = (l) => { if (linhas.length < MAX_LINHAS_DE_FALHA && (LINHA_DE_FALHA.test(l.trim()) || falhaDaLinha(l) || pytestFailureSummary(l))) linhas.push(l.replace(/\r$/, "")); };
   return {
     escrever(pedaco) {
       const partes = (resto + pedaco).split("\n");

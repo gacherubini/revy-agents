@@ -311,6 +311,7 @@ function desenharRotina() {
   if (!salvando) $('ligada').setAttribute('aria-checked', String(r.ligada));
   $('origem').hidden = !r.veioDe; $('origem').textContent = r.veioDe ? tx`Era do agente ${r.veioDe}, que foi apagado.` : '';
   $('horario').hidden = !r.editavel; $('quando').hidden = $('quando-mudar').hidden = Boolean(r.editavel);
+  $('quando-mudar').href = $('pedido-mudar').href = `/conversa?de=rotinas&rotina=${encodeURIComponent(r.id)}`;
   $('quando').textContent = r.quando;
   // Without short sentence for the schedule: the raw cron stays in the tip.
   if (r.personalizado && r.horario) $('quando').title = r.horario; else $('quando').removeAttribute('title');

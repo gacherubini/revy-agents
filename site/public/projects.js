@@ -26,7 +26,7 @@ let D = null, csrf = '', acesso = null, skills = [];
 let V = { slug: null }, P = null, M = null, conversas = null, rotinas = [], nasceu = null;
 // Deleted on screen and waiting for the notice to leave to write (the Undo).
 const escondidos = new Set();
-let gravando = 0;
+let gravando = 0, showArchived = false;
 
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const post = (rota, corpo, extra) => pedir(rota, { corpo, csrf, ...extra });
@@ -66,14 +66,20 @@ function telaLista() {
   const l = projetos(), casa = casaDe();
   const regras = casa ? bt('casa', `${svg(I.regra)}${esc(tx('Regras da casa'))}${casa.contagem?.atrasados || casa.contagem?.sim ? `<i></i><span class="so-leitor">${esc(tx('Há algo esperando você.'))}</span>` : ''}`) : '';
   const novo = (classe) => bt('criar', `${svg(I.mais)}${esc(tx('Novo projeto'))}`, classe);
-  if (!l.length) return `<div class="pagina"><header class="cabeca"><h1>${esc(tx('Projetos'))}</h1>${regras}</header><section class="primeiro"><div><h2>${esc(tx('Qual é o primeiro projeto?'))}</h2>${novo('')}</div><img src="/characters/revy.png" alt="" width="512" height="512"></section></div>`;
+  if (!l.length) return `<div class="pagina"><header class="cabeca"><h1>${esc(tx('Projetos'))}</h1>${regras}</header><section class="primeiro"><div><h2>${esc(tx('Qual é o primeiro projeto?'))}</h2>${novo('')}</div><img src="/characters/revy.png" alt="" width="512" height="512"></section>${archivedPart()}</div>`;
   const marca = (p) => {
     const n = p.abertas ?? 0, sim = p.contagem?.sim ?? 0;
     if (n) return `<span class="abertas">${n}<i>${esc(n === 1 ? tx('pendência') : tx('pendências'))}</i></span>`;
     return sim ? `<span class="abertas">${sim}<i>${esc(sim === 1 ? tx('pede seu sim') : tx('pedem seu sim'))}</i></span>` : '';
   };
   return `<div class="pagina"><header class="cabeca"><h1>${esc(tx('Projetos'))}</h1>${regras}${novo('cheio')}</header>
-  <div class="grade">${l.map((p) => `<button type="button" class="proj${nasceu === p.slug ? ' nasceu' : ''}" data-a="abrir" data-v="${esc(p.slug)}">${emblema(p)}${marca(p)}<h2>${esc(p.nome)}</h2><span class="pe">${pilha(quemVe(p.slug))}</span></button>`).join('')}</div></div>`;
+  <div class="grade">${l.map((p) => `<button type="button" class="proj${nasceu === p.slug ? ' nasceu' : ''}" data-a="abrir" data-v="${esc(p.slug)}">${emblema(p)}${marca(p)}<h2>${esc(p.nome)}</h2><span class="pe">${pilha(quemVe(p.slug))}</span></button>`).join('')}</div>${archivedPart()}</div>`;
+}
+// The archived ones, at the end of the list and closed until asked for.
+function archivedPart() {
+  const l = D?.archived ?? [];
+  if (!l.length) return '';
+  return `<section class="archived"><button type="button" class="antigos" data-a="archived" aria-expanded="${showArchived}">${esc(tx`Arquivados (${l.length})`)}${svg(I.seta)}</button>${showArchived ? `<ul class="lista">${l.map((p) => `<li>${emblema(p)}<span class="t">${esc(p.nome)}</span>${bt('restore', esc(tx('Restaurar')), '', ` data-v="${esc(p.slug)}" aria-label="${esc(tx`Restaurar ${p.nome}`)}"`)}</li>`).join('')}</ul>` : ''}</section>`;
 }
 const ossos = (n, um) => Array.from({ length: n }, () => um).join('');
 const esqueletoLista = () => `<div class="pagina esqueleto" aria-busy="true" aria-label="${esc(tx('Carregando'))}"><header class="cabeca"><h1>${esc(tx('Projetos'))}</h1></header><div class="grade">${ossos(8, '<div class="proj"><span class="osso o-emb"></span><span class="osso o-nome"></span><span class="osso o-pe"></span></div>')}</div></div>`;
@@ -492,7 +498,7 @@ async function salvarProjeto(botao) {
   fecharJanela(); desenhar(); mostrarAviso(tx('Salvo'));
 }
 function arquivar() {
-  const { slug, nome } = P;
+  const { slug, nome, icone, cor } = P;
   J.sair = false; J.sujo = null;
   fecharJanela();
   escondidos.add(`projeto:${slug}`);
@@ -501,11 +507,23 @@ function arquivar() {
     ms: 5000, focar: true, acao: { texto: tx('Desfazer'), fazer: () => { escondidos.delete(`projeto:${slug}`); desenhar(); } },
     aoSumir: async () => {
       gravando++;
-      try { await post('/api/projetos/remover', { slug }, { keepalive: true }); if (D) D.projetos = D.projetos.filter((p) => p.slug !== slug); }
+      try { await post('/api/projetos/remover', { slug }, { keepalive: true }); if (D) { D.projetos = D.projetos.filter((p) => p.slug !== slug); D.archived = [...(D.archived ?? []).filter((p) => p.slug !== slug), { slug, nome, icone, cor }].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')); } }
       catch (e) { mostrarAviso(e.message, { ms: 8000 }); }
       gravando--; escondidos.delete(`projeto:${slug}`); desenhar();
     },
   });
+}
+
+async function restore(botao) {
+  const slug = botao.dataset.v, nome = D.archived.find((p) => p.slug === slug)?.nome;
+  gravando++;
+  try {
+    await ocupar(botao, tx('Restaurando'), async () => { await post('/api/projetos/restore', { slug }); await lerLista(); });
+    nasceu = slug; desenhar();
+    main.querySelector(`[data-a=abrir][data-v="${CSS.escape(slug)}"]`)?.focus();
+    mostrarAviso(tx`${nome} voltou para a lista.`);
+  } catch (e) { mostrarAviso(e.message, { ms: 8000 }); }
+  gravando--;
 }
 
 async function salvarTexto(botao) {
@@ -646,6 +664,8 @@ const FAZER = {
   pessoa: (b) => { const v = b.dataset.v; J.colaboradores = J.colaboradores.includes(v) ? J.colaboradores.filter((x) => x !== v) : [...J.colaboradores, v]; desenharJanela(); },
   arquivar: () => { J = { tipo: 'arquivar', sujo: null }; desenharJanela(); j.el.querySelector('[data-a=fechar]').focus(); },
   'arquivar-sim': () => arquivar(),
+  archived: () => { showArchived = !showArchived; desenhar(); },
+  restore: (b) => restore(b),
   'salvar-texto': (b) => salvarTexto(b),
   melhorar: (b) => melhorar(b),
   usar: () => { J.anterior = J.texto; J.texto = J.sugestao; J.sugestao = null; J.aviso = tx('Texto trocado. Salve para gravar.'); desenharJanela(); j.el.querySelector('textarea').focus(); },

@@ -8,7 +8,7 @@
 // pass as the app, and that is why the agents' browser does not open the Google address (ops/claude-code/browsers.mjs).
 import { lstatSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { BILHETE_MS, CODIGO_MS, hashDaProva, normalizarCodigo, novoBilhete } from '../../ops/docker/signin.mjs';
+import { TICKET_MS, CODE_MS, proofHash, normalizeCode, newTicket } from '../../ops/docker/signin.mjs';
 
 // For how long a session opened with a ticket may still create the installation password.
 export const RECENTE_MS = 5 * 60_000;
@@ -37,34 +37,34 @@ export function criarBilhetes({ agora = () => Date.now(), dono, pasta = null, in
     if (usados.has(hash)) return null;
     const a = pasta && doRoot(join(pasta, 'bilhete'), uid);
     // The one from before this start does not count: this process does not know if it was already used.
-    if (a?.hash === hash && a.quando >= subiu) return { pessoa: dono(), validade: a.quando + BILHETE_MS };
+    if (a?.hash === hash && a.quando >= subiu) return { pessoa: dono(), validade: a.quando + TICKET_MS };
     return inicial?.hash === hash && ninguemEntrou() ? { pessoa: dono(), validade: inicial.validade } : null;
   };
   return {
     guardar(hash) {
       if (typeof hash !== 'string' || !HASH.test(hash)) return;
       for (const [h, b] of guardados) if (b.validade <= agora()) guardados.delete(h);
-      guardados.set(hash, { pessoa: dono(), validade: agora() + BILHETE_MS });
+      guardados.set(hash, { pessoa: dono(), validade: agora() + TICKET_MS });
     },
     // `prova`: the hash of the app's secret.
     novoDoApp({ pessoa, prova, para }) {
-      const bilhete = novoBilhete();
+      const bilhete = newTicket();
       for (const [h, b] of doApp) if (b.validade <= agora()) doApp.delete(h);
-      doApp.set(hashDaProva(bilhete), { pessoa, prova, para, validade: agora() + BILHETE_MS });
+      doApp.set(proofHash(bilhete), { pessoa, prova, para, validade: agora() + TICKET_MS });
       return bilhete;
     },
     // "<ticket>.<secret>": { pessoa, para } or null. With the wrong secret the ticket is lost: nobody tries again with it.
     usarDoApp(texto) {
       const [, bilhete, segredo] = /^([\w-]{43})\.([\w-]{43})$/.exec(texto ?? '') ?? [];
       if (!bilhete) return null;
-      const hash = hashDaProva(bilhete), b = doApp.get(hash);
+      const hash = proofHash(bilhete), b = doApp.get(hash);
       doApp.delete(hash);
-      return b && b.validade > agora() && b.prova === hashDaProva(segredo) ? { pessoa: b.pessoa, para: b.para } : null;
+      return b && b.validade > agora() && b.prova === proofHash(segredo) ? { pessoa: b.pessoa, para: b.para } : null;
     },
     // The person the ticket opens, or null. In a single step, without waiting for anything midway: two requests together do not use the same one.
     usar(bilhete) {
       if (typeof bilhete !== 'string' || !/^[\w-]{43}$/.test(bilhete)) return null;
-      const hash = hashDaProva(bilhete), b = guardados.get(hash) ?? doTerminal(hash);
+      const hash = proofHash(bilhete), b = guardados.get(hash) ?? doTerminal(hash);
       guardados.delete(hash);
       if (!b?.pessoa || b.validade <= agora() || b.pessoa !== dono()) return null;
       usados.add(hash);
@@ -77,8 +77,8 @@ export function criarBilhetes({ agora = () => Date.now(), dono, pasta = null, in
 export function criarCodigos({ agora = () => Date.now(), pasta, inicial = null, uid = 0 }) {
   return {
     confere(texto) {
-      const a = doRoot(join(pasta, 'codigo'), uid), hash = hashDaProva(normalizarCodigo(texto));
-      const ultimo = [a && { hash: a.hash, validade: a.quando + CODIGO_MS }, inicial].filter(Boolean).sort((x, y) => y.validade - x.validade)[0];
+      const a = doRoot(join(pasta, 'codigo'), uid), hash = proofHash(normalizeCode(texto));
+      const ultimo = [a && { hash: a.hash, validade: a.quando + CODE_MS }, inicial].filter(Boolean).sort((x, y) => y.validade - x.validade)[0];
       return ultimo?.hash === hash && ultimo.validade > agora();
     },
   };

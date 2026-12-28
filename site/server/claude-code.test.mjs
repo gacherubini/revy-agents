@@ -2314,3 +2314,21 @@ test('attachment on Claude Code: invented agent gets photo and PDF in its folder
   await cc.enviar({ texto: 'veja', conversa: randomUUID(), pessoa: 'ana', anexos: nomes });
   assert.ok(chamadas[1].texto.includes(join(raiz, 'privado', 'ana', 'arquivos', nomes[0])));
 });
+
+
+test('Claude Code receives the current routine ID only after owner validation', async (t) => {
+  const calls = [];
+  const a = await subir(t, { ana: { dono: true }, bia: { dono: true } }, falsoCC({ enviar: async (x) => { calls.push(x); return { mensagem: 'ok', custo: null, modelo: 'claude-code', uso: null }; } }));
+  writeFileSync(join(a.raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Teste', modulos: { rotinas: true } }));
+  writeFileSync(join(a.raiz, 'config', 'crons.json'), JSON.stringify([
+    { id: 'own-routine', pessoa: 'ana', nome: 'Own' },
+    { id: 'other-routine', pessoa: 'bia', nome: 'Private' },
+  ]));
+  for (const rotina of ['own-routine', 'other-routine', 'missing']) {
+    const r = await a.post('/api/claude-code/mensagem', { texto: 'Change it', conversa: CONVERSA, tela: { de: 'rotinas', rotina } });
+    assert.equal(r.status, 200);
+  }
+  assert.match(calls[0].nota, /own-routine/);
+  assert.equal(calls[1].nota, undefined);
+  assert.equal(calls[2].nota, undefined);
+});

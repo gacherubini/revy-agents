@@ -14,7 +14,7 @@ async function pedir(rota, corpo) {
   const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) });
   if (r.status === 401) { location.href = '/entrar'; throw new Error(tx('Entre novamente.')); }
   const d = await lerJson(r);
-  if (!r.ok) throw new Error(d.erro || tx('Não foi possível salvar. Tente de novo.'));
+  if (!r.ok) throw Object.assign(new Error(d.erro || tx('Não foi possível salvar. Tente de novo.')), { status: r.status });
   return d;
 }
 await esperarTela(async () => { try {

@@ -109,7 +109,8 @@ test('one-time reminder and unusual time: in words, Change via conversation; raw
   const a = await pagina(t, 'r4');
   assert.equal(await a.p.locator('#ligada').isVisible(), false);
   assert.equal(await a.p.locator('#horario').isVisible(), false);
-  assert.equal(await a.p.locator('#quando-mudar').getAttribute('href'), '/conversa?de=rotinas');
+  assert.equal(await a.p.locator('#quando-mudar').getAttribute('href'), '/conversa?de=rotinas&rotina=r4');
+  assert.equal(await a.p.locator('#pedido-mudar').getAttribute('href'), '/conversa?de=rotinas&rotina=r4');
   assert.equal(await a.p.locator('#proxima').textContent(), 'Hoje, 14:30');
   const b = await pagina(t, 'r9', { crons: [...CRONS_RICAS, { id: 'r9', pessoa: 'ana', nome: 'Dia sim, dia não', horario: '0 8 */2 * *', pedido: 'olhar', enviaPara: [] }] });
   assert.deepEqual([await b.p.locator('#quando').textContent(), await b.p.locator('#quando').getAttribute('title')], ['Horário personalizado', '0 8 */2 * *']);
@@ -173,4 +174,22 @@ test('390 px: page fits screen, with and without save bar', opcoes, async (t) =>
   const b = await p.locator('#salvar-barra').boundingBox();
   assert.ok(b.x >= 0 && b.x + b.width <= 390);
   assert.equal(await semRolagem(p), true);
+});
+
+
+test('Change opens the routine chat; missing and foreign routine links reveal no context', opcoes, async (t) => {
+  const { p, url, cookie } = await pagina(t, 'r1');
+  await p.locator('#pedido-mudar').click();
+  await p.locator('#selo-tela').waitFor({ state: 'visible' });
+  assert.equal(await p.locator('#selo-tela .cv-projeto-nome').textContent(), 'Resumo do dia');
+  assert.deepEqual(await p.locator('.cv-sugestoes button').allTextContents(), ['Mudar o que esta rotina faz', 'Mudar o horário desta rotina']);
+  for (const id of ['missing', 'r3']) {
+    const response = await fetch(url + '/api/agente?de=rotinas&rotina=' + id, { headers: { cookie } });
+    assert.equal((await response.json()).tela, null);
+    await p.goto(url + '/conversa?de=rotinas&rotina=' + id);
+    await p.waitForFunction(() => !document.querySelector('#workspace').classList.contains('carregando'));
+    assert.equal(await p.locator('#selo-tela').isVisible(), false);
+    assert.equal(await p.locator('.cv-sugestoes button', { hasText: 'Mudar o que esta rotina faz' }).count(), 0);
+    assert.match(p.url(), /\/conversa$/);
+  }
 });

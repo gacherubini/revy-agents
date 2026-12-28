@@ -495,7 +495,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (arquivos.some((a) => !a)) throw erro(400, 'Anexos inválidos.');
     }
     if (arquivos.length && typeof texto === 'string' && !texto.trim()) texto = arquivos.length === 1 ? 'Veja o anexo.' : 'Veja os anexos.';
-    if (typeof texto !== 'string' || !texto.trim() || semFormatoDoPainel(texto).length > LIMITE_TEXTO) throw erro(400, 'Texto inválido.'); // the limit is for what the owner wrote
+    if (typeof texto !== 'string' || !texto.trim()) throw erro(400, 'Texto inválido.');
+    if (semFormatoDoPainel(texto).length > LIMITE_TEXTO) throw erro(400, 'A mensagem ultrapassa 4000 caracteres. Reduza o texto antes de enviar.'); // the limit is for what the owner wrote
     try { validarTexto(texto); } catch (e) { throw erro(400, e.message); }
     return { texto, arquivos };
   }

@@ -3,7 +3,7 @@ import { join, posix } from 'node:path';
 import { erro, gravarAtomico, lerJson } from '../common/util.mjs';
 import { PERFIL_REFLEXAO } from '../people/person-base.mjs';
 import { arquivoPessoas } from "../common/paths.mjs";
-import { inserirNaSecao } from "./indexes.mjs";
+import { inserirNaSecao, tirarDoIndice } from "./indexes.mjs";
 import { esquecerProjeto, restritoNoPedido, veNoPedido } from './agent-projects.mjs';
 
 // Project file upload (the dashboard sends base64): cap, content check and clean name.
@@ -47,6 +47,7 @@ const ehObjeto = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const gravarJson = (a, v) => gravarAtomico(a, JSON.stringify(v, null, 2) + '\n');
 const pessoasDe = raiz => lerJson(arquivoPessoas(raiz), {});
 const pastaDe = (raiz, slug) => join(raiz, 'Projects', slug);
+const ARCHIVED = 'Archives/projetos';
 
 export function slugDe(nome) {
   return String(nome ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 41).replace(/-+$/, '');
@@ -151,13 +152,15 @@ function gravarIndice(raiz, linhas) {
   writeFileSync(join(raiz, INDICE), linhas.join('\n').replace(/\n*$/, '\n'));
 }
 
-export function listarProjetos(raiz) {
-  const dir = join(raiz, 'Projects');
+function projectsIn(dir) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter(n => SLUG.test(n) && existsSync(join(dir, n, 'projeto.json')))
     .map(slug => ({ slug, ...lerJson(join(dir, slug, 'projeto.json'), {}) }))
     .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
 }
+export function listarProjetos(raiz) { return projectsIn(join(raiz, 'Projects')); }
+// Only what the screen draws. The image stays out: its route only serves active projects.
+export const listArchived = raiz => projectsIn(join(raiz, ARCHIVED)).map(({ slug, nome, icone, cor }) => ({ slug, nome: String(nome ?? slug), icone, cor }));
 
 // Project image: a single file, Projects/<slug>/imagem.<png|jpg|webp>, which replaces the emoji
 // or letter on the badge. Kept outside arquivos/ so it does not become a knowledge file.
@@ -231,6 +234,21 @@ export function removerProjeto(raiz, slug) {
   inserirNaSecao(linhas, '## Encerrados', `- [${atual.nome}](../Archives/projetos/${slug}/INSTRUCOES.md): ${atual.descricao}`.trimEnd());
   gravarIndice(raiz, linhas);
   return { mexidos: [`Projects/${slug}/`, `Archives/projetos/${slug}/`, INDICE] };
+}
+
+// The way back of removerProjeto. Never on top of another project: neither its folder nor its name.
+export function restoreProject(raiz, slug) {
+  const from = join(raiz, ARCHIVED, slugValido(slug));
+  if (!existsSync(join(from, 'projeto.json'))) throw erro(404, 'Projeto arquivado não encontrado.');
+  const p = { nome: slug, descricao: '', ...lerJson(join(from, 'projeto.json'), {}) };
+  if (listarProjetos(raiz).some(o => String(o.nome).toLowerCase() === String(p.nome).toLowerCase())) throw erro(409, `Já existe um projeto chamado ${p.nome}. Mude o nome dele antes de restaurar este.`);
+  if (existsSync(pastaDe(raiz, slug))) throw erro(409, `A pasta Projects/${slug} já está em uso. Nada foi restaurado.`);
+  mkdirSync(join(raiz, 'Projects'), { recursive: true });
+  renameSync(from, pastaDe(raiz, slug));
+  const linhas = lerIndice(raiz).split('\n').filter(l => !(l.startsWith('- ') && (aponta(l, `../${ARCHIVED}/${slug}`, 'Projects') || aponta(l, slug, 'Projects'))));
+  gravarIndice(raiz, inserirNaSecao(linhas, '## Ativos', linhaDe(p, slug)));
+  const indice = tirarDoIndice(raiz, `${ARCHIVED}/${slug}`);
+  return { mexidos: [`${ARCHIVED}/${slug}/`, `Projects/${slug}/`, INDICE, ...(indice ? [indice] : [])] };
 }
 
 // The format comes from the bytes, not the name: png, jpg or webp, up to MAX_IMAGEM. Replaces the previous one.

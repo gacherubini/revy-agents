@@ -1,6 +1,7 @@
 import { listarSkill } from './skills.mjs';
 import { lerPessoas } from '../../ops/people/person.mjs';
 import { lerProjeto } from '../../ops/company/projects.mjs';
+import { routineForContext } from './routines-screen.mjs';
 
 // Context of the screen where the person clicked "Talk": request chips and the note for the agent.
 // All comes from templates, without model. Skill, person and project names are checked against what exists.
@@ -9,10 +10,16 @@ const FIXOS = {
   mapa: { selo: 'Mapa', chips: ['Me dá um resumo do que existe no escritório', 'Quais skills e rotinas temos?', 'Quais fontes estão conectadas?'], nota: 'a pessoa está vendo o mapa do painel (agente, pessoas, rotinas, skills e fontes).' },
 };
 
-export function contextoDaTela(raiz, tela) {
+export function contextoDaTela(raiz, tela, person) {
   if (!tela || typeof tela !== 'object') return null;
   const { de } = tela;
   if (typeof de !== 'string') return null;
+  if (de === 'rotinas' && tela.rotina != null) {
+    const routine = routineForContext(raiz, tela.rotina, person);
+    if (!routine) return null;
+    return { de, rotina: routine.id, selo: routine.nome, nota: `a pessoa está vendo a rotina de id \`${routine.id}\` na tela Rotinas.`,
+      chips: ['Mudar o que esta rotina faz', 'Mudar o horário desta rotina'] };
+  }
   if (Object.hasOwn(FIXOS, de)) return { de, ...FIXOS[de] };
   if (de === 'skill') {
     const s = tela.skill;
@@ -38,4 +45,4 @@ export function contextoDaTela(raiz, tela) {
   return null;
 }
 
-export const notaDaTela = (raiz, tela) => { const c = contextoDaTela(raiz, tela); return c?.nota ? `[Painel: ${c.nota}]` : null; };
+export const notaDaTela = (raiz, tela, person) => { const c = contextoDaTela(raiz, tela, person); return c?.nota ? `[Painel: ${c.nota}]` : null; };

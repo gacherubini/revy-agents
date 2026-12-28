@@ -31,7 +31,7 @@ const DADOS = { nome: 'Obra Alfa', descricao: 'Reforma', icone: 'A', cor: '#1122
 test('project routes require session, CSRF and origin', async t => {
  const { url, post } = await subir(t, await fixture(t));
  assert.equal((await fetch(url + '/api/projetos')).status, 401);
- for (const r of ['criar', 'salvar', 'remover', 'arquivo', 'remover-arquivo']) {
+ for (const r of ['criar', 'salvar', 'remover', 'restore', 'arquivo', 'remover-arquivo']) {
   assert.equal((await post('/api/projetos/' + r, {}, {})).status, 403, r);
   assert.equal((await post('/api/projetos/' + r, {}, { 'x-painel-csrf': 'errado', origin: 'http://outro.com' })).status, 403, r);
  }
@@ -56,6 +56,28 @@ test('list, create, read, save and archive with commit', async t => {
  assert.equal(rem.commit, 'ok');
  assert.deepEqual(sync.at(-1).apenas, ['Projects/obra-alfa/', 'Archives/projetos/obra-alfa/', 'Projects/_indice.md']);
  await access(join(raiz, 'Archives/projetos/obra-alfa/projeto.json'));
+});
+
+test('restore: listed as archived, comes back with commit, and a name in use is refused in both languages', async t => {
+ const raiz = await fixture(t); const { url, auth, post, sync } = await subir(t, raiz);
+ const listar = async () => (await fetch(url + '/api/projetos', { headers: auth })).json();
+ await post('/api/projetos/criar', DADOS); await post('/api/projetos/remover', { slug: 'obra-alfa' });
+ let lista = await listar();
+ assert.deepEqual([lista.projetos, lista.archived], [[], [{ slug: 'obra-alfa', nome: 'Obra Alfa', icone: 'A', cor: '#112233' }]]);
+ await post('/api/projetos/criar', DADOS);
+ const recusa = await post('/api/projetos/restore', { slug: 'obra-alfa' });
+ assert.deepEqual([recusa.status, (await recusa.json()).erro], [409, 'Já existe um projeto chamado Obra Alfa. Mude o nome dele antes de restaurar este.']);
+ const ingles = await fetch(url + '/api/projetos/restore', { method: 'POST', headers: { cookie: auth.cookie + '; painel_idioma=en', 'content-type': 'application/json', 'x-painel-csrf': lista.csrf }, body: JSON.stringify({ slug: 'obra-alfa' }) });
+ assert.equal((await ingles.json()).erro, "There's already a project called Obra Alfa. Rename it before restoring this one.");
+ await access(join(raiz, 'Archives/projetos/obra-alfa/projeto.json'));
+ await post('/api/projetos/salvar', { slug: 'obra-alfa-2', nome: 'Obra Beta' });
+ const volta = await post('/api/projetos/restore', { slug: 'obra-alfa' });
+ assert.deepEqual([volta.status, await volta.json()], [200, { commit: 'ok' }]);
+ assert.deepEqual(sync.at(-1).apenas, ['Archives/projetos/obra-alfa/', 'Projects/obra-alfa/', 'Projects/_indice.md']);
+ lista = await listar();
+ assert.deepEqual([lista.projetos.map(p => p.slug), lista.archived], [['obra-alfa', 'obra-alfa-2'], []]);
+ assert.equal((await post('/api/projetos/restore', { slug: 'obra-alfa' })).status, 404);
+ assert.equal((await post('/api/projetos/restore', { slug: '../x' })).status, 400);
 });
 
 test('knowledge files: upload, download, inline and removal', async t => {

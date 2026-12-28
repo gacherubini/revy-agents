@@ -134,6 +134,16 @@ const nomeDaRotina = (cron) => {
   const nome = typeof cron.nome === 'string' ? cron.nome.trim() : '';
   return nome && nome.length <= MAX_NOME && !CONTROLE.test(nome) ? nome : cron.id;
 };
+// Context for a routine link: only the signed-in owner of that routine can see it.
+export function routineForContext(raiz, id, person) {
+  if (typeof id !== 'string' || !SLUG.test(id) || typeof person !== 'string' || !rotinasLigado(raiz)) return null;
+  try {
+    if (lerPessoas(raiz)[person]?.dono !== true) return null;
+    const cron = lerCrons(raiz).find(c => valida(c) && c.id === id && c.pessoa === person);
+    if (!cron || (isEventRoutine(cron) && !moduloLigado('rotinasEvento', raiz))) return null;
+    return { id: cron.id, nome: nomeDaRotina(cron) };
+  } catch { return null; }
+}
 // The deleted agent the routine came from (site/server/agents.mjs), since it arrives at Revy turned off.
 const origemDe = (cron) => (typeof cron.veioDe === 'string' && cron.veioDe.trim() && !CONTROLE.test(cron.veioDe) ? { veioDe: cron.veioDe.trim().slice(0, MAX_NOME) } : {});
 const conversaDe = (g) => { const c = g.linhas.find((l) => typeof l.conversa === 'string' && CONVERSA.test(l.conversa))?.conversa; return c ? { conversa: c } : {}; };

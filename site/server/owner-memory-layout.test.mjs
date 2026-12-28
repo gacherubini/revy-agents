@@ -20,12 +20,12 @@ const AGORA = Date.parse('2026-12-12T15:00:00Z');
 let navegador;
 test.after(async () => { await navegador?.close(); });
 
-async function abrir(t, { largura = 1440, vazio = false, rota = '/memoria' } = {}) {
+async function abrir(t, { largura = 1440, vazio = false, rota = '/memoria', idioma = 'pt' } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'memoria-perfil-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   for (const d of ['config', 'estado', 'Projects/revy', 'Spaces/casa-nova']) await mkdir(join(raiz, d), { recursive: true });
   await writeFile(join(raiz, '.env'), '');
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Casa Teste', modulos: {} }));
-  await writeFile(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true } }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Casa Teste', modulos: {}, idioma }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ dono: { dono: true, idioma } }));
   if (!vazio) {
     await writeFile(join(raiz, 'USER.md'), '# USER.md\n\n- Nome: Gustavo Abreu Cardoso. Dev, trabalha sozinho.\n- Trato: direto, comando e arquivo alterado, porquê em 1-2 linhas.\n- Faculdade: faculdade, Ciência da Computação.\n');
     await writeFile(join(raiz, 'MEMORY.md'), '# Memória\n\n- 2026-09-14: `company-brain` vende brains; `gustavo-brain` é o piloto pessoal e demo.\n- 2026-11-29: Telegram: bot próprio, só responde ao ID do Gustavo no privado. Rotinas e alertas vão ao grupo Brain.\n- 2026-12-01: Escrita no brain é direta e commita como o Gustavo.\n');
@@ -158,16 +158,66 @@ test('forget 1st and 3rd line of same file: only those two vanish', sem, async (
   assert.deepEqual(await lembro.locator('.mem-item .mem-texto').allTextContents(), ['tres', 'um']);
 });
 
-test('file changed outside: warns and reloads list', sem, async (t) => {
+for (const idioma of ['pt', 'en']) {
+  test(`file changed outside: edit refreshes list and preserves draft (${idioma})`, sem, async (t) => {
+    const { p, raiz } = await abrir(t, { idioma });
+    const mem = p.locator('#mem'); await mem.waitFor();
+    await writeFile(join(raiz, 'USER.md'), '# U\n\n- Nome: Outro nome\n');
+    await mem.locator('.mem-item', { hasText: 'Trato' }).getByRole('button', { name: /^(Editar|Edit):/ }).click();
+    await mem.locator('.mem-edita').fill('Trato: novo');
+    await mem.locator('.mem-edita').press('Enter');
+    await p.locator('.toast', { hasText: idioma === 'pt' ? 'mudou' : 'changed' }).waitFor();
+    await mem.locator('.mem-item', { hasText: 'Outro nome' }).waitFor();
+    assert.equal(await mem.locator('.mem-item', { hasText: 'Trato' }).count(), 0);
+    assert.equal(await mem.locator('.mem-recovery input').inputValue(), 'Trato: novo');
+    assert.equal(await readFile(join(raiz, 'USER.md'), 'utf8'), '# U\n\n- Nome: Outro nome\n');
+  });
+
+  test(`file changed outside: forget refreshes list (${idioma})`, sem, async (t) => {
+    const { p, raiz } = await abrir(t, { idioma });
+    const mem = p.locator('#mem'); await mem.waitFor();
+    await writeFile(join(raiz, 'USER.md'), '# U\n\n- Nome: Outro nome\n');
+    await mem.locator('.mem-item', { hasText: 'Trato' }).getByRole('button', { name: /^(Esquecer|Forget):/ }).click();
+    const response = await p.waitForResponse('**/memoria/esquecer', { timeout: 12_000 });
+    assert.equal(response.status(), 409);
+    await p.locator('.toast', { hasText: idioma === 'pt' ? 'mudou' : 'changed' }).waitFor();
+    await mem.locator('.mem-item', { hasText: 'Outro nome' }).waitFor();
+    assert.equal(await mem.locator('.mem-item', { hasText: 'Trato' }).count(), 0);
+  });
+}
+
+test('a pending Forget refreshes the list after another Forget conflicts', sem, async (t) => {
   const { p, raiz } = await abrir(t);
-  const mem = p.locator('#mem'); await mem.waitFor();
+  const mem = p.locator('#mem');
   await writeFile(join(raiz, 'USER.md'), '# U\n\n- Nome: Outro nome\n');
-  await mem.locator('.mem-item', { hasText: 'Trato' }).getByRole('button', { name: /^Editar/ }).click();
-  await mem.locator('.mem-edita').fill('Trato: novo');
-  await mem.locator('.mem-edita').press('Enter');
-  await p.locator('.toast', { hasText: 'mudou' }).waitFor();
-  await mem.locator('.mem-item', { hasText: 'Outro nome' }).waitFor();
-  assert.equal(await mem.locator('.mem-item', { hasText: 'Trato' }).count(), 0);
+  let releaseFirst, releaseSecond;
+  const firstGate = new Promise(resolve => { releaseFirst = resolve; });
+  const secondGate = new Promise(resolve => { releaseSecond = resolve; });
+  try {
+    await p.route('**/memoria/esquecer', async route => {
+      const { antes } = route.request().postDataJSON();
+      await (antes.startsWith('Trato:') ? firstGate : secondGate);
+      await route.continue();
+    });
+    await mem.locator('.mem-item', { hasText: 'Trato' }).getByRole('button', { name: /^Esquecer/ }).click();
+    const second = mem.locator('.mem-item', { hasText: 'Escrita no brain' });
+    await second.getByRole('button', { name: /^Esquecer/ }).click();
+    releaseFirst();
+    await mem.locator('.mem-item', { hasText: 'Outro nome' }).waitFor();
+    await second.waitFor({ state: 'visible' });
+    await mem.locator('.mem-item', { hasText: 'Outro nome' }).getByRole('button', { name: /^Editar:/ }).click();
+    const draft = 'Nome: texto ainda não salvo';
+    await mem.locator('#caderno .mem-edita').fill(draft);
+    releaseSecond();
+    await second.waitFor({ state: 'detached' });
+    await mem.locator('.mem-recovery input').waitFor();
+    assert.equal(await mem.locator('.mem-recovery input').inputValue(), draft);
+    assert.equal(await mem.locator('.mem-recovery input').getAttribute('readonly'), '');
+    assert.equal(await readFile(join(raiz, 'USER.md'), 'utf8'), '# U\n\n- Nome: Outro nome\n');
+    assert.doesNotMatch(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), /Escrita no brain/);
+  } finally {
+    releaseFirst(); releaseSecond();
+  }
 });
 
 test('closing page with Undo on screen still forgets (keepalive)', sem, async (t) => {
@@ -182,3 +232,45 @@ test('closing page with Undo on screen still forgets (keepalive)', sem, async (t
   for (let i = 0; i < 50 && /Escrita no brain/.test(memoria()); i++) await new Promise((r) => setTimeout(r, 100));
   assert.doesNotMatch(memoria(), /Escrita no brain/);
 });
+
+
+for (const action of ['forget', 'edit']) {
+  test(`a delayed ${action} conflict refresh preserves every current draft once`, sem, async (t) => {
+    const { p, raiz } = await abrir(t);
+    const mem = p.locator('#mem');
+    const changed = mem.locator('.mem-item', { hasText: 'Trato' });
+    await changed.waitFor();
+    await writeFile(join(raiz, 'USER.md'), '# U\n\n- Nome: Outro nome\n');
+    const { promise: started, resolve: signal } = Promise.withResolvers();
+    const { promise: gate, resolve: release } = Promise.withResolvers();
+    await p.route('**/api/perfil/memoria', async route => {
+      signal();
+      await gate;
+      await route.continue();
+    });
+    try {
+      if (action === 'edit') {
+        await changed.getByRole('button', { name: /^Editar:/ }).click();
+        await mem.locator('#caderno .mem-edita').fill('First submitted draft');
+        await mem.locator('#caderno .mem-edita').press('Enter');
+      } else {
+        await changed.getByRole('button', { name: /^Esquecer/ }).click();
+      }
+      await started;
+      if (action === 'edit') await mem.locator('#caderno .mem-edita').fill('Typed during refresh');
+      else {
+        const editor = mem.locator('.mem-item', { hasText: 'Nome' });
+        await editor.getByRole('button', { name: /^Editar:/ }).click();
+        await mem.locator('#caderno .mem-edita').fill('Typed during refresh');
+      }
+      const another = mem.locator('.mem-item', { hasText: 'Escrita no brain' });
+      await another.getByRole('button', { name: /^Editar:/ }).click();
+      await mem.locator('#caderno .mem-edita').last().fill('Second draft');
+      release();
+      await mem.locator('.mem-item', { hasText: 'Outro nome' }).waitFor();
+      await mem.locator('.mem-recovery input').last().waitFor();
+      assert.deepEqual((await mem.locator('.mem-recovery input').evaluateAll(inputs => inputs.map(input => input.value))).sort(), ['Second draft', 'Typed during refresh']);
+      assert.equal(await readFile(join(raiz, 'USER.md'), 'utf8'), '# U\n\n- Nome: Outro nome\n');
+    } finally { release(); }
+  });
+}

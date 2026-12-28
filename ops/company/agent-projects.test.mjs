@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { criarProjeto, podeVer, removerProjeto } from "./projects.mjs";
+import { criarProjeto, podeVer, removerProjeto, restoreProject } from "./projects.mjs";
 import {
   agenteVe, ARQUIVO_PROJETOS_AGENTES, comAgente, definirAcesso, definirNoAgente, definirNoProjeto, ehRestrito, esquecerAgente, lerAcesso, projetosDoAgente, projetosFora,
 } from "./agent-projects.mjs";
@@ -63,6 +63,14 @@ test("archived follows rule by slug, in new and old path", async (t) => {
     assert.equal(agenteVe(raiz, "zelador", `${base}/obra/INSTRUCOES.md`), true, base);
     assert.equal(agenteVe(raiz, "zelador", `${base}/loja/INSTRUCOES.md`), false, base);
   }
+});
+
+test("restored project is seen by the same agents as before", async (t) => {
+  const raiz = await pasta(t);
+  definirAcesso(raiz, "zelador", ["obra"]);
+  for (const slug of ["obra", "loja"]) { removerProjeto(raiz, slug); restoreProject(raiz, slug); }
+  assert.deepEqual(["obra", "loja"].map((s) => agenteVe(raiz, "zelador", s)), [true, false]);
+  assert.equal(agenteVe(raiz, "corredor", "loja"), true);
 });
 
 test("broken rule file, unknown agent and no identity close; Revy and pipeline keep seeing", async (t) => {

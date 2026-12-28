@@ -187,6 +187,12 @@ test("desktop app browser ('local'): adapter with blocked origins, no token, pro
   assert.ok(sem.agents.entries.ana.tools.deny.includes("playwright__*"));
   const com = montarConfig(dono, {}, undefined, { lia: "local" }, Date.now(), true, {}, [], {}, false, true, {}, [], [], { bloqueadas, comNavegadores: true });
   assert.deepEqual(com.mcp.servers.playwright.env, { BRAIN_PESSOA: "lia", BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_NAVEGADOR: "local", BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}", PLAYWRIGHT_BROWSERS_PATH: "${PLAYWRIGHT_BROWSERS_PATH}" });
+  // Everyone's brain gets it too: gerar_arquivo prints the PDF with that browser when there is no Chrome.
+  const both = montarConfig({ ana, ...dono }, {}, undefined, { lia: "local" }, Date.now(), false, {}, [], {}, false, true, {}, [], [], { bloqueadas, comNavegadores: true });
+  for (const p of ["ana", "lia"]) {
+    assert.equal(both.mcp.servers[`brain_${p}`].env.PLAYWRIGHT_BROWSERS_PATH, "${PLAYWRIGHT_BROWSERS_PATH}", p);
+    assert.ok(!("PLAYWRIGHT_BROWSERS_PATH" in sem.mcp.servers[`brain_${p}`].env), p);
+  }
   // In the container, the service Chromium: the same blocked origins, because it runs beside the dashboard.
   const servico = montarConfig(dono, {}, undefined, { lia: "servico" }, Date.now(), false, {}, [], {}, false, true, {}, [], [], { bloqueadas }).mcp.servers.playwright;
   assert.deepEqual(servico.args.slice(1), ["--blocked-origins", bloqueadas]);

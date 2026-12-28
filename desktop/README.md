@@ -1,223 +1,226 @@
-# Revy Agents no computador
+# Revy Agents on your computer
 
-App de desktop com dois modos, escolhidos na primeira abertura:
+*[Em português](README.pt.md)*
 
-- **A, no meu servidor**: abre o painel que roda na VPS. As telas vêm do servidor: deploy do painel não pede app novo.
-- **B, neste computador**: tudo roda dentro do app, sem Docker, Node, Git nem terminal. Ver "Modo B" abaixo. Windows e
-  Mac (chip Apple e Intel; o que muda está em "No Mac"). Quem já usava o app do Mac num servidor continua nele.
+The desktop app has two modes, chosen the first time you open it:
 
-Nos dois, o app cuida da janela, do ícone perto do relógio, do atalho `Ctrl+Alt+R` e de abrir quando o computador liga.
+- **A, On my server**: opens the dashboard running on your VPS. The screens come from the server: deploying the dashboard does not require a new app.
+- **B, On this computer**: everything runs inside the app, without Docker, Node, Git or a terminal. See "Mode B" below. Windows and
+  Mac (Apple silicon and Intel; see the differences in "On Mac"). People who already used the Mac app with a server remain on that mode.
 
-## Montar
+In both modes, the app manages the window, the icon near the clock, the `Ctrl+Alt+R` shortcut and opening on startup.
+
+## Build
 
 ```sh
 cd desktop
 npm install
-npm test            # regras de endereço e navegação, e o modo B (banco e passos de verdade no Windows e no Mac)
-npm run recursos    # recursos/: motor, git (MinGit no Windows), Postgres, npm e o OpenClaw que vão dentro do instalador (o modo B no `npm start` também usa)
-npm start           # roda sem instalar
-npm run windows     # recursos + dist/Revy-<versão>-instalador.exe
-npm run mac         # recursos + dist/Revy-<versão>-<arquitetura>-mac.{dmg,zip} e latest-mac.yml, só da arquitetura do Mac que roda
+npm test            # address and navigation rules, and mode B (database and real steps on Windows and Mac)
+npm run recursos    # recursos/: engine, git (MinGit on Windows), Postgres, npm and OpenClaw bundled in the installer (mode B under `npm start` uses them too)
+npm start           # run without installing
+npm run windows     # resources + dist/Revy-<versão>-instalador.exe
+npm run mac         # resources + dist/Revy-<versão>-<arquitetura>-mac.{dmg,zip} and latest-mac.yml, only for the architecture of the Mac running the build
 ```
 
-O `npm install` no Mac recusa o `@embedded-postgres/windows-x64` (`os: win32`): antes, só na cópia local,
+On Mac, `npm install` rejects `@embedded-postgres/windows-x64` (`os: win32`). First, in your local copy only, run
 `npm pkg delete "devDependencies.@embedded-postgres/windows-x64"`.
 
-## Assinatura
+## Signing
 
-- Windows: sem assinatura. Na primeira vez o Windows mostra "O Windows protegeu o computador": "Mais informações", "Executar assim mesmo".
-- Mac: assinatura ad-hoc (`identity: "-"`), sem conta de desenvolvedor da Apple. Montado no próprio Mac abre direto.
-  Baixado, bloqueia na primeira vez: no macOS 14 ou anterior, clique direito no app em Aplicativos, "Abrir"; no macOS 15
-  em diante, Ajustes do Sistema, Privacidade e Segurança, "Abrir Mesmo Assim". Último recurso:
-  `xattr -dr com.apple.quarantine /Applications/Revy.app`. As atualizações seguintes não passam por isso (o app baixa sem
-  a marca de quarentena).
+- Windows: unsigned. On first launch, Windows displays "Windows protected your PC": choose "More info", then "Run anyway".
+- Mac: ad-hoc signature (`identity: "-"`), without an Apple developer account. A build made on your own Mac opens directly.
+  A downloaded build is blocked on first launch: on macOS 14 or earlier, right-click the app in Applications and choose "Open";
+  on macOS 15 or later, open System Settings, Privacy & Security, then "Open Anyway". Last resort:
+  `xattr -dr com.apple.quarantine /Applications/Revy.app`. Subsequent updates do not go through this (the app downloads them without
+  the quarantine flag).
 
-## Como funciona
+## How it works
 
-- Primeira abertura: pede o endereço do painel (`https://`, ou `http://` só para `localhost`). Fica em `config.json` na pasta de dados do app.
-- Idioma: inglês, com a troca "English / Português" no canto das telas da primeira abertura (`pages/language.js`). A escolha fica no
-  `config.json` (`idioma`) e vale para as telas do app, o menu do ícone e o workspace que a primeira abertura cria; daí em diante o
-  painel segue o idioma do workspace e o de cada pessoa. `REVY_IDIOMA=pt` ou `en` no ambiente vence. Quem já usava o app antes da
-  escolha existir segue no idioma do computador, que era a regra até a 0.4.0 (`idiomaDoApp`, em `logic.mjs`).
-- Navegação: o painel e o login do Cloudflare Access (que pode passar por Google, Microsoft ou GitHub) ficam na janela; link de fora
-  abre no navegador.
-- "Continuar com Google" do painel (`google.mjs`, nos dois modos): abre no navegador do computador, e não na janela. O Google proíbe
-  login em janela embutida de aplicativo, e o cliente é um só para todas as instalações. O app abre uma porta em `127.0.0.1` só
-  enquanto espera (10 min), guarda um segredo e manda ao painel o hash dele; o painel devolve o endereço que vai ao navegador e, na
-  volta, um bilhete de 60 s que só vale junto do segredo. A janela troca os dois pela sessão e o app vem para a frente. Por isso
-  `entrar.revyapp.com.br` **não** está em `LOGIN` (`logic.mjs`). App sem esta ponte num painel novo faz a ida dentro da janela, como antes.
-- Fechar a janela esconde; sair é pelo menu do ícone perto do relógio. "Trocar o servidor…" volta à primeira tela.
-- Avisos: o Electron não recebe Web Push. A cada 20 s o app pergunta ao painel (`/api/push/avisos`) o que saiu e mostra no Windows/Mac,
-  menos quando a janela está na frente (a página já mostra). Clicar abre a tela do aviso.
-- Testar sem mexer na Revy instalada: `REVY_DADOS=<pasta> npm start`.
-- Atualização automática (`update.mjs`; no Mac, `update-mac.mjs`): ver "Atualizar" abaixo.
+- First launch: asks for the dashboard address (`https://`, or `http://` only for `localhost`). It is stored in `config.json` in the app's data folder.
+- Language: English, with an "English / Português" switch in the corner of the first-launch screens (`pages/language.js`). The choice is stored in
+  `config.json` (`idioma`) and applies to the app screens, the tray menu and the workspace created on first launch. After that, the
+  dashboard follows the workspace and individual user's language. `REVY_IDIOMA=pt` or `en` in the environment takes precedence. People
+  who used the app before this choice was introduced retain the computer's language, which was the rule until 0.4.0 (`idiomaDoApp` in `logic.mjs`).
+- Navigation: the dashboard and Cloudflare Access login (which may go through Google, Microsoft or GitHub) stay in the window; external links
+  open in the browser.
+- The dashboard's "Continue with Google" (`google.mjs`, both modes) opens in the computer's browser, not the window. Google prohibits
+  login in embedded app windows, and a single client is shared by all installations. The app opens a port on `127.0.0.1` only
+  while waiting (10 min), stores a secret and sends its hash to the dashboard; the dashboard returns the address to open in the browser and,
+  on return, a 60-second ticket that is valid only with the secret. The window exchanges both for the session and the app comes to the front.
+  This is why `entrar.revyapp.com.br` is **not** in `LOGIN` (`logic.mjs`). An app without this bridge on a newer dashboard navigates inside
+  the window, as before.
+- Closing the window hides it; quit from the tray icon menu. "Change server…" returns to the first screen.
+- Notifications: Electron does not receive Web Push. Every 20 s the app asks the dashboard (`/api/push/avisos`) what has arrived and shows it
+  on Windows/Mac, except when the window is in front (the page already shows it). Clicking opens the notification's screen.
+- Test without touching your installed Revy: `REVY_DADOS=<pasta> npm start`.
+- Automatic updates (`update.mjs`; on Mac, `update-mac.mjs`): see "Update" below.
 
-## Modo B (tudo neste computador)
+## Mode B (everything on this computer)
 
-- Primeira abertura em telas: nome, e-mail (assinam os commits do workspace) e pasta (padrão
-  `Documentos\Revy`), sem senha: o app entra com um bilhete que vale uma vez, por 60 s, e "Abrir no navegador" também. O painel
-  recebe só o hash dele, pela entrada padrão, que os agentes não alcançam (`local/local-mode.mjs`, `novoBilhete`;
-  `site/server/ticket.mjs`). A senha nasce no painel, quando a pessoa quer ou quando algo a pede.
-- Na primeira vez que abre o painel, ele mostra a tela das três saídas (`/entrar/comecar`): Continuar com Google, Criar conta ou "Agora
-  não" (`#agora-nao`). Respondida, não volta; as aberturas seguintes caem direto no painel. Quem automatiza a primeira abertura
-  clica em "Agora não" (em inglês, "Not now").
-- Depois o app abre a Configuração do painel (`/configuracoes`, o mesmo assistente da VPS) para conectar as contas **da própria pessoa**: chave do OpenCode Go ou da DeepSeek, o login do Claude dela (aqui o navegador
-  alcança o CLI e o login termina sem código), a Composio dela e o GitHub. O GitHub CLI e o navegador dos testes, que só o
-  app baixa, ficam na tela Preparar o Desenvolvedor, aberta por um botão do passo GitHub ou pelo ícone. Nenhuma chave vem
-  embutida no app. O ícone tem "Configuração…" para voltar ao assistente.
-- O workspace é um repositório git local, sem remoto. Os passos são os do instalador por terminal (`ops/operations/install-workspace.mjs`).
-- Dentro do app (`resources/`): o motor com o `node_modules` de produção, o MinGit (git e bash), os binários do Postgres, o npm
-  e `openclaw/`: o OpenClaw da versão de `package.json → brain.openclaw` do motor já instalado, num arquivo só
-  (`openclaw-<versão>.tgz`, sem os `.map`) e a ficha dele (`openclaw-<versão>.json`, com a versão e quantas entradas tem).
-  Na pasta de dados do app (`%APPDATA%\Revy`): `openclaw/` (o runtime que roda), `claude-code/` (versão em
-  `revy.claudeCode` deste package.json), `banco/` (Postgres e o log dele) e `logs/revy.log`.
-- Primeira abertura (`local/task.mjs baixar`): se `openclaw/` na pasta de dados não é a versão fixa inteira, o app extrai o
-  tgz do instalador com o `tar.exe` do Windows (uns 8 s, contra 1 a 3 min do npm, que baixa ~330 pacotes e grava cada um;
-  o instalador fica uns 135 MB maior).
-  Extrai numa pasta ao lado e troca no fim, como o npm (`instalarDoPacote` em `ops/operations/install-runtime.mjs`). O npm
-  fica de reserva: tgz que falta, de outra versão ou estragado cai nele, e o `logs/revy.log` diz qual foi e por quê.
-  Atualizar o app sem mudar `brain.openclaw` não mexe em `openclaw/`; com versão nova, o instalador novo já traz o tgz dela.
-  O Claude Code continua baixado pelo npm na primeira abertura.
-- Node: o próprio app (`ELECTRON_RUN_AS_NODE`). Um link físico `node.exe` ao lado do `Revy.exe` deixa os scripts que chamam
-  `node` pelo PATH (gateway.sh, hooks) acharem ele. `bin/` na pasta de dados tem `npm`/`npx` (e `.cmd`) que rodam o npm de
-  dentro do app: o gateway do OpenClaw instala plugins com `npm.cmd` na primeira subida.
-- `npm run windows` monta `recursos/` e o `after-pack.cjs` copia para `resources/` (não é `extraResources`: o
-  electron-builder tira as pastas `node_modules` dali).
-- Banco: `pg_ctl start` com log em arquivo, nunca o postgres como filho com pipe (no Windows o postmaster morria com o app e
-  o `pg_ctl stop` seguinte falhava). Sair desliga os serviços e depois o banco (`stop -m fast`, com `immediate` e por fim
-  `taskkill` só se não sair). Se o app cair, o banco fica de pé e a próxima abertura desliga e sobe de novo.
-- Serviços: painel e gateway sempre de pé (voltam se caem); timer a cada minuto, timer lento a cada 15 e vigia a cada 5,
-  uma rodada por vez. Cada um roda pela mesma linha da tarefa agendada (`service.mjs rodar <nome> --raiz <workspace>`), e
-  com `BRAIN_SUPERVISOR=desktop` o `service.mjs reiniciar` só mata: quem sobe de novo é o app. Portas conferidas a cada abertura.
-- Acesso completo: escolhido na primeira abertura (padrão desligado) e trocado depois no menu do ícone, com o aviso "o agente
-  pode ler, mudar e rodar qualquer coisa neste computador". Grava `terminal` no `config/cliente.json` do workspace; o
-  `claudeSemTerminal: true` deixa o Claude Code no Chat nos dois casos. Desligado: Claude sem Bash, arquivos só na worktree
-  da conversa, web e conexões; o Desenvolvedor aparece mas explica que precisa do Acesso completo. Ligado: shell do dono como
-  na VPS e o Desenvolvedor roda.
-- Preparar o Desenvolvedor (menu do ícone, e sozinho ao ligar o Acesso completo): entra no GitHub da pessoa pelo código de
-  aparelho (o app baixa o `gh` oficial com sha256 conferido para `gh/` e guarda o login em `gh-config/`, e liga o git a ele
-  com `gh auth setup-git`), baixa o Chromium do QA para `navegadores/` (Playwright do motor) e mostra o Node, npm e git que
-  o app já traz. Outra linguagem (Python, Go…) é instalação da pessoa; a tela diz isso.
-- WhatsApp pessoal: o `service.mjs subir` no app deixa um arquivo em `estado/servicos-pedidos/`; o app confere a cada 2 s e
-  sobe o serviço, que só volta se cair com erro. Só roda com o app aberto (o computador desligado desconecta).
-- Tela "preparando" (primeira instalação e toda abertura): barra de 0 a 100% que só anda para frente e só chega a 100% com o
-  painel respondendo (`{ passo: "pronto" }` do `local-mode.mjs`). A conta fica em `pages/progress.js` (pesos por passo,
-  teto, o que "já está aqui" não gasta barra), com teste em `progress.test.mjs`. Os avisos trazem `fracao` e `teto` quando
-  há medida: as entradas que o tar já extraiu (ou o log silly do npm, na reserva) para o OpenClaw
-  (`local/openclaw-prebuilt.mjs`, `local/progress-npm.mjs`) e o tamanho do binário do Claude Code no disco
-  contra o `unpackedSize` do registro.
-- Fora por enquanto: backup e assinatura paga (Apple e Microsoft).
-- Testar sem mexer na Revy instalada nem no seu `~`: `REVY_DADOS=<pasta> REVY_CASA=<pasta> npm start`.
+- First-launch screens: name, email (these sign the workspace commits) and folder (default
+  `Documentos\Revy`), without a password. The app signs in with a one-time ticket valid for 60 s, and so does "Open in browser".
+  The dashboard receives only its hash, via standard input, which the agents cannot reach (`local/local-mode.mjs`, `novoBilhete`;
+  `site/server/ticket.mjs`). The password is created in the dashboard when the person wants one or something requires it.
+- The first time the dashboard opens, it shows the screen with three choices (`/entrar/comecar`): Continue with Google, Create account or
+  "Not now" (`#agora-nao`). Once answered, it does not return; subsequent launches open the dashboard directly. First-launch automation
+  clicks "Not now" (in Portuguese, "Agora não").
+- The app then opens the dashboard's Setup (`/configuracoes`, the same wizard as on the VPS) to connect **the person's own** accounts:
+  their OpenCode Go or DeepSeek key, their Claude login (here the browser can reach the CLI and login finishes without a code), their
+  Composio and GitHub. The GitHub CLI and test browser, downloaded only by the app, are in Prepare the Developer, opened via a button
+  in the GitHub step or the tray icon. No key is embedded in the app. The tray icon has "Setup…" to return to the wizard.
+- The workspace is a local git repository with no remote. The steps are the same as those in the terminal installer
+  (`ops/operations/install-workspace.mjs`).
+- Inside the app (`resources/`): the engine with production `node_modules`, MinGit (git and bash), the Postgres binaries, npm
+  and `openclaw/`: OpenClaw, at the engine's `package.json → brain.openclaw` version, already installed in a single archive
+  (`openclaw-<versão>.tgz`, without `.map` files), and its manifest (`openclaw-<versão>.json`, with the version and entry count).
+  In the app's data folder (`%APPDATA%\Revy`): `openclaw/` (the running runtime), `claude-code/` (the version in
+  `revy.claudeCode` of this package.json), `banco/` (Postgres and its log) and `logs/revy.log`.
+- First launch (`local/task.mjs baixar`): if `openclaw/` in the data folder is not the complete pinned version, the app extracts the
+  installer's tgz using Windows' `tar.exe` (about 8 s, versus 1 to 3 min for npm, which downloads ~330 packages and writes each one;
+  the installer is about 135 MB larger).
+  It extracts into a neighboring folder and swaps at the end, as npm does (`instalarDoPacote` in `ops/operations/install-runtime.mjs`).
+  npm remains the fallback: a missing, wrong-version or corrupt tgz falls back to npm, and `logs/revy.log` says which path was taken and why.
+  Updating the app without changing `brain.openclaw` does not touch `openclaw/`; with a new version, the new installer includes its tgz.
+  Claude Code is still downloaded through npm on first launch.
+- Node: the app itself (`ELECTRON_RUN_AS_NODE`). A hard link, `node.exe`, beside `Revy.exe` lets scripts that invoke
+  `node` via PATH (gateway.sh, hooks) find it. `bin/` in the data folder contains `npm`/`npx` (and `.cmd` files) that run the npm
+  bundled in the app: the OpenClaw gateway installs plugins with `npm.cmd` on first startup.
+- `npm run windows` builds `recursos/` and `after-pack.cjs` copies it into `resources/` (not `extraResources`:
+  electron-builder strips `node_modules` folders from there).
+- Database: `pg_ctl start` logs to a file; postgres is never a child process with a pipe (on Windows the postmaster died with the app and
+  the next `pg_ctl stop` failed). Quitting shuts down services and then the database (`stop -m fast`, with `immediate` and finally
+  `taskkill` only if it does not stop). If the app crashes, the database stays up and the next launch stops and starts it again.
+- Services: dashboard and gateway are always running (restart if they crash); timer every minute, slow timer every 15 minutes and watchdog every 5,
+  one run at a time. Each runs through the same command as the scheduled task (`service.mjs rodar <nome> --raiz <workspace>`), and
+  with `BRAIN_SUPERVISOR=desktop`, `service.mjs reiniciar` only stops the process: the app starts it again. Ports are checked at every launch.
+- Full access: chosen on first launch (off by default) and changed later in the tray menu, with the warning that "the agent
+  can read, change and run anything on this computer". Records `terminal` in the workspace's `config/cliente.json`;
+  `claudeSemTerminal: true` keeps Claude Code in Chat in both cases. Off: Claude without Bash, files only in the conversation's worktree,
+  web and connections; the Developer appears but explains that it needs Full access. On: the owner's shell as on the VPS, and the Developer runs.
+- Prepare the Developer (tray menu, and automatically when Full access is enabled): signs in to the person's GitHub using the
+  device code (the app downloads the official `gh`, verifies its sha256, places it in `gh/`, saves its login in `gh-config/` and connects git to it
+  with `gh auth setup-git`), downloads QA's Chromium into `navegadores/` (the engine's Playwright), and shows the Node, npm and git
+  already bundled with the app. Other languages (Python, Go…) are installed by the person; the screen explains this.
+- Personal WhatsApp: `service.mjs subir` in the app leaves a file in `estado/servicos-pedidos/`; the app checks every 2 s and
+  starts the service, which restarts only if it crashes with an error. It works only while the app is open (turning off the computer disconnects it).
+- "Preparing" screen (first installation and every launch): a progress bar from 0 to 100% that only moves forward and reaches 100% only when
+  the dashboard responds (`{ passo: "pronto" }` from `local-mode.mjs`). The calculation is in `pages/progress.js` (weights per step,
+  cap, steps that are "already here" do not consume the bar), tested in `progress.test.mjs`. Notifications include `fracao` and `teto` when
+  a measurement is available: the entries tar has extracted (or npm's silly log, on fallback) for OpenClaw
+  (`local/openclaw-prebuilt.mjs`, `local/progress-npm.mjs`) and the Claude Code binary's size on disk
+  compared with the registry's `unpackedSize`.
+- Not included yet: backup and paid code signing (Apple and Microsoft).
+- Test without touching the installed Revy or your `~`: `REVY_DADOS=<pasta> REVY_CASA=<pasta> npm start`.
 
-### No Mac
+### On Mac
 
-O mesmo modo B, com estas diferenças (o resto do código é um só; a plataforma entra como parâmetro, e os testes rodam no Windows):
+The same mode B, with these differences (the rest is shared code; the platform is passed as a parameter and tests run on Windows):
 
-- Pasta padrão: `~/Revy`, não Documentos. Documentos pede permissão do macOS, que volta a cada versão sem assinatura paga,
-  e costuma ir para o iCloud. Dados em `~/Library/Application Support/Revy`.
-- Node: `Contents/MacOS/node`, uma cópia do executável pequeno do app, feita no `after-pack.cjs`, antes da
-  assinatura. Nada escreve dentro do `Revy.app` depois de assinado.
-- Postgres (`resources/postgres`): do zip oficial da EDB, só os programas usados e as bibliotecas que eles pedem
-  (`macho.mjs`), cortados para a arquitetura com `lipo`. Escuta só em `127.0.0.1`: sem socket Unix, que tem limite de 104
-  letras no caminho. Sobe com `LC_ALL=C`.
-- git (`resources/git`): o dugite-native, sem o gerenciador de senhas e o LFS. O `/usr/bin/git` de um Mac limpo é um
-  atalho que abre a instalação das ferramentas da Apple, então o app nunca conta com ele. O `bin/git` é um roteiro que acha
-  a pasta sozinho. O bash é o do sistema (3.2).
-- Assinatura: `sign-mac.mjs` assina ad-hoc cada binário que não tem assinatura válida (no chip Apple, sem ela o processo
-  morre), e o `signIgnore` do `package.json` impede o electron-builder de refazer.
-- Quarentena: ao preparar, o app tira a marca `com.apple.quarantine` dele mesmo, depois que a pessoa já o liberou. Aberto do
-  dmg ou da cópia temporária do macOS, oferece mover para Aplicativos.
-- Processos: achados por `ps` e `lsof` (o OpenClaw troca o próprio título); encerrados com SIGTERM e, 5 s depois, SIGKILL.
-- Teste de verdade: workflow `mac-local-teste` (à mão). Monta o dmg num Mac do GitHub e roda `mac-end-to-end.mjs`:
-  cria a conta pela tela, grava agente e conversa, fecha, troca o app, derruba, reabre. O minuto de macOS custa dez vezes o de Linux.
+- Default folder: `~/Revy`, not Documents. Documents requires macOS permission, which is requested again for each version without paid signing,
+  and often goes into iCloud. Data is in `~/Library/Application Support/Revy`.
+- Node: `Contents/MacOS/node`, a copy of the small app executable made in `after-pack.cjs` before signing.
+  Nothing writes inside `Revy.app` after it is signed.
+- Postgres (`resources/postgres`): from the official EDB zip, only the programs used and the libraries they require
+  (`macho.mjs`), trimmed to the architecture with `lipo`. Listens only on `127.0.0.1`: no Unix socket, whose path has a 104-character limit.
+  Starts with `LC_ALL=C`.
+- git (`resources/git`): dugite-native, without the credential manager and LFS. `/usr/bin/git` on a clean Mac is a
+  stub that opens Apple's tool installation, so the app never relies on it. `bin/git` is a script that locates its own folder.
+  bash is the system version (3.2).
+- Signing: `sign-mac.mjs` ad-hoc signs each binary that lacks a valid signature (on Apple silicon, the process dies without it),
+  and `signIgnore` in `package.json` prevents electron-builder from signing them again.
+- Quarantine: while preparing, the app removes its own `com.apple.quarantine` flag after the person has already approved opening it.
+  When opened from the dmg or macOS's temporary copy, it offers to move to Applications.
+- Processes: found using `ps` and `lsof` (OpenClaw changes its own title); stopped with SIGTERM and, 5 s later, SIGKILL.
+- Real test: the `mac-local-teste` workflow (manual). Builds the dmg on a GitHub Mac and runs `mac-end-to-end.mjs`:
+  creates an account through the UI, saves an agent and a conversation, closes, replaces the app, kills it, and reopens. A macOS minute costs ten times a Linux minute.
 
-## Atualizar
+## Update
 
-- De onde: GitHub Releases do repositório público `gacherubini/revy-releases` (só instaladores, nenhum código), em
-  `build.publish` do `package.json`, o único lugar. O app não leva token (repositório público).
-- O app instalado confere 30 s depois de abrir e a cada 4 h e baixa em segundo plano. Pronto, aparece a pílula
-  "Atualização pronta · Reiniciar" no pé da barra lateral (e "Reiniciar para atualizar" no menu do ícone). Reiniciar
-  desliga serviços e banco antes de o instalador rodar; quem não clica atualiza ao sair.
-- Mac: o electron-updater no Mac (Squirrel.Mac) só aceita app assinado com Developer ID, então o Mac tem o atualizador
-  dele (`update-mac.mjs`), com o mesmo ritmo e a mesma pílula. Ele lê o `latest-mac.yml` do release mais recente,
-  baixa o `.zip` da arquitetura do Mac (arm64 ou x64), confere o sha512 do yml antes de abrir, abre com `ditto` em
-  `atualizacao/` na pasta de dados e confere o `Revy.app` (bundle id `com.revy.desktop`, versão maior, `codesign --verify`).
-  No "Reiniciar", o app atual vira `Revy.app.old`, o novo entra no lugar e o `.old` sai; se falhar no meio, o `.old`
-  volta. Só segue endereços de `github.com/gacherubini/revy-releases`. Rodando do dmg, da quarentena do macOS ou sem
-  permissão na pasta do app, não baixa: a pílula vira "Nova versão · Baixar" e abre a página do release.
-- Publicar uma versão (Windows e Mac juntos): subir `version` no `package.json`, fazer merge e empurrar a tag
-  `desktop-v<versão>` (à mão, o workflow `desktop-release` só monta; publica com a opção `publicar`). O `.github/workflows/desktop-release.yml` monta o
-  NSIS no Windows e os dmg/zip em dois Macs (um de cada arquitetura; o `merge-yml-mac.mjs` faz um `latest-mac.yml` só), cria o release `v<versão>` em `revy-releases` como rascunho com tudo (o `.exe`,
-  o `latest.yml`, os dmg, os zip, o `latest-mac.yml` e os `.blockmap`) e só então publica. Usa o segredo
-  `RELEASES_TOKEN` (fine-grained PAT com Contents read/write só no `revy-releases`).
+- Source: GitHub Releases of the public repository `gacherubini/revy-releases` (installers only, no code), in
+  `build.publish` in `package.json`, the only location. The app carries no token (public repository).
+- The installed app checks 30 s after opening and every 4 h, and downloads in the background. When ready, the
+  "Update ready · Restart" pill appears at the bottom of the sidebar (and "Restart to update" in the tray menu). Restarting
+  shuts down services and the database before the installer runs; people who do not click it update when they quit.
+- Mac: electron-updater on Mac (Squirrel.Mac) only accepts an app signed with Developer ID, so Mac has its own updater
+  (`update-mac.mjs`), with the same schedule and pill. It reads `latest-mac.yml` from the latest release, downloads the `.zip`
+  for the Mac's architecture (arm64 or x64), checks the sha512 in the yml before opening, extracts it with `ditto` into
+  `atualizacao/` in the data folder and verifies `Revy.app` (bundle id `com.revy.desktop`, newer version, `codesign --verify`).
+  On "Restart", the current app becomes `Revy.app.old`, the new one moves into place and `.old` is removed; if a step fails, `.old`
+  is restored. It follows only addresses on `github.com/gacherubini/revy-releases`. When running from the dmg, macOS quarantine or without
+  write permission in the app folder, it does not download: the pill becomes "New version · Download" and opens the release page.
+- Publish a version (Windows and Mac together): bump `version` in `package.json`, merge and push the tag
+  `desktop-v<versão>` (when triggered manually, the `desktop-release` workflow only builds; publishing requires the `publicar` option).
+  `.github/workflows/desktop-release.yml` builds NSIS on Windows and the dmg/zip on two Macs (one of each architecture;
+  `merge-yml-mac.mjs` combines them into a single `latest-mac.yml`), creates a draft `v<versão>` release in `revy-releases`
+  with everything (the `.exe`, `latest.yml`, dmgs, zips, `latest-mac.yml` and `.blockmap` files), and only then publishes it.
+  It uses the `RELEASES_TOKEN` secret (fine-grained PAT with Contents read/write for `revy-releases` only).
 
   ```sh
   git tag desktop-v<versão> && git push origin desktop-v<versão>
   ```
 
-  À mão, só o Windows, de um PC: `export GH_TOKEN=$(gh auth token); npm run recursos && npx electron-builder --win --publish always`.
-  Não faça isso numa versão que vai ter Mac: o release sairia sem o `latest-mac.yml`.
-- Testar sem publicar: servir `latest.yml` e o instalador numa pasta local (`npx http-server dist -p 8089`) e abrir o
-  `dist/win-unpacked/Revy.exe` com `REVY_ATUALIZACAO_URL=http://127.0.0.1:8089/`. Não clicar em reiniciar no PC que já
-  tem a Revy instalada: o instalador grava por cima dela.
+  Manually, Windows only, from a PC: `export GH_TOKEN=$(gh auth token); npm run recursos && npx electron-builder --win --publish always`.
+  Do not do this for a release that includes Mac: the release would be missing `latest-mac.yml`.
+- Test without publishing: serve `latest.yml` and the installer from a local folder (`npx http-server dist -p 8089`) and open
+  `dist/win-unpacked/Revy.exe` with `REVY_ATUALIZACAO_URL=http://127.0.0.1:8089/`. Do not click restart on a PC with Revy already installed:
+  the installer overwrites it.
 
-## Lançar uma versão, passo a passo
+## Release a version, step by step
 
-1. Tudo o que vai na versão já está na `main` (PRs mergeados).
-2. Num PR só para isso, subir `version` em `desktop/package.json` (`npm version <versão> --no-git-tag-version` dentro de
-   `desktop/`) e fazer merge.
-3. Empurrar a tag da versão a partir da `main`:
+1. Everything going into the version is already on `main` (PRs merged).
+2. In a PR dedicated to this, bump `version` in `desktop/package.json` (`npm version <versão> --no-git-tag-version` inside
+   `desktop/`) and merge it.
+3. Push the version tag from `main`:
 
    ```sh
    git fetch origin && git tag desktop-v<versão> origin/main && git push origin desktop-v<versão>
    ```
 
-4. Acompanhar em Actions › `desktop-release` (de 15 a 30 min). O GitHub cancela o job do Mac com chip Apple quando falta máquina: refazer só
-   ele, com `gh run rerun <rodada> --failed`. Os jobs (`versao`, `windows`, `mac` arm64 e x64, `publicar`) têm de
-   ficar verdes. Se algum falha, o release fica em rascunho em `revy-releases` e nenhum app recebe nada: corrigir, apagar
-   o rascunho e a tag (`git push origin :desktop-v<versão>`) e repetir.
-5. Conferir o release `v<versão>` em `revy-releases`: `Revy-<v>-instalador.exe`, `Revy-<v>-{arm64,x64}-mac.{dmg,zip}`,
-   `latest.yml`, `latest-mac.yml`, os `.blockmap` e os dois `codigo-fonte-de-terceiros` (Windows e Mac).
-6. Os apps instalados recebem sozinhos (até 4 h, ou "Procurar atualização" no menu do ícone).
+4. Follow Actions › `desktop-release` (15 to 30 min). GitHub cancels the Apple silicon Mac job when no machine is available: rerun
+   only the failed jobs with `gh run rerun <rodada> --failed`. The jobs (`versao`, `windows`, `mac` arm64 and x64, `publicar`)
+   must be green. If any fail, the release remains a draft in `revy-releases` and no app receives anything: fix the problem,
+   delete the draft and tag (`git push origin :desktop-v<versão>`) and repeat.
+5. Check the `v<versão>` release in `revy-releases`: `Revy-<v>-instalador.exe`, `Revy-<v>-{arm64,x64}-mac.{dmg,zip}`,
+   `latest.yml`, `latest-mac.yml`, the `.blockmap` files and both `codigo-fonte-de-terceiros` files (Windows and Mac).
+6. Installed apps receive it automatically (within 4 h, or "Check for updates" in the tray menu).
 
-Com a versão no ar, trocar os botões de baixar do site (`landing/public/index.html` e `landing/public/en/index.html`) e publicar
-o site. Eles apontam para uma versão fixa, não para a mais nova.
+After the version is live, change the download buttons on the website (`landing/public/index.html` and `landing/public/en/index.html`)
+and publish the website. They point to a fixed version, not the latest one.
 
-Antes da tag, provar que quem já tem o app recebe a versão nova sem perder nada: rodar `desktop-release` à mão (só monta) e,
-com o número dessa rodada, `gh workflow run windows-update-test.yml -f rodada=<id>`. Ele instala a versão publicada num
-Windows limpo, cria conta, agente e conversa, atualiza pelo próprio app e confere (`windows-update.mjs`). Sem `rodada` e com
-`--ref <ramo>`, monta ali mesmo o instalador do ramo. Com `-f interromper=true`, também corta a primeira subida do gateway em vários
-instantes e confere que a seguinte sobe em menos de um minuto (`windows-gateway-interrupted.mjs`).
+Before tagging, prove that people with the app already installed receive the new version without losing anything: run `desktop-release`
+manually (build only) and, with that run's number, `gh workflow run windows-update-test.yml -f rodada=<id>`. It installs the published version
+on a clean Windows machine, creates an account, agent and conversation, updates through the app and verifies the result (`windows-update.mjs`).
+Without `rodada` and with `--ref <ramo>`, it builds the branch's installer in the same run. With `-f interromper=true`, it also interrupts
+the first gateway startup at various times and checks that the next startup takes less than one minute (`windows-gateway-interrupted.mjs`).
 
-A tag tem de bater com a `version` do `package.json`: o job `versao` recusa se não bater ou se a versão já foi publicada.
+The tag must match `version` in `package.json`: the `versao` job rejects it if it does not match or the version has already been published.
 
-## O token `RELEASES_TOKEN`
+## The `RELEASES_TOKEN` token
 
-O workflow roda no repositório do motor e publica no `revy-releases` (público). O token padrão do Actions só mexe no
-próprio repositório, por isso o segredo. É um fine-grained PAT do dono, só com o `revy-releases` e só "Contents: Read
-and write" (Metadata read-only vem junto).
+The workflow runs in the engine repository and publishes to `revy-releases` (public). The default Actions token only has access to
+its own repository, hence the secret. It is a fine-grained PAT belonging to the owner, scoped only to `revy-releases` and only
+"Contents: Read and write" (Metadata read-only is included).
 
-- Criar: github.com › Settings › Developer settings › Fine-grained tokens › Generate new token
+- Create: github.com › Settings › Developer settings › Fine-grained tokens › Generate new token
   (`https://github.com/settings/personal-access-tokens/new`).
-- Guardar: repositório do motor › Settings › Secrets and variables › Actions › `RELEASES_TOKEN`.
-- Venceu (o job `versao` ou `publicar` falha com 401/403): gerar outro igual e trocar o valor do segredo. Nada no código
-  muda.
+- Store: engine repository › Settings › Secrets and variables › Actions › `RELEASES_TOKEN`.
+- Expired (the `versao` or `publicar` job fails with 401/403): generate another with the same scope and replace the secret value. No code changes.
 
-## Problemas que já aconteceram
+## Problems that have happened before
 
-- **O gateway fica 5 minutos sem subir, calado, depois de uma queda no meio da primeira subida.** O OpenClaw 2026.9.6 não anota quem
-  tomou algumas travas e espera o prazo delas; o `gateway.sh` as solta antes de subir (`ops/agent/plugins-lock.mjs`).
-- **O gateway não sobe nunca mais, com "attempt to write a readonly database".** A queda foi enquanto o OpenClaw criava o banco de
-  estado, que ficou com uma gravação pela metade. O mesmo `plugins-lock.mjs` faz o SQLite desfazê-la. Prova só disso:
+- **The gateway stays silent for 5 minutes without starting after a crash during its first startup.** OpenClaw 2026.9.6 does not record who took
+  some locks and waits for them to expire; `gateway.sh` releases them before startup (`ops/agent/plugins-lock.mjs`).
+- **The gateway never starts again, reporting "attempt to write a readonly database".** The crash happened while OpenClaw was creating the
+  state database, leaving a half-completed write. The same `plugins-lock.mjs` makes SQLite roll it back. To test only this:
   `gh workflow run windows-update-test.yml --ref <ramo> -f so_o_banco=true`.
-- **Painel local não sobe no app instalado** ("o painel não respondeu em 90 s"). O motor empacotado não tem `.git`;
-  qualquer código que rode `git` na pasta do motor ao subir o painel quebra só no app instalado, nunca nas builds de teste
-  que rodam de dentro do repositório. Teste o motor de `resources/motor` de um app instalado, não só o `npm start`.
-- **Serviços do modo local continuam vivos depois de trocar de modo.** "Tentar de novo" criava outro supervisor sem
-  desligar o anterior. Hoje `ligar()` é um por vez e desliga o que sobrou; na subida em modo servidor o app encerra
-  sobras do modo local (só processos do próprio app).
-- **O menu Iniciar abre uma build velha.** `dist/win-unpacked/Revy.exe` de uma build de teste pode virar o atalho "Revy"
-  do Windows, e o app só deixa uma instância aberta: abrir a instalada só traz a velha para a frente. Gere builds de teste
-  numa pasta própria (`-c.directories.output=dist-teste`) e apague depois.
-- **Release sem Mac.** Publicar do PC (`electron-builder --win --publish always`) deixa o release sem `latest-mac.yml`, e
-  os Macs param de ver atualizações. Versão nova sai sempre pelo workflow.
+- **The local dashboard does not start in the installed app** ("the dashboard did not respond in 90 s"). The packaged engine has no `.git`;
+  any code that runs `git` in the engine folder when starting the dashboard fails only in the installed app, never in test builds
+  run from inside the repository. Test the engine from `resources/motor` in an installed app, not only `npm start`.
+- **Local-mode services remain alive after switching modes.** "Try again" used to create another supervisor without
+  stopping the previous one. Now `ligar()` runs one at a time and stops leftover services; when starting in server mode, the app terminates
+  leftovers from local mode (only its own processes).
+- **The Start menu opens an old build.** `dist/win-unpacked/Revy.exe` from a test build can become the Windows "Revy" shortcut,
+  and the app allows only one instance: opening the installed app simply brings the old one to the front. Generate test builds in their own
+  folder (`-c.directories.output=dist-teste`) and delete them afterward.
+- **Release missing Mac.** Publishing from the PC (`electron-builder --win --publish always`) leaves the release without `latest-mac.yml`,
+  and Macs stop seeing updates. Always publish a new version through the workflow.

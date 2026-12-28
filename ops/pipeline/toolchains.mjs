@@ -62,6 +62,17 @@ export function naoServeAqui(r) {
 
 // The failed test, in the output of the other languages: { arquivo, nome }, or { inteiro } when the file or package did not even load
 // (that failure is never excused by the base). null: the line says no failure.
+// pytest's terminal summary is required to distinguish a complete run from a truncated log.
+export function pytestFailureSummary(line) {
+  const match = /^=*\s*(\d+ (?:failed|passed|skipped|errors?|warnings?|deselected|xfailed|xpassed)(?:, \d+ (?:failed|passed|skipped|errors?|warnings?|deselected|xfailed|xpassed))*) in \d+(?:\.\d+)?s(?: \([^)]*\))?\s*=*$/.exec(String(line).trim());
+  if (!match) return null;
+  const counts = Object.fromEntries(match[1].split(", ").map((part) => {
+    const [count, kind] = part.split(" ");
+    return [kind, Number(count)];
+  }));
+  return { failed: counts.failed ?? 0, errors: (counts.error ?? 0) + (counts.errors ?? 0) };
+}
+
 const LINHAS_DE_FALHA = [
   [/^FAILED ([^\s:]+\.py)::(.+?)(?: - .*)?$/, (m) => ({ arquivo: m[1], nome: m[2] })], // pytest
   [/^ERROR ([^\s:]+\.py)(?:::.*)?(?: - .*)?$/, () => ({ inteiro: true })],
