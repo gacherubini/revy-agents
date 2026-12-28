@@ -1,0 +1,82 @@
+// The server's half of the Developer on the person's own computer, in one piece for the dashboard: the link, who is connected, and what home may ask besides the
+// cards: the conversation, the notices, the live steps, the published plan and the context. Everything checks that the card runs on the computer that asks.
+import { cardDaConversa, lerCard } from "../cards.mjs";
+import { apagarPastas, publicar } from "../folder.mjs";
+import { createComputers } from "./computers.mjs";
+import { contextFor } from "./context.mjs";
+import { serverFiles } from "./files.mjs";
+import { pipelineByPlace } from "./router.mjs";
+import { createLink } from "./server.mjs";
+
+const MAX_STEPS = 500, NOTICES = ["dizer", "depois", "pergunta", "plano", "resposta"];
+const refuse = () => Object.assign(new Error("this card does not run here"), { status: 404 });
+const brief = (v, max = 400) => (typeof v === "string" ? v.slice(0, max) : v === null || typeof v === "boolean" || Number.isFinite(v) ? v : undefined);
+
+// `avisos`: the dashboard's (notices.mjs). `writeStep(conversa, evento, t)`: the file the live screen reads. `placeOf(agente)`: its cards go to the person's computer.
+export function developerAtHome({ raiz, banco, local, conversas, avisos = null, writeStep = () => {}, sincronizar, placeOf, waitMs }) {
+  const computers = createComputers({ banco }), files = serverFiles({ raiz, banco }), talks = new Map();
+  let running = [], paused = new Set(), one = null;
+
+  const cardOf = async (c, numero) => { const card = Number.isSafeInteger(numero) && numero > 0 ? await lerCard(banco, numero) : null; if (card?.computer !== c.id) throw refuse(); return card; };
+  // The conversation of a card of that computer: { pessoa, card }. Asked at every step, so kept.
+  async function talkOf(c, conversa) {
+    const key = `${c.id} ${conversa}`;
+    if (!talks.has(key)) {
+      const card = typeof conversa === "string" && /^[0-9a-f-]{36}$/i.test(conversa) ? await cardDaConversa(banco, conversa) : null;
+      if (card?.computer !== c.id) throw refuse();
+      if (talks.size > 500) talks.clear();
+      talks.set(key, card);
+    }
+    return talks.get(key);
+  }
+  // The notice says what home saw when it asked: the card may have moved since.
+  const asSeen = async (c, seen) => ({ ...(await cardOf(c, seen?.numero)), estado: brief(seen.estado, 40), motivo: brief(seen.motivo, 4000) ?? null, ...(typeof seen.pr === "string" && { pr: seen.pr }) });
+  const notice = {
+    dizer: async (c, texto, conversa, o) => { await talkOf(c, conversa); return avisos?.dizer(texto, conversa, o); },
+    depois: async (c, antes, depois) => avisos?.depois(brief(antes?.estado ?? antes, 40), await asSeen(c, depois)),
+    pergunta: async (c, card, lista, o) => avisos?.pergunta(await asSeen(c, card), lista, o),
+    plano: async (c, card) => avisos?.plano(await asSeen(c, card)),
+    resposta: async (c, card, fala) => avisos?.resposta(await asSeen(c, card), fala),
+  };
+  const services = {
+    ...files.services,
+    ...Object.fromEntries(NOTICES.map((n) => [`avisos.${n}`, async (...a) => (await notice[n](...a)) ?? null])),
+    "conversas.registrar": async (c, pessoa, talk, o) => { const card = await talkOf(c, talk?.id); return conversas.registrar(card.pessoa, { ...talk, agente: card.agente }, o); },
+    "conversas.renomear": async (c, pessoa, conversa, ...rest) => { const card = await talkOf(c, conversa); return conversas.renomear?.(card.pessoa, conversa, ...rest) ?? null; },
+    steps: async (c, list) => {
+      for (const [conversa, event, t] of (Array.isArray(list) ? list : []).slice(0, MAX_STEPS)) { try { await talkOf(c, conversa); } catch { continue; } writeStep(conversa, event, t); }
+      return null;
+    },
+    context: async (c, version) => { const now = contextFor(raiz); return now.version === version ? null : now; },
+    publish: async (c, numero) => publicar(raiz, await cardOf(c, numero), { sincronizar }),
+    // What is alive there, for the screens: sent when it changes, and from time to time.
+    alive: async (c, { cards = {}, talks: list = [], now = Date.now(), pause = false } = {}) => {
+      const own = [];
+      for (const t of (Array.isArray(list) ? list : []).slice(0, 50)) { try { const card = await talkOf(c, t?.conversa); own.push({ ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, brief(v)]).filter(([, v]) => v !== undefined)), dono: card.pessoa, card: card.numero }); } catch { /* not of that computer */ } }
+      if (pause) paused.add(c.id); else paused.delete(c.id);
+      running = own; one.alive(c, cards, now);
+      return null;
+    },
+  };
+  // Seven days after the end home cleans its folder and says so: the copy here goes too.
+  async function written(c, name, args) {
+    if (!["mudar", "mudarComAntes"].includes(name) || !args[1]?.limpoEm) return;
+    const card = await lerCard(banco, args[0]), { removidos } = apagarPastas(raiz, card);
+    if (removidos.length) await sincronizar({ raiz, mensagem: "Remove old card folders", apenas: removidos });
+  }
+  const link = createLink({ banco, computers, services, files, written: (...a) => written(...a).catch((e) => console.warn(`developer at home: cleaning failed: ${e?.message ?? e}`)), ...(waitMs && { waitMs }) });
+  one = pipelineByPlace({ raiz, banco, local, link, computers, placeOf });
+  const sweep = setInterval(() => { link.prune().catch(() => {}); }, 6 * 3_600_000);
+  sweep.unref?.();
+  return {
+    esteira: one, computers, link,
+    // The conversations running there, as claudeCode.andamento lists those here.
+    andamento: (pessoa) => running.filter((t) => t.dono === pessoa),
+    async status() {
+      const c = await computers.current();
+      return c && { id: c.id, name: c.name, platform: c.platform, connected: link.online(c.id), paused: paused.has(c.id), lastSeen: c.lastSeen };
+    },
+    async remove(id) { const gone = await computers.remove(id); if (gone) { running = []; one.forget({ id }); link.hangUp(id); } return gone; },
+    close() { clearInterval(sweep); link.close(); },
+  };
+}

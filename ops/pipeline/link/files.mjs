@@ -11,6 +11,7 @@ import { gravarAtomico, lerJson } from "../../common/util.mjs";
 import { atPlace, lerCard } from "../cards.mjs";
 
 export const MAX_FILE = 200 * 1024 * 1024, PART = 4 * 1024 * 1024;
+const LARGE = 8 * 1024 * 1024;
 const MAX_FILES = 2000, MAX_DEPTH = 4;
 // Of this computer only: the test browser's profile, the engine's skills, and what is being written now.
 const LOCAL = new Set(["navegador-perfil", "skills-do-motor", "node_modules"]);
@@ -116,8 +117,8 @@ export function serverFiles({ raiz, banco }) {
 
 // ---- home's side. `link`: home.mjs ({ ask, request }).
 export function homeFiles({ raiz, link, onError = () => {} }) {
-  const turns = new Map(), stateFile = (card) => join(raiz, "estado", "link", "files", `${card}.json`);
-  const both = (card) => lerJson(stateFile(card), {});
+  const turns = new Map(), stateFile = (card) => join(raiz, "estado", "link", "files", `${card}.json`), bases = new Map();
+  const both = (card) => bases.get(card) ?? bases.set(card, lerJson(stateFile(card), {})).get(card);
   const inTurn = (card, fn) => { const p = (turns.get(card) ?? Promise.resolve()).then(fn, fn); const kept = p.catch(() => {}); turns.set(card, kept); kept.then(() => { if (turns.get(card) === kept) turns.delete(card); }); return p; };
   const query = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
   async function send(card, path, hash, was) {
@@ -132,12 +133,13 @@ export function homeFiles({ raiz, link, onError = () => {} }) {
       at = r.at;
     }
   }
-  // Only what changed since the last time: cheap enough to run before each thing the card says.
-  const up = (card) => inTurn(card, async () => {
-    const base = both(card), now = await manifest(raiz, card);
+  // Only what changed since the last time: cheap enough to run before each thing the card says. The large ones (videos) go in a turn of their own (`large`), so
+  // nobody waits for them.
+  const up = (card, { large = false } = {}) => inTurn(large ? `${card} large` : card, async () => {
+    const base = both(card), size = new Map(filesOf(raiz, card).map((f) => [f.path, f.size])), now = await manifest(raiz, card);
     let changed = false;
     for (const [path, hash] of Object.entries(now)) {
-      if (base[path] === hash) continue;
+      if (base[path] === hash || large !== size.get(path) > LARGE) continue;
       try { await send(card, path, hash, base[path]); base[path] = hash; changed = true; }
       catch (e) { if (e?.status === 503 || e?.status === 401) throw e; onError(e); }
     }
@@ -162,5 +164,5 @@ export function homeFiles({ raiz, link, onError = () => {} }) {
     }
     if (changed) gravarAtomico(stateFile(card), JSON.stringify(base));
   });
-  return { up, down, forget: (card) => rmSync(stateFile(card), { force: true }) };
+  return { up, down, forget(card) { bases.delete(card); rmSync(stateFile(card), { force: true }); } };
 }

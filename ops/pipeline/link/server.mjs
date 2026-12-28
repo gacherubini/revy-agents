@@ -25,8 +25,8 @@ async function bodyOf(request) {
   try { return JSON.parse(Buffer.concat(parts).toString("utf8")); } catch { throw refuse(400, "malformed"); }
 }
 
-// `services`: { name: (computer, ...args) => answer }. `files`: files.mjs, or null.
-export function createLink({ banco, computers, services = {}, files = null, waitMs = 25_000, now = () => Date.now() }) {
+// `services`: { name: (computer, ...args) => answer }. `files`: files.mjs, or null. `written(computer, name, args)`: after each write of a card.
+export function createLink({ banco, computers, services = {}, files = null, written: afterWrite = () => {}, waitMs = 25_000, now = () => Date.now() }) {
   const seen = new Map(), written = new Map(), sleeping = new Map(), waiting = new Map(), running = new Map();
   let closed = false;
   const wake = (computer) => { const w = sleeping.get(computer); sleeping.delete(computer); w?.(); };
@@ -44,8 +44,8 @@ export function createLink({ banco, computers, services = {}, files = null, wait
 
   const answerOf = async (q, computer, id) => (await q.consultar("select answer from developer_link_answers where computer = $1 and id = $2", [computer, id])).rows[0]?.answer;
   const keep = (q, computer, id, answer) => q.consultar("insert into developer_link_answers (computer, id, answer) values ($1, $2, $3) on conflict do nothing returning id", [computer, id, JSON.stringify(answer)]);
-  async function write(computer, id, name, args) {
-    return banco.transacao(async (run) => {
+  async function write(c, id, name, args) {
+    const computer = c.id, r = await banco.transacao(async (run) => {
       const q = { consultar: run };
       // The row is the turn: the same request arriving twice at once waits here for the first to finish, and then reads its answer.
       if (!(await keep(q, computer, id, null)).rows.length) return answerOf(q, computer, id);
@@ -53,6 +53,8 @@ export function createLink({ banco, computers, services = {}, files = null, wait
       await q.consultar("update developer_link_answers set answer = $3 where computer = $1 and id = $2", [computer, id, JSON.stringify(answer)]);
       return answer;
     });
+    afterWrite(c, name, args);
+    return r;
   }
   async function actionDone(computer, { id, result, error }) {
     await banco.consultar("update developer_link_actions set done = now(), result = $3 where id = $1 and computer = $2 and done is null", [id, computer, JSON.stringify(error ? { error } : { result: encode(result) })]);
@@ -76,7 +78,7 @@ export function createLink({ banco, computers, services = {}, files = null, wait
     if (!OPERATIONS.includes(name) && !Object.hasOwn(services, name)) throw refuse(400, `not on the list: ${name}`);
     // The same request while the first still runs shares its answer.
     const key = `${c.id} ${id}`;
-    if (!running.has(key)) running.set(key, (OPERATIONS.includes(name) ? write(c.id, id, name, given) : service(c, id, name, given)).finally(() => running.delete(key)));
+    if (!running.has(key)) running.set(key, (OPERATIONS.includes(name) ? write(c, id, name, given) : service(c, id, name, given)).finally(() => running.delete(key)));
     return running.get(key);
   }
 

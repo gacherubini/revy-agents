@@ -1,16 +1,18 @@
-// The proof on one computer: the server and Postgres in this process; the pipeline in another, with real git, and only `claude` and `gh` fake.
+// Both computers on one: the server and Postgres in this process; the person's computer (computer.mjs) in another, with a folder of its own, empty, and real git.
+// Only `claude` and `gh` are fake.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { criarCard, eventos, lerCard, mudar } from "../cards.mjs";
+import { atPlace, criarCard, eventos, lerCard, mudar } from "../cards.mjs";
 import { pastaDeTrabalho } from "../folder.mjs";
-import { SPEC, ate, comBanco } from "../../tests/pipeline-fixture.mjs";
-import { createLink, hashOf } from "./server.mjs";
+import { SPEC, ate, comBanco, montar } from "../../tests/pipeline-fixture.mjs";
+import { developerAtHome } from "./developer.mjs";
+import { LINK_VERSION } from "./operations.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url)), git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const program = (file, text) => { writeFileSync(file, `#!${process.execPath}\n${text}`, { mode: 0o755 }); return file; };
@@ -48,7 +50,7 @@ comBanco("a card goes to its PR with the pipeline alone in another process, and 
   const top = realpathSync(mkdtempSync(join(tmpdir(), "two-"))); t.after(() => rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const at = (...p) => { const d = join(top, ...p); mkdirSync(d, { recursive: true }); return d; };
   // GitHub is a folder: only what git would send over the network goes to it, and the remote keeps its real address, which the pipeline checks before a push.
-  const seed = at("seed"), remote = join(at("remote", "acme"), "x.git"), casa = at("casa"), bin = at("bin"), raiz = at("workspace"), seen = join(top, "claude.jsonl"), calls = join(top, "gh.jsonl");
+  const seed = at("seed"), remote = join(at("remote", "acme"), "x.git"), casa = at("casa"), bin = at("bin"), raiz = at("workspace"), mine = at("mine"), seen = join(top, "claude.jsonl"), calls = join(top, "gh.jsonl");
   writeFileSync(join(casa, ".gitconfig"), `[user]\n\tname = Ana\n\temail = ana@example.com\n`);
   git(seed, "init", "-q", "-b", "main"); writeFileSync(join(seed, "README.md"), "x\n"); git(seed, "add", "-A"); git(seed, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "first");
   execFileSync("git", ["clone", "-q", "--bare", seed, remote]);
@@ -58,35 +60,48 @@ comBanco("a card goes to its PR with the pipeline alone in another process, and 
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ terminal: true, modulos: { desenvolvedor: true }, repos: { soLeitura: [], donos: ["acme"] }, esteira: { donosMain: ["acme"], orgsBarradas: [], qaBarrado: [] } }));
   writeFileSync(join(raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: acme/x\nChecagem: `node --version`\nPreparo: ``\n");
   writeFileSync(join(raiz, "config", "identidade-git.json"), JSON.stringify({ padrao: { nome: "Ana", email: "ana@example.com" }, repos: {} }));
-  git(raiz, "init", "-q");
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ ana: { nome: "Ana", dono: true } }));
+  writeFileSync(join(raiz, ".env"), "SERVER_ONLY=planted-secret\n");
   for (const s of ["implement", "tdd", "ponytail", "receiving-code-review", "verification-before-completion"]) { at("casa", ".claude", "skills", s); writeFileSync(join(casa, ".claude", "skills", s, "SKILL.md"), `---\nname: ${s}\ndescription: x\n---\n`); }
 
-  const KEY = "k".repeat(43), talk = [], services = { "conversas.registrar": async (p, c) => { talk.push(...c.mensagens.map((m) => m.texto)); return { id: c.id }; }, "conversas.renomear": async () => null, step: async () => null };
-  const link = createLink({ banco, keyHash: hashOf(KEY), services }), server = createServer((q, r) => link.handle(q, r));
+  const talk = [], steps = [], published = [], told = [];
+  const conversas = { registrar: async (p, c) => { talk.push(...c.mensagens.map((m) => m.texto)); return { id: c.id }; }, renomear: async () => null };
+  const local = montar(t, atPlace(banco, null), { raiz: at("unused") }).esteira;
+  const home = developerAtHome({ raiz, banco, local, conversas, placeOf: () => true, writeStep: (id, e) => steps.push([id, e.tipo]), sincronizar: async (o) => { published.push(o.mensagem); return { status: "feito" }; },
+    avisos: { depois: async (antes, c) => { told.push([antes, c.estado, c.numero]); } } });
+  const { id: mac, key: KEY } = await home.computers.connect({ ticket: home.computers.newTicket(), name: "Mac", platform: "darwin", version: LINK_VERSION });
+  const server = createServer((q, r) => home.link.handle(q, r));
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-  const c0 = await criarCard(banco, { agente: "dev", pessoa: "ana", repo: "acme/x", projeto: "x", titulo: "Exportar CSV", pedido: "exporta", conversa: randomUUID() });
+  const c0 = await criarCard(atPlace(banco, mac), { agente: "dev", pessoa: "ana", repo: "acme/x", projeto: "x", titulo: "Exportar CSV", pedido: "exporta", conversa: randomUUID() });
   writeFileSync(join(pastaDeTrabalho(raiz, c0.numero), "spec.md"), SPEC);
   await mudar(banco, c0.numero, { estado: "na-fila", etapa: "dev", despacho: randomUUID(), tipo: "feature", tamanho: "medio", tela: false, nivel: "normal" });
 
-  const child = spawn(process.execPath, [join(HERE, "try-home.mjs")], { cwd: raiz, stdio: ["pipe", "pipe", "pipe"],
-    env: { PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter), HOME: casa, TMPDIR: at("tmp"), LANG: "en_US.UTF-8", BRAIN_WORKSPACE: raiz, CLAUDE_BIN: join(bin, "claude"), LINK_URL: `http://127.0.0.1:${server.address().port}`, LINK_KEY: KEY, LINK_TICK_MS: "200" } });
+  const child = spawn(process.execPath, [join(HERE, "computer.mjs")], { cwd: mine, stdio: ["pipe", "pipe", "pipe"],
+    env: { PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter), HOME: casa, TMPDIR: at("tmp"), LANG: "en_US.UTF-8", BRAIN_WORKSPACE: mine, CLAUDE_BIN: join(bin, "claude") } });
+  child.stdin.write(`${JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, key: KEY })}\n`);
   let said = "", wrong = ""; child.stdout.on("data", (d) => { said += d; }); child.stderr.on("data", (d) => { wrong += d; });
   const gone = new Promise((ok) => child.on("exit", ok));
-  t.after(async () => { child.kill("SIGKILL"); await gone; link.close(); server.closeAllConnections(); await new Promise((ok) => server.close(ok)); });
+  t.after(async () => { child.kill("SIGKILL"); await gone; home.close(); server.closeAllConnections(); await new Promise((ok) => server.close(ok)); });
 
-  let end = null;
-  await ate(async () => { end = await lerCard(banco, c0.numero); return ["pr-pronta", "travou"].includes(end.estado) || child.exitCode !== null; }, 45_000).catch(() => {});
+  let end = null, phases = 0, live = 0, connected = false;
+  await ate(async () => {
+    if (home.esteira.fase(c0.numero)) phases++; if (home.andamento("ana").some((x) => x.conversa === c0.conversa)) live++; connected ||= (await home.status()).connected;
+    end = await lerCard(banco, c0.numero); return ["pr-pronta", "travou"].includes(end.estado) || child.exitCode !== null;
+  }, 45_000).catch(() => {});
   assert.equal(end.estado, "pr-pronta", JSON.stringify({ end: [end.estado, end.etapa, end.motivo], said: said.slice(-2500), wrong: wrong.slice(-2500), events: (await eventos(banco, c0.numero)).map((e) => e.tipo) }, null, 1));
   assert.equal(end.pr, "https://github.com/acme/x/pull/1");
   const branch = git(remote, "for-each-ref", "--format=%(refname:short)").split("\n").find((b) => b !== "main");
   assert.match(git(remote, "show", `${branch}:export.mjs`), /csv/, "the code went to GitHub, and only there");
-  assert.ok(talk.length > 0, "the conversation stays on the server");
-  // Neither the key nor an address of the database reached what runs there.
+  // The screens of the server show it as if it ran there.
+  await ate(() => steps.some(([, k]) => k === "fim"));
+  assert.ok(connected && phases + live > 0, `the live state arrives: ${phases} ${live}`);
+  assert.ok(talk.length > 0 && steps.every(([id]) => id === c0.conversa) && told.some(([, estado, n]) => estado === "pr-pronta" && n === c0.numero), JSON.stringify({ talk: talk.length, steps: steps.length, told }));
+  assert.equal(readFileSync(join(pastaDeTrabalho(mine, c0.numero), "spec.md"), "utf8"), SPEC, "the plan came down before the stage");
+  // Neither the key nor anything of the server reached what runs there, nor is it on that disk.
   const envs = readFileSync(seen, "utf8");
-  assert.equal(envs.includes(KEY) || /LINK_KEY|BRAIN_DB_URL|postgres:/.test(envs), false);
-  child.stdin.write("stop\n"); await gone;
-  const times = said.split("\n").filter((l) => l.includes('"times"')).map((l) => JSON.parse(l))[0];
-  assert.ok(times.total > 10);
-  t.diagnostic(`operations: ${JSON.stringify(times)}`);
-  assert.ok(!existsSync(join(raiz, ".env")));
+  assert.equal([KEY, "BRAIN_DB_URL", "postgres:", "planted-secret"].some((x) => envs.includes(x)), false);
+  assert.throws(() => execFileSync("grep", ["-rlE", `${KEY}|planted-secret`, mine], { encoding: "utf8" }), (e) => e.status === 1);
+  child.stdin.write(`${JSON.stringify({ pause: true })}\n`); await gone;
+  assert.equal((await home.status()).paused, true);
+  assert.match(said, /"what":"ended","pause":true/);
 });

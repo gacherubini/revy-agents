@@ -39,6 +39,8 @@ comBanco("what a stage writes goes up, and what the person attached comes down",
   const p = await pair(t, banco), large = randomBytes(9 * 1024 * 1024 + 17).toString("latin1");
   p.here("spec.md", "plan"); p.here("prints/a.png", "png"); p.here("videos/v.mp4", large); p.here("vazio.md", ""); p.here(".env", "no"); p.here("navegador-perfil/x", "no");
   await p.sync.up(p.card);
+  assert.equal(p.there("videos/v.mp4"), null, "a large one does not hold the others");
+  await p.sync.up(p.card, { large: true });
   assert.deepEqual(filesOf(p.raiz.there, p.card).map((f) => f.path), ["prints/a.png", "spec.md", "vazio.md", "videos/v.mp4"]);
   assert.equal(p.there("videos/v.mp4"), large);
   p.there("anexos/tela.png", "attached"); p.there("spec.md", "changed by the owner");
@@ -61,7 +63,7 @@ comBanco("both sides changed: home's stays and the server's is kept beside it", 
 comBanco("cut in the middle of a large file: it continues, and arrives whole", async (t, banco) => {
   let puts = 0;
   const p = await pair(t, banco, { cut: (n, url, o) => (o.method === "PUT" ? (++puts % 3 === 1 ? "after" : puts % 3 === 2 ? "before" : null) : null) }), large = randomBytes(10 * 1024 * 1024).toString("latin1");
-  p.here("videos/v.mp4", large); await p.sync.up(p.card);
+  p.here("videos/v.mp4", large); await p.sync.up(p.card, { large: true });
   assert.equal(p.there("videos/v.mp4"), large);
   assert.deepEqual(readdirSync(join(pastaDeTrabalho(p.raiz.there, p.card), "videos")), ["v.mp4"], "no half file left");
 });

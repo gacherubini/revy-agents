@@ -235,7 +235,8 @@ const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
 // `historico(person, conversation, { limite })`: the last messages of the conversation in the dashboard database (conversas.historico), for the
 // session that restarts without the previous one (conversation-history.mjs). Without it, the restart goes on without history, as before.
 // `vez`: the queue of the heavy turn, one per installation (criarVezPesada, ops/pipeline/heavy-turn.mjs). Without it, no stage waits.
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar: rodarDeFora = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), sandbox: temCaixa = temSandbox, binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null, openSource = () => null, vez = null }) {
+// `aoPasso(id, evento, t)`: also hears each step (the Developer at home sends them to the server).
+export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar: rodarDeFora = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), sandbox: temCaixa = temSandbox, binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null, openSource = () => null, vez = null }) {
   const bin = binario ?? BINARIO(env);
   // Every `claude` from here (chat, summary, card stage, routine) counts as account use; the limits reading does not (usage-reading.mjs).
   const usoRecente = criarUsoRecente({ agora }), rodar = (pedido) => usoRecente.durante(() => rodarDeFora(pedido));
@@ -463,7 +464,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // goes to the steps. In the stage (`etapa: true`, with `daEsteira`, the orchestrator's aoEvento), the live text (`parcial`) goes only
   // to the steps; `turno` clears the partial on screen, because the speech already entered the conversation, and goes on to the pipeline with the rest.
   function passosDoTurno(id, { etapa = false, daEsteira = null, turno = null } = {}) {
-    const passo = (e) => { const t = agora(); turno?.evento(e, t); registrarPasso(estadoPassos(), id, e, { agora: t, segredos: segredos() }); };
+    const passo = (e) => { const t = agora(); turno?.evento(e, t); registrarPasso(estadoPassos(), id, e, { agora: t, segredos: segredos() }); aoPasso?.(id, e, t); };
     const aoEvento = etapa
       ? (e) => { if (e.tipo === 'parcial') return passo(e); passo(e.tipo === 'turno' ? { tipo: 'parcial', texto: '' } : e); daEsteira?.(e); }
       : passo;

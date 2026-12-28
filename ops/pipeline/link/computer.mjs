@@ -1,0 +1,137 @@
+// The Developer on the person's own computer: the pipeline alone, without dashboard, database or gateway. The desktop app starts it (desktop/computer.mjs).
+//   first line of stdin   { url, key, headers }   never in argv or in the environment, which other programs of this computer can read
+//   next lines            { headers }             the app renewed its sign-in; { pause: true } or { stop: true }: ends, saying so to the server
+//   stdout                one JSON per line: { what: "state", status, update? } | { what: "working", cards } | { what: "error", message } | { what: "ended", removed? }
+// BRAIN_WORKSPACE is a folder of its own: the settings that come from the server (context.mjs), the folders of the cards and the worktrees.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { criarClaudeCode } from "../../../site/server/claude-code.mjs";
+import { criarCiclo } from "../../claude-code/cycle.mjs";
+import { matarClaudeOrfao } from "../../../site/server/resume-chat.mjs";
+import { pastaDeRepos } from "../../claude-code/repos.mjs";
+import { raizDoWorkspace } from "../../common/roots.mjs";
+import { criarCapacidade } from "../capacity.mjs";
+import { listarCards } from "../cards.mjs";
+import { limpar, pastaDeTrabalho } from "../folder.mjs";
+import { criarEsteira } from "../pipeline.mjs";
+import { criarLeitorGitHub } from "../watchdog.mjs";
+import { applyContext, contextVersion } from "./context.mjs";
+import { homeFiles } from "./files.mjs";
+import { connectHome } from "./home.mjs";
+import { ACTIONS, LOOKS } from "./router.mjs";
+
+const TICK_MS = 60_000, LOOK_MS = 1000, SAY_MS = 20_000, STEPS_MS = 400, MAX_STEPS = 3000, OVER = ["feito", "cancelado"];
+const say = (what, data = {}) => process.stdout.write(`${JSON.stringify({ what, ...data })}\n`);
+const fail = (e) => say("error", { message: String(e?.message ?? e).slice(0, 500) });
+
+export async function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspace(), env = process.env, tickMs = TICK_MS, onEnd = () => {}, ...options }) {
+  let headers = first, esteira = null, clocks = [], ending = false, ready;
+  const opened = new Promise((ok) => { ready = ok; });
+  for (const d of ["config", "estado"]) mkdirSync(join(raiz, d), { recursive: true });
+
+  const link = connectHome({ url, key, headers: () => headers, onState: (s) => { say("state", { status: s.status, ...(s.update && { update: s.update }) }); if (s.status === "removed") end({ removed: true }); },
+    onAction: async (name, args) => { await opened; return act(name, args); } });
+  const files = homeFiles({ raiz, link, onError: fail });
+  const refresh = async () => { const c = await link.ask("context", [contextVersion(raiz)]); if (c) applyContext(raiz, c); };
+  // The card's files go up before what the card says about them: who reads "plan ready" finds the plan.
+  const ABOUT = new Set(["mudar", "mudarComAntes", "evento"]);
+  const banco = { call: async (name, args) => { if (ABOUT.has(name)) await files.up(args[0]); return link.banco.call(name, args); } };
+
+  async function act(name, args) {
+    if (name.startsWith("look.")) {
+      const look = name.slice(5);
+      if (!LOOKS.includes(look)) throw Object.assign(new Error("not on the list"), { status: 400 });
+      return ciclo[look]?.(...args);
+    }
+    if (!ACTIONS.includes(name)) throw Object.assign(new Error("not on the list"), { status: 400 });
+    const [one, ...rest] = args, numero = Number(one?.numero ?? one);
+    // Stop does not wait for anything.
+    if (name === "parar" || name === "arquivosMudados") return esteira[name](...args);
+    await refresh(); await files.down(numero);
+    const given = Array.isArray(one?.anexos) ? [{ ...one, anexos: one.anexos.map((n) => join(pastaDeTrabalho(raiz, numero), "anexos", String(n).replace(/^.*[/\\]/, ""))) }, ...rest] : args;
+    try { return await esteira[name](...given); } finally { esteira.tique().catch(fail); }
+  }
+
+  // The live screen: what the model writes goes up in groups; of the text still being written, only the last one.
+  let steps = [], sending = false;
+  const step = (conversa, event, t = Date.now()) => {
+    if (event.tipo === "parcial") steps = steps.filter(([c, e]) => c !== conversa || e.tipo !== "parcial");
+    steps.push([conversa, event, t]);
+    if (steps.length > MAX_STEPS) steps.shift();
+  };
+  const sendSteps = async () => {
+    if (sending || !steps.length) return;
+    sending = true;
+    const now = steps.splice(0, 200);
+    try { await link.ask("steps", [now]); } catch { /* the conversation has the answer anyway */ } finally { sending = false; }
+  };
+
+  const reposDir = options.reposDir ?? pastaDeRepos(), ciclo = options.ciclo ?? criarCiclo({ raiz, reposDir, env });
+  const { vagas, vez } = criarCapacidade({ banco, env });
+  const tell = (n) => (...a) => link.ask(n, a);
+  await refresh();
+  const claudeCode = criarClaudeCode({ raiz, env, estadoPassos: () => join(raiz, "estado"), aoPasso: step, ciclo, reposDir, vagas, vez });
+  esteira = criarEsteira({
+    raiz, banco, claudeCode, ciclo, vagas, vez, env, github: criarLeitorGitHub(), matarOrfao: matarClaudeOrfao, atHome: true, registrarPasso: step,
+    conversas: { registrar: tell("conversas.registrar"), renomear: tell("conversas.renomear") },
+    avisos: Object.fromEntries(["dizer", "depois", "pergunta", "plano", "resposta"].map((n) => [n, tell(`avisos.${n}`)])),
+    // The workspace is the server's: it publishes its own copy of the card's plan. What is removed, it removes when the card is marked as cleaned.
+    sincronizar: async ({ apenas = [] }) => {
+      const numero = Number(/\/esteira\/(\d+)-/.exec(apenas.find((p) => !p.endsWith("/")) ?? "")?.[1]);
+      if (!numero) return { status: "feito" };
+      await files.up(numero);
+      const { commit } = await link.ask("publish", [numero]);
+      return { status: commit === "pendente" ? "ocupado" : commit === "sem-mudanca" ? "limpo" : "feito" };
+    },
+    ...options.esteira,
+  });
+  for (const c of await listarCards(banco)) if (!OVER.includes(c.estado)) await files.down(c.numero).catch(fail);
+  await esteira.recuperar();
+  esteira.naHora(() => !ending);
+  ready();
+
+  const pessoas = new Set();
+  let last = "", told = 0, telling = false, working = "";
+  const look = async () => {
+    const cards = esteira.retrato(), numbers = Object.keys(cards), talks = [...pessoas].flatMap((p) => claudeCode.andamento(p)), now = JSON.stringify([cards, talks]);
+    if (String(numbers) !== working) { working = String(numbers); say("working", { cards: numbers.length }); }
+    for (const n of numbers) files.up(Number(n)).then(() => files.up(Number(n), { large: true })).catch(() => {});
+    if (telling || (now === last && Date.now() - told < SAY_MS)) return;
+    telling = true;
+    try { await link.ask("alive", [{ cards, talks, now: Date.now() }]); last = now; told = Date.now(); } catch { /* next time */ } finally { telling = false; }
+  };
+  const tick = async () => {
+    for (const c of await listarCards(banco)) pessoas.add(c.pessoa);
+    await refresh(); await esteira.tique();
+  };
+  clocks = [setInterval(() => { look().catch(fail); }, LOOK_MS), setInterval(() => { tick().catch(fail); }, tickMs), setInterval(sendSteps, STEPS_MS),
+    setInterval(() => { limpar(raiz, banco, new Date(), { sincronizar: async () => ({ status: "feito" }) }).catch(fail); }, 3_600_000)];
+  tick().catch(fail);
+
+  async function end({ pause = false, removed = false } = {}) {
+    if (ending) return; ending = true;
+    esteira?.naHora(null);
+    for (const c of clocks) clearInterval(c);
+    if (!removed) await Promise.race([link.ask("alive", [{ cards: {}, talks: [], now: Date.now(), pause }]).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))]);
+    link.close();
+    say("ended", { ...(removed && { removed }), ...(pause && { pause }) });
+    onEnd();
+  }
+  return { end, renew: (h) => { headers = h; }, esteira, link };
+}
+
+if (import.meta.main) {
+  const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator](), read = async () => { const { value, done } = await lines.next(); return done ? null : JSON.parse(value); };
+  const first = await read().catch(() => null);
+  if (!first?.url || !first.key) { say("error", { message: "nothing to connect to" }); process.exit(2); }
+  const running = runAtHome({ ...first, onEnd: () => process.exit(0) });
+  running.catch((e) => { fail(e); process.exit(e?.status === 401 ? 0 : 1); });
+  // The app closed: nothing of it stays running.
+  for (let m; (m = await read().catch(() => ({}))) !== null;) {
+    const home = await running;
+    if (m.headers) home.renew(m.headers);
+    if (m.pause || m.stop) await home.end({ pause: m.pause === true });
+  }
+  await (await running).end();
+}
