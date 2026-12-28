@@ -1317,6 +1317,7 @@ export default {
   "Desfazer": "Undo",
   "Histórico não salvo. Tente apagar de novo.": "History not saved. Try deleting again.",
   "Conversa apagada": "Chat deleted",
+  "Um arquivo ainda estava subindo e não ficou guardado.": "A file was still uploading and wasn't kept.",
   "Novo nome da conversa {0}. Enter salva, Esc cancela.": "New name for the chat {0}. Enter saves, Esc cancels.",
   "Não renomeei a conversa: {0}": "Couldn't rename the chat: {0}",
   "Guardada: ele lê quando seguir": "Saved: it reads this when it continues",
