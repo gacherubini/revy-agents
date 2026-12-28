@@ -1,6 +1,6 @@
 # The Developer on your own computer
 
-Status: approved. Not built yet. Delivery 3 of [More Developer tasks at the same time](2026-12-28-developer-capacity-design.md).
+Status: built; proven with real tasks on a Mac, not yet on Windows. Delivery 3 of [More Developer tasks at the same time](2026-12-28-developer-capacity-design.md).
 
 ## Why
 
@@ -72,7 +72,7 @@ C follows a line the code already has: `criarEsteira` receives the database, the
 **The card's files.** Attachments go down before the stage. The plan, design, reports, screenshots and videos come up when they change, and the screens and the workspace's published copy keep
 reading them on the server. The code does not come up: it goes to GitHub, as today.
 
-**What a stage receives.** The instructions of the agent and of the project, the needed skills and the person's notes. The server's `.env`, `privado/` and connected accounts do **not**
+**What a stage receives.** The instructions of the agent and of the project, and the person's notes, as text, when the agent learns with them. The workspace's skills stay on the server: tasks on GitHub repositories don't use them. The server's `.env`, `privado/` and connected accounts do **not**
 go down. So in the first version these cards have no connected accounts, no server models that depend on a key kept there, and do not save new notes. The settings say so.
 
 **Accounts.** `claude` and GitHub use the logins made on that computer. The app already does both, and already downloads the test browser.
@@ -113,7 +113,17 @@ which side to update. The database's shape never reaches the home side, so an or
 3. Cards by place: the link's operations and the two pipelines.
 4. Files, live screen and notices.
 5. Drops, waiting actions and versions.
-6. The setting, for everyone. Until then it stays behind a switch that is off by default.
+6. The setting, for everyone. It is the switch: without it, and without a computer connected, nothing changes.
+
+## What the build answered
+
+- The pipeline runs in the app without the rest of the dashboard. With the real app on a Mac, a task went from the request, through a question and the plan's approval, to its tests on GitHub; the
+  app was killed in the middle, the card said it was waiting for the computer, nothing stayed running, and it went on from the same stage when the app came back.
+- The link is plain HTTPS requests, one of them long. The app sends the cookie of Cloudflare Access along, and says "sign in to the server again" when it ends. This was tested with a cookie of pretend, not behind a real Cloudflare Access.
+- When both sides changed the same file of a card, home wins and the server's stays beside it as `<name>.server`.
+- Pausing ends the program on the computer; continuing resumes each card at its stage.
+- The same computer connected again after being removed gets its cards back.
+- A notice may go out twice if the server stops between sending it and writing down that it did.
 
 ## Testing
 
