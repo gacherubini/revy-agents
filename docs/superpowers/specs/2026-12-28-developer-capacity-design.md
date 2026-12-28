@@ -140,7 +140,7 @@ A workflow can leave tests out, such as the browser ones. The card names the wor
 
 28 Dec 2026, on a Mac, with the real `claude`, git and GitHub, on a public repository made for this. 12 small cards, all ended with a PR ready to merge.
 
-- Green: from the draft to the result, 32 to 67 seconds. The computer ran no test in the last check, and QA did not repeat them.
+- Green: from the draft to the result, about 32 seconds. Red took 67, with one more try and the comparison. The computer ran no test in the last check, and QA did not repeat them.
 - A workflow with a matrix (Node 20 and 24) was read right: both jobs appear in the PR.
 - Red: a rule that only runs on GitHub failed the card. It was compared with `main`, went back to Dev with the end of the log, Dev fixed it, and the second check passed on the same PR.
 - 8 cards in one queue: no draft was lost, and each PR ended with its own result.
