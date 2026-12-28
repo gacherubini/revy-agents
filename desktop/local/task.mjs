@@ -104,11 +104,13 @@ async function doInstalador(R, motor, fixa, pasta) {
   return null;
 }
 
-async function baixar({ motor, runtime, claude, claudeCode, node, npm, openclawPronto }) {
+// `soClaude`: the Developer working for a server (computer.mjs) has no gateway here, so OpenClaw stays out.
+async function baixar({ motor, runtime, claude, claudeCode, node, npm, openclawPronto, soClaude = false }) {
   const R = await doMotor(motor, "ops/operations/install-runtime.mjs");
   const fixa = R.versaoFixa(motor);
   let openclaw = "em-dia", semInstalador = null;
-  if (R.runtimeEmDia(motor)) progresso("openclaw", "Já está aqui", { fracao: 1, teto: 1 });
+  if (soClaude) openclaw = "fora";
+  else if (R.runtimeEmDia(motor)) progresso("openclaw", "Já está aqui", { fracao: 1, teto: 1 });
   else if (!(semInstalador = await doInstalador(R, motor, fixa, openclawPronto))) openclaw = "instalador";
   else {
     openclaw = "npm";

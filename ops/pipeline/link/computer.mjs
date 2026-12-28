@@ -3,6 +3,7 @@
 //   next lines            { headers }             the app renewed its sign-in; { pause: true } or { stop: true }: ends, saying so to the server
 //   stdout                one JSON per line: { what: "state", status, update? } | { what: "working", cards } | { what: "error", message } | { what: "ended", removed? }
 // BRAIN_WORKSPACE is a folder of its own: the settings that come from the server (context.mjs), the folders of the cards and the worktrees.
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -24,6 +25,17 @@ import { ACTIONS, LOOKS } from "./router.mjs";
 const TICK_MS = 60_000, LOOK_MS = 1000, SAY_MS = 20_000, STEPS_MS = 400, MAX_STEPS = 3000, OVER = ["feito", "cancelado"];
 const say = (what, data = {}) => process.stdout.write(`${JSON.stringify({ what, ...data })}\n`);
 const fail = (e) => say("error", { message: String(e?.message ?? e).slice(0, 500) });
+
+// What this program opened (claude, tests, browser) does not go on without it: nobody would see it, and it would go on spending the person's account.
+function endMine() {
+  if (process.platform === "win32") { try { execFileSync("taskkill", ["/PID", String(process.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }); } catch { /* it goes with the tree */ } return; }
+  const kids = new Map();
+  try {
+    for (const l of execFileSync("/bin/ps", ["-axo", "pid=,ppid="], { encoding: "utf8" }).split("\n")) { const [pid, of] = l.trim().split(/\s+/).map(Number); if (pid) kids.set(of, [...(kids.get(of) ?? []), pid]); }
+  } catch { return; }
+  const mine = [process.pid]; for (const p of mine) mine.push(...(kids.get(p) ?? []));
+  for (const p of mine.slice(1)) { try { process.kill(p, "SIGKILL"); } catch { /* already gone */ } }
+}
 
 export async function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspace(), env = process.env, tickMs = TICK_MS, onEnd = () => {}, ...options }) {
   let headers = first, esteira = null, clocks = [], ending = false, ready;
@@ -125,8 +137,8 @@ if (import.meta.main) {
   const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator](), read = async () => { const { value, done } = await lines.next(); return done ? null : JSON.parse(value); };
   const first = await read().catch(() => null);
   if (!first?.url || !first.key) { say("error", { message: "nothing to connect to" }); process.exit(2); }
-  const running = runAtHome({ ...first, onEnd: () => process.exit(0) });
-  running.catch((e) => { fail(e); process.exit(e?.status === 401 ? 0 : 1); });
+  const running = runAtHome({ ...first, onEnd: () => { endMine(); process.exit(0); } });
+  running.catch((e) => { fail(e); endMine(); process.exit(e?.status === 401 ? 0 : 1); });
   // The app closed: nothing of it stays running.
   for (let m; (m = await read().catch(() => ({}))) !== null;) {
     const home = await running;

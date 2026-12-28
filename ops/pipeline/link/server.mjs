@@ -27,7 +27,7 @@ async function bodyOf(request) {
 
 // `services`: { name: (computer, ...args) => answer }. `files`: files.mjs, or null. `written(computer, name, args)`: after each write of a card.
 export function createLink({ banco, computers, services = {}, files = null, written: afterWrite = () => {}, waitMs = 25_000, now = () => Date.now() }) {
-  const seen = new Map(), written = new Map(), sleeping = new Map(), waiting = new Map(), running = new Map();
+  const seen = new Map(), written = new Map(), sleeping = new Map(), waiting = new Map(), running = new Map(), older = new Map();
   let closed = false;
   const wake = (computer) => { const w = sleeping.get(computer); sleeping.delete(computer); w?.(); };
   const online = (computer) => sleeping.has(computer) || now() - (seen.get(computer) ?? -Infinity) < AWAY_MS;
@@ -37,7 +37,8 @@ export function createLink({ banco, computers, services = {}, files = null, writ
     if (!c) throw refuse(401, "this computer is not connected");
     const version = Number(request.headers["x-revy-link"]);
     seen.set(c.id, now());
-    if (version !== LINK_VERSION) throw refuse(426, "the app and the server have different versions", { update: version < LINK_VERSION ? "computer" : "server" });
+    if (version !== LINK_VERSION) { seen.delete(c.id); older.set(c.id, version < LINK_VERSION ? "computer" : "server"); throw refuse(426, "the app and the server have different versions", { update: older.get(c.id) }); }
+    older.delete(c.id);
     if (now() - (written.get(c.id) ?? -Infinity) > WRITTEN_EVERY) { written.set(c.id, now()); await computers.touch(c.id, version); }
     return c;
   }
@@ -144,6 +145,8 @@ export function createLink({ banco, computers, services = {}, files = null, writ
     },
     waitingFor: async (card) => (await banco.consultar("select name, args, asked from developer_link_actions where card = $1 and done is null order by place", [card])).rows.map((r) => ({ ...r, args: decode(r.args) })),
     online,
+    // Which side is behind: "computer", "server" or null.
+    updateOf: (computer) => older.get(computer) ?? null,
     // Ends the wait of a computer that was removed: its next request is refused.
     hangUp: wake,
     prune: () => banco.consultar("with a as (delete from developer_link_answers where given < now() - interval '7 days') delete from developer_link_actions where done < now() - interval '7 days'"),

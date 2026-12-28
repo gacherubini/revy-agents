@@ -2,8 +2,7 @@
 // arguments. On the server, `runOperation` runs that operation, and only one of the list: never SQL.
 import * as cards from "../cards.mjs";
 
-// Goes up when what crosses the link changes in a way the other side would not understand. The server and the app update at different times.
-export const LINK_VERSION = 1;
+export { LINK_VERSION } from "./version.mjs";
 
 // What a pipeline asks of the cards.
 export const OPERATIONS = Object.freeze(["criarCard", "lerCard", "listarCards", "mudar", "mudarComAntes", "evento", "eventos", "desfazerResposta", "reposUsados", "cardsWithDraft", "githubRests", "comMensagemPendente", "vencidosParaLimpar", "comVideosVencidos"]);

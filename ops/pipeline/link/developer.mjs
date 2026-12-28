@@ -11,6 +11,7 @@ import { createLink } from "./server.mjs";
 const MAX_STEPS = 500, NOTICES = ["dizer", "depois", "pergunta", "plano", "resposta"];
 const TELL_AFTER_MS = 10 * 60_000;
 const AWAY = "Esperando o seu computador ligar.", PAUSED = "Pausado no seu computador.", GONE = "O computador desta tarefa foi removido.";
+const OLD_APP = "Esperando você atualizar o aplicativo do Revy no seu computador.", OLD_SERVER = "Esperando você atualizar o Revy do servidor.";
 const AWAY_NOTICE = (n) => (n === 1 ? "O seu computador está desligado ou sem internet, e uma tarefa do Desenvolvedor espera por ele:" : `O seu computador está desligado ou sem internet, e ${n} tarefas do Desenvolvedor esperam por ele:`);
 const refuse = () => Object.assign(new Error("this card does not run here"), { status: 404 });
 const brief = (v, max = 400) => (typeof v === "string" ? v.slice(0, max) : v === null || typeof v === "boolean" || Number.isFinite(v) ? v : undefined);
@@ -53,6 +54,8 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
     },
     context: async (c, version) => { const all = contextFor(raiz); return all.version === version ? null : all; },
     publish: async (c, numero) => publicar(raiz, await cardOf(c, numero), { sincronizar }),
+    // Removed on that computer, by the person.
+    leave: async (c) => { await drop(c.id); return true; },
     // What is alive there, for the screens: sent when it changes, and from time to time.
     alive: async (c, { cards = {}, talks: list = [], now: theirs = Date.now(), pause = false } = {}) => {
       const own = [];
@@ -70,6 +73,7 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
   }
   const link = createLink({ banco, computers, services, files, written: (...a) => written(...a).catch((e) => console.warn(`developer at home: cleaning failed: ${e?.message ?? e}`)), ...(waitMs && { waitMs }) });
   one = pipelineByPlace({ raiz, banco, local, link, computers, placeOf });
+  async function drop(id) { const gone = await computers.remove(id); if (gone) { running = []; one.forget({ id }); link.hangUp(id); await look(); } return gone; }
   // Who is connected, kept for the screens, which ask for every card at once. `null` before the first look.
   const look = async () => { now = { computer: await computers.current() }; };
   const WORKS = ["grill", "fazendo", "na-fila"];
@@ -98,6 +102,7 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
       if (!card.computer || !WORKS.includes(card.estado) || !now) return null;
       const c = now.computer, since = new Date(c?.lastSeen ?? card.atualizado ?? 0).getTime(), wait = (frase) => ({ frase, tipo: "computador", desde: since });
       if (c?.id !== card.computer) return wait(GONE);
+      if (link.updateOf(c.id)) return wait(link.updateOf(c.id) === "computer" ? OLD_APP : OLD_SERVER);
       if (paused.has(c.id)) return wait(PAUSED);
       return link.online(c.id) ? null : wait(AWAY);
     },
@@ -105,9 +110,9 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
     andamento: (pessoa) => running.filter((t) => t.dono === pessoa),
     async status() {
       const c = await computers.current();
-      return c && { id: c.id, name: c.name, platform: c.platform, connected: link.online(c.id), paused: paused.has(c.id), lastSeen: c.lastSeen };
+      return c && { id: c.id, name: c.name, platform: c.platform, connected: link.online(c.id), update: link.updateOf(c.id), paused: paused.has(c.id), lastSeen: c.lastSeen };
     },
-    async remove(id) { const gone = await computers.remove(id); if (gone) { running = []; one.forget({ id }); link.hangUp(id); await look(); } return gone; },
+    remove: (id) => drop(id),
     close() { for (const x of clocks) clearInterval(x); link.close(); },
   };
 }

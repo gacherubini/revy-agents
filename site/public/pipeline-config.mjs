@@ -4,6 +4,7 @@
 import { tx, txHtml } from './language.mjs';
 import { escapar } from './characters.mjs';
 import { rotuloDaEtapa } from './pipeline-conversation.mjs';
+import { mountPlace } from './developer-place.mjs';
 
 // Each stage with the board name and what it does, in the owner's words. Each one's skills (ids) are in "Details".
 const ETAPAS = [
@@ -27,7 +28,8 @@ function githubRow(r, i) {
 }
 
 // `readGithub`: () => the repositories ({ repo, privado, on, tests, asked, workflows }), read when the window is drawn. Without it, or with none, the section stays out.
-export function montarEsteira({ raiz, esteira, opcoes, aoMudar, readGithub }) {
+// `computer`: { read, ask, remove, app } of developer-place.mjs; without it that section stays out.
+export function montarEsteira({ raiz, esteira, opcoes, aoMudar, readGithub, computer = null }) {
   const padrao = opcoes.esteiraPadrao ?? {};
   const etapas = { ...padrao.etapas, ...esteira?.etapas };
   // Still without ready skill (outside etapasNoAr): show off and locked.
@@ -43,7 +45,9 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar, readGithub }) {
   };
   const comSkills = ETAPAS.filter(([id]) => opcoes.skills?.[id]?.length);
   const detalhes = comSkills.length ? txHtml`<details class="es-detalhes"><summary>Detalhes</summary><dl>${comSkills.map(([id, nome]) => `<dt>${nome}</dt><dd class="es-skills-lista">${escapar(opcoes.skills[id].join(', '))}</dd>`).join('')}</dl></details>` : '';
-  raiz.innerHTML = txHtml`<p class="es-nota">Ele pode rodar qualquer comando no servidor, sem trava. Ligue só as etapas que você quer.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul>${detalhes}<section class="es-github" hidden></section>`;
+  raiz.innerHTML = txHtml`<p class="es-nota">Ele pode rodar qualquer comando no computador em que trabalha, sem trava. Ligue só as etapas que você quer.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul>${detalhes}<section hidden data-place></section><section class="es-github" hidden></section>`;
+  let moved = false;
+  const where = computer && mountPlace({ ...computer, box: raiz.querySelector('[data-place]'), value: esteira?.place, onChange: () => { moved = true; aoMudar?.(); } });
 
   // Only what the person changed here: the agent on screen may come from the browser's copy, and the server keeps the choices that do not come.
   const github = {}, place = raiz.querySelector('.es-github'), keyOf = (r) => r.repo.toLowerCase();
@@ -70,10 +74,11 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar, readGithub }) {
 
   return {
     // Goes on the agent save. Without `freios` (the server keeps the stored) and without `repos` (the old list vanishes on this save).
-    estado: () => ({ esteira: { etapas: { ...etapas }, ...(Object.keys(github).length && { github: { ...github } }) } }),
+    estado: () => ({ esteira: { etapas: { ...etapas }, ...(moved && { place: where.value() }), ...(Object.keys(github).length && { github: { ...github } }) } }),
     // What was stored: the switch the server refused flips back.
     receber(novo) {
       Object.assign(etapas, novo?.etapas);
+      if (moved) where.receive(novo?.place);
       for (const [key, mine] of Object.entries(github)) {
         const stored = novo?.github?.[key], r = repos.find((x) => keyOf(x) === key);
         if (JSON.stringify(stored) === JSON.stringify(mine)) continue;

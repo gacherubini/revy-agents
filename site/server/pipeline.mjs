@@ -667,7 +667,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
       if (caminho === "/api/esteira/conversa") return conversa(consulta, dono);
       if (caminho === "/api/esteira/contas") return contasDoCard(consulta.get("numero") ?? "", dono);
       if (caminho === "/api/esteira/esperando") return esperando(pessoa);
-      if (caminho === "/api/esteira/computador") return { computador: await atHome?.status() ?? null };
+      if (caminho === "/api/esteira/computador") return { computador: await atHome?.status() ?? null, noProprio: !atHome || env.BRAIN_SUPERVISOR === "desktop" };
       if (caminho === "/api/esteira/app") return apps?.ler(consulta.get("numero"), dono);
       if (caminho === "/api/esteira/github") return { repos: await esteira.githubRepos(consulta.get("agente") ?? "") };
       if (caminho === "/api/esteira/vps") return vps(dono);

@@ -89,6 +89,22 @@ export function entrarNoGithub({ gh, env, aoCodigo = () => {}, gerar = spawn, ro
   return { fim, cancelar: () => { try { p.kill(); } catch { /* already gone */ } } };
 }
 
+// The Claude account of this computer, for the Developer that works for a server: the command opens the browser and ends by itself.
+const semChaves = (env) => { const e = { ...env }; for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]) delete e[k]; return e; };
+export function claudeEntrou({ claude, env, rodar = spawnSync }) {
+  if (!existsSync(claude)) return false;
+  const r = rodar(claude, ["auth", "status", "--json"], { env: semChaves(env), encoding: "utf8", windowsHide: true, timeout: 20_000 });
+  try { return JSON.parse(r.stdout).loggedIn === true; } catch { return false; }
+}
+export function entrarNoClaude({ claude, env, gerar = spawn, limiteMs = 10 * 60_000 }) {
+  const p = gerar(claude, ["auth", "login", "--claudeai"], { env: semChaves(env), stdio: ["ignore", "ignore", "ignore"], windowsHide: true });
+  const relogio = setTimeout(() => { try { p.kill(); } catch { /* already gone */ } }, limiteMs);
+  return new Promise((ok, falha) => {
+    p.on("error", (e) => { clearTimeout(relogio); falha(e); });
+    p.on("exit", (c) => { clearTimeout(relogio); if (c === 0) ok({ ok: true }); else falha(new Error("o login do Claude não terminou")); });
+  });
+}
+
 // QA's Chromium (the engine's Playwright) in `pasta`. Ready = there is a chromium* folder inside.
 export const navegadorPronto = (pasta) => { try { return readdirSync(pasta).some((n) => /^chromium/i.test(n)); } catch { return false; } };
 

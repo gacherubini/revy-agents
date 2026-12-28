@@ -379,7 +379,8 @@ if (agente.esteira) {
   const j = criarJanela({ id: 'dlg-esteira', titulo: tx('Como ele trabalha') }), caixa = document.createElement('div');
   caixa.id = 'esteira'; j.meio.append(caixa);
   esteira = montarEsteira({ raiz: caixa, esteira: agente.esteira, opcoes, aoMudar: () => g.mudar('esteira', esteira.estado().esteira),
-    readGithub: () => pegar(`/api/esteira/github?agente=${encodeURIComponent(id)}`).then((r) => r.repos) });
+    readGithub: () => pegar(`/api/esteira/github?agente=${encodeURIComponent(id)}`).then((r) => r.repos),
+    computer: { read: () => pegar('/api/esteira/computador'), ask: async () => enviar('/api/esteira/computador/pedir', csrf, {}), remove: async (computador) => enviar('/api/esteira/computador/remover', csrf, { id: computador }), app: window.revyApp?.developer ?? null } });
   $('abre-esteira').addEventListener('click', () => j.abrir('[role=switch]:not([disabled])'));
 }
 if (agente.prospeccao) {

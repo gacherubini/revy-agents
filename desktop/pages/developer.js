@@ -9,6 +9,10 @@ async function pintar() {
   $("estado-navegador").textContent = RevyTextos.traduzir(e.navegador ? "pronto" : "falta");
   $("baixar-navegador").hidden = e.navegador;
   if (e.navegador) msg("msg-navegador", "Pronto. O QA usa este navegador.", "ok");
+  // The Claude of a local Revy signs in on the dashboard; the one that works for a server signs in here.
+  $("bloco-claude").hidden = !e.server;
+  $("estado-claude").textContent = RevyTextos.traduzir(e.claude ? "pronto" : "falta");
+  $("entrar-claude").textContent = RevyTextos.traduzir(e.claude ? "Entrar com outra conta" : "Entrar no Claude");
   $("estado-node").textContent = RevyTextos.traduzir("pronto");
   $("texto-node").textContent = RevyTextos.traduzir(`O Revy Agents já traz Node ${e.node.versao}, npm ${e.node.npm} e git ${e.node.git} para rodar os testes dos seus projetos.`);
 }
@@ -37,6 +41,14 @@ $("baixar-navegador").addEventListener("click", async () => {
   const r = await window.revy.devNavegador();
   $("baixar-navegador").disabled = false;
   if (!r.ok) msg("msg-navegador", r.erro, "erro");
+  pintar();
+});
+$("entrar-claude").addEventListener("click", async () => {
+  $("entrar-claude").disabled = true;
+  msg("msg-claude", "Entre pelo navegador que abriu. Na primeira vez o Claude é baixado antes, e isso leva uns minutos.");
+  const r = await window.revy.devClaude();
+  $("entrar-claude").disabled = false;
+  msg("msg-claude", r.ok ? "Pronto. As tarefas daqui usam essa conta." : r.erro, r.ok ? "ok" : "erro");
   pintar();
 });
 window.revy.aoAndamentoDoNavegador((linha) => msg("msg-navegador", linha));

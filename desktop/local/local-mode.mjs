@@ -14,7 +14,7 @@ import { bancoEmbutido } from "./database.mjs";
 import { pastasDeDados, recursos as recursosPadrao } from "./paths.mjs";
 import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, donoDaPorta, portasParaSubir, processosDoApp } from "./local-logic.mjs";
 import { criarSupervisor } from "./supervisor.mjs";
-import { baixarGh, baixarNavegador, entrarNoGithub, estadoDoGithub, ghDaPasta, navegadorPronto } from "./developer.mjs";
+import { baixarGh, baixarNavegador, claudeEntrou, entrarNoClaude, entrarNoGithub, estadoDoGithub, ghDaPasta, navegadorPronto } from "./developer.mjs";
 import { gitDoMinGit } from "./paths.mjs";
 import { listarProcessosDoMac, matarArvoreNoMac, quemEscutaNoMac } from "./processes-mac.mjs";
 
@@ -204,11 +204,11 @@ export function gravarAcesso(ws, completo) {
 }
 
 // `dados`: app folder; `exe`: executable becoming Node; `casa`: children HOME (tests isolate).
-export function criarModoLocal({ dados, exe = process.execPath, recursos = recursosPadrao(), claudeCode, casa, log = () => {} }) {
+export function criarModoLocal({ dados, exe = process.execPath, recursos = recursosPadrao(), claudeCode, casa, workspace: inicial = null, log = () => {} }) {
   const pastas = pastasDeDados(dados);
   const { motor, mingit, npm } = recursos;
   const claudeExe = join(pastas.claude, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
-  let node = null, supervisor = null, banco = null, workspace = null, pedidos = null, loginGithub = null;
+  let node = null, supervisor = null, banco = null, workspace = inicial, pedidos = null, loginGithub = null;
   // Each on and each off opens a new generation: an on left behind (turned off midway, or called
   // again by "Try again") stops at next step and creates no supervisor.
   let geracao = 0, fila = Promise.resolve();
@@ -369,6 +369,14 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       await pararTudo();
     },
 
+    // For the Developer that works for a server (../computer.mjs): Node and Claude Code, without the rest of the local mode.
+    async prepararSoODesenvolvedor(aoProgresso) {
+      prepararNode();
+      mkdirSync(workspace, { recursive: true });
+      await tarefa("baixar", { runtime: pastas.runtime, claude: pastas.claude, claudeCode, node, npm, soClaude: true }, aoProgresso);
+      return { node, motor, env: ambiente() };
+    },
+
     // Prepare the Developer (developer.mjs): what is here and what is missing.
     estadoDoDesenvolvedor() {
       if (!node) prepararNode();
@@ -380,6 +388,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
         acesso: this.acessoCompleto(),
         github: estadoDoGithub({ gh: ghDaPasta(pastas.gh), env }),
         navegador: navegadorPronto(pastas.navegadores),
+        claude: claudeEntrou({ claude: claudeExe, env }),
         node: { versao: process.versions.node, npm: npmVersao, git: versao(gitDoMinGit(mingit), ["--version"]) },
       };
     },
@@ -391,6 +400,11 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       mkdirSync(pastas.ghConfig, { recursive: true });
       loginGithub = entrarNoGithub({ gh: ghDaPasta(pastas.gh), env: ambiente(), aoCodigo });
       try { return await loginGithub.fim; } finally { loginGithub = null; }
+    },
+    async entrarNoClaude() {
+      if (!node) prepararNode();
+      if (!existsSync(claudeExe)) await this.prepararSoODesenvolvedor();
+      return entrarNoClaude({ claude: claudeExe, env: ambiente() });
     },
     cancelarGithub() { loginGithub?.cancelar(); },
     async baixarNavegador(aoLinha) {

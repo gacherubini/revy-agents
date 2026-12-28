@@ -3,13 +3,16 @@
 // B: all on this computer. App creates workspace, starts embedded Postgres and engine services as children and
 //    opens local dashboard. Closing window hides; Quit turns off services and, last, database (local/local-mode.mjs).
 //    Windows and Mac (logic.mjs, temModoLocal).
-import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, nativeTheme, dialog, clipboard } from "electron";
+import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, powerSaveBlocker, safeStorage, nativeTheme, dialog, clipboard } from "electron";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { hostname } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, guardarNavegacao, permissaoDaPagina, agenteSemElectron, idiomaDoApp, trocarIdioma, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logic.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/local-logic.mjs";
-import { criarModoLocal, limparSobrasDoLocal } from "./local/local-mode.mjs";
+import { criarModoLocal, limparSobrasDoLocal, matarArvore } from "./local/local-mode.mjs";
+import { recursos } from "./local/paths.mjs";
+import { createHomeDeveloper, doorCookies, trayLine } from "./computer.mjs";
 import { entrarComBilhete } from "./local/session.mjs";
 import { criarGoogleDoApp } from "./google.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./update.mjs";
@@ -98,8 +101,9 @@ async function iniciar() {
   setInterval(buscarAvisos, AVISOS_A_CADA_MS);
   powerMonitor.on("resume", buscarAvisos);
   // Mac shutting down or logging out: system waits services and database. (On Windows, window session-end.)
-  if (MAC) powerMonitor.on("shutdown", (e) => { if (local && !desligado) { e.preventDefault(); app.quit(); } });
+  if (MAC) powerMonitor.on("shutdown", (e) => { if ((local || homeDeveloper) && !desligado) { e.preventDefault(); app.quit(); } });
   ligarAtualizacao();
+  openHomeDeveloper();
 }
 
 // On Mac, opened from inside dmg or temporary copy macOS makes of internet downloads, Revy works but does not
@@ -190,7 +194,9 @@ async function instalarAtualizacao() {
     saindo = false;
     registrar(`atualização: ${e.message}`);
     dialog.showErrorBox(tx("Atualização"), tx(`Não deu para trocar a versão do Revy Agents: ${e.message}\n\nEle segue na versão atual. A versão nova está em ${PAGINA_DO_RELEASE}`));
-    if (lerConfig().modo === "local") { desligado = false; ligarLocal(); } // all had turned off for the swap
+    desligado = false;
+    openHomeDeveloper();
+    if (lerConfig().modo === "local") ligarLocal(); // all had turned off for the swap
   }
 }
 
@@ -343,6 +349,8 @@ async function ligarLocal({ continuar = false } = {}) {
   const { workspace } = lerConfig();
   if (!continuar) abrirPagina("preparing");
   try {
+    // Local mode sweeps every program of the app when it starts, and this computer is a Revy of its own then.
+    await homeDeveloper?.close();
     await limpando;
     const { origem } = await modoLocal().ligar({ workspace }, avisarProgresso);
     await new Promise((r) => setTimeout(r, 600)); // 100% stays on screen an instant before dashboard
@@ -386,10 +394,77 @@ async function trocarAcesso() {
   montarMenu();
 }
 
+// --- the Developer of a server, working on this computer (computer.mjs) ---
+// Only outside local mode. It goes on with the window hidden, and keeps to the server it was connected to even if the window goes to another.
+const thisComputer = () => hostname().replace(/\.(local|lan|home)$/i, "") || (MAC ? "Mac" : "PC");
+let homeDeveloper = null, homeTools = null, sleepBlock = null;
+const toolsHere = () => (homeTools ??= criarModoLocal({ dados: app.getPath("userData"), claudeCode: versaoDoClaudeCode(), casa: process.env.REVY_CASA, workspace: join(app.getPath("userData"), "desenvolvedor"), log: registrar }));
+const toolsFor = () => (lerConfig().modo === "local" ? modoLocal() : toolsHere());
+function developerHere() {
+  return homeDeveloper ??= createHomeDeveloper({
+    folder: join(app.getPath("userData"), "desenvolvedor"), name: thisComputer(), motor: recursos().motor, log: registrar, killTree: matarArvore,
+    store: { read: () => lerConfig().developer ?? null, write: (developer) => gravarConfig({ developer }) },
+    lock: (key) => safeStorage.encryptString(key).toString("base64"), unlock: (key) => safeStorage.decryptString(Buffer.from(key, "base64")),
+    headers: async () => doorCookies(await session.defaultSession.cookies.get({ url: lerConfig().developer?.url ?? lerConfig().endereco })),
+    prepare: async () => { await limpando; return toolsHere().prepararSoODesenvolvedor(); },
+    awake: (on) => { if (on === (sleepBlock !== null)) return; if (on) sleepBlock = powerSaveBlocker.start("prevent-app-suspension"); else { powerSaveBlocker.stop(sleepBlock); sleepBlock = null; } },
+    onChange: () => { if (bandeja && !saindo) montarMenu(); },
+  });
+}
+function openHomeDeveloper() {
+  if (lerConfig().modo === "local" || !lerConfig().developer) return;
+  developerHere().open();
+  session.defaultSession.cookies.removeListener("changed", renewDoor);
+  session.defaultSession.cookies.on("changed", renewDoor);
+}
+function renewDoor(_e, cookie) { if (/^CF_/.test(cookie.name)) homeDeveloper?.renew(); }
+const missingHere = () => { const e = toolsHere().estadoDoDesenvolvedor(); return !e.claude || !e.github.logado || !e.navegador; };
+ipcMain.handle("revy:developer-state", (e) => {
+  if (!daAtualizacao(e) || lerConfig().modo === "local") return null;
+  const s = developerHere().state();
+  return { ...s, here: s.url === lerConfig().endereco };
+});
+ipcMain.handle("revy:developer-prepare", (e) => { if (daAtualizacao(e) && lerConfig().modo !== "local") abrirPagina("developer"); });
+ipcMain.handle("revy:developer-connect", async (e, ticket) => {
+  if (!daAtualizacao(e) || lerConfig().modo === "local" || typeof ticket !== "string") return { error: tx("Abra o Revy Agents deste servidor e tente de novo.") };
+  if (!safeStorage.isEncryptionAvailable()) return { error: tx("Este computador não tem onde guardar a chave com segurança.") };
+  const url = lerConfig().endereco, r = await dialog.showMessageBox(janela, {
+    type: "warning", title: tx("Conectar este computador"),
+    message: tx(`Deixar o Desenvolvedor de ${new URL(url).host} trabalhar neste computador?`),
+    detail: tx("Quem entrar na sua conta do Revy nesse servidor poderá rodar comandos neste computador."),
+    buttons: [tx("Conectar"), tx("Cancelar")], defaultId: 1, cancelId: 1, noLink: true,
+  });
+  if (r.response !== 0) return { cancelled: true };
+  try { await developerHere().connect({ url, ticket }); } catch (erro) { registrar(`developer here: ${erro.message}`); return { error: tx(erro.message) }; }
+  openHomeDeveloper(); montarMenu();
+  setTimeout(() => { try { if (missingHere()) abrirPagina("developer"); } catch (erro) { registrar(`developer here: ${erro.message}`); } }, 300);
+  return { ok: true };
+});
+async function disconnectHere() {
+  const r = await dialog.showMessageBox({
+    type: "question", title: tx("Desconectar este computador"), message: tx("Desconectar este computador?"),
+    detail: tx("O Desenvolvedor para de trabalhar aqui. As tarefas que estão neste computador ficam paradas até você conectar ele de novo."),
+    buttons: [tx("Desconectar"), tx("Cancelar")], defaultId: 1, cancelId: 1, noLink: true,
+  });
+  if (r.response === 0) await developerHere().remove();
+}
+function developerMenu() {
+  if (lerConfig().modo === "local" || !lerConfig().developer) return [];
+  const s = developerHere().state();
+  return [
+    { type: "separator" },
+    { label: trayLine(s), enabled: false },
+    s.paused ? { label: "Continuar o Desenvolvedor neste computador", click: () => developerHere().resume() } : { label: "Pausar o Desenvolvedor neste computador", click: () => developerHere().pause() },
+    { label: "Preparar o Desenvolvedor…", click: () => { mostrar(); voltarAoPasso = null; abrirPagina("developer"); } },
+    { label: "Desconectar este computador…", click: () => disconnectHere() },
+  ];
+}
+
 // Quit: services and database stop before app closes.
 async function desligarTudo() {
-  if (!local || desligado) return;
-  try { await local.desligar(); } catch (e) { registrar(`desligar: ${e.message}`); }
+  if (desligado) return;
+  await homeDeveloper?.close();
+  if (local) try { await local.desligar(); } catch (e) { registrar(`desligar: ${e.message}`); }
   desligado = true;
 }
 
@@ -445,17 +520,20 @@ ipcMain.handle("revy:abrir-painel", () => {
   janela.loadURL(voltarAoPasso ? enderecoDasConfiguracoes(origem, voltarAoPasso) : enderecoInicial(origem));
   voltarAoPasso = null;
 });
-ipcMain.handle("revy:dev-estado", () => modoLocal().estadoDoDesenvolvedor());
+ipcMain.handle("revy:dev-estado", () => { const server = lerConfig().modo !== "local"; return { ...toolsFor().estadoDoDesenvolvedor(), ...(server && { acesso: true, server }) }; });
+ipcMain.handle("revy:dev-claude", async () => {
+  try { await toolsFor().entrarNoClaude(); return { ok: true }; } catch (err) { registrar(`claude: ${err.message}`); return { ok: false, erro: `Não deu para entrar: ${err.message}` }; }
+});
 ipcMain.handle("revy:abrir-desenvolvedor", () => abrirPagina("developer"));
 ipcMain.handle("revy:dev-github", async (e) => {
   try {
-    await modoLocal().entrarNoGithub((codigo) => { if (!e.sender.isDestroyed()) e.sender.send("revy:dev-codigo", codigo); });
+    await toolsFor().entrarNoGithub((codigo) => { if (!e.sender.isDestroyed()) e.sender.send("revy:dev-codigo", codigo); });
     return { ok: true };
   } catch (err) { registrar(`github: ${err.message}`); return { ok: false, erro: `Não deu para entrar: ${err.message}` }; }
 });
 ipcMain.handle("revy:dev-navegador", async (e) => {
   try {
-    await modoLocal().baixarNavegador((linha) => { if (!e.sender.isDestroyed()) e.sender.send("revy:dev-navegador-andamento", linha); });
+    await toolsFor().baixarNavegador((linha) => { if (!e.sender.isDestroyed()) e.sender.send("revy:dev-navegador-andamento", linha); });
     return { ok: true };
   } catch (err) { registrar(`navegador: ${err.message}`); return { ok: false, erro: `Não deu para baixar: ${err.message}` }; }
 });
@@ -505,6 +583,7 @@ async function sairDoLocal() {
     abrirModo: () => { montarMenu(); abrirPagina("mode"); },
     log: registrar,
   });
+  openHomeDeveloper();
 }
 
 // Switch asked in tray or Settings: asks first, because in local mode this computer's agents stop.
@@ -597,6 +676,7 @@ function montarMenu() {
           { label: "Trocar de modo…", click: () => trocarModo() },
         ]
       : [{ label: "Trocar o servidor…", click: () => { gravarConfig({ endereco: null, modo: null }); mostrar(); abrirPainelOuPrimeiraTela(); } }]),
+    ...developerMenu(),
     { type: "separator" },
     {
       label: "Abrir quando o computador ligar",
@@ -623,7 +703,7 @@ app.on("before-quit", (e) => {
   saindo = true;
   guardarMedidas();
   // Mode B: quit waits for services and database to stop.
-  if (local && !desligado) {
+  if ((local || homeDeveloper) && !desligado) {
     e.preventDefault();
     desligarTudo().finally(() => app.quit());
   }

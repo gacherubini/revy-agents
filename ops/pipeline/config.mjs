@@ -29,7 +29,7 @@ const FREIOS_MAX = { voltas: 20, semProgresso: 20, mesmaFalha: 20, processos: 10
 // `terminal`: that chat also runs commands on the machine (terminalDoChat, tasks-tools.mjs).
 // Both are on without the key; `false` turns them off, and so does any value that is not a boolean, without an error: a typo here must not take
 // the whole block to the default, which would turn them back on.
-// `place`: "computer" makes its new cards run on the person's own computer (link/); anything else is this server.
+// `place`: "computer" makes its new cards run on the person's own computer (link/); "server" or nothing, here.
 // `v.repos` (the repo list that existed until 11 Dec) is ignored in any format and disappears on the next Save.
 export function validarEsteira(v) {
   if (v === undefined) return structuredClone(ESTEIRA_PADRAO);
@@ -54,7 +54,7 @@ export function validarEsteira(v) {
     }
   }
   const github = githubChoices(v.github);
-  return { etapas, freios, ...(v.chat === true && { chat: true }), ...desligados(v), ...(v.place === "computer" && { place: "computer" }), ...(github && { github }) };
+  return { etapas, freios, ...(v.chat === true && { chat: true }), ...desligados(v), ...(["computer", "server"].includes(v.place) && { place: v.place }), ...(github && { github }) };
 }
 // `github`: where the last check of a card runs, by repository: { "owner/name": { on, workflows? } }. `workflows`: the test ones, when the owner had to say.
 // An invalid entry is dropped without an error, for the same reason as `chat`.

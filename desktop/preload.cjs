@@ -22,6 +22,7 @@ if (location.protocol === "file:") {
     abrirDesenvolvedor: () => ipcRenderer.invoke("revy:abrir-desenvolvedor"),
     devGithub: () => ipcRenderer.invoke("revy:dev-github"),
     devNavegador: () => ipcRenderer.invoke("revy:dev-navegador"),
+    devClaude: () => ipcRenderer.invoke("revy:dev-claude"),
     aoCodigoDoGithub: (fn) => ipcRenderer.on("revy:dev-codigo", (_e, c) => fn(c)),
     aoAndamentoDoNavegador: (fn) => ipcRenderer.on("revy:dev-navegador-andamento", (_e, l) => fn(l)),
   });
@@ -53,6 +54,9 @@ if (location.protocol !== "file:") {
     // "Continue with Google" through computer browser (site/public/google-in-app.mjs): return port and proof; then opens the
     // address dashboard gave and waits for the ticket, or null.
     google: { preparar: () => ipcRenderer.invoke("revy:google-preparar"), abrir: (url) => ipcRenderer.invoke("revy:google-abrir", url) },
+    // The Developer's settings (site/public/developer-place.mjs): this computer working for the server on screen. `connect` asks for the person's yes
+    // in a box of the system, never on the page.
+    developer: { state: () => ipcRenderer.invoke("revy:developer-state"), connect: (ticket) => ipcRenderer.invoke("revy:developer-connect", ticket), prepare: () => ipcRenderer.invoke("revy:developer-prepare") },
     // Settings "Open when computer starts" line: without argument reads, with true/false writes.
     abrirComOComputador: (ligar) => ipcRenderer.invoke("revy:abrir-com-o-computador", ligar),
     // Settings "On this computer" tab: what to show, and do one of the actions ("modo", "pasta", "navegador", "atualizacao").
