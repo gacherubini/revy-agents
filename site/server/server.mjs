@@ -1304,16 +1304,18 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: PASTA_DO_ROOT, ui
             // ?id=<conversation>: the person's conversation with its agent (the page opens ?abrir= without knowing whose it is).
             if (umaId !== null) {
               const gravada = await conversas.daPessoa?.(umaId.toLowerCase(),dono());
-              if (!gravada) return json(404,{erro:'Conversa não encontrada.'});
+              if (!gravada || gravada.oculta) return json(404,{erro:'Conversa não encontrada.'}); // deleted or not theirs: the same answer
               // Conversation with tasks: they and the notices already come ready (the same as /api/esteira/conversa, which the screen rereads).
               const comChat = ehDono() && gravada.agente && esteiraLigada() && chatLigado(raiz, gravada.agente);
               const doChat = comChat ? traduzirResposta(idioma(), '/api/esteira/conversa', await rotasEsteira.ler('/api/esteira/conversa',new URLSearchParams({conversa:umaId}),{dono:dono()})) : null;
               return json(200,{conversa:{id:gravada.id ?? umaId.toLowerCase(),...(ehDono() && gravada.agente && {agente:gravada.agente}),...doChat}});
             }
-            if (!agente) return json(200,{conversas:await conversas.listar(dono())});
+            // ?com=<conversation>: the one the page has open or a link asks for comes too, even if older than the list.
+            const com = busca.get('com');
+            if (!agente) return json(200,{conversas:com ? await conversas.listar(dono(),{com}) : await conversas.listar(dono())});
             const quem = dono(); if (!ehDono()) throw erro(403,'Só o dono.');
-            // With the tasks chat, a task's own conversation born in it is not an item; `com`: the one the page has open comes anyway.
-            return json(200,{conversas:await conversas.listar(quem,{agente,...(esteiraLigada() && chatLigado(raiz,agente) && {semTarefas:true,com:busca.get('com')})})});
+            // With the tasks chat, a task's own conversation born in it is not an item; `com` brings it anyway.
+            return json(200,{conversas:await conversas.listar(quem,{agente,...(com && {com}),...(esteiraLigada() && chatLigado(raiz,agente) && {semTarefas:true})})});
           }
           // Turns the agent is still answering: whoever returns to the page redraws the question and bubble.
           if (caminho === '/api/agente/andamento') {

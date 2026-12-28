@@ -799,7 +799,7 @@ test('aba que volta no meio da abertura não troca a lista do agente pela da Rev
     await stubEsteira({ card: CARD() })(p);
     await p.route((u) => new URL(u).pathname === '/api/agentes', async (x) => { await agentes; await x.fallback(); });
     // The first request of Revy's list is the opening's own; the second, if it comes, is that of the tab that came back, and takes long.
-    await p.route((u) => new URL(u).pathname === '/api/conversas' && !new URL(u).search, async (x) => { if (++pedidosDaRevy > 1) await revy; await x.fallback(); });
+    await p.route((u) => new URL(u).pathname === '/api/conversas' && !/agente=/.test(u), async (x) => { if (++pedidosDaRevy > 1) await revy; await x.fallback(); });
     const espera = p.waitForRequest((q) => new URL(q.url()).pathname === '/api/agentes');
     espera.then(async () => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(300); soltarAgentes(); });
   } });
@@ -826,7 +826,7 @@ test('abertura: a lista do agente sai junto com /api/agente e /api/agentes, e ca
   assert.equal(vezes('/api/agente'), 1, 'conversa, sino e push dividem /api/agente');
   assert.equal(vezes('/api/agentes'), 1, 'conversa e barra dividem /api/agentes');
   assert.equal(vezes('/api/agente/andamento'), 1, 'conversa e barra dividem o andamento');
-  assert.ok(!r.gets.includes('/api/conversas'), 'sem a lista da Revy na página de um agente');
+  assert.ok(!r.gets.some((u) => /^\/api\/conversas(\?com=.*)?$/.test(u)), 'sem a lista da Revy na página de um agente');
   assert.deepEqual(r.erros, []);
 });
 

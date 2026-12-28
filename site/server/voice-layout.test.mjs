@@ -158,7 +158,7 @@ async function abrir(t, { modulos = { voz: true }, pessoa = 'ana', voz = vozFals
     if (estado.falhaDecidir) return r.fulfill({ status: 409, json: { erro: estado.falhaDecidir } });
     r.fulfill({ json: { aprovacao: { id: corpo.id, estado: corpo.decisao === 'aceitar' ? 'aceito' : 'recusado' } } });
   });
-  if (conversasDoBanco) await p.route('**/api/conversas', (rota) => rota.fulfill({ json: { conversas: conversasDoBanco } }));
+  if (conversasDoBanco) await p.route(/\/api\/conversas(\?com=.*)?$/, (rota) => rota.fulfill({ json: { conversas: conversasDoBanco } }));
   // Fake Google: answers setup and lets test push messages.
   await p.routeWebSocket(/generativelanguage\.googleapis\.com/, (ws) => {
     estado.sockGoogle.push(ws); estado.fechados.push(false);
@@ -401,7 +401,7 @@ test('barge-in: already sent query Google cancels starts polling, late answer su
   const entregue = { sim: false }, salvos = [];
   await r.p.route('**/api/conversas/salvar', (rota) => { salvos.push(rota.request().postDataJSON()); rota.fulfill({ json: { id: conversa, quando: new Date(T).toISOString() } }); });
   // Database conversation gains written answer when agent ends, after voice gave up.
-  await r.p.route('**/api/conversas', (rota) => {
+  await r.p.route(/\/api\/conversas(\?com=.*)?$/, (rota) => {
     if (rota.request().method() !== 'GET') return rota.fallback();
     rota.fulfill({ json: { conversas: [{ id: conversa, titulo: 'Voz', quando: new Date(T).toISOString(), mensagens: [
       { role: 'user', texto: 'Lembrar de comprar café', voz: true },

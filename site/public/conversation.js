@@ -338,19 +338,19 @@ function lerEscolhas(id, quando) {
 function lerAtiva() {
   try { const { antiga, atual } = chaves(); localStorage.removeItem(antiga); return localStorage.getItem(atual) || null; } catch { return null; /* without storage: opens a new conversation */ }
 }
-function eraDeTarefa(id) { try { return Boolean(id) && localStorage.getItem(`${chaves().atual}:tarefa`) === id; } catch { return false; } }
 // The list comes from the database; database down leaves the list empty and the notice on screen.
 // A task's own conversation born in a chat (`doChat`) is not a list item: it opens through the popup, and the list lights the chat. The
 // server only sends it when the page says it is on it (`com`); if the chat was deleted, it goes back to being an item like others.
+// The same goes for a chat older than the list.
 const chatDaConversa = new Map();
 const doChatVivo = id => { const chat = chatDaConversa.get(id); return chat && !ocultando.has(chat) ? chat : null; };
-async function lerHist(doAgente = agenteId, quieto = false, com = chatLigadoNa(agenteFixo) && doAgente === agenteId ? conversa : null) {
+async function lerHist(doAgente = agenteId, quieto = false, com = doAgente === agenteId ? conversa : null) {
   try {
-    const { conversas } = await pedir('/api/conversas' + (doAgente ? `?agente=${encodeURIComponent(doAgente)}${com ? `&com=${encodeURIComponent(com)}` : ''}` : ''));
+    const { conversas } = await pedir(`/api/conversas${doAgente ? `?agente=${encodeURIComponent(doAgente)}` : ''}${com ? `${doAgente ? '&' : '?'}com=${encodeURIComponent(com)}` : ''}`);
     for (const e of conversas) if (typeof e?.doChat === 'string') chatDaConversa.set(e.id, e.doChat); else chatDaConversa.delete(e?.id);
     const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens) && !ocultando.has(e.id)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
     limparErroDoHist(); return { itens };
-  } catch (e) { if (!quieto) { erroDoHist = e.message; avisar(e.message); } return { itens: [] }; }
+  } catch (e) { if (!quieto) { erroDoHist = e.message; avisar(e.message); } return { itens: [], falhou: true }; }
 }
 // The history read error stays in the status line until the database answers again: a read or write that
 // succeeds removes it. Only it: the line also carries other notes (NOTA_FECHANDO, opening error), which are not its.
@@ -361,8 +361,6 @@ function gravarHist() {
     const { atual } = chaves();
     if (hist.ativa) localStorage.setItem(atual, hist.ativa);
     else localStorage.removeItem(atual);
-    // Reloading on a task's conversation: the list does not bring it, and this is what says to ask for it (abrir).
-    if (doChatVivo(hist.ativa)) localStorage.setItem(`${atual}:tarefa`, hist.ativa); else localStorage.removeItem(`${atual}:tarefa`);
   } catch { /* without storage: the pointer stays only in memory */ }
 }
 let naFila = 0;
@@ -2416,15 +2414,15 @@ const ID_DE_AGENTE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 // Requests go out together: /api/agentes, the ?abrir= conversation and the address agent's list do not wait for each other
 // (before there were three round trips in line). Only the list of an agent the ?abrir= conversation revealed waits for the conversation.
 // The ?abrir= conversation's tasks already come in the same response: opening does not ask again (conferirConversa).
-let lidasNaAbertura = null, popupPedido = 0;
+let lidasNaAbertura = null, popupPedido = 0, linkSemLeitura = false; // linkSemLeitura: a read failed, so not finding the link's chat proves nothing
 async function resolverAgente(pedido, abrirId) {
   const doEndereco = pedido && pedido !== 'revy' && ID_DE_AGENTE.test(pedido) ? pedido : null;
   const registroP = pedir('/api/agentes', undefined, undefined, { junto: true });
   // undefined: the conversation is not this person's (the address counts); null: Revy's conversation.
-  const daConversaP = abrirId ? pedir(`/api/conversas?id=${encodeURIComponent(abrirId)}`).then(r => { if (Array.isArray(r.conversa.tarefas)) lidasNaAbertura = r.conversa; return r.conversa.agente ?? null; }, () => undefined) : null;
+  const daConversaP = abrirId ? pedir(`/api/conversas?id=${encodeURIComponent(abrirId)}`).then(r => { if (Array.isArray(r.conversa.tarefas)) lidasNaAbertura = r.conversa; return r.conversa.agente ?? null; }, e => { if (e.status !== 404) linkSemLeitura = true; }) : null;
   const listaP = doEndereco ? lerHist(doEndereco, true) : null;
   let registro;
-  try { registro = (await registroP).agentes; } catch { return null; }
+  try { registro = (await registroP).agentes; } catch (e) { if (e.status !== 403) linkSemLeitura = true; return null; }
   let id = doEndereco;
   if (daConversaP) { const daConversa = await daConversaP; if (daConversa !== undefined) id = daConversa; }
   if (!id || id === 'revy') return null;
@@ -2512,9 +2510,9 @@ async function abrir() {
     // Resumes where it stopped, reusing the id: the active conversation returns to the screen.
     skills = await skillsP; // without skills: `/` does not open the list
     hist = { ...(await (resolvido?.lista ?? histP ?? lerHist())), ativa: lerAtiva() };
-    // With the tasks chat, the one the address asks or the one open may not come in the list: only then one extra read.
-    const faltando = chatLigadoNa(agenteFixo) && [q0.get('abrir'), eraDeTarefa(hist.ativa) && hist.ativa].find(id => id && !hist.itens.some(e => e.id === id));
-    if (faltando) { const { itens } = await lerHist(agenteId, true, faltando); if (itens.length) hist.itens = itens; }
+    // The one the address asks or the one open may not come in the list (an old chat, a task's own one): only then one extra read.
+    const naLista = id => hist.itens.some(e => e.id === id), faltando = [q0.get('abrir'), hist.ativa].find(id => id && !naLista(id));
+    if (faltando) { const { itens, falhou } = await lerHist(agenteId, true, faltando); if (itens.length) hist.itens = itens; if (falhou) linkSemLeitura = true; }
     await adotarAndamento(andamentoP);
     const anterior = hist.ativa ? hist.itens.find(e => e.id === hist.ativa) : null;
     if (anterior) mostrar(anterior);
@@ -2533,7 +2531,8 @@ async function abrir() {
     // Creation always starts on a new conversation: the open one goes to history.
     const tipo = tipoDeCriacao(location.search), deTela = new URLSearchParams(location.search).get('de');
     const slug = new URLSearchParams(location.search).get('projeto'), abrirId = new URLSearchParams(location.search).get('abrir');
-    // Coming from the bell (?abrir=<conversation>): opens the approval request conversation, if in history.
+    // Coming from a link (?abrir=<conversation>: bell, routine, Team): opens that conversation. Deleted or not this person's, it says so on
+    // a new chat: the one open before is not what the link promised.
     if (abrirId) {
       // The bell and Team also send ?aprov=<id>&decisao=aceitar|recusar: after opening the conversation, decides via the card
       // (once only, and only with the click noted on the tab; decidirDeFora draws the missing card or says why it did not work).
@@ -2543,7 +2542,8 @@ async function abrir() {
       // The notice of a task whose chat no longer exists: the board shows the same task.
       if (popup > 0 && !achou) { location.replace(`/quadro?agente=${encodeURIComponent(agenteId)}&tarefa=${popup}`); return; }
       if (popup > 0) popupPedido = popup;
-      if (abrirId !== conversa && achou) retomar(abrirId); inicio();
+      if (achou) retomar(abrirId); else { nova(); erroDoChat(linkSemLeitura ? tx('Não consegui abrir essa conversa agora. Tente de novo.') : tx('Não achei essa conversa. Ela foi apagada ou não é sua.')); }
+      inicio();
       if (aprov && (decisao === 'aceitar' || decisao === 'recusar') && usarClique(aprov, decisao)) decidirDeFora(abrirId, aprov, decisao);
     }
     else if (tipo) { nova(); abrirCriacao(tipo); } else if (deTela && dados.tela) {

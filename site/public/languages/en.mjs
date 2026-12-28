@@ -1198,6 +1198,8 @@ export default {
   "Esse pedido já foi aceito.": "This request was already accepted.",
   "Esse pedido já foi recusado.": "This request was already declined.",
   "Não achei a conversa desse pedido.": "Couldn't find this request's chat.",
+  "Não achei essa conversa. Ela foi apagada ou não é sua.": "Couldn't find that chat. It was deleted or isn't yours.",
+  "Não consegui abrir essa conversa agora. Tente de novo.": "Couldn't open that chat right now. Try again.",
   "Esse pedido expirou.": "This request expired.",
   "Não achei o pedido nesta conversa.": "Couldn't find the request in this chat.",
   "Não consegui ler o pedido agora. Tente de novo.": "Couldn't read the request right now. Try again.",
