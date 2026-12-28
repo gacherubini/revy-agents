@@ -181,29 +181,36 @@ async function apagarVideosVencidos(base, banco, agora) {
   }
 }
 
+// The card's folder and its published copy. `removidos`: the workspace paths to commit; `alvos`: the names of the published folders.
+export function apagarPastas(raiz, card) {
+  const base = real(pastaEsteira(raiz)), removidos = [], semProjeto = card.projeto == null;
+  if (!semProjeto) exigirProjeto(card.projeto);
+  const numero = exigirNumero(card.numero);
+  const baseBrain = semProjeto ? null : real(join(raiz, "Projects", card.projeto, "esteira"));
+  const trabalho = join(base, String(numero));
+  // Only deletes inside Projects/<project>/esteira/ and estado/esteira/ (real paths).
+  const alvos = [];
+  let nomes = [];
+  try { if (baseBrain) nomes = readdirSync(baseBrain); } catch { /* without folder */ }
+  for (const n of nomes) if (n.startsWith(`${numero}-`) && dentro(baseBrain, join(baseBrain, n))) alvos.push(n);
+  if (!dentro(base, trabalho)) throw new Error("pasta de trabalho fora de estado/esteira");
+  for (const n of alvos) {
+    rmSync(join(baseBrain, n), { recursive: true, force: true });
+    const rel = `Projects/${card.projeto}/esteira/${n}`, indice = tirarDoIndice(raiz, rel);
+    removidos.push(`${rel}/`, ...(indice && !removidos.includes(indice) ? [indice] : []));
+  }
+  if (existsSync(trabalho)) apagarMenosVideos(raiz, numero, trabalho);
+  return { removidos, alvos };
+}
+
 export async function limpar(raiz, banco, agora, { sincronizar }) {
   const base = real(pastaEsteira(raiz));
   let apagados = 0;
   const removidos = [];
   for (const card of await vencidosParaLimpar(banco, agora)) {
     try {
-      const semProjeto = card.projeto == null;
-      if (!semProjeto) exigirProjeto(card.projeto);
-      const numero = exigirNumero(card.numero);
-      const baseBrain = semProjeto ? null : real(join(raiz, "Projects", card.projeto, "esteira"));
-      const trabalho = join(base, String(numero));
-      // Only deletes inside Projects/<project>/esteira/ and estado/esteira/ (real paths).
-      const alvos = [];
-      let nomes = [];
-      try { if (baseBrain) nomes = readdirSync(baseBrain); } catch { /* without folder */ }
-      for (const n of nomes) if (n.startsWith(`${numero}-`) && dentro(baseBrain, join(baseBrain, n))) alvos.push(n);
-      if (!dentro(base, trabalho)) throw new Error("pasta de trabalho fora de estado/esteira");
-      for (const n of alvos) {
-        rmSync(join(baseBrain, n), { recursive: true, force: true });
-        const rel = `Projects/${card.projeto}/esteira/${n}`, indice = tirarDoIndice(raiz, rel);
-        removidos.push(`${rel}/`, ...(indice && !removidos.includes(indice) ? [indice] : []));
-      }
-      apagarMenosVideos(raiz, numero, trabalho);
+      const { alvos, removidos: tirados } = apagarPastas(raiz, card);
+      for (const p of tirados) if (!removidos.includes(p)) removidos.push(p);
       await evento(banco, card.numero, "limpo", { brain: alvos });
       await mudar(banco, card.numero, { limpoEm: agora });
       apagados++;

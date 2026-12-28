@@ -104,7 +104,7 @@ export function perguntaDeDesfazer(card, lidos) {
 }
 const REPO_INVALIDO = "Escreva o repo como dono/nome.";
 const REPO_NAO_ACHEI = "Não achei esse repo. Escreva o nome dele, dono/nome ou o link do GitHub. Para um repo novo, escreva criar e o nome.";
-const BRAIN_ON_SERVER = "Mudanças na pasta do próprio Revy rodam no servidor, não no seu computador..";
+const BRAIN_ON_SERVER = "Mudanças na pasta do próprio Revy rodam no servidor, não no seu computador.";
 const REPO_REPETIDO = (slugs) => `Há mais de um repo com esse nome: ${slugs.join(", ")}. Escreva dono/nome.`;
 // A loose name in the answer ("meu-app"): searched in the card's and GitHub repos, never sent to gh.
 const NOME_SOLTO = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;

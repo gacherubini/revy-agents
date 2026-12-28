@@ -135,7 +135,7 @@ test('every pipeline refusal, lock and notice reaching screen has English', () =
   const recusa = (erro) => traduzirResposta('en', '/api/esteira/nivel', { erro }).erro;
   assert.equal(recusa('Este card mexe em login e senha e banco. Ele precisa da conferência completa.'), 'This card touches login and passwords and the database. It needs the full review.');
   const falta = [], raiz = join(PUBLICA, '../..');
-  for (const f of ['ops/pipeline/pipeline.mjs', 'ops/pipeline/config.mjs', 'ops/pipeline/new-repo.mjs', 'ops/pipeline/level.mjs', 'site/server/pipeline.mjs']) {
+  for (const f of ['ops/pipeline/pipeline.mjs', 'ops/pipeline/config.mjs', 'ops/pipeline/new-repo.mjs', 'ops/pipeline/level.mjs', 'ops/pipeline/link/router.mjs', 'ops/pipeline/link/computers.mjs', 'site/server/pipeline.mjs']) {
     const fonte = readFileSync(join(raiz, f), 'utf8');
     // What goes in erro(4xx, …), travar(…, …), avisarSoNoCard/avisarUmaVez(…, …) and notice `texto`: sentence right there or its constant.
     const TEXTO = '("(?:[^"\\\\]|\\\\.)+"|`(?:[^`$]|\\$\\{[^}]*\\})+`|[A-Z][A-Z_]{4,})';

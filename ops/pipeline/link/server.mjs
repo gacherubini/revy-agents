@@ -13,6 +13,8 @@ const MAX_BODY = 8 * 1024 * 1024, WRITTEN_EVERY = 60_000;
 export const AWAY_MS = 45_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const refuse = (status, message, extra) => Object.assign(new Error(message), { status, ...extra });
+// What a person reads: the others are for the app.
+const NEEDS_ON = "Isso precisa do seu computador ligado, com o Revy aberto.", NO_ANSWER = "O seu computador não respondeu. Tente de novo.";
 
 // The database away (restarting, too many connections) is not an answer: home asks again.
 const passing = (e) => { const code = String(e?.cause?.code ?? e?.code ?? ""); return e?.status === 503 || !e?.status && (/^(08|53|57)/.test(code) || /^E[A-Z]{3,}/.test(code)); };
@@ -116,7 +118,7 @@ export function createLink({ banco, computers, services = {}, files = null, wait
     },
     // What the person did on a card. It is written down first; with the computer there, waits up to `ms` for what it answers. { waiting: true }: it stays for later.
     async ask(computer, name, args, { card = null, ms = 20_000, later = true } = {}) {
-      if (!later && !online(computer)) throw refuse(409, "Isso precisa do seu computador ligado, com o Revy aberto.");
+      if (!later && !online(computer)) throw refuse(409, NEEDS_ON);
       const id = randomUUID();
       const answered = new Promise((ok, no) => waiting.set(id, { ok, no }));
       answered.catch(() => {});
@@ -128,7 +130,7 @@ export function createLink({ banco, computers, services = {}, files = null, wait
       // Asked to happen only now and nobody answered: it must not happen by itself hours later.
       if (!later && r?.waiting) {
         const { rows } = await banco.consultar("update developer_link_actions set done = now() where id = $1 and done is null returning id", [id]);
-        if (rows.length) throw refuse(504, "O seu computador não respondeu. Tente de novo.");
+        if (rows.length) throw refuse(504, NO_ANSWER);
       }
       return r;
     },

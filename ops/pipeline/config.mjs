@@ -204,7 +204,9 @@ export function slugDoRemote(url) {
   const u = String(url ?? "").trim(), m = DO_GITHUB.exec(u) ?? DE_APELIDO.exec(u);
   return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
 }
-function brainDoWorkspace() {
+// The repository of the knowledge folder, which stays on the server: at home the server says which one it is.
+export const setBrain = (slug) => { brainSlug = typeof slug === "string" && slug ? slug.toLowerCase() : null; };
+export function brainDoWorkspace() {
   if (brainSlug !== undefined) return brainSlug;
   let slug = null;
   try {

@@ -233,10 +233,10 @@ export const vencidosParaLimpar = far("vencidosParaLimpar", async (banco, agora,
   return rows.map(card);
 });
 
-// Of these card numbers, the ones already cleaned that finished more than `dias` days ago: their videos expired.
+// Of these card numbers, the ones already cleaned that finished more than `dias` days ago: their videos expired. The server asks for every place: it keeps a copy.
 export const comVideosVencidos = far("comVideosVencidos", async (banco, agora, numeros, dias = 30) => {
   const { rows } = await banco.consultar(
-    `select numero from esteira_cards where numero = any($3) and estado in ('feito', 'cancelado') and limpo_em is not null and ${here(banco)}
+    `select numero from esteira_cards where numero = any($3) and estado in ('feito', 'cancelado') and limpo_em is not null ${banco.place ? `and ${here(banco)}` : ""}
        and fim < $1::timestamptz - make_interval(days => $2) order by numero`, [agora, dias, numeros]);
   return rows.map((r) => Number(r.numero));
 });

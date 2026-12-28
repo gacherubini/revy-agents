@@ -29,7 +29,7 @@ comBanco("whoever looks for cards only finds those of its place; whoever shows t
     assert.deepEqual(numbers(await cards.comMensagemPendente(at, ["travou"])), [m.stuck]);
     assert.equal((await cards.proximoNaFila(at, now)).numero, m.waiting);
     assert.deepEqual(numbers(await cards.vencidosParaLimpar(at, now)), [m.old]);
-    assert.deepEqual(await cards.comVideosVencidos(at, now, every), [m.cleaned]);
+    assert.deepEqual(await cards.comVideosVencidos(at, now, every), p ? [m.cleaned] : [...mine.values()].map((x) => x.cleaned), "the server keeps a copy of all");
   }
   assert.deepEqual(numbers(await cards.listarCards(banco)), every);
   assert.throws(() => cards.atPlace(banco, "1' or true --"), /computer/);
