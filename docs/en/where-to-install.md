@@ -20,6 +20,19 @@ password; **Not now** carries on without one.
 - **With the app**, on Windows and Mac: download it from https://github.com/gacherubini/revy-releases/releases/latest.
 - **With Docker**: `docker compose up -d` and the address shown in the log. The guide is [docker.md](docker.md).
 
+## On a server, with the Developer on your computer
+
+A small server is enough for agents that never sleep, but not for code, tests and a browser. With Revy on the server, the Developer can work only on
+your Windows PC or your Mac. The chat, the tasks and Telegram stay on the server and open from anywhere.
+
+1. Install the app on the computer that will do the work and open your server's address in it.
+2. In the app, open the Developer's settings, **How it works**, choose **Only on my computer** and then **Connect this computer**. The app asks for a yes: anyone who
+   signs in to your Revy account on that server will be able to run commands on that computer.
+3. The app shows what is missing there: your GitHub and Claude accounts and the test browser.
+
+With the computer off, its tasks wait and say so; they never go to the server by themselves. What you answer or approve meanwhile is kept and done when it comes back.
+The server's keys and connected accounts don't go to your computer. Tasks about Revy's own folder stay on the server. The tray icon pauses or disconnects it.
+
 ## On a server, with one line
 
 Use a new server, just for this. When creating it, choose **Ubuntu 24.04**. Then open its terminal (the provider has one in the

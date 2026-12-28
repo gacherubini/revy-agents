@@ -54,7 +54,7 @@
     "Falta cerca de 1 min": "About 1 min left",
     "Faltam cerca de {0} min": "About {0} min left",
     "Preparar o Desenvolvedor": "Set up the Developer",
-    "O Desenvolvedor pega um pedido e entrega uma PR no seu GitHub: plano, código, testes e prints. Ele precisa de três coisas neste computador.": "The Developer takes a request and delivers a PR on your GitHub: plan, code, tests and screenshots. It needs three things on this computer.",
+    "O Desenvolvedor pega um pedido e entrega uma PR no seu GitHub: plano, código, testes e prints. Ele precisa do que está abaixo neste computador.": "The Developer takes a request and delivers a PR on your GitHub: plan, code, tests and screenshots. It needs what is below on this computer.",
     "Primeiro, o Acesso completo": "First, Full access",
     "O Desenvolvedor roda comandos, testes e git neste computador. Ligue o Acesso completo no ícone do Revy Agents perto do relógio e volte aqui.": "The Developer runs commands, tests and git on this computer. Turn on Full access from the Revy Agents icon near the clock and come back here.",
     "1. Sua conta do GitHub": "1. Your GitHub account",

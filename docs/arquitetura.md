@@ -41,6 +41,10 @@ Timer (rotinas) ──────► ops/operations/timer.mjs ──► gateway
   Todo servidor MCP tem `requestTimeoutMs: 60000`. A Composio responde do cache de definições mesmo vencido e renova em segundo plano.
   Cada adaptador de integração grava as falhas seguidas em `estado/quedas/<nome>.json` (`ops/connections/outages.mjs`); a partir da 2ª falha seguida e por 15 minutos o plugin
   põe no prompt "Fora do ar agora: ..." para quem usa a integração, e o diagnóstico mostra `integracao:<nome>` como pendente.
+- **O Desenvolvedor no computador da pessoa** (`ops/pipeline/link/`). O aplicativo roda lá a mesma esteira (`computer.mjs`), sem painel nem banco: o banco dela
+  é o link. Cada operação de `ops/pipeline/cards.mjs` vai pelo nome para `POST /link/do`, que só responde pelos cards daquele computador; o que a pessoa faz
+  num card fica anotado no banco do servidor e sai por `GET /link/next`. O `router.mjs` dá ao painel uma esteira só, onde quer que cada card rode
+  (`esteira_cards.computer`; vazio é o servidor). A versão do link está em `version.mjs`: suba quando mudar o que passa por ele.
 - **Timer.** `ops/operations/timer.mjs`, duas partes: rápida (1 min: rotinas no horário, retomada depois do "sim") e lenta (15 min: sincronizar, expirar, git; na VPS do deploy, o card da suíte noturna vermelha, `ops/operations/nightly-suite.mjs`).
 
 ## Modelo de permissão

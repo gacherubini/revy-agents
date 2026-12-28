@@ -5,6 +5,7 @@
 //    Windows and Mac (logic.mjs, temModoLocal).
 import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, powerSaveBlocker, safeStorage, nativeTheme, dialog, clipboard } from "electron";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -396,7 +397,11 @@ async function trocarAcesso() {
 
 // --- the Developer of a server, working on this computer (computer.mjs) ---
 // Only outside local mode. It goes on with the window hidden, and keeps to the server it was connected to even if the window goes to another.
-const thisComputer = () => hostname().replace(/\.(local|lan|home)$/i, "") || (MAC ? "Mac" : "PC");
+function thisComputer() {
+  // On a Mac, the name the person gave it; the network name is the same one without spaces or accents.
+  if (MAC) try { const name = execFileSync("/usr/sbin/scutil", ["--get", "ComputerName"], { encoding: "utf8", timeout: 3000 }).trim(); if (name) return name; } catch { /* the network name, then */ }
+  return hostname().replace(/\.(local|lan|home)$/i, "") || (MAC ? "Mac" : "PC");
+}
 let homeDeveloper = null, homeTools = null, sleepBlock = null;
 const toolsHere = () => (homeTools ??= criarModoLocal({ dados: app.getPath("userData"), claudeCode: versaoDoClaudeCode(), casa: process.env.REVY_CASA, workspace: join(app.getPath("userData"), "desenvolvedor"), log: registrar }));
 const toolsFor = () => (lerConfig().modo === "local" ? modoLocal() : toolsHere());

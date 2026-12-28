@@ -100,6 +100,11 @@ O `npm install` no Mac recusa o `@embedded-postgres/windows-x64` (`os: win32`): 
   aparelho (o app baixa o `gh` oficial com sha256 conferido para `gh/` e guarda o login em `gh-config/`, e liga o git a ele
   com `gh auth setup-git`), baixa o Chromium do QA para `navegadores/` (Playwright do motor) e mostra o Node, npm e git que
   o app já traz. Outra linguagem (Python, Go…) é instalação da pessoa; a tela diz isso.
+- O Desenvolvedor de um servidor neste computador (`computer.mjs`, só com a janela num servidor): as configurações do Desenvolvedor naquele servidor pedem para
+  conectar, e o app pede o sim da pessoa numa caixa do sistema. A chave fica no `config.json`, trancada pelo cofre do sistema; o programa
+  (`ops/pipeline/link/computer.mjs` do motor) a recebe pela entrada, nunca nos argumentos nem no ambiente, e trabalha em `desenvolvedor/`. O ícone diz como
+  ele está, pausa, prepara (GitHub, navegador, Claude) e desconecta. O computador não dorme sozinho enquanto uma tarefa trabalha. O modo local o
+  desliga, porque aí este computador é um Revy inteiro.
 - WhatsApp pessoal: o `service.mjs subir` no app deixa um arquivo em `estado/servicos-pedidos/`; o app confere a cada 2 s e
   sobe o serviço, que só volta se cair com erro. Só roda com o app aberto (o computador desligado desconecta).
 - Tela "preparando" (primeira instalação e toda abertura): barra de 0 a 100% que só anda para frente e só chega a 100% com o

@@ -29,6 +29,10 @@ Timer (routines)        ─► ops/operations/timer.mjs ──► gateway      �
 - **Tools.** The `brain` MCP per person (`ops/company/brain-mcp.mjs`: read, search, propose), Composio
   (`ops/connections/composio-mcp.mjs`), the browser (`ops/connections/browser-mcp.mjs`) and the workspace's own MCPs
   (`config/mcps.json`). When an integration fails twice in a row, the agent is told for 15 minutes that it is down.
+- **The Developer on the person's own computer** (`ops/pipeline/link/`). The desktop app runs the same pipeline there (`computer.mjs`), without dashboard or database: its
+  database is the link. Each operation of `ops/pipeline/cards.mjs` goes by name to `POST /link/do`, which only answers for cards of that computer; what the person
+  does on a card is written down in the server's database and picked up by `GET /link/next`. `router.mjs` gives the dashboard one pipeline, wherever each card runs
+  (`esteira_cards.computer`; null is the server). `version.mjs` has the link's version: raise it when what crosses the link changes.
 - **Timer.** `ops/operations/timer.mjs` has a fast part (every minute: routines on time, resuming after a "yes") and a slow one
   (every 15 minutes: sync, expiry, git).
 
