@@ -24,13 +24,16 @@ fs.appendFileSync(${JSON.stringify(seen)}, JSON.stringify({ args, env: process.e
 const id = args[args.indexOf("--session-id") + 1] || args[args.indexOf("--resume") + 1], out = (o) => console.log(JSON.stringify({ session_id: id, ...o }));
 let rest = "";
 process.stdin.on("data", (d) => { rest += d; if (!rest.includes("\\n")) return; rest = "";
+  // Longer than one look at what is alive (LOOK_MS), so that the live state has time to be seen.
+  setTimeout(() => {
   fs.writeFileSync("export.mjs", "export const csv = () => 'a,b';\\n");
   const text = "Pronto.\\nCommit: Add CSV export";
   out({ type: "system", subtype: "init", cwd: process.cwd(), tools: [], model: "claude-opus" });
   out({ type: "assistant", message: { id: "m1", role: "assistant", content: [{ type: "text", text }], usage: { input_tokens: 1, output_tokens: 1 } } });
   out({ type: "result", subtype: "success", is_error: false, result: text, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 1, output_tokens: 1 } });
+  }, 2200);
 });
-process.stdin.on("end", () => process.exit(0));`;
+process.stdin.on("end", () => setTimeout(() => process.exit(0), 2500));`;
 const GH = (calls) => `
 const { execFileSync } = require("node:child_process"), fs = require("node:fs"), a = process.argv.slice(2), is = (...w) => w.every((x, i) => a[i] === x);
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(a) + "\\n");

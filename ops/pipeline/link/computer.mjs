@@ -6,11 +6,11 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 import { criarClaudeCode } from "../../../site/server/claude-code.mjs";
 import { criarCiclo } from "../../claude-code/cycle.mjs";
 import { matarClaudeOrfao } from "../../../site/server/resume-chat.mjs";
 import { pastaDeRepos } from "../../claude-code/repos.mjs";
+import { linhaJson, linhas } from "../../common/lines.mjs";
 import { raizDoWorkspace } from "../../common/roots.mjs";
 import { criarCapacidade } from "../capacity.mjs";
 import { listarCards } from "../cards.mjs";
@@ -23,7 +23,7 @@ import { connectHome } from "./home.mjs";
 import { ACTIONS, LOOKS } from "./router.mjs";
 
 const TICK_MS = 60_000, LOOK_MS = 1000, SAY_MS = 20_000, STEPS_MS = 400, MAX_STEPS = 3000, OVER = ["feito", "cancelado"];
-const say = (what, data = {}) => process.stdout.write(`${JSON.stringify({ what, ...data })}\n`);
+const say = (what, data = {}) => process.stdout.write(linhaJson({ what, ...data }));
 const fail = (e) => say("error", { message: String(e?.message ?? e).slice(0, 500) });
 
 // What this program opened (claude, tests, browser) does not go on without it: nobody would see it, and it would go on spending the person's account.
@@ -138,7 +138,7 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
 }
 
 if (import.meta.main) {
-  const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator](), read = async () => { const { value, done } = await lines.next(); return done ? null : JSON.parse(value); };
+  const lines = linhas(process.stdin)[Symbol.asyncIterator](), read = async () => { const { value, done } = await lines.next(); return done ? null : JSON.parse(value); };
   const first = await read().catch(() => null);
   if (!first?.url || !first.key) { say("error", { message: "nothing to connect to" }); process.exit(2); }
   const home = runAtHome({ ...first, onEnd: () => { endMine(); process.exit(0); } });
