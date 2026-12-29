@@ -45,7 +45,9 @@ if (location.protocol !== "file:") {
   contextBridge.exposeInMainWorld("revyApp", {
     atualizacao: {
       aoPronto: (fn) => { if (typeof fn !== "function") return; ouvintes.push(fn); if (pronta) fn(pronta, acao); },
-      reiniciar: () => ipcRenderer.invoke("revy:atualizacao-reiniciar"),
+      // { ok: true } restarting; { ok: false, emAndamento: [{ tipo, quem, o }] } work would be cut (the page asks, then calls again
+      // with { mesmoAssim: true }); false: did not restart (download page on Mac, refused).
+      reiniciar: (opcoes) => ipcRenderer.invoke("revy:atualizacao-reiniciar", { mesmoAssim: opcoes?.mesmoAssim === true }),
       // Settings "Follow main": without argument reads, with true/false saves. { pode, ligado, versao: { canal, commit, data } }.
       seguirMain: (ligar) => ipcRenderer.invoke("revy:seguir-main", ligar),
       voltarALiberada: () => ipcRenderer.invoke("revy:voltar-a-liberada"),

@@ -204,9 +204,10 @@
     "Reiniciar agora interrompe o que está em andamento.": "Restarting now interrupts what is in progress.",
     "Esperar": "Wait",
     "Reiniciar mesmo assim": "Restart anyway",
-    "{0}: respondendo": "{0}: replying",
-    "{0}: 1 tarefa neste computador": "{0}: 1 task on this computer",
-    "{0}: {1} tarefas neste computador": "{0}: {1} tasks on this computer",
+    "respondendo": "replying",
+    "rodando": "running",
+    "1 tarefa neste computador": "1 task on this computer",
+    "{0} tarefas neste computador": "{0} tasks on this computer",
     "Não deu para fazer a cópia do banco antes de atualizar: {0}\n\nO Revy Agents segue na versão atual.": "Couldn't back up the database before updating: {0}\n\nRevy Agents stays on the current version.",
   };
 

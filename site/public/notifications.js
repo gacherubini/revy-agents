@@ -449,6 +449,9 @@ if (botao) {
     t.append(x);
     const some = porCartao(t, 12000); x.addEventListener('click', some);
   }
+  // The desktop app went back to the version before, because the new one did not open (desktop/main.mjs): told on the arrival card.
+  const VOLTOU = tx('A versão nova não abriu; voltei para a anterior.');
+  window.revyApp?.atualizacao?.aoVoltar?.(() => avisarChegada(VOLTOU, [{ m: { titulo: VOLTOU, onde: tx('Seus dados, conversas e rotinas estão como antes. Essa versão não será baixada de novo; a próxima vem quando sair.'), quem: { cor: 'rotina', ini: '↺' } } }]));
   // Shared queue: card with bold title and bullets; "See more" opens the proposal popup, or the drawer when
   // there are several. Stopped with the mouse over, does not vanish.
   function toastDaProposta({ titulo, itens = [], id }) {

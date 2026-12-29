@@ -3605,4 +3605,12 @@ export default {
   "Voltar à liberada ao reiniciar": "Back to released on restart",
   "Na próxima abertura o app usa a versão liberada.": "Next time it opens, the app uses the released version.",
   "Não deu para salvar: o app não respondeu. A opção voltou ao que era; tente de novo.": "Couldn't save: the app didn't answer. The option went back to what it was; try again.",
+  "Reiniciando…": "Restarting…",
+  "Reiniciar agora?": "Restart now?",
+  "Reiniciar para o que está em andamento:": "Restarting stops what is in progress:",
+  "Se esperar, a versão nova entra quando você sair do app.": "If you wait, the new version comes in when you quit the app.",
+  "Esperar": "Wait",
+  "Reiniciar mesmo assim": "Restart anyway",
+  "A versão nova não abriu; voltei para a anterior.": "The new version didn't open; I went back to the previous one.",
+  "Seus dados, conversas e rotinas estão como antes. Essa versão não será baixada de novo; a próxima vem quando sair.": "Your data, chats and routines are as they were. That version won't be downloaded again; the next one comes when it's out.",
 };

@@ -177,14 +177,23 @@ skills) pode vir também num pacote leve de uns 11 MB (`update-engine.mjs`).
 
 - Onde fica: `motor/` na pasta de dados do app, nunca dentro do `Revy.app` (isso quebraria a assinatura no Mac):
   `versions/<número>-<commit>/` (uma pasta por versão), `download/`, `backups/` e `state.json` (versões atual, anterior,
-  em teste, pronta e recusadas, gravado de forma atômica). O motor usa as dependências da base; o pacote não traz
-  `node_modules`. Ficam no disco no máximo a versão atual e a anterior. Depois de uma atualização completa, as versões
+  em teste, pronta e recusadas, gravado de forma atômica). O motor usa as dependências da base: o pacote não traz
+  `node_modules`, e cada pasta de versão ganha um link para o da base (link simbólico no Mac, junção de pasta no Windows,
+  que não pede administrador). Ficam no disco no máximo a versão atual e a anterior. Depois de uma atualização completa, as versões
   baixadas que não são mais novas que o motor de fábrica são apagadas.
 - Canais: cada um é um release fixo em `gacherubini/revy-releases` que nunca vira "latest", para a atualização completa,
   que lê `releases/latest`, não o ver. `motor-estavel` é o do público: só o que o dono liberou com o botão "Liberar",
   conferido a cada hora. `motor-main` é o do dono: publicado quando os testes da main passam, conferido a cada 10
   minutos. Cada release tem o `motor.json` (o manifesto assinado) e o pacote. O pacote sobe primeiro e o manifesto
   depois, então um app nunca vê um manifesto que aponta para um pacote que ainda não chegou.
+- Publicar: `.github/workflows/engine-package.yml` roda o `engine-package.mjs`, que empacota os arquivos do git do motor
+  sem testes, docs, landing, desktop e signin (o mesmo corte do motor de fábrica), assina o manifesto e sobe os dois. Roda
+  para `main` depois que `tests` passa num push na main, e para `estavel` quando a tag `estavel` é empurrada (uma ação que
+  move a tag com o `GITHUB_TOKEN` chama esta com `uses:` e `secrets: inherit`). Nunca troca uma versão publicada por uma
+  mais velha. Precisa dos segredos `ENGINE_SIGNING_KEY` e `RELEASES_TOKEN`; sem eles, não publica nada.
+- Número da versão: a contagem de commits até aquele commit (`git rev-list --count`). A main e a tag `estavel` estão na
+  mesma linha, então os dois canais se comparam. O motor de fábrica ganha o próprio `motor.json` com esse número quando o
+  `resources.mjs` o monta; montar a partir de um clone raso falha, por isso as ações baixam o histórico inteiro.
 - Seguir a main: uma opção em Ajustes › Atualizações, desligada por padrão e só para o dono. Ela avisa que são versões
   ainda não liberadas. Desligar não volta sozinho: o app fica na versão em uso até sair uma liberada mais nova.
   "Voltar à liberada ao reiniciar" faz a próxima abertura usar a versão liberada mais nova que houver no disco, ou o
@@ -201,11 +210,13 @@ skills) pode vir também num pacote leve de uns 11 MB (`update-engine.mjs`).
 - Reiniciar: o mesmo aviso "Atualização pronta · Reiniciar" da completa, na barra lateral e no menu do ícone. O app
   nunca reinicia sozinho. Se a pessoa sai sem clicar, a versão nova roda na próxima abertura. Se um agente está
   respondendo, uma tarefa ou uma rotina está rodando, o app pergunta antes de reiniciar ("Esperar" ou "Reiniciar mesmo
-  assim"). Se as duas atualizações estão prontas, a completa ganha.
+  assim"): no painel, quando o clique é nele, e numa janela do sistema, quando é no menu do ícone. A lista vem do
+  `GET /api/em-andamento` do motor (só para o dono). Se as duas atualizações estão prontas, a completa ganha.
 - Backup e volta: antes de aplicar, o app guarda um backup do banco em `motor/backups/` e mantém os últimos 3
   (`pg_restore --list <arquivo>` confere um). Na abertura seguinte, a versão nova está em teste: se o painel (ou, ligado a
-  um servidor, o Desenvolvedor) não responder em 3 minutos, se travar ou se o app fechar antes, a próxima abertura volta
-  para a anterior, nunca mais tenta aquela e avisa "A versão nova não abriu; voltei para a anterior." A volta não
+  um servidor, o programa do Desenvolvedor) não responder em 3 minutos, se travar ou se o app fechar antes, a próxima abertura volta
+  para a anterior, nunca mais tenta aquela e avisa "A versão nova não abriu; voltei para a anterior." no cartão de chegada
+  do painel e num aviso do sistema. A volta não
   restaura o backup: pacote leve nunca traz migração. O backup serve para recuperar à mão.
 - Quem já tem o app precisa de uma última atualização completa, que traz o atualizador leve. Sem ela, nada muda.
 
@@ -214,19 +225,21 @@ skills) pode vir também num pacote leve de uns 11 MB (`update-engine.mjs`).
 - A chave secreta existe só como o segredo `ENGINE_SIGNING_KEY` do GitHub Actions no repositório do código. Nunca no
   repo. A pública vai em `ENGINE_KEYS`, em `engine-keys.mjs`, dentro da base. Com a lista vazia, o app não aceita
   atualização leve e espera as completas.
-- Gerar: rode isto no seu computador, ponha o valor `public` em `ENGINE_KEYS` e o PEM no segredo. Depois apague a saída:
+- Gerar: rode isto na raiz do repositório, no seu computador. Ele põe a chave pública em `ENGINE_KEYS` e manda a secreta
+  direto para o segredo do GitHub, sem mostrar nem gravar em arquivo. Depois faça o commit do `engine-keys.mjs` e publique
+  uma atualização completa, que leva a chave aos apps:
 
   ```sh
-  node -e 'const c=require("node:crypto");const {privateKey:k}=c.generateKeyPairSync("ed25519");console.log("public:",c.createPublicKey(k).export({format:"jwk"}).x);console.log(k.export({format:"pem",type:"pkcs8"}))'
+  node desktop/engine-package.mjs new-key | gh secret set ENGINE_SIGNING_KEY --repo gacherubini/revy-agents
   ```
 
-- Girar: publique uma atualização completa com a chave pública nova ao lado da antiga. Depois que as pessoas a
-  receberem, assine com a nova (troque o segredo). Numa completa seguinte, tire a antiga.
+- Girar: rode o mesmo comando logo antes de publicar uma atualização completa. Ele põe a chave pública nova ao lado da
+  antiga e troca o segredo. Os apps sem essa completa recusam os pacotes assinados com a nova e esperam por ela, o que é
+  seguro. Numa completa seguinte, tire a antiga de `ENGINE_KEYS`.
 - Se vazar: gere uma chave nova, publique uma completa cujo `ENGINE_KEYS` só tem a nova e troque o segredo. Até a pessoa
   receber essa completa, a chave vazada ainda vale no app dela. A completa continua protegida pelo hash do release e,
   no Mac, pela conferência do bundle.
-- Publicar os pacotes leves (o botão "Liberar" e os testes da main) é de outra tarefa. Até ela estar na `main`, os
-  canais não têm releases e o app segue só com a atualização completa.
+- Até a chave ser gerada e uma completa levá-la, `ENGINE_KEYS` fica vazio e o app segue só com a atualização completa.
 
 ## Lançar uma versão, passo a passo
 

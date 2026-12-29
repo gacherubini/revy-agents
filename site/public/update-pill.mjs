@@ -25,6 +25,31 @@ export function oQueMostrar({ app = null, appAcao = 'reiniciar', base = '', atua
   return null;
 }
 
+// "Restart now?" with what Restart would cut (the app's list, already in words), "Wait" first and focused. Text only, never markup.
+// Resolves true for "Restart anyway"; Wait, Esc or closing is false.
+function perguntar(doc, itens) {
+  const mk = (tag, texto, classe) => { const n = doc.createElement(tag); if (texto) n.textContent = texto; if (classe) n.className = classe; return n; };
+  const d = mk('dialog', '', 'sb-certeza'), titulo = mk('h2', tx('Reiniciar agora?')), frase = mk('p', tx('Reiniciar para o que está em andamento:'));
+  titulo.id = 'sb-certeza-titulo'; frase.id = 'sb-certeza-frase';
+  d.setAttribute('aria-labelledby', titulo.id); d.setAttribute('aria-describedby', frase.id);
+  const lista = mk('ul');
+  for (const i of itens.slice(0, 6)) {
+    const li = mk('li'), texto = mk('div');
+    texto.append(mk('b', String(i.quem ?? '')), ' ', mk('span', String(i.o ?? '')));
+    li.append(mk('span', '', 'sb-certeza-ponto'), texto); lista.append(li);
+  }
+  const esperar = mk('button', tx('Esperar'), 'cheio'), sim = mk('button', tx('Reiniciar mesmo assim')), pe = mk('div', '', 'sb-certeza-pe');
+  esperar.type = sim.type = 'button'; pe.append(esperar, sim);
+  const topo = mk('div', '', 'sb-certeza-topo'); topo.append(titulo, frase);
+  d.append(topo, lista, mk('p', tx('Se esperar, a versão nova entra quando você sair do app.'), 'sb-certeza-dica'), pe);
+  return new Promise((resolve) => {
+    d.addEventListener('close', () => { d.remove(); resolve(d.returnValue === 'sim'); });
+    esperar.addEventListener('click', () => d.close('nao'));
+    sim.addEventListener('click', () => d.close('sim'));
+    doc.body.append(d); d.showModal(); esperar.focus();
+  });
+}
+
 // Wires the pill into the page (called by rail.js). `win`: the window (in tests, the browser one itself).
 export function ligarPilula(win = globalThis.window) {
   const doc = win?.document, caixa = doc?.getElementById('sb-atualizar');
@@ -67,12 +92,17 @@ export function ligarPilula(win = globalThis.window) {
     try { await win.caches?.delete(CACHE_DE_PAGINAS); } catch { /* without service worker: reload is enough */ }
     win.location.reload();
   }
+  // The app answers { ok: true } (restarting), { ok: false, emAndamento } (work would be cut: the page asks), or false (refused, or
+  // only opened the download page): then the button returns. An older app answers true or false.
+  const pedir = (o) => Promise.resolve(o ? win.revyApp?.atualizacao?.reiniciar?.(o) : win.revyApp?.atualizacao?.reiniciar?.()).catch(() => false);
+  const reiniciando = () => { botao.disabled = true; rotulo.textContent = tx('Reiniciando…'); };
   botao.addEventListener('click', async () => {
     if (caixa.dataset.tipo !== 'app') return recarregar();
     botao.disabled = true;
-    // The app turns off services and database before installing; if it refuses (or only opened the page to download), the button returns.
-    const ok = await Promise.resolve(win.revyApp?.atualizacao?.reiniciar?.()).catch(() => false);
-    if (!ok) botao.disabled = false;
+    let r = await pedir();
+    if (r?.emAndamento?.length) r = (await perguntar(doc, r.emAndamento)) ? (reiniciando(), await pedir({ mesmoAssim: true })) : false;
+    else if (r && r.ok !== false) reiniciando();
+    if (!r || r.ok === false) { botao.disabled = false; pintar(); }
   });
 
   const app = win.revyApp?.atualizacao;

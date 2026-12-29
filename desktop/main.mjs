@@ -256,8 +256,10 @@ async function emAndamento() {
   }
   return itens;
 }
-const linhaEmAndamento = (i) => (i.tipo === "resposta" ? tx(`${i.quem}: respondendo`)
-  : i.o ? `${i.quem}: ${i.o}` : tx(i.tarefas === 1 ? `${i.quem}: 1 tarefa neste computador` : `${i.quem}: ${i.tarefas} tarefas neste computador`));
+// In words, for the page's "Restart now?" and the tray's: { tipo, quem, o }.
+const emPalavras = (i) => ({ tipo: i.tipo, quem: i.quem, o: i.o || (i.tipo === "resposta" ? tx("respondendo") : i.tipo === "rotina" ? tx("rodando")
+  : tx(i.tarefas === 1 ? "1 tarefa neste computador" : `${i.tarefas} tarefas neste computador`)) });
+const linhaEmAndamento = (i) => { const p = emPalavras(i); return `${p.quem}: ${p.o}`; };
 async function confirmarReinicio(itens) {
   const opcoes = {
     type: "question", title: tx("Atualização"), message: tx("Reiniciar agora?"),
@@ -305,14 +307,18 @@ function avisarAtualizacao() {
   if (naOrigemDoPainel(conteudo.getURL(), lerConfig().endereco)) conteudo.send("revy:atualizacao-pronta", pronta.pronta, pronta.acao);
 }
 // "Download" (Mac without permission to swap app) opens release page and returns false: nothing restarted.
-// Work in progress asks first ("Wait" or "Restart anyway"): never restarts behind the person's back.
-async function reiniciarParaAtualizar() {
+// Work in progress asks first ("Wait" or "Restart anyway"): never restarts behind the person's back. From the page, the list goes
+// back to it ({ ok: false, emAndamento }) and the page asks; from the tray, a system dialog asks. `mesmoAssim`: already asked.
+async function reiniciarParaAtualizar({ mesmoAssim = false, daPagina = false } = {}) {
   if (prontaAgora()?.acao === "baixar") { shell.openExternal(PAGINA_DO_RELEASE); return false; }
-  const itens = await emAndamento();
-  if (itens.length && !(await confirmarReinicio(itens))) return false;
+  if (!mesmoAssim) {
+    const itens = await emAndamento();
+    if (itens.length && daPagina) return { ok: false, emAndamento: itens.map(emPalavras) };
+    if (itens.length && !(await confirmarReinicio(itens))) return false;
+  }
   if (!prontaAgora()) return false;
   instalarAtualizacao();
-  return true;
+  return { ok: true };
 }
 async function instalarAtualizacao() {
   const leve = prontaAgora() === atualizacaoLeve;
@@ -493,9 +499,10 @@ async function ligarLocal({ continuar = false } = {}) {
     await new Promise((r) => setTimeout(r, 600)); // 100% stays on screen an instant before dashboard
     gravarConfig({ endereco: origem });
     if (!(await janelaDentro(origem))) await entrarSozinho(origem).catch((e) => registrar(`entrar sozinho: ${e.message}`));
-    if (!lerConfig().conectarVisto) { gravarConfig({ conectarVisto: true }); janela.loadURL(enderecoDasConfiguracoes(origem)); }
-    else janela.loadURL(enderecoInicial(origem));
-    confirmarTentativa(); // the dashboard answered
+    const abrindo = !lerConfig().conectarVisto ? (gravarConfig({ conectarVisto: true }), janela.loadURL(enderecoDasConfiguracoes(origem))) : janela.loadURL(enderecoInicial(origem));
+    // A version on trial counts as opened only when the page loaded and the dashboard answered this window's session;
+    // otherwise the trial's deadline decides.
+    if (tentando) abrindo.catch(() => {}).then(() => janelaDentro(origem)).then((ok) => { if (ok) confirmarTentativa(); else registrar("motor: o painel ainda não respondeu à janela"); });
   } catch (e) {
     if (tentando) return desistirDaTentativa(`não ligou (${e.message})`);
     registrar(`não ligou: ${e.stack ?? e.message}`);
@@ -552,7 +559,7 @@ function developerHere() {
     prepare: async () => { await limpando; return toolsHere().prepararSoODesenvolvedor(); },
     awake: (on) => { if (on === (sleepBlock !== null)) return; if (on) sleepBlock = powerSaveBlocker.start("prevent-app-suspension"); else { powerSaveBlocker.stop(sleepBlock); sleepBlock = null; } },
     onChange: (s) => {
-      if (tentando && !["starting", "away", "off", "removed"].includes(s?.status)) confirmarTentativa(); // the Developer's program spoke
+      if (tentando && s?.status === "connected") confirmarTentativa(); // the Developer's program reached the server
       if (bandeja && !saindo) montarMenu();
     },
   });
@@ -698,27 +705,40 @@ ipcMain.handle("revy:painel-desenvolvedor", (e) => {
   abrirPagina("developer");
   return true;
 });
-// Settings "Follow main" (owner only; the page hides it from team members): without argument reads, with true/false saves and,
-// turned on, checks main's release now. `pode`: this app has the light updater (packaged). Saving failed: the call rejects.
-ipcMain.handle("revy:seguir-main", (e, ligar) => {
+// Settings "Follow main": without argument reads, with true/false saves and, turned on, checks main's release now. `pode`: this
+// app has the light updater (packaged) and the person is the owner (the page hides the line otherwise). Not saved: the call rejects.
+// Owner only, asked of the dashboard itself (not the page): on this computer's Revy (local mode) the person is its owner; linked to a
+// server, that server says whether this window's session is the owner's.
+async function doDono() {
+  const { modo, endereco } = lerConfig();
+  if (modo === "local") return true;
+  if (!endereco) return false;
+  try {
+    const r = await session.defaultSession.fetch(`${endereco}/api/ajustes`, { credentials: "include", redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(3000) });
+    return r.ok && (await r.json()).dono === true;
+  } catch { return false; }
+}
+ipcMain.handle("revy:seguir-main", async (e, ligar) => {
   if (!daAtualizacao(e)) return null;
+  const pode = !!motorAt && await doDono();
+  if (typeof ligar === "boolean" && !pode) throw new Error("only the owner");
   if (typeof ligar === "boolean") {
     gravarConfig({ seguirMain: ligar });
     if (ligar) atualizacaoLeve?.conferir();
   }
   const atual = lerEstadoDoMotor().current;
-  return { pode: !!motorAt, ligado: lerConfig().seguirMain === true, versao: { canal: atual?.channel ?? "estavel", commit: atual?.commit?.slice(0, 7) ?? "", data: atual?.date ?? "" } };
+  return { pode, ligado: lerConfig().seguirMain === true, versao: { canal: atual?.channel ?? "estavel", commit: atual?.commit?.slice(0, 7) ?? "", data: atual?.date ?? "" } };
 });
 // "Back to released on restart": the next opening runs the newest released version on disk, or the app's own.
-ipcMain.handle("revy:voltar-a-liberada", (e) => {
-  if (!daAtualizacao(e) || !motorAt || lerConfig().seguirMain === true) return false;
+ipcMain.handle("revy:voltar-a-liberada", async (e) => {
+  if (!daAtualizacao(e) || !motorAt || lerConfig().seguirMain === true || !(await doDono())) return false;
   gravarEstadoDoMotor(backToReleased(lerEstadoDoMotor()));
   registrar("motor: volta à versão liberada na próxima abertura");
   return true;
 });
-ipcMain.handle("revy:atualizacao-reiniciar", (e) => {
+ipcMain.handle("revy:atualizacao-reiniciar", (e, opcoes) => {
   if (!daAtualizacao(e) || !prontaAgora()) return false;
-  return reiniciarParaAtualizar();
+  return reiniciarParaAtualizar({ mesmoAssim: opcoes?.mesmoAssim === true, daPagina: true });
 });
 // Title bar in dashboard theme (light is its default; dark only by choice).
 ipcMain.on("revy:tema", (e, tema) => {

@@ -12,3 +12,10 @@ test('work in progress: replies by agent name and running cards by title', () =>
   ]);
   assert.deepEqual(workInProgress({}), []);
 });
+
+test('work in progress: a running routine shows once, by its name', () => {
+  assert.deepEqual(workInProgress({ routines: [{ rotina: 'resumo', nome: 'Resumo do dia' }, { rotina: 'resumo', nome: 'Resumo do dia' }, { rotina: 'prs' }] }), [
+    { tipo: 'rotina', quem: 'Resumo do dia', o: '' },
+    { tipo: 'rotina', quem: 'prs', o: '' },
+  ]);
+});

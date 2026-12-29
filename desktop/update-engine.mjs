@@ -12,13 +12,13 @@
 //   { current, previous, trying, ready, refused: [number] }  (current/previous/trying/ready: { number, commit, date, channel, folder })
 // This file imitates the part of autoUpdater that criarAtualizacao uses, like update-mac.mjs. Disk, network and processes come in `io`.
 import { EventEmitter } from "node:events";
-import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { dependencyHash, signedBy } from "./engine-manifest.mjs";
 import { REPO, compararVersoes, dentroDoRepo, download, hashConfere, lerVersao } from "./update-mac.mjs";
 
 const run = promisify(execFile);
@@ -31,28 +31,8 @@ const channelOf = (channel) => { if (!Object.hasOwn(CHANNELS, channel)) throw ne
 export const manifestUrl = (channel) => `${REPO}/releases/download/${channelOf(channel).tag}/motor.json`;
 export const packageUrl = (channel, file) => `${REPO}/releases/download/${channelOf(channel).tag}/${file}`;
 
-// --- the manifest and its signature (the release workflow signs with the same functions) ---
-const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(",")}]`
-  : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}`
-  : JSON.stringify(v));
-const signedBytes = (manifest) => { const { signature, ...rest } = manifest; return Buffer.from(canonical(rest)); };
-
-export const publicKeyOf = (secret) => createPublicKey(secret).export({ format: "jwk" }).x;
-export function signManifest(manifest, secretPem) {
-  const { signature, ...rest } = manifest;
-  return { ...rest, signature: sign(null, signedBytes(rest), createPrivateKey(secretPem)).toString("base64") };
-}
-function signedBy(manifest, keys) {
-  const sig = Buffer.from(String(manifest.signature ?? ""), "base64");
-  if (sig.length !== 64) return false;
-  return keys.some((x) => { try { return verify(null, signedBytes(manifest), createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x }, format: "jwk" }), sig); } catch { return false; } });
-}
-
-// The lockfile's packages, without the root entry (its version changes with every engine release, the dependencies do not).
-export function dependencyHash(lockText) {
-  const { "": _root, ...packages } = JSON.parse(String(lockText)).packages ?? {};
-  return createHash("sha256").update(canonical(packages)).digest("hex");
-}
+// --- the manifest and its signature (the release workflow signs with the same functions, engine-manifest.mjs) ---
+export { dependencyHash, publicKeyOf, signManifest } from "./engine-manifest.mjs";
 
 const MAX_PACKAGE = 200 * 1024 * 1024;
 // Checks signature first, then every field. Throws with the reason.
@@ -121,6 +101,7 @@ export function createEngineUpdater({ folder, channel, keys, io, log = () => {} 
       if (!hashConfere(m.sha512, hash)) throw new Error(`the sha512 of ${m.file} does not match motor.json: refused`);
       await io.remove(partial);
       await io.extract(file, partial);
+      await io.linkDependencies(partial);
       await io.remove(version);
       await io.rename(partial, version);
     } catch (e) {
@@ -197,13 +178,19 @@ export function foldersToRemove(names, state) {
 // The database backup before applying: banco-<when>.dump in <folder>/backups, the newest 3 stay.
 export const backupName = (when) => `banco-${when.toISOString().slice(0, 19).replaceAll(":", "-")}.dump`;
 export const backupsToRemove = (names, keep = 3) => names.filter((n) => /^banco-[\dT-]+\.dump$/.test(n)).sort().reverse().slice(keep);
-// With the database up. For recovering by hand (pg_restore): going back never needs it.
-export async function backupDatabase({ pgDump, url, folder, when = new Date() }) {
+// With the database up. For recovering by hand (pg_restore): going back never needs it. The password goes through the
+// environment (an argument shows in the process list), and a failure says only the exit code: Node's error carries the command line.
+export async function backupDatabase({ pgDump, url, folder, when = new Date(), run: runIt = run }) {
   if (!url) throw new Error("no database address for the backup");
+  const u = new URL(url);
+  const who = ["-h", u.hostname, "-p", u.port || "5432", "-U", decodeURIComponent(u.username), "-d", decodeURIComponent(u.pathname.slice(1))];
   await mkdir(folder, { recursive: true });
   const file = join(folder, backupName(when)), partial = `${file}.partial`;
-  try { await run(pgDump, ["-Fc", "-f", partial, "--dbname", url]); await rename(partial, file); }
-  finally { await rm(partial, { force: true }); }
+  try {
+    try { await runIt(pgDump, ["-Fc", "-f", partial, ...who], { env: { ...process.env, PGPASSWORD: decodeURIComponent(u.password) }, windowsHide: true }); }
+    catch (e) { throw new Error(`pg_dump exited with code ${e.code ?? "none"}`); }
+    await rename(partial, file);
+  } finally { await rm(partial, { force: true }); }
   for (const n of backupsToRemove(await readdir(folder))) await rm(join(folder, n), { force: true });
   return file;
 }
@@ -229,6 +216,11 @@ export function engineIo({ factory, folder, app, server = () => undefined, resta
       return download(url, file);
     },
     async extract(file, into) { await mkdir(into, { recursive: true }); await run(tar, ["-xzf", file, "-C", into]); },
+    // The package brings no node_modules: the base's, by a link Node follows (a junction on Windows needs no administrator).
+    async linkDependencies(into) {
+      await rm(join(into, "node_modules"), { recursive: true, force: true });
+      await symlink(join(factory, "node_modules"), join(into, "node_modules"), process.platform === "win32" ? "junction" : "dir");
+    },
     remove: (p) => rm(p, { recursive: true, force: true }),
     rename: (a, b) => rename(a, b),
     exists: async (p) => existsSync(p),

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  CHANNELS, afterFullUpdate, backToReleased, backupName, backupsToRemove, confirmTrying, createEngineUpdater, foldersToRemove, markTrying, openingChoice, dependencyHash, engineIo, manifestUrl, packageUrl, publicKeyOf, readManifest, signManifest, whyNotUse,
+  CHANNELS, afterFullUpdate, backToReleased, backupDatabase, backupName, backupsToRemove, confirmTrying, createEngineUpdater, foldersToRemove, markTrying, openingChoice, dependencyHash, engineIo, manifestUrl, packageUrl, publicKeyOf, readManifest, signManifest, whyNotUse,
 } from "./update-engine.mjs";
 
 const pair = () => { const { privateKey } = generateKeyPairSync("ed25519"); return { secret: privateKey.export({ format: "pem", type: "pkcs8" }), public: publicKeyOf(privateKey) }; };
@@ -73,6 +73,7 @@ function fakeIo({ manifest = signed(), content = PACKAGE, state = {}, base = BAS
     async fetchText(url) { io.asked.push(url); return manifest; },
     async download(url, file) { io.asked.push(url); io.done.push(`download ${file}`); if (failDownload) throw new Error("download: cut short"); io.paths.add(file); return createHash("sha512").update(content).digest("base64"); },
     async extract(file, folder) { io.done.push(`extract ${folder}`); io.paths.add(folder); },
+    async linkDependencies(folder) { io.done.push(`link ${folder}`); },
     async remove(p) { io.done.push(`remove ${p}`); for (const x of io.paths) if (x === p || x.startsWith(`${p}/`)) io.paths.delete(x); },
     async rename(a, b) { io.done.push(`rename ${a} ${b}`); io.paths.delete(a); io.paths.add(b); },
     async exists(p) { return io.paths.has(p); },
@@ -95,7 +96,8 @@ test("updater: downloads, checks the hash, opens it beside its folder and only t
   assert.deepEqual(io.asked, [manifestUrl("estavel"), packageUrl("estavel", "motor-120.tar.gz")]);
   assert.deepEqual(events, ["available 0.7.0 (aaaaaaa)", "downloaded 0.7.0 (aaaaaaa)"]);
   assert.ok(io.paths.has(VERSION));
-  assert.ok(io.done.indexOf(`extract ${VERSION}.partial`) < io.done.indexOf(`rename ${VERSION}.partial ${VERSION}`));
+  assert.ok(io.done.indexOf(`extract ${VERSION}.partial`) < io.done.indexOf(`link ${VERSION}.partial`));
+  assert.ok(io.done.indexOf(`link ${VERSION}.partial`) < io.done.indexOf(`rename ${VERSION}.partial ${VERSION}`), "the base's dependencies are linked before it becomes a version");
   assert.ok(!io.paths.has(`${FOLDER}/download/motor-120.tar.gz`), "the downloaded file leaves");
   assert.deepEqual(io.state.ready, { number: 120, commit: "a".repeat(40), date: "2026-12-29T20:00:00.000Z", channel: "estavel", folder: VERSION });
   assert.equal(at.acao, "reiniciar");
@@ -267,4 +269,34 @@ test("backups of the database: the newest 3 stay", () => {
   const names = ["banco-2026-12-01T10-00-00.dump", "banco-2026-12-03T10-00-00.dump", "outro.txt", "banco-2026-12-02T10-00-00.dump", "banco-2026-12-04T10-00-00.dump"];
   assert.deepEqual(backupsToRemove(names), ["banco-2026-12-01T10-00-00.dump"]);
   assert.equal(backupName(new Date("2026-12-29T20:01:02.345Z")), "banco-2026-12-29T20-01-02.dump");
+});
+
+test("database backup: the password goes through the environment, never in the arguments nor in the error", async (t) => {
+  const pasta = mkdtempSync(join(tmpdir(), "revy-backup-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  const url = "postgres://brain:s%40gredo-forte@127.0.0.1:54329/brain";
+  let seen;
+  const ok = async (cmd, args, opts) => { seen = { cmd, args, env: opts.env }; const { writeFileSync } = await import("node:fs"); writeFileSync(args[args.indexOf("-f") + 1], "PGDMP"); };
+  const file = await backupDatabase({ pgDump: "/pg/pg_dump", url, folder: pasta, run: ok, when: new Date("2026-12-29T20:00:00Z") });
+  assert.equal(file, join(pasta, "banco-2026-12-29T20-00-00.dump"));
+  assert.ok(!seen.args.join(" ").includes("gredo"), "no password in the process list");
+  assert.deepEqual(seen.args.slice(-8), ["-h", "127.0.0.1", "-p", "54329", "-U", "brain", "-d", "brain"]);
+  assert.equal(seen.env.PGPASSWORD, "s@gredo-forte");
+  const fails = async (cmd, args) => { throw Object.assign(new Error(`Command failed: ${cmd} ${args.join(" ")} ${url}`), { code: 1 }); };
+  await assert.rejects(backupDatabase({ pgDump: "/pg/pg_dump", url, folder: pasta, run: fails }), (e) => { assert.equal(e.message, "pg_dump exited with code 1"); return true; });
+});
+
+test("engineIo: a version folder reaches the base's dependencies through a link", async (t) => {
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { pathToFileURL } = await import("node:url");
+  const root = mkdtempSync(join(tmpdir(), "revy-link-")); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const factory = join(root, "fabrica"), version = join(root, "dados", "versions", "7-x.partial");
+  mkdirSync(join(factory, "node_modules", "dep-da-base"), { recursive: true });
+  writeFileSync(join(factory, "node_modules", "dep-da-base", "package.json"), JSON.stringify({ name: "dep-da-base", type: "module", exports: "./i.mjs" }));
+  writeFileSync(join(factory, "node_modules", "dep-da-base", "i.mjs"), "export const ok = 'da base';\n");
+  mkdirSync(join(version, "site"), { recursive: true });
+  writeFileSync(join(version, "site", "x.mjs"), "export { ok } from 'dep-da-base';\n");
+  const io = engineIo({ factory, folder: join(root, "dados"), app: "0.7.0", restart: () => {} });
+  await io.linkDependencies(version);
+  await io.rename(version, version.replace(".partial", ""));
+  assert.equal((await import(pathToFileURL(join(root, "dados", "versions", "7-x", "site", "x.mjs")).href)).ok, "da base");
 });
