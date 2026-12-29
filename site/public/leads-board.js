@@ -203,6 +203,8 @@ estreita.addEventListener('change', desenhar);
 
 // ---------- the lead conversation ----------
 let aberto = null, conversaNaTela = '';
+// `close` comes a moment after the window closes: until then `aberto` is still the lead, in a window nobody sees.
+const naTela = (id) => $('lead').open && aberto?.id === id;
 function desenharLead(l) {
   aberto = l;
   $('lead-nome').textContent = nomeDe(l);
@@ -288,7 +290,7 @@ async function passar(qual, corpo) {
     if (aberto?.id === id) { voltaDaConversa++; desenharLead(lead); }
     ler();
   } catch (e) {
-    if (aberto?.id === id) { mostrarFalha('lead-acao-erro', e.message); lerConversa(); }
+    if (naTela(id)) { mostrarFalha('lead-acao-erro', e.message); lerConversa(); }
     else avisar(`${nome}: não deu certo.`, e.message);
   } finally { for (const b of botoes) b.disabled = false; }
 }
@@ -317,7 +319,7 @@ $('lead-assumir').addEventListener('click', async () => {
     if (aberto?.id === id) { voltaDaConversa++; desenharLead(lead); }
     ler();
   } catch (e) {
-    if (aberto?.id === id) { mostrarFalha('lead-acao-erro', e.message); lerConversa(); }
+    if (naTela(id)) { mostrarFalha('lead-acao-erro', e.message); lerConversa(); }
     else avisar(`${nome}: não deu para ${marcas.assumida ? 'devolver' : 'assumir'}.`, e.message);
   } finally { botao.disabled = false; if (comFoco) devolverFoco(botao); }
 });

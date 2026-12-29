@@ -249,6 +249,20 @@ test("panel or window closed before answer: failure and notices show on board", 
   assert.match(await buscarEFechar(), /A busca não começou[\s\S]*pausado/);
 });
 
+test("the failure that arrives while the lead's window is closing shows on the board", sem, async (t) => {
+  const { pagina, estado } = await abrir(t, { falhar: ["lead/assumir"] }), segura = estado.antes["lead/assumir"] = porta();
+  // The browser sends `close` a moment after the window closes. Here that moment lasts until the failure has arrived.
+  await pagina.evaluate(() => document.addEventListener("close", (e) => { e.stopImmediatePropagation(); window.sendClose = () => e.target.dispatchEvent(new Event("close")); }, { capture: true, once: true }));
+  await card(pagina, "Loja Exemplo Três").click();
+  await botao(pagina, "Assumir").click();
+  await pagina.locator("#lead-fechar").click();
+  await pagina.waitForFunction(() => window.sendClose);
+  const failed = pagina.waitForResponse("**/lead/assumir"); segura.abrir(); await failed;
+  await pagina.locator("#recado").waitFor({ timeout: 5000 });
+  await pagina.evaluate(() => window.sendClose());
+  assert.match(await pagina.locator("#recado").innerText(), /Loja Exemplo Três[\s\S]*Banco fora do ar/);
+});
+
 test("Search closed and reopened before answer: city chosen in new window stays", sem, async (t) => {
   const { pagina, estado } = await abrir(t);
   const cidade = pagina.locator("#busca-cidade"), segura = estado.antes.buscar = porta();
