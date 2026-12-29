@@ -200,7 +200,7 @@
   "site/server/routines-layout.test.mjs": 31,
   "site/server/screen-server.test.mjs": 3,
   "site/server/server-bar.test.mjs": 3,
-  "site/server/settings-layout.test.mjs": 48,
+  "site/server/settings-layout.test.mjs": 51,
   "site/server/setup-layout.test.mjs": 30,
   "site/server/single-load-layout.test.mjs": 60,
   "site/server/sounds-layout.test.mjs": 20,

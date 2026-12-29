@@ -170,6 +170,67 @@ The same mode B, with these differences (the rest is shared code; the platform i
   `dist/win-unpacked/Revy.exe` with `REVY_ATUALIZACAO_URL=http://127.0.0.1:8089/`. Do not click restart on a PC with Revy already installed:
   the installer overwrites it.
 
+### Light engine updates
+
+The app has two parts. The **base** is what the installer brings: the window, Node, Postgres, git, OpenClaw, the
+dependencies and a factory copy of the engine. It still updates through the full update above. The **engine** (ops, site,
+templates, skills) can also come in a light package of about 11 MB (`update-engine.mjs`).
+
+- Where it lives: `motor/` in the app's data folder, never inside `Revy.app` (that would break the Mac signature):
+  `versions/<number>-<commit>/` (one folder per version), `download/`, `backups/` and `state.json` (current, previous,
+  tried, ready and refused versions, written atomically). The engine uses the base's dependencies; the package brings no
+  `node_modules`. At most the current and the previous version stay on disk. After a full update, downloaded versions not
+  newer than the factory engine are removed.
+- Channels: each one is a fixed release in `gacherubini/revy-releases` that is never "latest", so the full update, which
+  reads `releases/latest`, does not see it. `motor-estavel` is the public one: only what the owner released with the
+  "Release" button, checked every hour. `motor-main` is the owner's: published when main's tests pass, checked every
+  10 minutes. Each release has `motor.json` (the signed manifest) and the package. The package goes up first and the
+  manifest after it, so an app never sees a manifest pointing to a package that is not there yet.
+- Follow main: an option in Settings › Updates, off by default and shown only to the owner. It warns that these are
+  versions not released yet. Turning it off does not go back by itself: the app stays on the version in use until a newer
+  released one comes out. "Back to released on restart" makes the next opening use the newest released version on disk,
+  or the factory engine.
+- When the light update is not used, and the app waits for the full one (the reason goes to the log): the app is older than
+  the package's `minimumApp`; the dependency hash (from `package-lock.json`) differs from the base's; the package brings a
+  database migration the base does not have; or its `LINK_VERSION` differs from the base's or, linked to a server, from the
+  server's (or the server's is not known right now). A new migration always ships in a full update, and the light packages
+  after it ask for that base as the minimum. So going back to the previous version never finds a database newer than its engine.
+- Checks before use: the manifest's Ed25519 signature against the keys in `engine-keys.mjs`, its channel, the package's
+  sha512, `https` addresses on `github.com/gacherubini/revy-releases` only, and a version newer than the one running and not
+  refused before. The download resumes where it stopped. The package is opened in a `.partial` folder and gets its name
+  only after it is complete, so a half version never becomes current.
+- Restart: the same "Update ready · Restart" notice as the full update, in the sidebar and in the tray menu. The app never
+  restarts by itself. If the person quits without clicking, the new version runs on the next opening. If an agent is
+  answering, a task is running or a routine is running, the app asks before restarting ("Wait" or "Restart anyway"). If
+  both updates are ready, the full one wins.
+- Backup and rollback: before applying, the app saves a database backup in `motor/backups/` and keeps the last 3
+  (`pg_restore --list <file>` checks one). On the next opening, the new version is on trial: if the dashboard (or, linked to a
+  server, the Developer) does not answer within 3 minutes, if it crashes or if the app closes first, the next opening goes
+  back to the previous version, never tries that one again and says "The new version didn't open; I went back to the
+  previous one." The rollback does not restore the backup: a light package never brings a migration. The backup is
+  for recovering by hand.
+- Who already has the app needs one last full update that brings the light updater. Without it nothing changes for them.
+
+#### The signing key
+
+- The secret key exists only as the `ENGINE_SIGNING_KEY` GitHub Actions secret of the code repository. Never in the repo.
+  The public key goes in `ENGINE_KEYS` in `engine-keys.mjs`, inside the base. With the list empty, the app takes no light
+  update and waits for full ones.
+- Generate: run this on your computer, put the `public` value in `ENGINE_KEYS` and the PEM in the secret. Then delete the
+  output:
+
+  ```sh
+  node -e 'const c=require("node:crypto");const {privateKey:k}=c.generateKeyPairSync("ed25519");console.log("public:",c.createPublicKey(k).export({format:"jwk"}).x);console.log(k.export({format:"pem",type:"pkcs8"}))'
+  ```
+
+- Rotate: publish a full update with the new public key beside the old one. After people have it, sign with the new key
+  (swap the secret). In a later full update, remove the old key.
+- If it leaks: generate a new key, publish a full update whose `ENGINE_KEYS` has only the new key, and swap the secret.
+  Until a person gets that full update, the leaked key still works in their app. The full update itself stays protected by
+  the release's hash and, on Mac, by the bundle check.
+- Publishing the light packages (the "Release" button and main's tests) belongs to a separate task. Until it is on `main`,
+  the channels have no releases and the app keeps using full updates only.
+
 ## Release a version, step by step
 
 1. Everything going into the version is already on `main` (PRs merged).

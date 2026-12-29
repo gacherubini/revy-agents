@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  CHANNELS, afterFullUpdate, backupName, backupsToRemove, confirmTrying, createEngineUpdater, foldersToRemove, markTrying, openingChoice, dependencyHash, engineIo, manifestUrl, packageUrl, publicKeyOf, readManifest, signManifest, whyNotUse,
+  CHANNELS, afterFullUpdate, backToReleased, backupName, backupsToRemove, confirmTrying, createEngineUpdater, foldersToRemove, markTrying, openingChoice, dependencyHash, engineIo, manifestUrl, packageUrl, publicKeyOf, readManifest, signManifest, whyNotUse,
 } from "./update-engine.mjs";
 
 const pair = () => { const { privateKey } = generateKeyPairSync("ed25519"); return { secret: privateKey.export({ format: "pem", type: "pkcs8" }), public: publicKeyOf(privateKey) }; };
@@ -97,11 +97,11 @@ test("updater: downloads, checks the hash, opens it beside its folder and only t
   assert.ok(io.paths.has(VERSION));
   assert.ok(io.done.indexOf(`extract ${VERSION}.partial`) < io.done.indexOf(`rename ${VERSION}.partial ${VERSION}`));
   assert.ok(!io.paths.has(`${FOLDER}/download/motor-120.tar.gz`), "the downloaded file leaves");
-  assert.deepEqual(io.state.ready, { number: 120, commit: "a".repeat(40), channel: "estavel", folder: VERSION });
+  assert.deepEqual(io.state.ready, { number: 120, commit: "a".repeat(40), date: "2026-12-29T20:00:00.000Z", channel: "estavel", folder: VERSION });
   assert.equal(at.acao, "reiniciar");
   await at.quitAndInstall();
   assert.equal(io.restarted, true);
-  assert.deepEqual(io.state.trying, { number: 120, commit: "a".repeat(40), channel: "estavel", folder: VERSION, attempted: false }, "the next opening tries it");
+  assert.deepEqual(io.state.trying, { number: 120, commit: "a".repeat(40), date: "2026-12-29T20:00:00.000Z", channel: "estavel", folder: VERSION, attempted: false }, "the next opening tries it");
   assert.equal(io.state.ready, undefined);
 });
 
@@ -253,6 +253,14 @@ test("disk: keeps only the current and the previous (and the one ready); a folde
 test("after a full update: downloaded versions not newer than its engine leave", () => {
   assert.deepEqual(afterFullUpdate({ current: v(3), previous: v(2), ready: v(9), refused: [4] }, 5), { ready: v(9), refused: [4] });
   assert.deepEqual(afterFullUpdate({ current: v(8), previous: v(2) }, 5), { current: v(8) });
+});
+
+test("back to released: the newest released version on disk runs next, or the one that came with the app; main's leave", () => {
+  const m = (n) => v(n, { channel: "main" });
+  assert.deepEqual(backToReleased({ current: m(9), previous: v(5), ready: m(10), refused: [4] }), { current: v(5), refused: [4] });
+  assert.deepEqual(backToReleased({ current: m(9), previous: m(8) }), {}, "nothing released on disk: the app's own engine");
+  assert.deepEqual(backToReleased({ current: v(6), previous: v(5), ready: v(7) }), { current: v(6), previous: v(5), ready: v(7) }, "already on the released line: nothing changes");
+  assert.deepEqual(backToReleased({ current: v(6), trying: { ...m(9), attempted: false } }), { current: v(6) });
 });
 
 test("backups of the database: the newest 3 stay", () => {

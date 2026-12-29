@@ -169,6 +169,65 @@ O mesmo modo B, com estas diferenças (o resto do código é um só; a plataform
   `dist/win-unpacked/Revy.exe` com `REVY_ATUALIZACAO_URL=http://127.0.0.1:8089/`. Não clicar em reiniciar no PC que já
   tem a Revy instalada: o instalador grava por cima dela.
 
+### Atualização leve do motor
+
+O app tem duas partes. A **base** é o que o instalador traz: a janela, Node, Postgres, git, OpenClaw, as dependências e
+uma cópia de fábrica do motor. Ela continua vindo pela atualização completa, acima. O **motor** (ops, site, templates,
+skills) pode vir também num pacote leve de uns 11 MB (`update-engine.mjs`).
+
+- Onde fica: `motor/` na pasta de dados do app, nunca dentro do `Revy.app` (isso quebraria a assinatura no Mac):
+  `versions/<número>-<commit>/` (uma pasta por versão), `download/`, `backups/` e `state.json` (versões atual, anterior,
+  em teste, pronta e recusadas, gravado de forma atômica). O motor usa as dependências da base; o pacote não traz
+  `node_modules`. Ficam no disco no máximo a versão atual e a anterior. Depois de uma atualização completa, as versões
+  baixadas que não são mais novas que o motor de fábrica são apagadas.
+- Canais: cada um é um release fixo em `gacherubini/revy-releases` que nunca vira "latest", para a atualização completa,
+  que lê `releases/latest`, não o ver. `motor-estavel` é o do público: só o que o dono liberou com o botão "Liberar",
+  conferido a cada hora. `motor-main` é o do dono: publicado quando os testes da main passam, conferido a cada 10
+  minutos. Cada release tem o `motor.json` (o manifesto assinado) e o pacote. O pacote sobe primeiro e o manifesto
+  depois, então um app nunca vê um manifesto que aponta para um pacote que ainda não chegou.
+- Seguir a main: uma opção em Ajustes › Atualizações, desligada por padrão e só para o dono. Ela avisa que são versões
+  ainda não liberadas. Desligar não volta sozinho: o app fica na versão em uso até sair uma liberada mais nova.
+  "Voltar à liberada ao reiniciar" faz a próxima abertura usar a versão liberada mais nova que houver no disco, ou o
+  motor de fábrica.
+- Quando a leve não é usada e o app espera a completa (o motivo vai para o log): o app é mais velho que o `minimumApp` do
+  pacote; o hash das dependências (do `package-lock.json`) é diferente do da base; o pacote traz uma migração do banco que
+  a base não tem; ou o `LINK_VERSION` dele é diferente do da base ou, ligado a um servidor, do do servidor (ou o do
+  servidor não é conhecido agora). Migração nova sempre vai numa atualização completa, e os pacotes leves depois dela
+  pedem essa base como mínima. Assim, voltar à versão anterior nunca encontra um banco mais novo que o motor dela.
+- Conferência antes de usar: a assinatura Ed25519 do manifesto com as chaves de `engine-keys.mjs`, o canal, o sha512 do
+  pacote, endereços `https` só em `github.com/gacherubini/revy-releases`, e uma versão mais nova que a que roda e que
+  não foi recusada antes. O download retoma de onde parou. O pacote abre numa pasta `.partial` e só ganha o nome
+  depois de inteiro, então uma versão pela metade nunca vira a atual.
+- Reiniciar: o mesmo aviso "Atualização pronta · Reiniciar" da completa, na barra lateral e no menu do ícone. O app
+  nunca reinicia sozinho. Se a pessoa sai sem clicar, a versão nova roda na próxima abertura. Se um agente está
+  respondendo, uma tarefa ou uma rotina está rodando, o app pergunta antes de reiniciar ("Esperar" ou "Reiniciar mesmo
+  assim"). Se as duas atualizações estão prontas, a completa ganha.
+- Backup e volta: antes de aplicar, o app guarda um backup do banco em `motor/backups/` e mantém os últimos 3
+  (`pg_restore --list <arquivo>` confere um). Na abertura seguinte, a versão nova está em teste: se o painel (ou, ligado a
+  um servidor, o Desenvolvedor) não responder em 3 minutos, se travar ou se o app fechar antes, a próxima abertura volta
+  para a anterior, nunca mais tenta aquela e avisa "A versão nova não abriu; voltei para a anterior." A volta não
+  restaura o backup: pacote leve nunca traz migração. O backup serve para recuperar à mão.
+- Quem já tem o app precisa de uma última atualização completa, que traz o atualizador leve. Sem ela, nada muda.
+
+#### A chave de assinatura
+
+- A chave secreta existe só como o segredo `ENGINE_SIGNING_KEY` do GitHub Actions no repositório do código. Nunca no
+  repo. A pública vai em `ENGINE_KEYS`, em `engine-keys.mjs`, dentro da base. Com a lista vazia, o app não aceita
+  atualização leve e espera as completas.
+- Gerar: rode isto no seu computador, ponha o valor `public` em `ENGINE_KEYS` e o PEM no segredo. Depois apague a saída:
+
+  ```sh
+  node -e 'const c=require("node:crypto");const {privateKey:k}=c.generateKeyPairSync("ed25519");console.log("public:",c.createPublicKey(k).export({format:"jwk"}).x);console.log(k.export({format:"pem",type:"pkcs8"}))'
+  ```
+
+- Girar: publique uma atualização completa com a chave pública nova ao lado da antiga. Depois que as pessoas a
+  receberem, assine com a nova (troque o segredo). Numa completa seguinte, tire a antiga.
+- Se vazar: gere uma chave nova, publique uma completa cujo `ENGINE_KEYS` só tem a nova e troque o segredo. Até a pessoa
+  receber essa completa, a chave vazada ainda vale no app dela. A completa continua protegida pelo hash do release e,
+  no Mac, pela conferência do bundle.
+- Publicar os pacotes leves (o botão "Liberar" e os testes da main) é de outra tarefa. Até ela estar na `main`, os
+  canais não têm releases e o app segue só com a atualização completa.
+
 ## Lançar uma versão, passo a passo
 
 1. Tudo o que vai na versão já está na `main` (PRs mergeados).

@@ -19,7 +19,7 @@ import { criarGoogleDoApp } from "./google.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./update.mjs";
 import { bundleDoExe, criarAtualizadorMac, ioDoMac, lugarRecusado, PAGINA_DO_RELEASE } from "./update-mac.mjs";
 import atualizador from "electron-updater";
-import { afterFullUpdate, confirmTrying, createEngineUpdater, engineIo, foldersToRemove, openingChoice } from "./update-engine.mjs";
+import { afterFullUpdate, backToReleased, confirmTrying, createEngineUpdater, engineIo, foldersToRemove, openingChoice } from "./update-engine.mjs";
 import { ENGINE_KEYS } from "./engine-keys.mjs";
 import "./pages/texts.js"; // puts RevyTextos on globalThis
 
@@ -696,6 +696,24 @@ ipcMain.handle("revy:painel-desenvolvedor", (e) => {
   if (!daAtualizacao(e) || lerConfig().modo !== "local") return false;
   voltarAoPasso = "github";
   abrirPagina("developer");
+  return true;
+});
+// Settings "Follow main" (owner only; the page hides it from team members): without argument reads, with true/false saves and,
+// turned on, checks main's release now. `pode`: this app has the light updater (packaged). Saving failed: the call rejects.
+ipcMain.handle("revy:seguir-main", (e, ligar) => {
+  if (!daAtualizacao(e)) return null;
+  if (typeof ligar === "boolean") {
+    gravarConfig({ seguirMain: ligar });
+    if (ligar) atualizacaoLeve?.conferir();
+  }
+  const atual = lerEstadoDoMotor().current;
+  return { pode: !!motorAt, ligado: lerConfig().seguirMain === true, versao: { canal: atual?.channel ?? "estavel", commit: atual?.commit?.slice(0, 7) ?? "", data: atual?.date ?? "" } };
+});
+// "Back to released on restart": the next opening runs the newest released version on disk, or the app's own.
+ipcMain.handle("revy:voltar-a-liberada", (e) => {
+  if (!daAtualizacao(e) || !motorAt || lerConfig().seguirMain === true) return false;
+  gravarEstadoDoMotor(backToReleased(lerEstadoDoMotor()));
+  registrar("motor: volta à versão liberada na próxima abertura");
   return true;
 });
 ipcMain.handle("revy:atualizacao-reiniciar", (e) => {

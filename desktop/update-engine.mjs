@@ -9,7 +9,7 @@
 //
 // A version opens in <folder>/versions/<number>-<commit>, never inside Revy.app: first in a `.partial` folder beside it,
 // renamed only after the whole package was downloaded and its sha512 matched. State in <folder>/state.json:
-//   { current, previous, trying, ready, refused: [number] }  (current/previous/trying/ready: { number, commit, channel, folder })
+//   { current, previous, trying, ready, refused: [number] }  (current/previous/trying/ready: { number, commit, date, channel, folder })
 // This file imitates the part of autoUpdater that criarAtualizacao uses, like update-mac.mjs. Disk, network and processes come in `io`.
 import { EventEmitter } from "node:events";
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
@@ -106,7 +106,7 @@ export function createEngineUpdater({ folder, channel, keys, io, log = () => {} 
     const state = await io.readState();
     const running = Math.max(state.current?.number ?? 0, state.trying?.number ?? 0, base.number); // the tried one is not downloaded again while it opens
     const name = `${m.number}-${m.commit.slice(0, 12)}`, version = join(folder, "versions", name), partial = `${version}.partial`;
-    const entry = { number: m.number, commit: m.commit, channel: ch, folder: version };
+    const entry = { number: m.number, commit: m.commit, date: m.date, channel: ch, folder: version };
     const label = `${base.app} (${m.commit.slice(0, 7)})`; // what the pill and the tray say: the app's version and the engine's commit
 
     if (state.ready?.number === m.number && await io.exists(version)) { ready = entry; at.emit("update-downloaded", { version: label }); return; }
@@ -177,6 +177,15 @@ export function confirmTrying(state) {
 export function afterFullUpdate(state, factoryNumber) {
   const old = (k) => state[k] && state[k].number <= factoryNumber;
   return without(state, ...["current", "previous", "ready", "trying"].filter(old));
+}
+
+// The owner's "Back to released on restart": main's versions leave the state (their folders go on the next good opening) and the
+// newest released one on disk becomes current; none, and the engine that came with the app runs.
+export function backToReleased(state) {
+  const main = ["current", "previous", "ready", "trying"].filter((k) => state[k] && state[k].channel !== "estavel");
+  if (!main.length) return state;
+  const released = [state.current, state.previous].filter((x) => x?.channel === "estavel").sort((a, b) => b.number - a.number)[0];
+  return { ...without(state, "current", "previous", "ready", "trying"), ...(released && { current: released }) };
 }
 
 // Version folders that may leave: all but the current, the previous and the ready or tried one. A `.partial` is being opened.

@@ -46,6 +46,9 @@ if (location.protocol !== "file:") {
     atualizacao: {
       aoPronto: (fn) => { if (typeof fn !== "function") return; ouvintes.push(fn); if (pronta) fn(pronta, acao); },
       reiniciar: () => ipcRenderer.invoke("revy:atualizacao-reiniciar"),
+      // Settings "Follow main": without argument reads, with true/false saves. { pode, ligado, versao: { canal, commit, data } }.
+      seguirMain: (ligar) => ipcRenderer.invoke("revy:seguir-main", ligar),
+      voltarALiberada: () => ipcRenderer.invoke("revy:voltar-a-liberada"),
       // Once, on the opening after a light version that did not open: { version, previous } (short commits; previous null = the app's own).
       aoVoltar: (fn) => {
         if (typeof fn !== "function") return;
