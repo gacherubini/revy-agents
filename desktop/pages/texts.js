@@ -199,6 +199,15 @@
     "não deu para tirar a versão atual do lugar: {0}": "couldn't move the current version: {0}",
     "não deu para pôr a versão nova; a atual voltou: {0}": "couldn't put the new version in place; the current one is back: {0}",
     "nada baixado": "nothing downloaded",
+    "A versão nova não abriu; voltei para a anterior.": "The new version didn't open; I went back to the previous one.",
+    "Reiniciar agora?": "Restart now?",
+    "Reiniciar agora interrompe o que está em andamento.": "Restarting now interrupts what is in progress.",
+    "Esperar": "Wait",
+    "Reiniciar mesmo assim": "Restart anyway",
+    "{0}: respondendo": "{0}: replying",
+    "{0}: 1 tarefa neste computador": "{0}: 1 task on this computer",
+    "{0}: {1} tarefas neste computador": "{0}: {1} tasks on this computer",
+    "Não deu para fazer a cópia do banco antes de atualizar: {0}\n\nO Revy Agents segue na versão atual.": "Couldn't back up the database before updating: {0}\n\nRevy Agents stays on the current version.",
   };
 
   const escapar = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  CHANNELS, createEngineUpdater, dependencyHash, engineIo, manifestUrl, packageUrl, publicKeyOf, readManifest, signManifest, whyNotUse,
+  CHANNELS, afterFullUpdate, backupName, backupsToRemove, confirmTrying, createEngineUpdater, foldersToRemove, markTrying, openingChoice, dependencyHash, engineIo, manifestUrl, packageUrl, publicKeyOf, readManifest, signManifest, whyNotUse,
 } from "./update-engine.mjs";
 
 const pair = () => { const { privateKey } = generateKeyPairSync("ed25519"); return { secret: privateKey.export({ format: "pem", type: "pkcs8" }), public: publicKeyOf(privateKey) }; };
@@ -101,6 +101,8 @@ test("updater: downloads, checks the hash, opens it beside its folder and only t
   assert.equal(at.acao, "reiniciar");
   await at.quitAndInstall();
   assert.equal(io.restarted, true);
+  assert.deepEqual(io.state.trying, { number: 120, commit: "a".repeat(40), channel: "estavel", folder: VERSION, attempted: false }, "the next opening tries it");
+  assert.equal(io.state.ready, undefined);
 });
 
 test("updater: same or older version than the one running, or one that already failed, is not downloaded", async () => {
@@ -108,6 +110,7 @@ test("updater: same or older version than the one running, or one that already f
     [{}, { ...BASE, number: 120 }],
     [{}, { ...BASE, number: 130 }],
     [{ current: { number: 125 } }, BASE],
+    [{ trying: { number: 120, attempted: true } }, BASE],
     [{ refused: [120] }, BASE],
   ]) {
     const io = fakeIo({ state, base }), at = make(io); let none = false;
@@ -201,4 +204,59 @@ test("engineIo: reads the base from the factory engine; linked to a server it on
   await io.writeState({ ready: { number: 1 } });
   assert.deepEqual(await io.readState(), { ready: { number: 1 } });
   await assert.rejects(io.fetchText("https://evil.example/motor.json"), /refused/);
+});
+
+// --- applying, confirming and going back ---
+const v = (number, extra = {}) => ({ number, commit: String(number).padStart(40, "c"), channel: "estavel", folder: `${FOLDER}/versions/${number}-x`, ...extra });
+const all = () => true;
+
+test("restart or quit with one ready: the next opening tries it; without one, nothing changes", () => {
+  assert.deepEqual(markTrying({ current: v(1), ready: v(2) }), { current: v(1), trying: { ...v(2), attempted: false } });
+  assert.deepEqual(markTrying({ current: v(1) }), { current: v(1) });
+});
+
+test("opening: tries the new version once; confirmed, it becomes current and the old one previous", () => {
+  const first = openingChoice({ current: v(1), trying: { ...v(2), attempted: false } }, all);
+  assert.equal(first.engine, v(2).folder);
+  assert.equal(first.back, null);
+  assert.equal(first.state.trying.attempted, true, "saved before the engine starts: a crash counts as a failed try");
+  assert.deepEqual(confirmTrying(first.state), { current: v(2), previous: v(1) });
+});
+
+test("opening after a try that never confirmed (failed, hung or the app closed): back to the one before, never again, and says so", () => {
+  const r = openingChoice({ current: v(1), trying: { ...v(2), attempted: true }, refused: [7] }, all);
+  assert.equal(r.engine, v(1).folder);
+  assert.deepEqual(r.state, { current: v(1), refused: [7, 2], back: { version: v(2).commit.slice(0, 7), previous: v(1).commit.slice(0, 7) } });
+  assert.deepEqual(r.back, r.state.back);
+  const again = openingChoice(r.state, all);
+  assert.equal(again.back, null, "the notice is for the opening right after");
+  assert.equal(again.state.back, undefined);
+  const fromFactory = openingChoice({ trying: { ...v(2), attempted: true } }, all);
+  assert.equal(fromFactory.engine, null, "null: the engine that came with the app");
+  assert.equal(fromFactory.back.previous, null);
+});
+
+test("opening: a version whose folder is gone, or empty or broken state, runs the factory engine", () => {
+  assert.equal(openingChoice({}, all).engine, null);
+  assert.equal(openingChoice({ current: v(1) }, () => false).engine, null);
+  assert.equal(openingChoice({ current: v(1) }, all).engine, v(1).folder);
+  const gone = openingChoice({ current: v(1), trying: { ...v(2), attempted: false } }, (p) => p === v(1).folder);
+  assert.equal(gone.engine, v(1).folder);
+  assert.deepEqual(gone.state.refused, [2]);
+});
+
+test("disk: keeps only the current and the previous (and the one ready); a folder being opened stays", () => {
+  const state = { current: v(3), previous: v(2), ready: v(4) };
+  assert.deepEqual(foldersToRemove(["1-x", "2-x", "3-x", "4-x", "5-x.partial"], state), ["1-x"]);
+});
+
+test("after a full update: downloaded versions not newer than its engine leave", () => {
+  assert.deepEqual(afterFullUpdate({ current: v(3), previous: v(2), ready: v(9), refused: [4] }, 5), { ready: v(9), refused: [4] });
+  assert.deepEqual(afterFullUpdate({ current: v(8), previous: v(2) }, 5), { current: v(8) });
+});
+
+test("backups of the database: the newest 3 stay", () => {
+  const names = ["banco-2026-12-01T10-00-00.dump", "banco-2026-12-03T10-00-00.dump", "outro.txt", "banco-2026-12-02T10-00-00.dump", "banco-2026-12-04T10-00-00.dump"];
+  assert.deepEqual(backupsToRemove(names), ["banco-2026-12-01T10-00-00.dump"]);
+  assert.equal(backupName(new Date("2026-12-29T20:01:02.345Z")), "banco-2026-12-29T20-01-02.dump");
 });

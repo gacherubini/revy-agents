@@ -21,6 +21,8 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { REPO, compararVersoes, dentroDoRepo, download, hashConfere, lerVersao } from "./update-mac.mjs";
 
+const run = promisify(execFile);
+
 export const CHANNELS = {
   estavel: { tag: "motor-estavel", everyMs: 60 * 60_000 },
   main: { tag: "motor-main", everyMs: 10 * 60_000 },
@@ -102,7 +104,7 @@ export function createEngineUpdater({ folder, channel, keys, io, log = () => {} 
     const ch = channel();
     const m = readManifest(await io.fetchText(manifestUrl(ch)), { channel: ch, keys });
     const state = await io.readState();
-    const running = Math.max(state.current?.number ?? 0, base.number);
+    const running = Math.max(state.current?.number ?? 0, state.trying?.number ?? 0, base.number); // the tried one is not downloaded again while it opens
     const name = `${m.number}-${m.commit.slice(0, 12)}`, version = join(folder, "versions", name), partial = `${version}.partial`;
     const entry = { number: m.number, commit: m.commit, channel: ch, folder: version };
     const label = `${base.app} (${m.commit.slice(0, 7)})`; // what the pill and the tray say: the app's version and the engine's commit
@@ -133,18 +135,73 @@ export function createEngineUpdater({ folder, channel, keys, io, log = () => {} 
     at.emit("update-downloaded", { version: label });
   };
 
-  // The version stays marked as ready in state.json; who opens next picks it (engine choice on opening).
-  at.quitAndInstall = async () => {
+  // The next opening tries it (openingChoice). Quitting without Restart does the same, without restarting.
+  at.markForNextOpening = async () => {
     if (!ready) throw new Error("nothing downloaded");
-    io.restart();
+    await io.writeState(markTrying(await io.readState()));
   };
+  at.quitAndInstall = async () => { await at.markForNextOpening(); io.restart(); };
   return at;
+}
+
+// --- applying, confirming and going back: how state.json moves ---
+// A light package never brings a migration (whyNotUse), so going back to the version before never meets a newer database.
+const without = (o, ...keys) => { const c = { ...o }; for (const k of keys) delete c[k]; return c; };
+const short = (x) => x?.commit?.slice(0, 7) ?? null;
+
+// Restart clicked, or the app quit with one ready: the next opening tries it.
+export function markTrying(state) {
+  return state.ready ? { ...without(state, "ready"), trying: { ...state.ready, attempted: false } } : state;
+}
+
+// On opening, before the engine starts: which engine runs (null: the one that came with the app) and the new state, to save first.
+// A try is marked attempted before it runs, so a try that never confirmed (failed, hung, the app closed) is undone on the next
+// opening: back to the version before, the tried one refused for good, and `back` says so to this opening only.
+export function openingChoice(state, exists) {
+  const s = without(state, "back"), t = s.trying;
+  if (t && !t.attempted && exists(t.folder)) return { state: { ...s, trying: { ...t, attempted: true } }, engine: t.folder, back: null };
+  const base = t ? { ...without(s, "trying"), refused: [...new Set([...(s.refused ?? []), t.number])] } : s;
+  const current = base.current && exists(base.current.folder) ? base.current : null;
+  const back = t ? { version: short(t), previous: short(current) } : null;
+  return { state: { ...(current ? base : without(base, "current")), ...(back && { back }) }, engine: current?.folder ?? null, back };
+}
+
+// Opened and answered in time: the try becomes current, and the one before becomes previous.
+export function confirmTrying(state) {
+  if (!state.trying?.attempted) return state;
+  const { attempted, ...current } = state.trying;
+  return { ...without(state, "trying"), current, ...(state.current && { previous: state.current }) };
+}
+
+// After a full update: downloaded versions not newer than its engine leave (it already brings them).
+export function afterFullUpdate(state, factoryNumber) {
+  const old = (k) => state[k] && state[k].number <= factoryNumber;
+  return without(state, ...["current", "previous", "ready", "trying"].filter(old));
+}
+
+// Version folders that may leave: all but the current, the previous and the ready or tried one. A `.partial` is being opened.
+export function foldersToRemove(names, state) {
+  const keep = new Set([state.current, state.previous, state.ready, state.trying].filter(Boolean).map((x) => x.folder.split(/[\\/]/).pop()));
+  return names.filter((n) => !keep.has(n) && !n.endsWith(".partial"));
+}
+
+// The database backup before applying: banco-<when>.dump in <folder>/backups, the newest 3 stay.
+export const backupName = (when) => `banco-${when.toISOString().slice(0, 19).replaceAll(":", "-")}.dump`;
+export const backupsToRemove = (names, keep = 3) => names.filter((n) => /^banco-[\dT-]+\.dump$/.test(n)).sort().reverse().slice(keep);
+// With the database up. For recovering by hand (pg_restore): going back never needs it.
+export async function backupDatabase({ pgDump, url, folder, when = new Date() }) {
+  if (!url) throw new Error("no database address for the backup");
+  await mkdir(folder, { recursive: true });
+  const file = join(folder, backupName(when)), partial = `${file}.partial`;
+  try { await run(pgDump, ["-Fc", "-f", partial, "--dbname", url]); await rename(partial, file); }
+  finally { await rm(partial, { force: true }); }
+  for (const n of backupsToRemove(await readdir(folder))) await rm(join(folder, n), { force: true });
+  return file;
 }
 
 // --- disk, network and processes, for real ---
 // `factory`: the engine that came with the base. `server()`: undefined when not linked to a server; true when the Developer is
 // connected to it (then the server speaks this app's LINK_VERSION); false when linked but not connected now.
-const run = promisify(execFile);
 export function engineIo({ factory, folder, app, server = () => undefined, restart }) {
   const stateFile = join(folder, "state.json");
   const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "/usr/bin/tar";

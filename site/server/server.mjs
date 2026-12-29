@@ -127,6 +127,7 @@ import { criarWhatsappPessoal, ROTAS_POST_WHATSAPP_PESSOAL } from './personal-wh
 import { CLAUDE_CODE, MODELOS, avisoDeModelo, conecteUmModelo, conectado as provedorConectado, provedoresConectados, provedorDe, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, seletoresDosTipos, TIPOS_SO_CLAUDE_CODE, temClaudeCodeDeepseek, versaoDoClaude } from '../../ops/agent/model.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operations/spending.mjs';
 import { criarVisto, trocaDe } from './seen-per-engine.mjs';
+import { workInProgress } from './in-progress.mjs';
 import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, aplicarAgente, etapaDoPedido, proporRotinaDoModelo, naFila } from './agents.mjs';
 import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agents-telegram.mjs';
 import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareamento } from './telegram-pairing.mjs';
@@ -963,6 +964,14 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
       if (caminho === '/api/versao-painel' && leitura) {
         resposta.setHeader('Cache-Control', 'no-store');
         return json(200, { versao: VERSAO.geral() });
+      }
+      // What a restart of the desktop app would cut (in-progress.mjs). The app asks with its window's session before "Restart".
+      if (caminho === '/api/em-andamento' && leitura) {
+        resposta.setHeader('Cache-Control', 'no-store');
+        const turnos = new Map(conversasEmCurso);
+        for (const p of Object.keys(lerPessoas(raiz))) for (const m of [claudeCode, agente, retomada]) for (const t of m?.andamento?.(p) ?? []) turnos.set(`${p}:${String(t.conversa ?? turnos.size).toLowerCase()}`, t);
+        const cards = esteiraLigada() ? await listarCards(bancoEsteira, { estados: ['fazendo'] }) : [];
+        return json(200, { itens: workInProgress({ turns: [...turnos.values()], cards, names: lerAgentes(raiz) }) });
       }
       if (caminho === '/api/tela/estado' && leitura) {
         if (!donoDaSessao(sessaoAtual)) return json(403, { erro: 'Só o dono vê a tela da VPS.' });

@@ -46,6 +46,12 @@ if (location.protocol !== "file:") {
     atualizacao: {
       aoPronto: (fn) => { if (typeof fn !== "function") return; ouvintes.push(fn); if (pronta) fn(pronta, acao); },
       reiniciar: () => ipcRenderer.invoke("revy:atualizacao-reiniciar"),
+      // Once, on the opening after a light version that did not open: { version, previous } (short commits; previous null = the app's own).
+      aoVoltar: (fn) => {
+        if (typeof fn !== "function") return;
+        ipcRenderer.on("revy:atualizacao-voltou", (_e, v) => { try { fn(v); } catch { /* a page error stays in the page */ } });
+        ipcRenderer.invoke("revy:atualizacao-voltou").then((v) => { if (v) fn(v); }, () => {});
+      },
     },
     // Dashboard Setup in local mode: opens app screen that downloads GitHub CLI and test browser.
     prepararDesenvolvedor: () => ipcRenderer.invoke("revy:painel-desenvolvedor"),
