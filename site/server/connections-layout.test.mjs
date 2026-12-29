@@ -152,7 +152,8 @@ test('search filters catalog at once; no result, searches full catalog; "Conecta
   await p.locator('#ligar .ligar-cartao.espera').waitFor();
   assert.match(await p.locator('#ligar .ligar-cartao.espera strong').textContent(), /Entre no Slack/);
   assert.deepEqual(entradas, [{ id: 'slack', catalogo: true }]);
-  assert.equal(await aba.evaluate(() => window.opener === null), true, 'o site do login não alcança a aba do painel');
+  // The sign-in site cannot reach the dashboard's tab. waitForFunction, because the new tab may still be going to its address.
+  await aba.waitForFunction(() => window.opener === null);
   await p.locator('#fechar-ligar').click();
   // "Add custom": MCP server address.
   await p.locator('#personalizado').click();
