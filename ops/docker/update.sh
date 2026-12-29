@@ -22,8 +22,19 @@ update() {
       "Revy Agents is stopped; nothing was changed"; exit 0; fi
   before=$(docker inspect -f '{{.Image}}' "$container")
 
-  git pull -q --ff-only || fail "não consegui trazer o código novo; nada mudou. Se você editou arquivos do motor, veja com git status" \
-      "couldn't bring the new code; nothing changed. If you edited files in the engine, check with git status"
+  # The public gets the `estavel` tag, which only the owner's Release button moves (.github/workflows/release.yml). Never backwards:
+  # an install made from a newer main stays until the tag catches up, because the database has its migrations.
+  nocode() { fail "não consegui trazer o código novo; nada mudou. Se você editou arquivos do motor, veja com git status" \
+      "couldn't bring the new code; nothing changed. If you edited files in the engine, check with git status"; }
+  released=$(git ls-remote -q origin refs/tags/estavel) || nocode
+  if [ -z "$released" ]; then tell "ainda não há uma versão pública liberada; não mexi em nada" \
+      "there is no public version released yet; nothing was changed"; exit 0; fi
+  git fetch -q --force origin tag estavel || nocode
+  if [ "$(git rev-parse HEAD)" = "$(git rev-parse 'estavel^{commit}')" ]; then :
+  elif git merge-base --is-ancestor HEAD estavel; then git checkout -q --detach estavel || nocode
+  elif git merge-base --is-ancestor estavel HEAD; then tell "esta instalação está à frente da versão pública; ela passa a segui-la quando a versão pública chegar até aqui" \
+      "this installation is ahead of the public version; it will follow it once the public version catches up"
+  else nocode; fi
 
   # The image keeps which version it is, for "Check now" in the dashboard.
   REVY_COMMIT=$(git log -1 --format='%H %cI'); export REVY_COMMIT

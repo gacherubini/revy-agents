@@ -52,9 +52,13 @@ export function createVersionCheck({ root, engine = raizDoMotor(), env = process
   }
   // How this installation updates: the command, and the branch or tag it follows.
   function installation() {
-    if (env.BRAIN_SUPERVISOR === 'desktop') return { kind: 'app', command: null, follows: 'main' };
-    // `registry`: the image is built elsewhere (REVY_IMAGEM), and update.sh only downloads it.
-    if (!isCheckout()) return { kind: ['', 'revy:local'].includes(env.REVY_IMAGEM ?? '') ? 'docker' : 'registry', command: 'ops/docker/update.sh', follows: 'main' };
+    // The public gets only what the owner released: the `estavel` tag (.github/workflows/release.yml).
+    if (env.BRAIN_SUPERVISOR === 'desktop') return { kind: 'app', command: null, follows: 'estavel' };
+    // `registry`: the image is built elsewhere (REVY_IMAGEM), and update.sh only downloads it. image.yml builds it from main.
+    if (!isCheckout()) {
+      const local = ['', 'revy:local'].includes(env.REVY_IMAGEM ?? '');
+      return { kind: local ? 'docker' : 'registry', command: 'ops/docker/update.sh', follows: local ? 'estavel' : 'main' };
+    }
     if (lerInstalacao({ motor: engine })) return { kind: 'local', command: 'node ops/operations/install.mjs --atualizar', follows: 'estavel' };
     const { canalMotor, prefixoUnits } = lerCliente(root);
     if (platform === 'linux') return { kind: 'server', command: `systemctl --user start ${prefixoUnits}deploy.service`, follows: canalMotor };
