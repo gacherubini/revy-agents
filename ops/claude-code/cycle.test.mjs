@@ -998,9 +998,12 @@ test('mandarNaPadrao: gustavocardoso/x → origin main gets commit and PR is clo
   const url = 'https://github.com/gustavocardoso/crm/pull/3';
   const { origem, cl, gh } = entrega(t, { lista: `${url}\n` });
   const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
+  const mainAntes = git(origem, 'rev-parse', 'main');
   writeFileSync(join(p.cwd, 'm.txt'), '1\n');
   const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gustavocardoso'], orgsBarradas: ['AcmeLabs'] } }, resumo: 'Add m' });
   assert.equal(r.main, 'main'); assert.equal(r.commit, git(origem, 'rev-parse', '--short=7', 'main'));
+  // What main was before the push: the main watch compares the checks with it (main-watch.mjs).
+  assert.equal(r.antes, mainAntes);
   assert.equal(r.commitInteiro, git(origem, 'rev-parse', 'main')); assert.equal(r.commitInteiro.length, 40);
   assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('m.txt'));
   const [fechar] = comando(gh, 'pr', 'close');

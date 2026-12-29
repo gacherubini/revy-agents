@@ -1,4 +1,4 @@
-// GitHub reading by the PR watcher and by a card's last check, with the server gh. It writes only two things: `gh run rerun --failed` and `gh run cancel`.
+// GitHub reading by the PR watcher, by a card's last check and by the main watch, with the server gh. It writes only two things: `gh run rerun --failed` and `gh run cancel`.
 // Every failure becomes null (or { erro }): the watcher tries again on the next pass, nothing here throws.
 import { executar as executarPadrao } from "../claude-code/proc.mjs";
 import { ambienteGit } from "../claude-code/safe-git.mjs";
@@ -58,12 +58,30 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
       const lista = await itens(`repos/${slug}/commits/${ref}/${rota}?per_page=100`, jq);
       return lista === CORTADA ? null : lista;
     };
-    const checks = await ler("check-runs", ".check_runs[] | {id,name,status,conclusion,started_at,html_url,app:{slug:.app.slug}} | tojson");
+    const checks = await ler("check-runs", ".check_runs[] | {id,name,status,conclusion,started_at,completed_at,html_url,app:{slug:.app.slug}} | tojson");
     const statuses = checks && await ler("status", ".statuses[] | {id,context,state,target_url,created_at} | tojson");
     return statuses && [
-      ...checks.filter((c) => c.app?.slug !== "github-actions").map((c) => ({ id: `check-${c.id}`, nome: c.name, status: c.status, conclusao: c.conclusion || null, tentativa: 1, inicio: c.started_at || null, fora: c.html_url ?? "" })),
+      ...checks.filter((c) => c.app?.slug !== "github-actions").map((c) => ({ id: `check-${c.id}`, nome: c.name, status: c.status, conclusao: c.conclusion || null, tentativa: 1, inicio: c.started_at || null, fim: c.completed_at || null, fora: c.html_url ?? "" })),
       ...statuses.map((s) => ({ id: `status-${s.id}`, nome: s.context, status: s.state === "pending" ? "in_progress" : "completed", conclusao: s.state === "pending" ? null : s.state === "success" ? "success" : "failure", tentativa: 1, inicio: s.created_at || null, fora: s.target_url ?? "" })),
     ];
+  }
+
+  // Every check of a commit, on any branch (the main watch, main-watch.mjs): the Actions runs, with start and end, and the outside ones. null: could not
+  // read them all.
+  async function checksDoCommit({ slug, sha }) {
+    const runs = await itens(`repos/${slug}/actions/runs?head_sha=${sha}&per_page=100`,
+      ".workflow_runs[] | {id,name,status,conclusion,attempt:.run_attempt,started:.run_started_at,updated:.updated_at,workflow:.workflow_id,event} | tojson");
+    if (!runs || runs === CORTADA) return null;
+    const outros = await deFora(slug, sha);
+    return outros && [...semSuperados(runs.map((x) => ({ id: x.id, nome: x.name, status: x.status, conclusao: x.conclusion || null, tentativa: x.attempt ?? 1,
+      inicio: x.started || null, fim: x.status === "completed" ? x.updated || null : null, ...(x.workflow && { fluxo: `${x.workflow} ${x.event}` }) }))), ...outros];
+  }
+
+  // The first parent of a commit. null: could not read it.
+  async function paiDoCommit({ slug, sha }) {
+    const r = await gh(["api", `repos/${slug}/commits/${sha}`, "--jq", ".parents[0].sha"]);
+    const pai = r?.stdout.trim();
+    return /^[0-9a-f]{40}$/.test(pai ?? "") ? pai : null;
   }
 
   // Does the repo have an active Actions workflow? null: could not know.
@@ -197,5 +215,5 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     for (const { run } of (await runsAt({ slug, sha, workflows })) ?? []) if (run.status !== "completed") await gh(["run", "cancel", String(run.id), "--repo", slug]);
   }
 
-  return { testJobs, mainJobs, cancelRuns, quemSouEu, lerPR, runsDoCommit, temTestes, temWorkflows, rodarDeNovo, logDaFalha, jobLog, comentarios };
+  return { testJobs, mainJobs, cancelRuns, quemSouEu, lerPR, runsDoCommit, checksDoCommit, paiDoCommit, temTestes, temWorkflows, rodarDeNovo, logDaFalha, jobLog, comentarios };
 }

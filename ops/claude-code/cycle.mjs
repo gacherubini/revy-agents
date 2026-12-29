@@ -793,7 +793,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (!e.padrao) return volta("não sei qual é a branch padrão deste repo");
     const alvo = `origin/${e.padrao}`;
     await git(e.principal, ["fetch", "origin"], {}, { rede: true });
-    if ((await git(e.principal, ["rev-parse", "--verify", "--quiet", alvo])).status !== 0) return volta(`não achei a branch padrão ${e.padrao} no GitHub`);
+    const padraoAntes = await git(e.principal, ["rev-parse", "--verify", "--quiet", alvo]);
+    if (padraoAntes.status !== 0) return volta(`não achei a branch padrão ${e.padrao} no GitHub`);
     const atras = Number((await gitWt(e, ["rev-list", "--count", `HEAD..${alvo}`])).stdout.trim()) || 0;
     if (atras > 0) {
       const rb = await gitWt(e, ["rebase", alvo], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
@@ -820,7 +821,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     await git(e.principal, ["fetch", "origin"], {}, { rede: true });
     e.base = alvo; gravar(e);
     const commit = (await exigirWt(e, ["rev-parse", "--short=7", "HEAD"])).trim();
-    return { main: e.padrao, commit };
+    // `antes`: main before the push, which never forces; the main watch compares the checks with it.
+    return { main: e.padrao, commit, antes: padraoAntes.stdout.trim() };
   }
 
   // Pipeline cards (Developer). Claude never pushes: the server is the one who pushes and opens the PR.

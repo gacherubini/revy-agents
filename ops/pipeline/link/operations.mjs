@@ -8,8 +8,8 @@ export { LINK_VERSION } from "./version.mjs";
 export const OPERATIONS = Object.freeze(["criarCard", "lerCard", "listarCards", "mudar", "mudarComAntes", "evento", "eventos", "desfazerResposta", "reposUsados", "cardsWithDraft", "githubRests", "comMensagemPendente", "vencidosParaLimpar", "comVideosVencidos"]);
 // The ones that change nothing: asked again after a cut, they just run again.
 export const READS = Object.freeze(["lerCard", "listarCards", "eventos", "reposUsados", "cardsWithDraft", "githubRests", "comMensagemPendente", "vencidosParaLimpar", "comVideosVencidos"]);
-// What only the dashboard and the deploy reader ask, on the server. `esperandoDeploy` looks at every place: the deploy is watched here.
-export const SERVER_ONLY = Object.freeze(["cardsDaOrigem", "ultimosNaMain", "cardDaConversa", "eventosDosCards", "cardsTerminados", "esperandoDeploy", "proximoNaFila"]);
+// What only the dashboard and the deploy reader ask, on the server. `esperandoDeploy` and `entrouNaMain` look at every place: the deploy and main are watched here.
+export const SERVER_ONLY = Object.freeze(["cardsDaOrigem", "ultimosNaMain", "cardDaConversa", "eventosDosCards", "cardsTerminados", "esperandoDeploy", "entrouNaMain", "proximoNaFila"]);
 
 // The ones about one card, whose number comes first.
 const ABOUT_ONE = new Set(["lerCard", "mudar", "mudarComAntes", "evento", "eventos", "desfazerResposta"]);
