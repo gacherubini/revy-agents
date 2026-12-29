@@ -54,10 +54,9 @@ jobs:
           export CHROME_PATH="$(node -p "require('playwright').chromium.executablePath()")"
           mapfile -t files < <(node ops/operations/nightly-suite.mjs arquivos inteira)
           # --test-force-exit: a file whose cleanup failed must not hold the whole part until the time limit.
-          run() { timeout "$1" node --test --test-force-exit --test-timeout=180000 "${@:2}"; }
           reports=(--test-reporter=dot --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/saida.tap")
           code=0
-          run 17m --test-concurrency=2 --test-shard="${{ matrix.part }}/${{ strategy.job-total }}" "${reports[@]}" \
+          timeout 17m node --test --test-force-exit --test-concurrency=2 --test-timeout=180000 --test-shard="${{ matrix.part }}/${{ strategy.job-total }}" "${reports[@]}" \
             --test-reporter=./ops/operations/failed-files.mjs --test-reporter-destination="$RUNNER_TEMP/failed.txt" "${files[@]}" || code=$?
           [ "$code" = 0 ] && exit 0
           # A busy machine makes a few tests fail by chance: up to 3 files run once more, alone. Passing then is green with a warning,
@@ -66,7 +65,7 @@ jobs:
           if [ "$code" = 124 ] || [ "${#failed[@]}" -lt 1 ] || [ "${#failed[@]}" -gt 3 ]; then exit "$code"; fi
           names="$(node ops/operations/nightly-suite.mjs falhas "$RUNNER_TEMP/saida.tap" --raiz "$PWD")"
           echo "Running again: ${failed[*]#"$PWD"/}"
-          run 6m --test-concurrency=1 "${reports[@]}" "${failed[@]}"
+          timeout 6m node --test --test-force-exit --test-concurrency=1 --test-timeout=180000 "${reports[@]}" "${failed[@]}"
           echo "::warning title=Unstable test::Failed once and passed when repeated: ${failed[*]#"$PWD"/}"
           printf '### Unstable tests\n\nFailed once and passed when repeated:\n\n```\n%s\n```\n' "$names" >> "$GITHUB_STEP_SUMMARY"
       - name: Tests that failed
