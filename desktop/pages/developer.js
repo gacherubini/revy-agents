@@ -1,58 +1,72 @@
-const $ = (id) => document.getElementById(id);
-const msg = (id, texto, tipo = "") => { const m = $(id); m.textContent = RevyTextos.traduzir(texto); m.className = `msg ${tipo}`.trim(); };
+// What this computer still needs for the Developer, one step at a time: what is ready is ticked, only the first missing step is open, and at the end it says so.
+const $ = (id) => document.getElementById(id), { escrever } = RevyTextos;
+const steps = [...document.querySelectorAll("#passos > li")], inStep = (name, what) => document.querySelector(`[data-passo="${name}"] ${what}`);
+const say = (name, text, kind = "") => { const m = inStep(name, ".msg"); escrever(m, text); m.className = `msg ${kind}`.trim(); };
+// `busy`: the step at work, which stays open until it ends. `changing`: a ready step the person opened to use another account.
+let busy = null, changing = null, finished = false, back = false;
 
-async function pintar() {
+async function draw({ focus = false } = {}) {
   const e = await window.revy.devEstado();
-  $("sem-acesso").hidden = e.acesso;
-  $("estado-github").textContent = RevyTextos.traduzir(e.github.logado ? `pronto${e.github.conta ? ` · ${e.github.conta}` : ""}` : "falta");
-  $("entrar-github").textContent = RevyTextos.traduzir(e.github.logado ? "Entrar com outra conta" : "Entrar no GitHub");
-  $("estado-navegador").textContent = RevyTextos.traduzir(e.navegador ? "pronto" : "falta");
-  $("baixar-navegador").hidden = e.navegador;
-  if (e.navegador) msg("msg-navegador", "Pronto. O QA usa este navegador.", "ok");
-  // The Claude of a local Revy signs in on the dashboard; the one that works for a server signs in here.
-  $("bloco-claude").hidden = !e.server;
-  $("estado-claude").textContent = RevyTextos.traduzir(e.claude ? "pronto" : "falta");
-  $("entrar-claude").textContent = RevyTextos.traduzir(e.claude ? "Entrar com outra conta" : "Entrar no Claude");
-  $("estado-node").textContent = RevyTextos.traduzir("pronto");
-  $("texto-node").textContent = RevyTextos.traduzir(`O Revy Agents já traz Node ${e.node.versao}, npm ${e.node.npm} e git ${e.node.git} para rodar os testes dos seus projetos.`);
+  const ready = { access: e.acesso, github: e.github.logado, claude: e.claude, browser: e.navegador };
+  // Full access is a step of a local Revy only; there, Claude signs in on the dashboard.
+  const shown = steps.filter((li) => { const name = li.dataset.passo; li.hidden = (name === "access" && e.acesso) || (name === "claude" && !e.server); return !li.hidden; });
+  const missing = shown.filter((li) => !ready[li.dataset.passo]), open = busy ?? changing ?? missing[0]?.dataset.passo;
+  for (const li of shown) {
+    const name = li.dataset.passo, now = name === open;
+    li.className = now ? "agora" : ready[name] ? "feito" : "falta";
+    if (now) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+    li.querySelector(".passo").hidden = !now;
+    const change = li.querySelector(".trocar"); if (change) change.hidden = now || !ready[name] || busy !== null;
+  }
+  inStep("github", ".detalhe").textContent = e.github.logado ? e.github.conta ?? "" : "";
+  finished = missing.length === 0 && !open; back = missing.length === 0 && Boolean(open);
+  $("tela").dataset.estado = finished ? "pronto" : "";
+  escrever($("titulo"), finished ? "Tudo pronto" : "Preparar o Desenvolvedor");
+  escrever($("sub"), finished ? (e.server ? "O Desenvolvedor já pode trabalhar neste computador. Deixe o Revy Agents aberto e peça uma tarefa." : "O Desenvolvedor já pode trabalhar. É só pedir uma tarefa.")
+    : missing.length > 1 ? `Faltam ${missing.length} passos.` : missing.length ? "Falta 1 passo." : "Entre com a outra conta.");
+  escrever($("abrir"), finished ? "Começar a usar" : back ? "Voltar" : "Fazer depois");
+  $("abrir").className = finished ? "" : "link";
+  // The button that was clicked is gone: the keyboard goes to what comes next.
+  if (focus) (finished ? $("abrir") : inStep(open, ".fazer") ?? $("titulo")).focus();
 }
 
-$("entrar-github").addEventListener("click", async () => {
-  $("entrar-github").disabled = true;
-  msg("msg-github", "Preparando (na primeira vez o Revy Agents baixa o GitHub CLI, uns 15 MB)…");
-  const r = await window.revy.devGithub();
-  $("entrar-github").disabled = false;
-  $("caixa-codigo").hidden = true;
-  if (r.ok) msg("msg-github", "Pronto. O Desenvolvedor já clona, envia e abre PR com a sua conta.", "ok");
-  else msg("msg-github", r.erro, "erro");
-  pintar();
-});
-window.revy.aoCodigoDoGithub((codigo) => {
-  $("codigo").textContent = codigo;
-  $("caixa-codigo").hidden = false;
-  msg("msg-github", "Cole o código na página do GitHub e autorize. Esta tela segue sozinha quando você terminar.");
-});
-$("copiar").addEventListener("click", () => navigator.clipboard.writeText($("codigo").textContent));
-$("abrir-github").addEventListener("click", () => window.revy.abrirLink("https://github.com/login/device"));
+async function work(name, wait, run) {
+  if (busy) return;
+  const button = inStep(name, ".fazer");
+  busy = name; button.disabled = true; say(name, wait);
+  for (const b of document.querySelectorAll(".trocar")) b.hidden = true;
+  const r = await run().catch((e) => ({ ok: false, erro: e.message }));
+  busy = null; button.disabled = false; $("caixa-codigo").hidden = true; $("barra").hidden = true; button.hidden = false;
+  if (r.ok) changing = null;
+  say(name, r.ok ? "" : r.erro, r.ok ? "" : "erro");
+  await draw({ focus: true });
+}
 
-$("baixar-navegador").addEventListener("click", async () => {
-  $("baixar-navegador").disabled = true;
-  msg("msg-navegador", "Baixando…");
-  const r = await window.revy.devNavegador();
-  $("baixar-navegador").disabled = false;
-  if (!r.ok) msg("msg-navegador", r.erro, "erro");
-  pintar();
+inStep("github", ".fazer").addEventListener("click", () => work("github", "Preparando…", () => window.revy.devGithub()));
+inStep("claude", ".fazer").addEventListener("click", () => work("claude", "Entre pelo navegador que abriu. Na primeira vez o Claude é baixado antes, e isso leva uns minutos.", () => window.revy.devClaude()));
+inStep("browser", ".fazer").addEventListener("click", () => { part = 0; work("browser", "Baixando…", () => window.revy.devNavegador()); });
+for (const b of document.querySelectorAll(".trocar")) b.addEventListener("click", () => { changing = b.closest("li").dataset.passo; draw({ focus: true }); });
+
+window.revy.aoCodigoDoGithub((code) => {
+  $("codigo").textContent = code;
+  $("caixa-codigo").hidden = false; inStep("github", ".fazer").hidden = true;
+  say("github", "Cole o código na página do GitHub e autorize. Esta tela segue sozinha.");
+  $("abrir-github").focus();
 });
-$("entrar-claude").addEventListener("click", async () => {
-  $("entrar-claude").disabled = true;
-  msg("msg-claude", "Entre pelo navegador que abriu. Na primeira vez o Claude é baixado antes, e isso leva uns minutos.");
-  const r = await window.revy.devClaude();
-  $("entrar-claude").disabled = false;
-  msg("msg-claude", r.ok ? "Pronto. As tarefas daqui usam essa conta." : r.erro, r.ok ? "ok" : "erro");
-  pintar();
+$("abrir-github").addEventListener("click", () => { navigator.clipboard.writeText($("codigo").textContent).catch(() => {}); window.revy.abrirLink("https://github.com/login/device"); });
+
+// The download comes in parts, and its lines are for a terminal: "Downloading Chrome for Testing…" opens a part, "|■■■   |  80% of 98 MiB" is how far it is.
+let part = 0;
+window.revy.aoAndamentoDoNavegador((line) => {
+  if (/^Downloading /.test(line)) part += 1;
+  const m = /(\d+)% of ([\d.]+) MiB/.exec(line);
+  if (!m) return;
+  $("barra").hidden = false; inStep("browser", ".fazer").hidden = true; $("barra").setAttribute("aria-valuenow", m[1]); $("barra").style.setProperty("--v", m[1] / 100);
+  say("browser", `Baixando a parte ${Math.max(part, 1)}: ${m[1]}% de ${Math.round(m[2])} MB`);
 });
-window.revy.aoAndamentoDoNavegador((linha) => msg("msg-navegador", linha));
 
 for (const a of document.querySelectorAll("a[data-externo]")) a.addEventListener("click", (e) => { e.preventDefault(); window.revy.abrirLink(a.href); });
-$("abrir").addEventListener("click", () => window.revy.abrirPainel());
-pintar();
+$("abrir").addEventListener("click", () => { if (back && !busy) { changing = null; draw({ focus: true }); } else window.revy.abrirPainel(); });
+// They may have turned Full access on, or signed in elsewhere, and come back.
+addEventListener("focus", () => { if (!busy && !finished) draw(); });
+draw();

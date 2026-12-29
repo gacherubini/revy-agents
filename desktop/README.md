@@ -99,8 +99,8 @@ On Mac, `npm install` rejects `@embedded-postgres/windows-x64` (`os: win32`). Fi
   web and connections; the Developer appears but explains that it needs Full access. On: the owner's shell as on the VPS, and the Developer runs.
 - Prepare the Developer (tray menu, and automatically when Full access is enabled): signs in to the person's GitHub using the
   device code (the app downloads the official `gh`, verifies its sha256, places it in `gh/`, saves its login in `gh-config/` and connects git to it
-  with `gh auth setup-git`), downloads QA's Chromium into `navegadores/` (the engine's Playwright), and shows the Node, npm and git
-  already bundled with the app. Other languages (Python, Go…) are installed by the person; the screen explains this.
+  with `gh auth setup-git`), downloads QA's Chromium into `navegadores/` (the engine's Playwright). One step at a time, and "All set" at the end; Node, npm and git are
+  already bundled with the app. Other languages (Python, Go…) are installed by the person; the card says which command was missing.
 - The Developer of a server on this computer (`computer.mjs`, only with the window on a server): the Developer's settings on that server ask to connect, and the app asks for the
   person's yes in a system box. The key stays in `config.json`, locked by the system's safe storage; the program (`ops/pipeline/link/computer.mjs` of the engine) gets it by
   its input, never in its arguments or environment, and works in `desenvolvedor/`. The tray says how it is, pauses, prepares (GitHub, browser, Claude) and disconnects.

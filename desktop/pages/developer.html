@@ -6,60 +6,40 @@
 <title>Revy Agents</title>
 <link rel="stylesheet" href="pages.css">
 </head>
-<body class="rola">
-<main class="largo">
+<body class="preparo sozinho">
+<main id="tela">
   <img src="../icon.png" alt="" width="56" height="56">
-  <h1>Preparar o Desenvolvedor</h1>
-  <p>O Desenvolvedor pega um pedido e entrega uma PR no seu GitHub: plano, código, testes e prints. Ele precisa do que está abaixo neste computador.</p>
+  <h1 id="titulo" tabindex="-1">Preparar o Desenvolvedor</h1>
+  <p id="sub" role="status">Conferindo este computador…</p>
 
-  <section class="bloco" id="sem-acesso" hidden>
-    <h2>Primeiro, o Acesso completo</h2>
-    <p>O Desenvolvedor roda comandos, testes e git neste computador. Ligue o Acesso completo no ícone do Revy Agents perto do relógio e volte aqui.</p>
-  </section>
+  <ol class="etapas passos" id="passos">
+    <li data-passo="access" class="falta" hidden><span class="marca" aria-hidden="true"></span><span class="nome">Acesso completo</span>
+      <div class="passo" hidden>
+        <p>Ligue o Acesso completo no ícone do Revy Agents perto do relógio e volte aqui.</p>
+      </div></li>
+    <li data-passo="github" class="falta"><span class="marca" aria-hidden="true"></span><span class="nome">Conta do GitHub</span><span class="detalhe"></span><button class="link trocar" type="button" aria-label="Trocar a conta do GitHub" hidden>Trocar</button>
+      <div class="passo" hidden>
+        <p>É por ela que o Desenvolvedor pega o código e abre as PRs. Não tem conta? <a href="https://github.com/signup" data-externo>Crie grátis</a>.</p>
+        <div class="codigo" id="caixa-codigo" hidden><span>Código</span><strong id="codigo" aria-live="polite"></strong><button id="abrir-github" type="button">Copiar e abrir o GitHub</button></div>
+        <button class="fazer" type="button">Entrar no GitHub</button>
+        <p class="msg" role="status"></p>
+      </div></li>
+    <li data-passo="claude" class="falta" hidden><span class="marca" aria-hidden="true"></span><span class="nome">Conta do Claude</span><button class="link trocar" type="button" aria-label="Trocar a conta do Claude" hidden>Trocar</button>
+      <div class="passo" hidden>
+        <p>As tarefas daqui usam a sua conta do Claude. O navegador abre para você entrar.</p>
+        <button class="fazer" type="button">Entrar no Claude</button>
+        <p class="msg" role="status"></p>
+      </div></li>
+    <li data-passo="browser" class="falta"><span class="marca" aria-hidden="true"></span><span class="nome">Navegador de testes</span>
+      <div class="passo" hidden>
+        <p>Com ele o Desenvolvedor confere as telas que mudou. Ocupa uns 700 MB e não mexe no seu navegador.</p>
+        <div class="trilho" id="barra" role="progressbar" aria-label="Baixando o navegador de testes" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div class="enche"></div></div>
+        <button class="fazer" type="button">Baixar o navegador</button>
+        <p class="msg"></p>
+      </div></li>
+  </ol>
 
-  <section class="bloco" aria-labelledby="t-github">
-    <h2 id="t-github">1. Sua conta do GitHub <span class="etiqueta" id="estado-github">…</span></h2>
-    <p>É onde ficam os seus projetos. O Revy Agents usa a sua conta, com o seu sim pelo código abaixo. Não precisa colar senha nem token.</p>
-    <ol class="guia" id="guia-github">
-      <li>Não tem conta? Crie grátis em <a href="https://github.com/signup" data-externo>github.com/signup</a>.</li>
-      <li>Clique em Entrar no GitHub. O Revy Agents mostra um código de 8 caracteres.</li>
-      <li>Na página do GitHub que abrir, cole o código e clique em Authorize.</li>
-    </ol>
-    <div class="codigo" id="caixa-codigo" hidden>
-      <span>Código</span><strong id="codigo" aria-live="polite"></strong>
-      <button id="copiar" class="secundario" type="button">Copiar</button>
-      <button id="abrir-github" type="button">Abrir o GitHub</button>
-    </div>
-    <div class="acoes"><span></span><button id="entrar-github" type="button">Entrar no GitHub</button></div>
-    <p class="msg" id="msg-github" role="status"></p>
-  </section>
-
-  <section class="bloco" aria-labelledby="t-navegador">
-    <h2 id="t-navegador">2. Navegador para testar as telas <span class="etiqueta" id="estado-navegador">…</span></h2>
-    <p>Na etapa de QA, o Desenvolvedor abre a tela que mudou e tira prints. Ele usa um Chromium só dele, que fica na pasta de dados do Revy Agents (uns 700 MB no disco) e não mexe no seu navegador.</p>
-    <div class="acoes"><span></span><button id="baixar-navegador" type="button">Baixar o navegador</button></div>
-    <p class="msg" id="msg-navegador" role="status"></p>
-  </section>
-
-  <section class="bloco" id="bloco-claude" aria-labelledby="t-claude" hidden>
-    <h2 id="t-claude">Sua conta do Claude <span class="etiqueta" id="estado-claude">…</span></h2>
-    <p>As tarefas que rodam neste computador usam a conta do Claude dele. O navegador abre para você entrar.</p>
-    <div class="acoes"><span></span><button id="entrar-claude" type="button">Entrar no Claude</button></div>
-    <p class="msg" id="msg-claude" role="status"></p>
-  </section>
-
-  <section class="bloco" aria-labelledby="t-node">
-    <h2 id="t-node">3. Node e git <span class="etiqueta" id="estado-node">…</span></h2>
-    <p id="texto-node">O Revy Agents já traz Node, npm e git para rodar os testes dos seus projetos.</p>
-    <p class="fraco">Projeto em outra linguagem (Python, Java, Go…)? Instale a ferramenta dela pelo site oficial e reinicie o Revy Agents. Sem ela, o Desenvolvedor avisa no card qual comando faltou.</p>
-  </section>
-
-  <section class="bloco">
-    <div class="acoes">
-      <span class="fraco">Esta tela fica no ícone do Revy Agents, em Preparar o Desenvolvedor.</span>
-      <button id="abrir" type="button">Abrir o Revy Agents</button>
-    </div>
-  </section>
+  <div class="fim"><button id="abrir" class="link" type="button">Fazer depois</button></div>
 </main>
 <script src="texts.js"></script>
 <script src="developer.js"></script>

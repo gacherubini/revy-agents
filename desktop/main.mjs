@@ -423,7 +423,6 @@ function openHomeDeveloper() {
   session.defaultSession.cookies.on("changed", renewDoor);
 }
 function renewDoor(_e, cookie) { if (/^CF_/.test(cookie.name)) homeDeveloper?.renew(); }
-const missingHere = () => { const e = toolsHere().estadoDoDesenvolvedor(); return !e.claude || !e.github.logado || !e.navegador; };
 ipcMain.handle("revy:developer-state", (e) => {
   if (!daAtualizacao(e) || lerConfig().modo === "local") return null;
   const s = developerHere().state();
@@ -442,7 +441,7 @@ ipcMain.handle("revy:developer-connect", async (e, ticket) => {
   if (r.response !== 0) return { cancelled: true };
   try { await developerHere().connect({ url, ticket }); } catch (erro) { registrar(`developer here: ${erro.message}`); return { error: tx(erro.message) }; }
   openHomeDeveloper(); montarMenu();
-  setTimeout(() => { try { if (missingHere()) abrirPagina("developer"); } catch (erro) { registrar(`developer here: ${erro.message}`); } }, 300);
+  setTimeout(() => { try { abrirPagina("developer"); } catch (erro) { registrar(`developer here: ${erro.message}`); } }, 300);
   return { ok: true };
 });
 async function disconnectHere() {

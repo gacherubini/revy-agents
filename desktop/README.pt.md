@@ -98,8 +98,8 @@ O `npm install` no Mac recusa o `@embedded-postgres/windows-x64` (`os: win32`): 
   na VPS e o Desenvolvedor roda.
 - Preparar o Desenvolvedor (menu do ícone, e sozinho ao ligar o Acesso completo): entra no GitHub da pessoa pelo código de
   aparelho (o app baixa o `gh` oficial com sha256 conferido para `gh/` e guarda o login em `gh-config/`, e liga o git a ele
-  com `gh auth setup-git`), baixa o Chromium do QA para `navegadores/` (Playwright do motor) e mostra o Node, npm e git que
-  o app já traz. Outra linguagem (Python, Go…) é instalação da pessoa; a tela diz isso.
+  com `gh auth setup-git`), baixa o Chromium do QA para `navegadores/` (Playwright do motor). Um passo por vez, e "Tudo pronto" no
+  fim; Node, npm e git o app já traz. Outra linguagem (Python, Go…) é instalação da pessoa; o card diz qual comando faltou.
 - O Desenvolvedor de um servidor neste computador (`computer.mjs`, só com a janela num servidor): as configurações do Desenvolvedor naquele servidor pedem para
   conectar, e o app pede o sim da pessoa numa caixa do sistema. A chave fica no `config.json`, trancada pelo cofre do sistema; o programa
   (`ops/pipeline/link/computer.mjs` do motor) a recebe pela entrada, nunca nos argumentos nem no ambiente, e trabalha em `desenvolvedor/`. O ícone diz como

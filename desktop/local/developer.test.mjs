@@ -72,13 +72,16 @@ test("GitHub sign in: warns code once, links git to gh at end, fails with last l
   await assert.rejects(outro.fim, /expirou/);
 });
 
-test("browser ready: only with chromium folder downloaded", () => {
-  const base = mkdtempSync(join(tmpdir(), "nav-"));
-  assert.equal(navegadorPronto(join(base, "nao")), false);
-  assert.equal(navegadorPronto(base), false);
-  mkdirSync(join(base, "chromium-1234"));
-  assert.equal(navegadorPronto(base), true);
-  rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
+test("browser ready: the versions the engine asks for, whole; an old or half downloaded one is not", (t) => {
+  const base = mkdtempSync(join(tmpdir(), "nav-")), folder = join(base, "browsers"), core = join(base, "node_modules", "playwright-core");
+  t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
+  const put = (name) => { mkdirSync(join(folder, name), { recursive: true }); writeFileSync(join(folder, name, "INSTALLATION_COMPLETE"), ""); };
+  assert.equal(navegadorPronto(folder, base), false);
+  put("chromium-1"); assert.equal(navegadorPronto(folder, base), true, "without the engine's list, any whole one");
+  mkdirSync(core, { recursive: true }); writeFileSync(join(core, "browsers.json"), JSON.stringify({ browsers: [{ name: "chromium", revision: "2" }, { name: "chromium-headless-shell", revision: "2" }, { name: "firefox", revision: "9" }] }));
+  assert.equal(navegadorPronto(folder, base), false, "the one of before the update");
+  put("chromium-2"); mkdirSync(join(folder, "chromium_headless_shell-2")); assert.equal(navegadorPronto(folder, base), false, "half downloaded");
+  put("chromium_headless_shell-2"); assert.equal(navegadorPronto(folder, base), true);
 });
 
 // A computer where the person already signed in with their own gh. `gh` here is only a file: the state is asked with a fake `run`.

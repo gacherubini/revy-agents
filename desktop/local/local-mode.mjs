@@ -391,15 +391,11 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     estadoDoDesenvolvedor() {
       if (!node) prepararNode();
       const env = ambiente();
-      const versao = (cmd, args) => { try { return /(\d+\.\d+\.\d+)/.exec(spawnSync(cmd, args, { encoding: "utf8", windowsHide: true, timeout: 10_000 }).stdout)?.[1] ?? "?"; } catch { return "?"; } };
-      let npmVersao = "?";
-      try { npmVersao = JSON.parse(readFileSync(join(dirname(dirname(npm)), "package.json"), "utf8")).version; } catch { /* without npm */ }
       return {
         acesso: this.acessoCompleto(),
         github: estadoDoGithub({ gh: theirGithub(env)?.gh ?? ghDaPasta(pastas.gh), env }),
-        navegador: navegadorPronto(pastas.navegadores),
+        navegador: navegadorPronto(pastas.navegadores, motor),
         claude: claudeEntrou({ claude: claudeExe, env }),
-        node: { versao: process.versions.node, npm: npmVersao, git: versao(gitDoMinGit(mingit), ["--version"]) },
       };
     },
     // Downloads gh (if missing) and signs into the person's GitHub by device code. One login at a time.

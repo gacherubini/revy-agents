@@ -123,8 +123,15 @@ export function entrarNoClaude({ claude, env, gerar = spawn, limiteMs = 10 * 60_
   });
 }
 
-// QA's Chromium (the engine's Playwright) in `pasta`. Ready = there is a chromium* folder inside.
-export const navegadorPronto = (pasta) => { try { return readdirSync(pasta).some((n) => /^chromium/i.test(n)); } catch { return false; } };
+// QA's Chromium in `pasta`. Ready: the versions the engine's Playwright asks for are there, whole. One from before an update of the app, or half downloaded, is not.
+export function navegadorPronto(pasta, motor) {
+  const whole = (name) => existsSync(join(pasta, name, "INSTALLATION_COMPLETE"));
+  try {
+    const { browsers } = JSON.parse(readFileSync(join(motor, "node_modules", "playwright-core", "browsers.json"), "utf8"));
+    return browsers.filter((b) => /^chromium(-headless-shell)?$/.test(b.name)).every((b) => [b.revision, ...Object.values(b.revisionOverrides ?? {})].some((r) => whole(`${b.name.replaceAll("-", "_")}-${r}`)));
+  } catch { /* the engine does not say which: any whole one */ }
+  try { return readdirSync(pasta).some((n) => /^chromium/i.test(n) && whole(n)); } catch { return false; }
+}
 
 // Downloads with the engine's own Playwright (the same version the QA MCP uses). `aoLinha` gets progress.
 export function baixarNavegador({ node, motor, pasta, env, aoLinha = () => {}, gerar = spawn }) {
@@ -136,6 +143,6 @@ export function baixarNavegador({ node, motor, pasta, env, aoLinha = () => {}, g
   p.stderr.on("data", ler);
   return new Promise((ok, falha) => {
     p.on("error", falha);
-    p.on("exit", (c) => (c === 0 && navegadorPronto(pasta) ? ok({ ok: true }) : falha(new Error(ultima || "o navegador não foi baixado"))));
+    p.on("exit", (c) => (c === 0 && navegadorPronto(pasta, motor) ? ok({ ok: true }) : falha(new Error(ultima || "o navegador não foi baixado"))));
   });
 }
