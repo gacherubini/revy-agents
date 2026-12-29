@@ -161,7 +161,7 @@ const MOCK = [
   'else if (command === "inspect -f {{.State.Health.Status}} c1") console.log("healthy");',
 ].join("\n");
 
-function scenario(t, { image = PS_PUBLIC_IMAGE, downloaded = "nova", failure = "" } = {}) {
+function windowsScenario(t, { image = PS_PUBLIC_IMAGE, downloaded = "nova", failure = "" } = {}) {
   const base = mkdtempSync(join(tmpdir(), "revy-update-"));
   t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const source = join(base, "source"), engine = join(base, "engine with spaces"), bin = join(base, "bin");
@@ -206,35 +206,35 @@ function scenario(t, { image = PS_PUBLIC_IMAGE, downloaded = "nova", failure = "
 }
 
 test("Windows PowerShell updater: unchanged image skips backup and cleanup", { skip: PS_WINDOWS_ONLY }, (t) => {
-  const result = scenario(t, { downloaded: "velha" }).run();
+  const result = windowsScenario(t, { downloaded: "velha" }).run();
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(result.calls, ["compose pull -q", PS_UP]);
   assert.match(result.output, /already on the latest version/);
 });
 
 test("Windows PowerShell updater: backup failure prevents the update", { skip: PS_WINDOWS_ONLY }, (t) => {
-  const result = scenario(t, { failure: PS_BACKUP }).run();
+  const result = windowsScenario(t, { failure: PS_BACKUP }).run();
   assert.equal(result.status, 1, result.output);
   assert.deepEqual(result.calls, ["compose pull -q", PS_BACKUP]);
   assert.match(result.output, /backup failed/);
 });
 
 test("Windows PowerShell updater: build failure keeps the running version", { skip: PS_WINDOWS_ONLY }, (t) => {
-  const result = scenario(t, { image: "revy:local", failure: "compose build -q" }).run();
+  const result = windowsScenario(t, { image: "revy:local", failure: "compose build -q" }).run();
   assert.equal(result.status, 1, result.output);
   assert.deepEqual(result.calls, ["compose build -q"]);
   assert.match(result.output, /new image did not build/);
 });
 
 test("Windows PowerShell updater: startup failure reports logs and keeps the old image", { skip: PS_WINDOWS_ONLY }, (t) => {
-  const result = scenario(t, { failure: PS_UP }).run();
+  const result = windowsScenario(t, { failure: PS_UP }).run();
   assert.equal(result.status, 1, result.output);
   assert.deepEqual(result.calls, ["compose pull -q", PS_BACKUP, PS_UP]);
   assert.match(result.output, /docker compose logs revy/);
 });
 
 test("Windows PowerShell updater: image cleanup failure does not invalidate a successful update", { skip: PS_WINDOWS_ONLY }, (t) => {
-  const result = scenario(t, { failure: "image rm sha256:velha" }).run();
+  const result = windowsScenario(t, { failure: "image rm sha256:velha" }).run();
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(result.calls, ["compose pull -q", PS_BACKUP, PS_UP, "image rm sha256:velha"]);
   assert.match(result.output, /Revy Agents updated/);
