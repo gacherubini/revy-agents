@@ -71,18 +71,19 @@ export function createMainWatch({ banco, github, avisos, store = fromDatabase(ba
     const outra = closeMerge(w, all);
     // Saved first: a restart after this never warns again.
     await store.note(card.numero, "main-quebrou", { entrou: w.id, quando: new Date(agora()).toISOString(), checks, outra: outra && { numero: outra.numero, titulo: outra.titulo, min: outra.min } });
-    const lines = [
-      ...checks.map((x) => (x.repetido ? `"${x.nome}" passava antes do merge e falhou de novo na main.` : `"${x.nome}" passava antes do merge e falhou na main. Não deu para repetir.`)),
-      ...(outra ? [`Pode ser esta tarefa ou "${outra.titulo}" (card #${outra.numero}), que entrou ${outra.min} min antes.`] : []),
-    ];
-    for (const [i, texto] of lines.entries()) await store.note(card.numero, "andamento", { chave: `main:${w.id}:quebrou:${i}`, texto });
     const titulo = uma(card.titulo);
     const texto = [
       tx`A main quebrou depois de "${titulo}".`,
       ...checks.map((x) => (x.repetido ? tx`"${x.nome}" falhou de novo.` : tx`"${x.nome}" falhou e não deu para repetir.`)),
       ...(outra ? [tx`Pode ser esta tarefa ou "${outra.titulo}", que entrou ${outra.min} min antes.`] : []),
     ].join(" ");
+    // The notice right after: a stop between the two is the only way to miss it (warned at most once, never twice).
     try { await avisos?.dizer(texto, card.conversa, { evento: "main-quebrou" }); } catch (e) { console.error(`main-watch: notice failed: ${e?.message ?? e}`); }
+    const lines = [
+      ...checks.map((x) => (x.repetido ? `"${x.nome}" passava antes do merge e falhou de novo na main.` : `"${x.nome}" passava antes do merge e falhou na main. Não deu para repetir.`)),
+      ...(outra ? [`Pode ser esta tarefa ou "${outra.titulo}" (card #${outra.numero}), que entrou ${outra.min} min antes.`] : []),
+    ];
+    for (const [i, texto] of lines.entries()) await store.note(card.numero, "andamento", { chave: `main:${w.id}:quebrou:${i}`, texto });
     memory.delete(w.id);
   }
 
@@ -152,7 +153,9 @@ export function createMainWatch({ banco, github, avisos, store = fromDatabase(ba
       if ((await github.rodarDeNovo({ slug, id: c.id }))?.ok) rerunning = true;
       else broken.push({ c, repetido: false });
     }
-    if (broken.length && !rerunning) return warn(card, w, slug, broken, all);
+    // One warning per merge: it waits for the checks still running, so it names all that broke, but not past the last read of the hour.
+    const holding = running && now + READ_EVERY_MS < since + WATCH_MS;
+    if (broken.length && !rerunning && !holding) return warn(card, w, slug, broken, all);
     if (!broken.length && !running && !rerunning) return finish(card, w, "verde");
   }
 

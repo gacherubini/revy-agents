@@ -15,6 +15,7 @@ export const NAO_ACHEI = "Não achei essa quebra da main nesta tarefa.";
 export const NAO_APLICA = "A main mudou depois deste merge e o desfazer não se aplica mais. Use Corrigir.";
 export const NAO_ABRI = "Não consegui abrir a PR que desfaz o merge. Tente de novo daqui a pouco.";
 
+const lista = (texto) => { try { const v = JSON.parse(texto); return Array.isArray(v) ? v : []; } catch { return []; } };
 export const revertBranch = (commit) => `revy/revert-${String(commit).slice(0, 12)}`;
 const SHA = /^[0-9a-f]{40}$/;
 
@@ -37,8 +38,11 @@ export async function openRevertPR({ slug, commit, antes = null, titulo, numero,
     try { return await executar(cmd, args, { cwd, ambiente, tempo: 300_000 }); } catch (e) { return { status: 1, stdout: "", stderr: String(e?.message ?? e) }; }
   };
   const fromUrl = (url) => { const m = /\/pull\/(\d+)\s*$/.exec(url); return m ? { pr: Number(m[1]), url: url.trim() } : null; };
-  const open = await run("gh", ["pr", "list", "--repo", slug, "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // \"\""]);
-  if (open.status === 0 && fromUrl(open.stdout)) return fromUrl(open.stdout);
+  // `--head` matches the branch name only, from any fork: a stranger's PR with this name is never taken for ours.
+  const open = await run("gh", ["pr", "list", "--repo", slug, "--head", branch, "--state", "open", "--json", "url,isCrossRepository,headRepositoryOwner"]);
+  const dono = slug.split("/")[0].toLowerCase();
+  const nossa = open.status === 0 && lista(open.stdout).find((p) => p?.isCrossRepository === false && String(p.headRepositoryOwner?.login ?? "").toLowerCase() === dono);
+  if (nossa && fromUrl(String(nossa.url ?? ""))) return fromUrl(nossa.url);
 
   let dir;
   try {

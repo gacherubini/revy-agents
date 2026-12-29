@@ -1,7 +1,13 @@
 // Desfazer and Corrigir after a main break (issue #101), with a fake gh and git: no network.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
+import { criarCard, evento, eventos } from "./cards.mjs";
+import { criarConfirmacoes, DA_MAIN } from "./confirmations.mjs";
 import { fixBreak, fixRequest, NAO_APLICA, openRevertPR, revertBranch, undoBreak } from "./main-undo.mjs";
 
 const SLUG = "gustavocardoso/x", C = "c".repeat(40), P = "a".repeat(40);
@@ -43,10 +49,25 @@ test("Desfazer opens a PR to main from a revert branch, and never pushes to main
   assert.equal(existsSync(f.calls.find((c) => c.args[1] === "clone").args[3]), false);
 });
 
+const own = (n, extra = {}) => ({ url: `https://github.com/gustavocardoso/x/pull/${n}`, isCrossRepository: false, headRepositoryOwner: { login: "GustavoCardoso" }, ...extra });
+
 test("Desfazer: a revert PR already open from that branch comes back, without cloning again", async () => {
-  const f = fake({ "gh pr list": { stdout: "https://github.com/gustavocardoso/x/pull/42\n" } });
+  const f = fake({ "gh pr list": { stdout: JSON.stringify([own(42)]) } });
   assert.deepEqual(await openRevertPR({ slug: SLUG, commit: C, antes: P, titulo: "x", numero: 7, executar: f.executar }), { pr: 42, url: "https://github.com/gustavocardoso/x/pull/42" });
   assert.equal(f.calls.length, 1);
+});
+
+// The repo is public and the branch name comes from the merge commit: anyone can open a PR from a fork with that same branch name.
+test("Desfazer: a PR from a fork with the revert branch's name is ignored, and the real revert is opened", async () => {
+  const strangers = [own(66, { isCrossRepository: true, headRepositoryOwner: { login: "estranho" } }), own(67, { headRepositoryOwner: { login: "estranho" } })];
+  const f = fake({ ...happy, "gh pr list": { stdout: JSON.stringify(strangers) } });
+  assert.deepEqual(await openRevertPR({ slug: SLUG, commit: C, antes: P, titulo: "x", numero: 7, executar: f.executar }), { pr: 42, url: "https://github.com/gustavocardoso/x/pull/42" });
+  const list = f.calls.find((c) => c.args[0] === "pr" && c.args[1] === "list").args;
+  assert.match(list[list.indexOf("--json") + 1], /isCrossRepository/);
+  assert.ok(f.calls.some((c) => c.args[0] === "pr" && c.args[1] === "create"));
+  // Its own PR still comes back, even listed after a stranger's.
+  const g = fake({ "gh pr list": { stdout: JSON.stringify([...strangers, own(43)]) } });
+  assert.deepEqual(await openRevertPR({ slug: SLUG, commit: C, antes: P, titulo: "x", numero: 7, executar: g.executar }), { pr: 43, url: "https://github.com/gustavocardoso/x/pull/43" });
 });
 
 test("Desfazer: a revert that no longer applies is refused, aborted, and nothing is pushed", async () => {
@@ -109,4 +130,29 @@ test("fixBreak: creates the task once and notes it on the broken card", async ()
   assert.deepEqual(notes.map((n) => n.tipo), ["main-fix"]);
   assert.deepEqual(await fixBreak({ lidos: lidos({ id: 11, tipo: "main-fix", dados: notes[0].dados }), entrou: 3, card, nascer, anotar: async () => {} }), { numero: 8, titulo: r.titulo });
   assert.equal(born.length, 1);
+});
+
+// The two actions are saved in a real database (migration 049 widens the check on `acao`), and the owner's yes runs each one.
+test("Desfazer and Corrigir are saved and decided as confirmations in the database", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = mkdtempSync(join(tmpdir(), "rev-main-")); t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  mkdirSync(join(raiz, "config"));
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "programa", instrucoes: "x", modelo: "claude", contas: [], esteira: { chat: true } } } }));
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { desenvolvedor: true } }));
+  const conversa = randomUUID();
+  const c = await criarCard(banco, { agente: "dev", pessoa: "ana", repo: SLUG, titulo: "Botão novo", pedido: "x", conversa });
+  await evento(banco, c.numero, "entrou", { commit: C, repo: SLUG, por: "main", antes: P });
+  const entrou = (await eventos(banco, c.numero)).find((e) => e.tipo === "entrou");
+  await evento(banco, c.numero, "main-quebrou", { ...quebra, entrou: entrou.id });
+  const revertidos = [];
+  const confirmacoes = criarConfirmacoes({ raiz, banco, duvidaDe: async () => null, reverterMain: async (x) => { revertidos.push(x); return { pr: 42, url: "u42" }; },
+    escrever: async (rota, dados) => { assert.equal(rota, "/api/esteira/criar"); assert.equal(dados.repo, SLUG); return { card: { numero: 99, titulo: "Corrigir" } }; } });
+  for (const acao of DA_MAIN) {
+    const { id, tela } = await confirmacoes.propor({ pessoa: "ana", agente: "dev", conversa, acao, card: c.numero, dados: { entrou: entrou.id, check: "Testes / node 22" } });
+    assert.equal(tela.entrou, entrou.id);
+    const r = await confirmacoes.decidir({ pessoa: "ana", id, sim: true, conversa });
+    assert.deepEqual(r.resultado, acao === "reverter-main" ? { pr: 42, url: "u42" } : { numero: 99, titulo: "Corrigir" });
+  }
+  assert.deepEqual(revertidos, [{ numero: c.numero, entrou: entrou.id }]);
+  assert.ok((await eventos(banco, c.numero)).some((e) => e.tipo === "main-fix" && e.dados.numero === 99));
 });

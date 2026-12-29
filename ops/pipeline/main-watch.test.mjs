@@ -264,6 +264,33 @@ test("a rerun asked within the hour is followed past it: asked at 55 min, fails 
   assert.match(m.said[0].texto, /falhou de novo/);
 });
 
+// One warning per merge, so it waits for the checks still running: it names everything that broke, not just the first.
+test("waits for the checks still running before warning, then names every check that broke", async () => {
+  const m = setup({ merge: [tests("failure"), lint(null)] });
+  m.rerun = { ok: false };
+  const card = m.card();
+  m.merge(card);
+  await m.every(0, 20);
+  assert.deepEqual(m.said, []);
+  m.gh[C] = [tests("failure"), lint("failure")];
+  await m.every(20.25, 30);
+  assert.deepEqual(m.broke(card).map((b) => b.checks.map((x) => x.nome)), [["Testes / node 22", "Lint"]]);
+  assert.equal(m.said.length, 1);
+  assert.match(m.said[0].texto, /"Testes \/ node 22" falhou.*"Lint" falhou/);
+});
+
+test("a check still running at the end of the hour does not hold the warning back", async () => {
+  const m = setup({ merge: [tests("failure"), lint(null)] });
+  m.rerun = { ok: false };
+  const card = m.card();
+  m.merge(card);
+  await m.every(0, 59.75);
+  assert.deepEqual(m.broke(card).map((b) => b.checks.map((x) => x.nome)), [["Testes / node 22"]]);
+  assert.equal(m.said.length, 1);
+  await m.every(60, 70);
+  assert.equal(m.said.length, 1);
+});
+
 test("GitHub unreadable or results pending: waits and says nothing, then follows the real answer", async () => {
   const m = setup({ parent: null, merge: null });
   const card = m.card();
