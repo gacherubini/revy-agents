@@ -19,6 +19,8 @@ import { criarGoogleDoApp } from "./google.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./update.mjs";
 import { bundleDoExe, criarAtualizadorMac, ioDoMac, lugarRecusado, PAGINA_DO_RELEASE } from "./update-mac.mjs";
 import atualizador from "electron-updater";
+import { createEngineUpdater, engineIo } from "./update-engine.mjs";
+import { ENGINE_KEYS } from "./engine-keys.mjs";
 import "./pages/texts.js"; // puts RevyTextos on globalThis
 
 const { traduzir: tx } = globalThis.RevyTextos;
@@ -35,6 +37,9 @@ let saindo = false;
 let local = null; // mode B, when on
 let desligado = false; // mode B already turned all off (quit may go on)
 let atualizacao = null; // only in installed app (or with REVY_ATUALIZACAO_URL, in tests)
+let atualizacaoLeve = null; // the engine only (update-engine.mjs), installed app only
+// The ready one, full first: it already brings a newer engine.
+const prontaAgora = () => (atualizacao?.pronta ? atualizacao : atualizacaoLeve?.pronta ? atualizacaoLeve : null);
 const versaoDoClaudeCode = () => JSON.parse(readFileSync(join(aqui, "package.json"), "utf8")).revy.claudeCode;
 
 // --- configuration (dashboard address, window size, tray notice) ---
@@ -129,28 +134,48 @@ async function oferecerAplicativos() {
 // revy-releases.
 function ligarAtualizacao() {
   if (MAC ? !app.isPackaged : !app.isPackaged && !fonteDaAtualizacao()) return;
+  const aoPronto = () => {
+    montarMenu();
+    avisarAtualizacao();
+    const pronta = prontaAgora();
+    if (!pronta || !Notification.isSupported()) return;
+    const corpo = pronta.acao === "baixar"
+      ? `Saiu a versão ${pronta.pronta}. Baixe pelo botão no pé da barra.`
+      : `A versão ${pronta.pronta} está pronta. Reinicie pelo botão no pé da barra.`;
+    const n = new Notification({ title: "Revy Agents", body: tx(corpo), icon: icone() });
+    n.on("click", () => mostrar());
+    n.show();
+  };
   atualizacao = criarAtualizacao({
     atualizador: MAC ? atualizadorDoMac() : atualizador.autoUpdater,
     env: MAC ? {} : process.env,
     log: registrar,
     aoMudar: () => montarMenu(),
-    aoPronto: (versao) => {
-      montarMenu();
-      avisarAtualizacao();
-      if (!Notification.isSupported()) return;
-      const corpo = atualizacao.acao === "baixar"
-        ? `Saiu a versão ${versao}. Baixe pelo botão no pé da barra.`
-        : `A versão ${versao} está pronta. Reinicie pelo botão no pé da barra.`;
-      const n = new Notification({ title: "Revy Agents", body: tx(corpo), icon: icone() });
-      n.on("click", () => mostrar());
-      n.show();
-    },
+    aoPronto,
   });
   atualizacao.ligar();
+  if (!app.isPackaged) return;
+  atualizacaoLeve = criarAtualizacao({ atualizador: atualizadorDoMotor(), env: {}, log: registrar, aoMudar: () => montarMenu(), aoPronto: () => { if (!atualizacao.pronta) aoPronto(); } });
+  atualizacaoLeve.ligar();
+}
+// Public channel unless the owner turned "Follow main" on. Linked to a server, the Developer's link says whether the server
+// speaks this engine's LINK_VERSION.
+function atualizadorDoMotor() {
+  const pasta = join(app.getPath("userData"), "motor");
+  const servidor = () => {
+    if (lerConfig().modo === "local" || !lerConfig().developer?.key) return undefined;
+    return homeDeveloper?.state().status === "connected";
+  };
+  return createEngineUpdater({
+    folder: pasta, keys: ENGINE_KEYS, log: registrar,
+    channel: () => (lerConfig().seguirMain === true ? "main" : "estavel"),
+    io: engineIo({ factory: recursos().motor, folder: pasta, app: app.getVersion(), server: servidor, restart: () => { app.relaunch(); app.exit(0); } }),
+  });
 }
 // Tray "Check for update": checks at once and says what found (finding, downloads and warns as usual).
 // What the search found, in a sentence; null when new version already ready (dashboard pill warns).
 async function buscarAtualizacao() {
+  atualizacaoLeve?.conferir(); // the engine one warns by itself when it is ready
   const achou = await atualizacao.conferir();
   const corpo = { ultima: `O Revy Agents já está na versão mais nova (${app.getVersion()}).`, erro: "Não consegui procurar atualização agora. Confira a internet e tente de novo.", nova: atualizacao.pronta ? null : `Achei a versão ${atualizacao.baixando}. Baixando; aviso quando estiver pronta.` }[achou];
   return corpo ? tx(corpo) : null;
@@ -175,13 +200,13 @@ function atualizadorDoMac() {
 // Sends ready version to page, only if it is the dashboard (not Google login nor error screen). A page
 // opening later asks by itself (revy:atualizacao-estado).
 function avisarAtualizacao() {
-  const conteudo = janela?.webContents;
-  if (!conteudo || conteudo.isDestroyed() || !atualizacao?.pronta) return;
-  if (naOrigemDoPainel(conteudo.getURL(), lerConfig().endereco)) conteudo.send("revy:atualizacao-pronta", atualizacao.pronta, atualizacao.acao);
+  const conteudo = janela?.webContents, pronta = prontaAgora();
+  if (!conteudo || conteudo.isDestroyed() || !pronta) return;
+  if (naOrigemDoPainel(conteudo.getURL(), lerConfig().endereco)) conteudo.send("revy:atualizacao-pronta", pronta.pronta, pronta.acao);
 }
 // "Download" (Mac without permission to swap app) opens release page and returns false: nothing restarted.
 function reiniciarParaAtualizar() {
-  if (atualizacao.acao === "baixar") { shell.openExternal(PAGINA_DO_RELEASE); return false; }
+  if (prontaAgora()?.acao === "baixar") { shell.openExternal(PAGINA_DO_RELEASE); return false; }
   instalarAtualizacao();
   return true;
 }
@@ -190,7 +215,7 @@ async function instalarAtualizacao() {
   guardarMedidas();
   await desligarTudo(); // services and database before installer swaps files
   try {
-    await atualizacao.instalar();
+    await prontaAgora().instalar();
   } catch (e) { // Mac only: swap of Revy.app failed and it returned as was
     saindo = false;
     registrar(`atualização: ${e.message}`);
@@ -547,7 +572,7 @@ ipcMain.handle("revy:endereco", () => lerConfig().endereco ?? "");
 const daAtualizacao = (e) => podeFalarDaAtualizacao({
   remetente: e.sender, janela: janela?.webContents, principal: e.senderFrame === e.sender.mainFrame, url: e.senderFrame?.url, origem: lerConfig().endereco,
 });
-ipcMain.handle("revy:atualizacao-estado", (e) => (daAtualizacao(e) && atualizacao?.pronta ? { versao: atualizacao.pronta, acao: atualizacao.acao } : null));
+ipcMain.handle("revy:atualizacao-estado", (e) => { const pronta = daAtualizacao(e) && prontaAgora(); return pronta ? { versao: pronta.pronta, acao: pronta.acao } : null; });
 // "Prepare the Developer" button of dashboard Setup, inside app: GitHub CLI and test browser
 // only app downloads. Same check as pill (main window, dashboard on app's origin), local mode only.
 ipcMain.handle("revy:painel-desenvolvedor", (e) => {
@@ -557,7 +582,7 @@ ipcMain.handle("revy:painel-desenvolvedor", (e) => {
   return true;
 });
 ipcMain.handle("revy:atualizacao-reiniciar", (e) => {
-  if (!daAtualizacao(e) || !atualizacao?.pronta) return false;
+  if (!daAtualizacao(e) || !prontaAgora()) return false;
   return reiniciarParaAtualizar();
 });
 // Title bar in dashboard theme (light is its default; dark only by choice).
@@ -692,8 +717,8 @@ function montarMenu() {
       },
     },
     { type: "separator" },
-    ...(atualizacao?.pronta
-      ? [{ label: atualizacao.acao === "baixar" ? `Baixar a versão ${atualizacao.pronta}…` : `Reiniciar para atualizar (${atualizacao.pronta})`, click: () => reiniciarParaAtualizar() }]
+    ...(prontaAgora()
+      ? [{ label: prontaAgora().acao === "baixar" ? `Baixar a versão ${prontaAgora().pronta}…` : `Reiniciar para atualizar (${prontaAgora().pronta})`, click: () => reiniciarParaAtualizar() }]
       : atualizacao
         ? [atualizacao.baixando ? { label: `Baixando a versão ${atualizacao.baixando}…`, enabled: false }
           : atualizacao.conferindo ? { label: "Procurando atualização…", enabled: false }
