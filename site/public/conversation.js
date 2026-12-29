@@ -9,7 +9,7 @@ import { abrirTrace } from './trace-dialog.mjs';
 import { contaDoGrupo, ehFala, fraseViva, iconeDoPasso, linhaDeResultado, montarBloco, passoDeGente, resultadoBom, svgDoIcone, textoDasFalhas } from './work-block.mjs';
 import { chaveDosItens, distribuir, itensDoCard, linhaDeEtapa, seloDoBloco } from './server-block.mjs';
 import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './create.mjs';
-import { arquivar, escolhasDoAndamento, escolhasGuardadas } from './history.mjs';
+import { addOlder, arquivar, escolhasDoAndamento, escolhasGuardadas, keepOlder } from './history.mjs';
 import { caiuNoCaminho, semJson } from './reply.mjs';
 import { citarPergunta, estadoDasPerguntas, juntarEscolhas, lerCitada, lerPergunta } from './question.mjs';
 import { lerBlocos } from './blocks.mjs';
@@ -60,7 +60,7 @@ import { chatFileName, chatToMarkdown } from './export-chat.mjs';
 const $ = id => document.getElementById(id);
 // The conversation list box lives in the sidebar, and rail.js moves it. Kept here, Conversation
 // finds it even when it leaves the page for a moment (getElementById would give null and break opening and sending).
-const caixaHist = $('cv-hist'), listaHist = $('historico'), maisHist = $('hist-mais'), contaHist = $('hist-conta');
+const caixaHist = $('cv-hist'), listaHist = $('historico'), maisHist = $('hist-mais'), olderHist = $('hist-older'), contaHist = $('hist-conta');
 // The single model and effort selector and the field's "+" (model-picker.mjs, more-menu.mjs; spec of 19 Dec 2026).
 const seletor = ligarSeletor({ caixa: $('modelo-escolha'), botao: $('seletor'), menu: $('menu-modelo'), selModelo: $('escolher-modelo'), selVersao: $('escolher-versao'), selEsforco: $('escolher-esforco'), selConta: $('escolher-conta'), listaModelos: $('lista-modelos'), listaVersoes: $('lista-versoes'), blocoVersoes: $('bloco-versoes'), listaEsforcos: $('lista-esforcos'), blocoEsforco: $('bloco-esforco'), listaContas: $('lista-contas'), blocoConta: $('cc-conta'), idadeConta: $('idade-contas'), nota: $('nota-modelo'), aoAbrir: () => relerUso() });
 const menuMais = ligarMenuMais({ caixa: document.querySelector('.cv-mais'), botao: $('mais'), menu: $('menu-mais'), fechaCom: [() => fecharMenuProjetos()] });
@@ -112,7 +112,7 @@ let skills = [], skillEscolhida = null, achadas = [], destaque = 0;
 const titulosDasSkills = () => Object.fromEntries(skills.filter(s => s?.nome && s.titulo).map(s => [s.nome, s.titulo]));
 let audioLigado = false, audioMotivo = '', gravador = null, transcrevendo = false, relogio = null;
 const MAX_GRAVACAO_S = 120;
-// History in the database (/api/conversas): up to 20 {id,titulo,quando,projeto,canal,mensagens}, 100 messages each.
+// History in the database (/api/conversas): {id,titulo,quando,projeto,canal,mensagens}, 100 messages each, MAX_HIST chats a page (history.mjs).
 // Only the open conversation pointer stays on the device: `vb:conversa-atual:<owner>`. The old browser list
 // (`vb:conversas:<owner>`) is erased without importing. A Telegram or WhatsApp conversation opens read only.
 const MAX_HIST = 20, MAX_MSGS = 100;
@@ -137,7 +137,7 @@ const EXT_ANEXO = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf', 'docx', 'xlsx', '
 const EXT_IMAGEM = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
 // Creation mode (/conversa?criar=rotina|skill): 'rotina', 'skill' or null. Holds until the first message is delivered.
 let criando = null;
-let hist = { ativa: null, itens: [] };
+let hist = { ativa: null, itens: [], end: null };
 const ocultando = new Set(); // deleted ones waiting for the end of Undo (apagarComDesfazer)
 // Open conversation project (slug or null) and the active projects {slug: {nome, icone, cor}}. An archived project leaves the map.
 let projetoAtual = null, projetos = {};
@@ -352,16 +352,31 @@ function lerAtiva() {
 // The list comes from the database; database down leaves the list empty and the notice on screen.
 // A task's own conversation born in a chat (`doChat`) is not a list item: it opens through the popup, and the list lights the chat. The
 // server only sends it when the page says it is on it (`com`); if the chat was deleted, it goes back to being an item like others.
-// The same goes for a chat older than the list.
+// The same goes for a chat older than the list. `before` (a list's `end`) reads the page that comes after it, and `end` returns where the next starts.
 const chatDaConversa = new Map();
 const doChatVivo = id => { const chat = chatDaConversa.get(id); return chat && !ocultando.has(chat) ? chat : null; };
-async function lerHist(doAgente = agenteId, quieto = false, com = doAgente === agenteId ? conversa : null) {
+async function lerHist(doAgente = agenteId, quieto = false, com = doAgente === agenteId ? conversa : null, before = null) {
   try {
-    const { conversas } = await pedir(`/api/conversas${doAgente ? `?agente=${encodeURIComponent(doAgente)}` : ''}${com ? `${doAgente ? '&' : '?'}com=${encodeURIComponent(com)}` : ''}`);
+    const query = [doAgente && `agente=${encodeURIComponent(doAgente)}`, com && `com=${encodeURIComponent(com)}`, before && `before=${encodeURIComponent(`${before.quando},${before.id}`)}`].filter(Boolean).join('&');
+    const { conversas } = await pedir(`/api/conversas${query && `?${query}`}`), last = conversas.find(e => e?.hasOlder);
     for (const e of conversas) if (typeof e?.doChat === 'string') chatDaConversa.set(e.id, e.doChat); else chatDaConversa.delete(e?.id);
-    const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens) && !ocultando.has(e.id)).map(e => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
-    limparErroDoHist(); return { itens };
-  } catch (e) { if (!quieto) { erroDoHist = e.message; avisar(e.message); } return { itens: [], falhou: true }; }
+    const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens) && !ocultando.has(e.id)).map(({ hasOlder: _, ...e }) => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
+    limparErroDoHist(); return { itens, end: last ? { quando: last.quando, id: last.id } : null };
+  } catch (e) { if (!quieto) { erroDoHist = e.message; avisar(e.message); } return { itens: [], end: null, falhou: true }; }
+}
+let loadingOlder = false;
+async function loadOlder() {
+  if (loadingOlder || !hist.end) return;
+  const from = hist.end, had = new Set(hist.itens.map(e => e.id));
+  loadingOlder = true; olderHist.setAttribute('aria-busy', 'true');
+  const page = await lerHist(agenteId, false, null, from);
+  loadingOlder = false; olderHist.removeAttribute('aria-busy');
+  // Another read moved the end of the list meanwhile: this page no longer continues it.
+  if (page.falhou || hist.end !== from) return;
+  const focused = document.activeElement === olderHist;
+  Object.assign(hist, addOlder(hist, page)); renderHist();
+  // The button may leave with the last page: the focus goes on from the first chat that arrived.
+  if (focused) ([...listaHist.querySelectorAll('.hist-item')].find(li => !had.has(li.dataset.id)) ?? listaHist.querySelector('.hist-item:last-child'))?.querySelector('.hist-abrir')?.focus();
 }
 // The history read error stays in the status line until the database answers again: a read or write that
 // succeeds removes it. Only it: the line also carries other notes (NOTA_FECHANDO, opening error), which are not its.
@@ -429,7 +444,7 @@ const tirarDaConversa = (id, textos) => { if (textos.length) tiradas.set(id, [..
 function levarTiradas(id) { const tirar = tiradas.get(id); tiradas.delete(id); return tirar ? { tirar } : {}; }
 function salvarEntrada(entrada, { forcar = false } = {}) {
   if (cartoes.has(entrada.id)) return;
-  const r = arquivar(hist.itens, entrada, { maxItens: MAX_HIST, maxMsgs: MAX_MSGS, forcar });
+  const r = arquivar(hist.itens, entrada, { maxMsgs: MAX_MSGS, forcar });
   hist.itens = r.itens;
   // The still unanswered question stays out of the database: the server writes it with the reply (conversas.registrar
   // appends at the end), and writing it earlier would duplicate it.
@@ -490,6 +505,7 @@ function pintarHist() {
   mais.hidden = ordem.length <= VISIVEIS;
   mais.textContent = histTudo ? tx('Ver menos') : tx`Ver mais (${escondidas})`;
   mais.setAttribute('aria-expanded', String(histTudo));
+  olderHist.hidden = !hist.end || (!histTudo && !mais.hidden);
   for (const { dia, itens: todos } of grupos) {
     const itens = todos.filter(x => fica.has(x.conversa.id));
     if (!itens.length) continue;
@@ -555,8 +571,11 @@ function guardarCedo() {
   setTimeout(() => {
     guardarAgendado = false;
     const av = $('chat-inicio').querySelector('#inicio-av'), mais = maisHist; // the face only exists in an agent's conversation
+    const lista = listaHist.cloneNode(true); // only the first page: the next opening starts with it
+    for (const li of [...lista.querySelectorAll('.hist-item')].slice(MAX_HIST)) li.remove();
+    while (lista.lastElementChild?.matches('.sb-dia')) lista.lastElementChild.remove();
     guardarConversaCedo(agenteId ?? 'revy', {
-      dono: agente.dono || 'geral', hist: htmlParaGuardar(listaHist), mais: mais.hidden ? '' : mais.textContent,
+      dono: agente.dono || 'geral', hist: htmlParaGuardar(lista), mais: mais.hidden ? '' : mais.textContent,
       cabeca: agenteId ? htmlParaGuardar($('cabeca-agente')) : '', chat: tarefas.guardar(), inicioAv: agenteId && av ? htmlParaGuardar(av) : '',
       inicioNome: agenteId ? $('chat-inicio').querySelector('h2').textContent : '', nome: $('nome-agente').textContent,
       sugestoes: agenteId || telaAtual ? '' : htmlParaGuardar(document.querySelector('.cv-sugestoes')), // those of a source screen do not count for the next
@@ -2535,7 +2554,7 @@ async function abrir() {
     hist = { ...(await (resolvido?.lista ?? histP ?? lerHist())), ativa: lerAtiva() };
     // The one the address asks or the one open may not come in the list (an old chat, a task's own one): only then one extra read.
     const naLista = id => hist.itens.some(e => e.id === id), faltando = [q0.get('abrir'), hist.ativa].find(id => id && !naLista(id));
-    if (faltando) { const { itens, falhou } = await lerHist(agenteId, true, faltando); if (itens.length) hist.itens = itens; if (falhou) linkSemLeitura = true; }
+    if (faltando) { const { falhou, ...lista } = await lerHist(agenteId, true, faltando); if (lista.itens.length) Object.assign(hist, lista); if (falhou) linkSemLeitura = true; }
     await adotarAndamento(andamentoP);
     const anterior = hist.ativa ? hist.itens.find(e => e.id === hist.ativa) : null;
     if (anterior) mostrar(anterior);
@@ -3462,8 +3481,8 @@ async function recarregarMensagens() {
 // `aoVivo`: the read following a running card; the return-to-tab one makes no sound.
 function aplicarMensagens(id, novo, { aoVivo = false } = {}) {
   if (!novo.itens.length) return;
-  const resumo = itens => JSON.stringify(itens.map(e => [e.id, e.titulo, e.quando, e.doChat])), mudou = resumo(novo.itens) !== resumo(hist.itens);
-  hist.itens = novo.itens;
+  const lista = keepOlder(hist, novo), resumo = l => JSON.stringify([l.end, l.itens.map(e => [e.id, e.titulo, e.quando, e.doChat])]), mudou = resumo(lista) !== resumo(hist);
+  Object.assign(hist, lista);
   const daqui = novo.itens.find(e => e.id === id);
   if (daqui) {
     const novas = mensagensDe(daqui), ambas = Math.min(novas.length, atuais.length);
@@ -3979,7 +3998,7 @@ async function criarPedido(pedido) {
     const { card } = await pedir('/api/esteira/criar', { agente: agenteId, pedido, ...(usaConta(modelo) && { conta: contaAtual }), modelo, esforco, ...(anexos.length && { anexos: anexos.map(a => a.nome) }) });
     if (typeof card?.conversa !== 'string') throw new Error(tx('O servidor não devolveu a conversa do card.'));
     id = card.conversa.toLowerCase();
-    const lista = (await lerHist(agenteId, true)).itens; if (lista.length) hist.itens = lista;
+    const lista = await lerHist(agenteId, true); if (lista.itens.length) Object.assign(hist, keepOlder(hist, lista));
     if (!hist.itens.some(e => e.id === id)) hist.itens = [{ id, titulo: tituloDe([{ role: 'user', texto: pedido }]), quando: new Date().toISOString(), agente: agenteId, mensagens: [{ role: 'user', texto: pedido, ...(anexos.length && { anexos }) }] }, ...hist.itens];
     cartoes.add(id); for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa); escolhaDoPedido = { modelo: null, esforco: null };
     pensarNoCard(id, pensando);
@@ -5222,6 +5241,7 @@ maisHist.addEventListener('click', () => {
   try { localStorage.setItem(CHAVE_TUDO, histTudo ? '1' : '0'); } catch { /* private mode: counts only on this page */ }
   renderHist();
 });
+olderHist.addEventListener('click', loadOlder);
 $('gravar').addEventListener('click', gravar);
 // Releases from the end only when the person scrolls up. The scroll event arrives a frame later: if meanwhile a card grew at the end,
 // the position looks far from the end with nobody scrolling; and animated scroll passes through positions far from the end on its way.

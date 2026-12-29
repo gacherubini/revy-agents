@@ -1,5 +1,6 @@
 // A link to a chat (?abrir=) older than the list's 20: the page asks the server for that one and opens it. Deleted, another person's or
-// nonexistent: the same sentence for all three, on a new chat, never another chat or its content. Real server and database, fake agent.
+// nonexistent: the same sentence for all three, on a new chat, never another chat or its content. And "Load older chats", which brings the
+// ones after those 20 to the list. Real server and database, fake agent.
 // Photos: OLD_CHAT_PHOTOS=<folder>.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,8 +24,8 @@ const REVY = 1, FINANCE = 2, OTHER_PERSON = ID(3, 1), DELETED = ID(4, 1), DELETE
 let browser;
 test.after(async () => { await browser?.close(); });
 
-/** 25 chats of ana's with Revy and 25 with the finance agent (number 1 is the oldest), two deleted ones, and one of bia's. */
-async function setUp(t) {
+/** `count` chats of ana's with Revy and as many with the finance agent (number 1 is the oldest), two deleted ones, and one of bia's. */
+async function setUp(t, { count = 25 } = {}) {
   const db = await bancoDeTeste(t, { migrado: true }), chats = criarConversas(async () => db);
   const root = mkdtempSync(join(tmpdir(), 'old-chat-')); t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   mkdirSync(join(root, 'config'), { recursive: true }); mkdirSync(join(root, 'estado'), { recursive: true }); writeFileSync(join(root, '.env'), '');
@@ -35,7 +36,9 @@ async function setUp(t) {
     await chats.registrar(person, { id, agente: agent, mensagens: [{ role: 'user', texto: text }, { role: 'assistant', texto: `re: ${text}` }] });
     await db.consultar("update conversas set atualizada = now() - $2 * interval '1 minute' where id = $1", [id, minutesAgo]);
   };
-  for (let n = 1; n <= 25; n++) { await write('ana', ID(REVY, n), `revy ${n}`, 100 - n); await write('ana', ID(FINANCE, n), `finance ${n}`, 100 - n, 'financas'); }
+  // The first ten are each of a day of their own, so the end of the list has several day headings.
+  const ago = (n) => 100 - n + (n > 10 ? 0 : (11 - n) * 24 * 60);
+  for (let n = 1; n <= count; n++) { await write('ana', ID(REVY, n), `revy ${n}`, ago(n)); await write('ana', ID(FINANCE, n), `finance ${n}`, ago(n), 'financas'); }
   await write('ana', DELETED, 'erased secret', 1); await write('ana', DELETED_FINANCE, 'erased secret', 1, 'financas');
   await chats.ocultar('ana', [DELETED, DELETED_FINANCE]);
   await write('bia', OTHER_PERSON, 'secret of hers', 1);
@@ -145,4 +148,78 @@ test('screen: with the list read failing, the message does not say the chat was 
   await go(`/conversa?abrir=${ID(REVY, 1)}`);
   assert.equal(await p.locator('#chat-erro').innerText(), 'Não consegui abrir essa conversa agora. Tente de novo.');
   assert.deepEqual(await speeches(), []);
+});
+
+const listed = (p) => p.locator('#historico .hist-item').evaluateAll((all) => all.map((li) => li.dataset.id));
+const range = (group, from, to) => Array.from({ length: from - to + 1 }, (_, i) => ID(group, from - i));
+
+test('server: ?before= gives the next page of the same list, and never another person\'s', { skip: semBanco }, async (t) => {
+  const { url, signIn } = await setUp(t), ana = await signIn('ana'), bia = await signIn('bia');
+  const get = async (path, cookie) => { const r = await fetch(url + path, { headers: { cookie } }); return { status: r.status, body: await r.json() }; };
+  for (const [base, group] of [['/api/conversas?', REVY], ['/api/conversas?agente=financas&', FINANCE]]) {
+    const { body } = await get(base, ana), last = body.conversas.at(-1), before = encodeURIComponent(`${last.quando},${last.id}`);
+    assert.equal(last.hasOlder, true);
+    assert.deepEqual((await get(`${base}before=${before}`, ana)).body.conversas.map((c) => [c.id, c.hasOlder]), range(group, 5, 1).map((id) => [id, undefined]));
+    // The start of ana's page, asked by bia: only what is hers.
+    assert.ok((await get(`${base}before=${before}`, bia)).body.conversas.every((c) => c.id === OTHER_PERSON));
+    for (const bad of ['', 'x', last.id, last.quando]) assert.equal((await get(`${base}before=${encodeURIComponent(bad)}`, ana)).status, 400, bad);
+  }
+});
+
+test('screen: older chats load a page at a time to the last one; one of them opens, goes on and moves to the top', onScreen, async (t) => {
+  const house = await setUp(t, { count: 45 });
+  for (const [group, query, name] of [[REVY, '', 'revy'], [FINANCE, '?agente=financas', 'finance']]) {
+    const { p, go, speeches } = await openPage(t, house), reads = [];
+    p.on('request', (r) => { const u = new URL(r.url()); if (u.pathname === '/api/conversas') reads.push(u.searchParams.get('before')); });
+    const older = p.locator('#hist-older');
+    await go(`/conversa${query}`);
+    // Folded, the button that unfolds comes first.
+    assert.equal(await older.isHidden(), true);
+    await p.locator('#hist-mais').click();
+    assert.deepEqual(await listed(p), range(group, 45, 26));
+    assert.ok(reads.every((x) => x === null), 'the first load asks for the first page only');
+    // By keyboard: the focus goes to the first chat that arrived.
+    await older.press('Enter'); await p.locator(`#historico li[data-id="${ID(group, 6)}"]`).waitFor();
+    assert.deepEqual(await listed(p), range(group, 45, 6));
+    assert.equal(await p.evaluate(() => document.activeElement.closest('li')?.dataset.id), ID(group, 25));
+    if (PHOTOS) { mkdirSync(PHOTOS, { recursive: true }); await older.scrollIntoViewIfNeeded(); await p.evaluate(() => document.fonts.ready); await p.screenshot({ path: join(PHOTOS, `older-chats-${name}.png`) }); }
+    // Back on the tab the first page is read again: what was loaded stays.
+    const again = p.waitForResponse((r) => new URL(r.url()).pathname === '/api/conversas');
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await again; await p.waitForTimeout(200);
+    assert.deepEqual(await listed(p), range(group, 45, 6));
+    await older.click(); await p.locator(`#historico li[data-id="${ID(group, 1)}"]`).waitFor();
+    assert.deepEqual(await listed(p), range(group, 45, 1));
+    assert.equal(await older.isHidden(), true, 'none left');
+    assert.equal(reads.filter((x) => x !== null).length, 2);
+    await p.locator(`#historico li[data-id="${ID(group, 3)}"] .hist-abrir`).click();
+    await p.locator('.cv-msg.assistant', { hasText: `re: ${name} 3` }).waitFor();
+    assert.deepEqual((await speeches()).map((x) => x.trim().split('\n')[0]), [`${name} 3`, `re: ${name} 3`]);
+    await p.fill('#pedido', 'one more'); await p.press('#pedido', 'Enter');
+    await p.locator('.cv-msg.assistant', { hasText: 'done' }).waitFor();
+    const moved = [ID(group, 3), ...range(group, 45, 1).filter((id) => id !== ID(group, 3))];
+    await p.waitForFunction((id) => document.querySelector('#historico .hist-item')?.dataset.id === id, ID(group, 3));
+    assert.deepEqual(await listed(p), moved, 'on top, and none left the list');
+    // What the next opening paints before the network is one page, the same one it reads.
+    const stored = () => p.evaluate((id) => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith('revy:conversa:')), box = document.createElement('div');
+      box.innerHTML = JSON.parse(localStorage.getItem(key)).agentes[id].hist;
+      return { chats: box.querySelectorAll('.hist-item').length, endsWithAHeading: [...box.querySelectorAll('li')].at(-1).matches('.sb-dia') };
+    }, query ? 'financas' : 'revy');
+    await p.waitForTimeout(100); assert.deepEqual(await stored(), { chats: 20, endsWithAHeading: false });
+    await go(`/conversa${query}`); assert.deepEqual(await listed(p), moved.slice(0, 20));
+  }
+});
+
+test('screen: a page of older chats that fails says so, and the button tries again', onScreen, async (t) => {
+  const house = await setUp(t), { p, go } = await openPage(t, house);
+  let fail = true;
+  await p.route((u) => u.pathname === '/api/conversas' && u.searchParams.has('before'), (r) => (fail ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"erro":"Banco fora"}' }) : r.fallback()));
+  await go('/conversa'); await p.locator('#hist-mais').click();
+  await p.locator('#hist-older').click();
+  await p.locator('#mensagem-status:not([hidden])', { hasText: 'Banco fora' }).waitFor();
+  assert.deepEqual(await listed(p), range(REVY, 25, 6));
+  fail = false; await p.locator('#hist-older').click();
+  await p.locator(`#historico li[data-id="${ID(REVY, 1)}"]`).waitFor();
+  assert.deepEqual(await listed(p), range(REVY, 25, 1));
+  assert.ok(await p.locator('#mensagem-status').isHidden());
 });

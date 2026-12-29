@@ -13,28 +13,44 @@ const CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/; // the same name as in ops/claude-cod
 
 // Database rows -> the format the dashboard kept in the browser.
 function montar(conversas, mensagens) {
-  const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, contaClaude: c.conta_claude ?? undefined, agente: c.agente ?? undefined, ...(c.do_chat && { doChat: c.do_chat }), ...(c.titulo_proprio && { tituloProprio: true }), mensagens: [] }]));
+  const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, contaClaude: c.conta_claude ?? undefined, agente: c.agente ?? undefined, ...(c.has_older && { hasOlder: true }), ...(c.do_chat && { doChat: c.do_chat }), ...(c.titulo_proprio && { tituloProprio: true }), mensagens: [] }]));
   for (const m of mensagens) { const { daTela: _, ...dados } = m.dados; por.get(m.conversa)?.mensagens.push({ ...dados, role: m.papel, texto: m.texto }); }
   return [...por.values()];
 }
 
+// The list's order, and a page's start in it: the browser has the date only to the millisecond, so two chats of the same one go by id.
+const NEWEST = "date_trunc('milliseconds', atualizada) desc, id desc";
+const BEFORE = "($5::timestamptz is null or (date_trunc('milliseconds', c.atualizada), c.id) < ($5, $6::uuid))";
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+// "<quando>,<id>" of the oldest chat the page has.
+function readBefore(before) {
+  if (before === null) return [null, null];
+  const [quando, id] = String(before).split(",");
+  if (!ISO.test(quando) || Number.isNaN(Date.parse(quando)) || !UUID.test(id ?? "")) throw falha(400, "Conversa inválida.");
+  return [quando, id.toLowerCase()];
+}
+
 // `semTarefas` (the agent with the tasks chat): the own conversation of a task born in a chat stays out while that chat exists, so
 // it does not take the chats' place; `com` is the one the page has open: always comes, with its chat in `doChat` when it is a task one.
-const SEM_TAREFAS = `select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada, do_chat from (
-    select c.*, k.origem as do_chat, row_number() over (partition by k.origem is null order by c.atualizada desc) as n
+const SEM_TAREFAS = `select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada, do_chat, do_chat is null and n = $2 and older as has_older from (
+    select c.*, k.origem as do_chat, row_number() over w as n, lead(true) over w as older
       from conversas c left join esteira_cards k on k.conversa = c.id
        and exists (select 1 from conversas o where o.id = k.origem and o.pessoa = c.pessoa and o.agente is not distinct from c.agente and not o.oculta)
-     where c.pessoa = $1 and not c.oculta and c.agente is not distinct from $3
-  ) x where (do_chat is null and n <= $2) or id = $4 order by atualizada desc`;
+     where c.pessoa = $1 and not c.oculta and c.agente is not distinct from $3 and ${BEFORE}
+     window w as (partition by k.origem is null order by date_trunc('milliseconds', c.atualizada) desc, c.id desc)
+  ) x where (do_chat is null and n <= $2) or id = $4 order by ${NEWEST}`;
 // Without `semTarefas`, `com` also comes when it is older than the `limite` newest (a link to an old chat): only this person's, of this
 // agent and not deleted, like the others.
-export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, semTarefas = false, com = null } = {}) {
+// `before` asks for the page that comes after that chat. The last chat of a page has `hasOlder` when there is another page.
+export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, semTarefas = false, com = null, before = null } = {}) {
   const pedida = UUID.test(com ?? "") ? com.toLowerCase() : null;
-  const { rows: conversas } = semTarefas ? await banco.consultar(SEM_TAREFAS, [pessoa, limite, agente, pedida]) : await banco.consultar(
-    `select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada from (
-       select *, row_number() over (order by atualizada desc) as n from conversas where pessoa = $1 and not oculta and agente is not distinct from $3
-     ) x where n <= $2 or id = $4 order by atualizada desc`,
-    [pessoa, limite, agente === "revy" ? null : agente, pedida],
+  const start = readBefore(before);
+  const { rows: conversas } = semTarefas ? await banco.consultar(SEM_TAREFAS, [pessoa, limite, agente, pedida, ...start]) : await banco.consultar(
+    `select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada, n = $2 and older as has_older from (
+       select *, row_number() over w as n, lead(true) over w as older from conversas c where pessoa = $1 and not oculta and agente is not distinct from $3 and ${BEFORE}
+       window w as (order by ${NEWEST})
+     ) x where n <= $2 or id = $4 order by ${NEWEST}`,
+    [pessoa, limite, agente === "revy" ? null : agente, pedida, ...start],
   );
   if (!conversas.length) return [];
   const { rows: mensagens } = await banco.consultar(

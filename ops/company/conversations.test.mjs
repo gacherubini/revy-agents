@@ -54,6 +54,45 @@ test("save and list: only person's, with extra data, newest first", { skip: semB
   assert.equal(lista[0].canal, "painel");
 });
 
+test("list by pages: every chat once and in order, also with equal dates; another person's, another agent's and hidden never", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const write = async (pessoa, titulo, seconds, agente = null) => {
+    const id = randomUUID();
+    await registrar(banco, pessoa, { id, agente, mensagens: msgs }, { titulo });
+    // Microseconds differ inside one millisecond: the date the browser gives back does not have them.
+    await banco.consultar("update conversas set atualizada = timestamptz '2026-12-01T10:00:00Z' + $2 * interval '1 second' + $3 * interval '1 microsecond' where id = $1", [id, seconds, Math.floor(Math.random() * 1000)]);
+    return id;
+  };
+  const mine = [];
+  for (let i = 0; i < 45; i++) mine.push(await write("gustavo", `c${i}`, Math.floor(i / 10)));
+  for (let i = 0; i < 5; i++) { await write("vanusa", "hers", i); await write("gustavo", "of the agent", i, "financas"); }
+  await ocultar(banco, "gustavo", [await write("gustavo", "deleted", 2)]);
+  for (const semTarefas of [false, true]) {
+    const pages = [];
+    let before = null;
+    do {
+      const page = await listar(banco, "gustavo", { semTarefas, before }), last = page.at(-1);
+      assert.deepEqual(page.filter((c) => c.hasOlder), last.hasOlder ? [last] : [], "only the last one says there are older ones");
+      assert.deepEqual(page[0].mensagens, msgs);
+      pages.push(page); before = last.hasOlder ? `${last.quando},${last.id}` : null;
+    } while (before);
+    assert.deepEqual(pages.map((p) => p.length), [20, 20, 5]);
+    const all = pages.flat();
+    assert.deepEqual(all.map((c) => c.id).sort(), [...mine].sort());
+    assert.deepEqual(all, [...all].sort((a, b) => (`${a.quando}${a.id}` < `${b.quando}${b.id}` ? 1 : -1)));
+  }
+  // Exactly one page: nothing older to offer.
+  assert.equal((await listar(banco, "gustavo", { limite: 45 })).some((c) => c.hasOlder), false);
+  // The open chat, older than the page, comes after it and does not take the mark.
+  const oldest = (await listar(banco, "gustavo", { limite: 45 })).at(-1).id, withOpen = await listar(banco, "gustavo", { com: oldest });
+  assert.equal(withOpen.at(-1).id, oldest); assert.deepEqual(withOpen.map((c) => Boolean(c.hasOlder)).indexOf(true), 19);
+});
+
+test("list by pages: refuses a start that is not a date and a chat", async () => {
+  const banco = { consultar: async () => { throw new Error("must not reach the database"); } };
+  for (const before of ["", "x", "2026-12-01T10:00:00.000Z", `2026-13-01T10:00:00.000Z,${randomUUID()}`, `now,${randomUUID()}`, "2026-12-01T10:00:00.000Z,1"]) await assert.rejects(listar(banco, "gustavo", { before }), { status: 400 });
+});
+
 test("screen with fewer messages does not erase database ones and another's conversation does not change", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const id = randomUUID();

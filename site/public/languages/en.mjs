@@ -1135,6 +1135,7 @@ export default {
   "A lista de conversas não se atualizou. Recarregue a página para vê-la.": "The chat list didn't update. Reload the page to see it.",
   "Ver menos": "See less",
   "Ver mais ({0})": "See more ({0})",
+  "Carregar mais antigas": "Load older chats",
   "resposta nova": "new reply",
   "não enviada": "not sent",
   "Apagar conversa": "Delete chat",

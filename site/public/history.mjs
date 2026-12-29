@@ -6,10 +6,31 @@ const assinatura = (e, max) => JSON.stringify([e.projeto ?? null, conversaveis(e
 // Archives the open conversation. Just opening and leaving changes nothing: without this the time became "now" and the
 // server moved it to the top, while the list here left it in place. When it changes, goes to the top.
 // `forcar`: the person switched model, effort or account by hand. That is its change, even with the same messages.
-export function arquivar(itens, entrada, { maxItens, maxMsgs, forcar = false }) {
+export function arquivar(itens, entrada, { maxMsgs, forcar = false }) {
   const i = itens.findIndex(e => e.id === entrada.id);
   if (!forcar && i >= 0 && assinatura(itens[i], maxMsgs) === assinatura(entrada, maxMsgs)) return { itens, mudou: false };
-  return { itens: [entrada, ...itens.filter(e => e.id !== entrada.id)].slice(0, maxItens), mudou: true };
+  return { itens: [entrada, ...itens.filter(e => e.id !== entrada.id)], mudou: true };
+}
+
+// The list is every chat from the newest down to `end` ({quando, id} of the oldest one, null when there is none older), plus the open
+// one when it is older. `end` starts the next page. Same order as the server's: the date, then the id.
+const newestFirst = (a, b) => (a.quando === b.quando ? (a.id < b.id ? 1 : -1) : a.quando < b.quando ? 1 : -1);
+const isOlder = (e, end) => end !== null && newestFirst(e, end) > 0;
+function continueWith({ itens, end }, older) {
+  const has = new Set(itens.map(e => e.id));
+  return [...itens.filter(e => !isOlder(e, end)), ...[...itens.filter(e => isOlder(e, end)), ...older.filter(e => !has.has(e.id))].sort(newestFirst)];
+}
+
+// "Load older chats": the next page goes below. A chat the list already has stays as it is there.
+export const addOlder = (list, page) => ({ itens: continueWith(list, page.itens), end: page.end });
+
+// The list was read again, and a read brings only the first page: the chats below it, loaded before, stay. When every chat of the page
+// is new or changed, others may be missing between the two: then only the page counts.
+export function keepOlder(list, page) {
+  const unchanged = e => !isOlder(e, page.end) && page.itens.some(p => p.id === e.id && p.quando === e.quando);
+  if (!list.itens.some(unchanged)) return page;
+  const kept = list.itens.filter(e => isOlder(e, page.end) && !isOlder(e, list.end));
+  return { itens: kept.length ? continueWith(page, kept) : page.itens, end: page.end === null || isOlder(page.end, list.end) ? page.end : list.end };
 }
 
 // Conversation choices (model, effort, Claude account, project) the reloaded page must restore. The same
