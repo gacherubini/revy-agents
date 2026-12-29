@@ -2872,6 +2872,21 @@ export default {
   // As tarefas do Desenvolvedor no chat (chat-tasks.mjs)
   "plano aprovado": "plan approved",
   "Pronto, {0} entrou na main.": "Done, {0} is on main.",
+  // The main break card (chat-tasks.mjs, cartaoDaQuebra)
+  "A main quebrou depois que {0} entrou.": "Main broke after {0} went in.",
+  "Pode ser esta tarefa ou {0}, que entrou {1} min antes.": "It may be this task or {0}, which went in {1} min earlier.",
+  "Pode ser esta tarefa ou {0}.": "It may be this task or {0}.",
+  "passava antes do merge · falhou de novo": "passed before the merge · failed again",
+  "passava antes do merge · não deu para repetir": "passed before the merge · couldn't rerun",
+  "Ver o fim do log": "See the end of the log",
+  "Corrigir": "Fix",
+  "Abrindo a PR que desfaz…": "Opening the PR that undoes it…",
+  "Criando a tarefa…": "Creating the task…",
+  "PR {0}": "PR {0}",
+  "Abri a {0}, que desfaz o merge. Ela entra na main quando você mandar.": "I opened {0}, which undoes the merge. It goes into main when you send it.",
+  "Criei uma tarefa para corrigir.": "I created a task to fix it.",
+  "Não deu para desfazer: {0} não tem acesso de escrita neste repositório. Use Corrigir, ou desfaça no GitHub.": "Couldn't undo: {0} has no write access to this repository. Use Fix, or undo it on GitHub.",
+  "Não deu para desfazer: a main mudou depois do merge e o desfazer não se aplica mais. Use Corrigir.": "Couldn't undo: main changed after the merge and the undo no longer applies. Use Fix.",
   "Já está no ar.": "It's live.",
   "Abrir a PR {0}": "Open PR {0}",
   // The "Open the app" of the card that entered main (open-app.mjs)

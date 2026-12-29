@@ -196,7 +196,7 @@ const comprimir = criarCompressao();
 // All the rest of site/public/ goes out by extension, with a session. Html only through the PAGINAS table.
 const TIPOS = {
   '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 };
 // Dashboard image built in JS (character, icon) takes no `?v=`: instead of `no-store`, it stays kept one day and another
 // week serving while the browser checks behind, with ETag so the check returns 304 without body.

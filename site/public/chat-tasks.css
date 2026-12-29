@@ -189,6 +189,36 @@
 .editor-page .com-tarefas .cv-sugestoes button:focus-visible{border-radius:calc(15*var(--p))}
 .com-tarefas .cv-sugestoes svg{flex:none;width:calc(20*var(--p));height:calc(20*var(--p));fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
+/* a main break (cartaoDaQuebra): red beside the green "entered main" card, with Undo and Fix inside it */
+@font-face{font-family:Inter;src:url(/fonts/inter.woff2) format('woff2');font-weight:100 900;font-display:swap}
+.ch-quebra{box-sizing:border-box;max-width:min(calc(640*var(--p)),100%);margin:calc(10*var(--p)) 0 calc(20*var(--p));padding:calc(12*var(--p)) calc(18*var(--p)) calc(16*var(--p));border:1px solid color-mix(in srgb,var(--error) 50%,var(--bg));border-radius:calc(14*var(--p));background:color-mix(in srgb,var(--error) 11%,var(--bg));color:var(--ink);font-family:Inter,var(--font-body);font-size:calc(16*var(--p));line-height:1.5}
+.ch-quebra button,.ch-quebra pre{font-family:inherit}
+.ch-quebra>p{margin:calc(8*var(--p)) 0 0;overflow-wrap:anywhere;text-wrap:pretty}
+.editor-page .ch-quebra .ch-alvo{display:inline;padding:0;color:var(--ink);font-size:inherit;font-weight:600;line-height:inherit}
+.ch-quebra>.ch-pode{color:var(--muted);font-size:calc(14*var(--p))}
+.ch-checks{list-style:none;margin:calc(12*var(--p)) 0 0;padding:0;border-top:1px solid color-mix(in srgb,var(--error) 22%,var(--bg))}
+.ch-checks li{display:grid;grid-template-columns:calc(20*var(--p)) minmax(0,1fr) auto;align-items:center;gap:calc(8*var(--p));min-height:44px;border-bottom:1px solid color-mix(in srgb,var(--error) 22%,var(--bg))}
+.ch-xis{display:grid;place-items:center;width:calc(16*var(--p));height:calc(16*var(--p));border-radius:50%;background:var(--error);color:#000}
+.ch-xis svg{width:calc(10*var(--p));height:calc(10*var(--p));fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.ch-check{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-antes{color:var(--muted);font-size:calc(13*var(--p));white-space:nowrap}
+.ch-quebra .ch-mais{margin-top:calc(8*var(--p))}
+.ch-quebra .ch-mais summary{font-size:calc(14*var(--p))}
+.ch-log{max-height:200px;margin:calc(4*var(--p)) 0 0;padding:calc(12*var(--p));overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--muted);font-size:calc(12.5*var(--p));line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.ch-quebra .ch-acoes{align-items:center;margin-top:calc(16*var(--p))}
+.ch-qpergunta,.ch-qnota{flex:1 1 100%;margin:0 0 calc(4*var(--p));text-wrap:pretty}
+.ch-qnota{display:flex;align-items:baseline;gap:calc(8*var(--p));font-size:calc(14*var(--p))}
+.ch-qnota a{color:var(--ink);font-weight:600;text-underline-offset:3px}
+.ch-ponto{flex:none;width:8px;height:8px;border-radius:50%;transform:translateY(-1px)}
+.ch-ponto.ok{background:var(--ok)}.ch-ponto.er{background:var(--error)}
+.ch-espera{display:flex;align-items:center;gap:10px;min-height:calc(42*var(--p));color:var(--muted);font-size:calc(14*var(--p))}
+.ch-anel{flex:none;width:16px;height:16px;box-sizing:border-box;border:2px solid var(--line-forte);border-top-color:var(--ink);border-radius:50%;animation:ch-gira .8s linear infinite}
+@keyframes ch-gira{to{transform:rotate(360deg)}}
+.ch-qtarefa{position:relative;flex:1 1 100%;display:grid;gap:4px;padding:calc(12*var(--p)) calc(16*var(--p));border:1px solid var(--line);border-radius:calc(14*var(--p));background:var(--surface);color:var(--ink);font-size:calc(15*var(--p));text-align:left;cursor:pointer}
+.ch-qtarefa::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--muted)}
+.ch-qtarefa .ch-quem{color:var(--muted);font-size:calc(13*var(--p))}
+.ch-qtarefa:hover{background:var(--raised)}
+
 @media (max-width:760px){
   .ch-quadro{height:44px;padding:0 13px}
   #tarefas-rosto{display:none}
@@ -203,6 +233,11 @@
   .ch-main{width:auto}
   .editor-page .ch-main .ch-alvo{min-height:0}
   .ch-main a{min-height:44px;margin-bottom:-8px}
+  .ch-quebra{padding:calc(12*var(--p)) calc(14*var(--p)) calc(14*var(--p))}
+  .ch-checks li{grid-template-columns:calc(20*var(--p)) minmax(0,1fr);padding:6px 0}
+  .ch-antes{grid-column:2;white-space:normal}
+  .editor-page .ch-quebra .ch-acoes .ch-bt{flex:1 1 0;min-height:44px}
+  .editor-page .ch-quebra .ch-acoes .ch-bt.quieto{flex:0 0 auto}
   .ap-b{padding:calc(16*var(--p))}
   .ap-passos{grid-template-columns:minmax(0,1fr)}
   .ap-acoes{gap:calc(8*var(--p))}
@@ -215,4 +250,4 @@
 }
 /* Without room for the name beside the Board: it stays only for the screen reader, as in every agent's chat on a phone. */
 @media (max-width:359px){.editor-page .com-tarefas .cv-topo h1{position:absolute;width:1px;height:1px;clip-path:inset(50%)}}
-@media (prefers-reduced-motion:reduce){.ap-passos li.agora::before{animation:none}.ap-barra i{transition:none}.ch-ponta summary svg,.ch-ct::before,.ch-pede::before{transition:none}}
+@media (prefers-reduced-motion:reduce){.ap-passos li.agora::before{animation:none}.ap-barra i{transition:none}.ch-ponta summary svg,.ch-ct::before,.ch-pede::before{transition:none}.ch-anel{animation:none}}

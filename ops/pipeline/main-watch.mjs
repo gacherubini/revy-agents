@@ -70,7 +70,7 @@ export function createMainWatch({ banco, github, avisos, store = fromDatabase(ba
     }
     const outra = closeMerge(w, all);
     // Saved first: a restart after this never warns again.
-    await store.note(card.numero, "main-quebrou", { entrou: w.id, quando: new Date(agora()).toISOString(), checks, outra: outra && { numero: outra.numero, titulo: outra.titulo } });
+    await store.note(card.numero, "main-quebrou", { entrou: w.id, quando: new Date(agora()).toISOString(), checks, outra: outra && { numero: outra.numero, titulo: outra.titulo, min: outra.min } });
     const lines = [
       ...checks.map((x) => (x.repetido ? `"${x.nome}" passava antes do merge e falhou de novo na main.` : `"${x.nome}" passava antes do merge e falhou na main. Não deu para repetir.`)),
       ...(outra ? [`Pode ser esta tarefa ou "${outra.titulo}" (card #${outra.numero}), que entrou ${outra.min} min antes.`] : []),

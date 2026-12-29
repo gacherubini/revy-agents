@@ -298,7 +298,7 @@ test("two merges close together: the warning says it may be either task and name
   ]);
   assert.equal(m.said.length, 1);
   assert.match(m.said[0].texto, /^A main quebrou depois de "Botão novo"\. .* Pode ser esta tarefa ou "Menu lateral", que entrou 20 min antes\.$/);
-  assert.deepEqual(m.broke(second)[0].outra, { numero: first.numero, titulo: "Menu lateral" });
+  assert.deepEqual(m.broke(second)[0].outra, { numero: first.numero, titulo: "Menu lateral", min: 20 });
 });
 
 test("a merge more than an hour before, or already green, is not named", async () => {

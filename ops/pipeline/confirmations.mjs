@@ -111,6 +111,7 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
       texto: d.texto ?? null, ...vai,
       respostas: DA_DUVIDA.includes(c.acao) ? Object.entries(d.respostas).map(([pergunta, resposta]) => ({ pergunta, resposta })) : [],
       tarefas: (d.tarefas ?? []).map((t) => ({ titulo: t.titulo, pedido: t.pedido, repo: t.repo ?? null, modo: t.nivel ?? null })),
+      ...(DA_MAIN.includes(c.acao) && { entrou: d.entrou }), // the break card (chat-tasks.mjs) shows it under its own merge
       sim: diz(f.sim), nao: diz(NAO), quando: c.criada, vence: new Date(new Date(c.criada).getTime() + VALE_MS),
     };
   }

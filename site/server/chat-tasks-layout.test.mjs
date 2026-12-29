@@ -1002,3 +1002,83 @@ test('owner photos: 1440 and 390, dark and light', { skip: !CHROME || !FOTOS, ti
     await p.close();
   }
 });
+
+// Main broke after the Developer's merge (issue #101): the red card of the approved drawing, with Undo and Fix asked and answered inside it.
+const QUEBRA_ID = 'quebrou-30', LOG_FIM = '✖ splits the wait into blocks\nError: Process completed with exit code 1.';
+function comQuebra({ outra = null } = {}) {
+  const t = T(5, 'Mostrar quanto falta no cartão', { estado: 'feito', etapa: 'pr', papeis: [], pr: 'https://github.com/acme/loja/pull/311' });
+  const quebra = { id: QUEBRA_ID, tipo: 'main-quebrou', numero: 5, titulo: t.titulo, quando: em(-1), aberto: false, entrou: 29, checks: [{ nome: 'Testes / node 22', log: LOG_FIM, repetido: true }, ...(outra ? [{ nome: 'Layout / board-layout', log: '', repetido: false }] : [])], outra, revert: null, correcao: null, recusa: null };
+  return { tarefas: [t], avisos: [criada(t, -29.5), { id: 'main-29', numero: 5, titulo: t.titulo, tipo: 'na-main', quando: em(-3), pr: t.pr }, quebra], confirmacoes: [] };
+}
+const quebraDe = (m) => m.dados.avisos.find((a) => a.id === QUEBRA_ID);
+const botoesDaQuebra = (p) => p.locator('.ch-quebra .ch-acoes button').allTextContents();
+// What the server does: the button only saves the confirmation; yes does the action and notes it on the break.
+const servidorDaQuebra = (m) => async (rota, corpo) => {
+  if (rota === '/api/esteira/main-quebrou') {
+    const undo = corpo.acao === 'reverter-main';
+    m.dados.confirmacoes = [conf({ id: '66666666-6666-4666-8666-666666666666', tipo: corpo.acao, numero: 5, entrou: corpo.entrou, sim: undo ? 'Abrir a PR' : 'Criar a tarefa',
+      pergunta: undo ? 'Abrir uma PR que desfaz a tarefa #5 na main? Ela passa pelos testes como qualquer mudança. Nada vai direto para a main.' : 'Criar uma tarefa nova para corrigir Testes / node 22, com o fim do log dele?' })];
+    return { corpo: { confirmacao: m.dados.confirmacoes[0] } };
+  }
+  if (rota === '/api/esteira/confirmacao') {
+    const c = m.dados.confirmacoes[0]; m.dados.confirmacoes = [];
+    if (!corpo.sim) return null;
+    if (c.tipo === 'reverter-main') Object.assign(quebraDe(m), m.semAcesso ? { recusa: 'sem-acesso' } : { revert: { pr: 318, url: 'https://github.com/acme/loja/pull/318' } });
+    else { Object.assign(quebraDe(m), { correcao: { numero: 6, titulo: 'Corrigir Testes / node 22 na main' } }); m.dados.tarefas.push(T(6, 'Corrigir Testes / node 22 na main', { estado: 'na-fila', papeis: [] })); }
+    return m.semAcesso && c.tipo === 'reverter-main' ? { status: 409, corpo: { erro: 'Sem acesso de escrita.' } } : { corpo: { sim: true } };
+  }
+  return null;
+};
+
+test('main broke: red card with each check, the log end, and Undo opens a PR only after the confirmation inside it', sem, async (t) => {
+  const casa = await subir(t), m = { dados: comQuebra({ outra: { numero: 4, titulo: 'Mostrar o tempo da etapa', min: 9 } }) }, p = await pagina(t, casa, m, { largura: 1280, altura: 800 });
+  m.responder = servidorDaQuebra(m);
+  const card = p.locator('.ch-quebra'); await card.waitFor();
+  assert.equal(await card.locator(':scope > p').first().innerText(), 'A main quebrou depois que Mostrar quanto falta no cartão entrou.');
+  assert.equal(await card.locator('.ch-pode').innerText(), 'Pode ser esta tarefa ou Mostrar o tempo da etapa, que entrou 9 min antes.');
+  assert.deepEqual(await card.locator('.ch-checks li').evaluateAll((l) => l.map((li) => [li.querySelector('.ch-check').textContent, li.querySelector('.ch-antes').textContent])),
+    [['Testes / node 22', 'passava antes do merge · falhou de novo'], ['Layout / board-layout', 'passava antes do merge · não deu para repetir']]);
+  assert.equal(await card.locator('.ch-log').isVisible(), false); await card.locator('summary').click(); assert.equal(await card.locator('.ch-log').innerText(), LOG_FIM);
+  assert.deepEqual(await botoesDaQuebra(p), ['Desfazer', 'Corrigir']);
+  assert.equal(await p.evaluate(() => document.fonts.check('16px Inter') && getComputedStyle(document.querySelector('.ch-quebra')).fontFamily.startsWith('Inter')), true);
+  // Cards in time order: the green one when it entered, the red one when it broke.
+  assert.equal(await p.evaluate(() => { const n = [...document.querySelectorAll('#conversa > .ch-main, #conversa > .ch-quebra')]; return n.map((x) => x.className).join(' '); }), 'ch-main ch-quebra');
+  await foto(p, 'quebrou-1280');
+  await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-desfazer]').click();
+  await p.locator('.ch-qpergunta').waitFor(); assert.match(await p.locator('.ch-qpergunta').innerText(), /^Abrir uma PR que desfaz/);
+  assert.deepEqual(await botoesDaQuebra(p), ['Abrir a PR', 'Agora não']); assert.equal(await p.locator('.ch-pede').count(), 0, 'the confirmation is not repeated as an open request');
+  assert.equal(await card.locator('.ch-log').isVisible(), true, 'the open log stays open');
+  assert.deepEqual(m.posts.filter(([r]) => r === '/api/esteira/main-quebrou').map(([, c]) => [c.numero, c.entrou, c.acao, c.conversa]), [[5, 29, 'reverter-main', CHAT]]);
+  await foto(p, 'confirmar-1280');
+  await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-sim]').click();
+  await p.locator('.ch-qnota a').waitFor();
+  assert.equal(await p.locator('.ch-qnota').innerText(), 'Abri a PR 318, que desfaz o merge. Ela entra na main quando você mandar.');
+  assert.equal(await p.locator('.ch-qnota a').getAttribute('href'), 'https://github.com/acme/loja/pull/318');
+  assert.deepEqual(await botoesDaQuebra(p), ['Corrigir']);
+  await foto(p, 'desfeito-1280'); assert.deepEqual(m.erros, []);
+});
+
+test('main broke: Fix creates the task, a refused Undo says why, and the card fits the phone in English', sem, async (t) => {
+  const casa = await subir(t), m = { dados: comQuebra() }, p = await pagina(t, casa, m, { largura: 390, altura: 844 });
+  m.responder = servidorDaQuebra(m);
+  const card = p.locator('.ch-quebra'); await card.waitFor();
+  assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] });
+  await foto(p, 'quebrou-390');
+  await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-corrigir]').click(); await p.locator('.ch-qpergunta').waitFor();
+  assert.deepEqual(await botoesDaQuebra(p), ['Criar a tarefa', 'Agora não']);
+  assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }); await foto(p, 'confirmar-390');
+  await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-sim]').click(); await p.locator('.ch-qtarefa').waitFor();
+  assert.match(await p.locator('.ch-qtarefa').innerText(), /Fila\s+Corrigir Testes \/ node 22 na main/);
+  assert.deepEqual(await botoesDaQuebra(p), ['FilaCorrigir Testes / node 22 na main', 'Desfazer']);
+  m.semAcesso = true; await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-desfazer]').click(); await p.locator('.ch-qpergunta').waitFor();
+  await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-sim]').click(); await p.locator('.ch-ponto.er').waitFor();
+  assert.match(await p.locator('.ch-qnota:has(.ch-ponto.er)').innerText(), /^Não deu para desfazer: Desenvolvedor não tem acesso de escrita/);
+  assert.equal(await p.locator('.ch-quebra [data-k=q-desfazer]').count(), 0); await foto(p, 'recusado-390');
+  // English: the same card, from the same record.
+  const en = await pagina(t, casa, { dados: m.dados }, { largura: 390, altura: 844, idioma: 'en' }); await en.locator('.ch-quebra').waitFor();
+  assert.equal(await en.locator('.ch-quebra > p').first().innerText(), 'Main broke after Mostrar quanto falta no cartão went in.');
+  assert.equal(await en.locator('.ch-antes').innerText(), 'passed before the merge · failed again');
+  assert.equal(await en.locator('.ch-quebra summary').innerText(), 'See the end of the log');
+  assert.match(await en.locator('.ch-qnota:has(.ch-ponto.er)').innerText(), /^Couldn't undo: Desenvolvedor has no write access/);
+  assert.deepEqual(m.erros, []);
+});

@@ -50,6 +50,14 @@ test('milestones: merged to main has own card at entry time', () => {
   assert.deepEqual(m, { id: 'main-9', numero: 1, titulo: 'x', tipo: 'na-main', quando: Date.parse('2026-12-23T10:00:00Z'), pr: 'https://github.com/a/b/pull/1', noAr: true });
 });
 
+test('milestones: a main break has its own card at the warning time; its confirmations stay in it', () => {
+  const quebra = { id: 'quebrou-4', tipo: 'main-quebrou', numero: 1, titulo: 'x', quando: '2026-12-23T10:12:00Z', aberto: false, entrou: 3, checks: [{ nome: 'Testes', log: 'fim', repetido: true }], outra: null, revert: null, correcao: null, recusa: null };
+  const [m] = marcosDaConversa([quebra]);
+  assert.deepEqual(m, { ...quebra, quando: Date.parse(quebra.quando) });
+  // Desfazer and Corrigir are asked and answered inside the break card, not in the open request.
+  assert.deepEqual(chaves({ confirmacoes: [conf('a', 'reverter-main', 1), conf('b', 'corrigir-main', 1), conf('c', 'lembrar')] }), ['conf-c']);
+});
+
 test('place: after last earlier speech, never between question and its answer', () => {
   const falas = [{ quando: 10, minha: true }, { quando: 20, minha: false }, { quando: 30, minha: true }, { quando: 40, minha: false }];
   const lugar = (tipo, quando, f = falas, o) => lugarDoMarco({ tipo, quando }, f, o);

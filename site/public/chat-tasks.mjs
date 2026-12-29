@@ -28,6 +28,8 @@ export function quemEsta(t) {
 
 // Such a confirmation is already the answer to what the task asks: showing both would make the owner answer the same thing twice.
 const DECIDE_A_TAREFA = ['aprovar', 'cancelar', 'responder', 'criar-repo', 'desfazer', 'mudar', 'retomar'];
+// Desfazer and Corrigir of a main break are asked and answered inside its card (cartaoDaQuebra).
+export const DA_QUEBRA = ['reverter-main', 'corrigir-main'];
 /** What waits for the owner, in order: confirmations, what blocks a task, what is ready for them to see. One entry per subject. */
 export function pedidosAbertos({ tarefas = [], confirmacoes = [] } = {}) {
   const porNumero = new Map(tarefas.map((t) => [t.numero, t]));
@@ -36,7 +38,7 @@ export function pedidosAbertos({ tarefas = [], confirmacoes = [] } = {}) {
   const dasTarefas = tarefas.map((t) => (!t.acao && t.contaParada && t.podeTrocarConta ? { ...t, acao: { tipo: 'conta' } } : t)).filter((t) => t.acao && !t.acao.parado && !decididas.has(t.numero))
     .sort((a, b) => Number(!BLOQUEIA.includes(a.acao.tipo)) - Number(!BLOQUEIA.includes(b.acao.tipo)) || String(a.atualizado ?? '').localeCompare(String(b.atualizado ?? '')) || a.numero - b.numero);
   return [
-    ...confirmacoes.map((c) => ({ chave: `conf-${c.id}`, tipo: 'confirmar', numero: c.numero ?? null, confirmacao: c, tarefa: porNumero.get(c.numero) ?? null })),
+    ...confirmacoes.filter((c) => !DA_QUEBRA.includes(c.tipo)).map((c) => ({ chave: `conf-${c.id}`, tipo: 'confirmar', numero: c.numero ?? null, confirmacao: c, tarefa: porNumero.get(c.numero) ?? null })),
     ...dasTarefas.map((t) => ({ chave: `${t.acao.tipo}-${t.numero}-${t.acao.pergunta?.id ?? ''}`, tipo: t.acao.tipo, numero: t.numero, confirmacao: null, tarefa: t })),
   ];
 }
@@ -54,6 +56,7 @@ export function marcosDaConversa(avisos = []) {
     if (a.tipo === 'duvida' && a.fechado) lista.push({ id: `${a.id}-fim`, numero: a.numero, titulo: a.titulo, tipo: 'nota', papel: a.papel?.id ?? 'pm', quando: Date.parse(a.fechado), texto: tx`você escolheu ${Object.values(a.respostas ?? {}).map((r) => `"${txPergunta(r)}"`).join(', ')}` });
     if (a.tipo === 'plano' && a.aprovado) lista.push({ id: `${a.id}-fim`, numero: a.numero, titulo: a.titulo, tipo: 'nota', papel: 'pm', quando: Date.parse(a.fechado), texto: tx('plano aprovado') });
     if (a.tipo === 'resolver') lista.push({ id: a.id, numero: a.numero, titulo: a.titulo, tipo: 'nota', papel: 'reviewer', quando: Date.parse(a.quando), texto: tx('você pediu para resolver o que a revisão deixou') });
+    if (a.tipo === 'main-quebrou') lista.push({ ...a, quando: Date.parse(a.quando) });
     if (a.tipo === 'na-main') lista.push({ id: a.id, numero: a.numero, titulo: a.titulo, tipo: 'na-main', quando: Date.parse(a.quando), pr: a.pr ?? null, noAr: a.noAr === true });
   }
   return lista.sort((a, b) => a.quando - b.quando);
@@ -359,13 +362,74 @@ export function criarChatDeTarefas(d) {
     else if (pr) { const a = el('a', '', tx`Abrir a PR ${pr.numero}`); a.href = pr.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; s.append(a); }
     return s;
   }
+  // ---------- a main break (main-watch.mjs) ----------
+
+  // What the owner is sending from a break card: `${m.id}` -> 'propor' (asking for the confirmation) or the confirmed action.
+  const naQuebra = new Map();
+  const daQuebra = (m) => dados.confirmacoes.find((c) => DA_QUEBRA.includes(c.tipo) && c.numero === m.numero && c.entrou === m.entrou) ?? null;
+  // A confirmation of what is already done (the PR exists, the task was created, or the undo was refused) no longer asks.
+  const valeAinda = (m, c) => c && (c.tipo === 'reverter-main' ? !m.revert && !m.recusa : !m.correcao);
+  async function pedirNaQuebra(m, fase, rota, corpo) {
+    if (cedo() || naQuebra.has(m.id)) return;
+    naQuebra.set(m.id, fase); pintarMarcos();
+    try { await d.pedir(rota, corpo); } catch (e) { recado = e.message; pintarPedido(true); }
+    finally { naQuebra.delete(m.id); await ler(); pintarMarcos(); }
+  }
+  const proporNaQuebra = (m, acao) => pedirNaQuebra(m, 'propor', '/api/esteira/main-quebrou', { numero: m.numero, entrou: m.entrou, acao, conversa: d.conversa() });
+  const decidirNaQuebra = (m, c, sim) => pedirNaQuebra(m, sim ? c.tipo : 'propor', '/api/esteira/confirmacao', { id: c.id, sim, conversa: d.conversa() });
+  const nota = (ok, ...texto) => el('p', 'ch-qnota', el('span', `ch-ponto ${ok ? 'ok' : 'er'}`), el('span', '', ...texto));
+  const recusaDe = (r) => (r === 'sem-acesso' ? tx`Não deu para desfazer: ${d.agente().nome} não tem acesso de escrita neste repositório. Use Corrigir, ou desfaça no GitHub.` : tx('Não deu para desfazer: a main mudou depois do merge e o desfazer não se aplica mais. Use Corrigir.'));
+  function acoesDaQuebra(m) {
+    const fase = naQuebra.get(m.id), c = daQuebra(m), box = el('div', 'ch-acoes');
+    box.setAttribute('aria-live', 'polite');
+    if (fase === 'reverter-main' || fase === 'corrigir-main') {
+      const e = el('div', 'ch-espera', el('span', 'ch-anel'), fase === 'reverter-main' ? tx('Abrindo a PR que desfaz…') : tx('Criando a tarefa…'));
+      e.setAttribute('role', 'status'); box.append(e); return box;
+    }
+    if (valeAinda(m, c)) {
+      box.append(el('p', 'ch-qpergunta', c.pergunta), botao(c.sim, 'q-sim', () => decidirNaQuebra(m, c, true), 'cheio'), botao(c.nao, 'q-nao', () => decidirNaQuebra(m, c, false), 'quieto'));
+    } else {
+      if (m.revert) { const a = el('a', '', tx`PR ${m.revert.pr}`); a.href = m.revert.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; const [antes, depois] = tx`Abri a ${'\0'}, que desfaz o merge. Ela entra na main quando você mandar.`.split('\0'); box.append(nota(true, antes, a, depois)); }
+      else if (m.recusa) box.append(nota(false, recusaDe(m.recusa)));
+      if (m.correcao) {
+        const t = tarefa(m.correcao.numero), b = el('button', 'ch-qtarefa', el('span', 'ch-quem', el('span', '', quemEsta(t ?? { estado: 'na-fila' }).nome)), el('span', '', t?.titulo ?? m.correcao.titulo));
+        b.type = 'button'; b.addEventListener('click', () => abrirTarefa(m.correcao.numero, b));
+        box.append(nota(true, tx('Criei uma tarefa para corrigir.')), b);
+      }
+      const desfazer = !m.revert && !m.recusa, cheio = !m.correcao && !m.revert;
+      if (desfazer) box.append(botao(tx('Desfazer'), 'q-desfazer', () => proporNaQuebra(m, 'reverter-main'), cheio ? 'cheio' : ''));
+      if (!m.correcao) box.append(botao(tx('Corrigir'), 'q-corrigir', () => proporNaQuebra(m, 'corrigir-main'), cheio && !desfazer ? 'cheio' : ''));
+    }
+    if (fase === 'propor') for (const b of box.querySelectorAll('button')) b.disabled = true;
+    return box;
+  }
+  function cartaoDaQuebra(m) {
+    const ficha = d.agente(), cara = deHtml(avatarHtml(ficha, 28, 'deco')), titulo = tarefa(m.numero)?.titulo ?? m.titulo;
+    const [antes, depois] = tx`A main quebrou depois que ${'\0'} entrou.`.split('\0');
+    ajustarAvatares(el('i', '', cara));
+    const checks = el('ul', 'ch-checks', ...m.checks.map((c) => {
+      const x = deHtml('<span class="ch-xis" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5"/></svg></span>'), li = el('li', '', x, el('span', 'ch-check', c.nome),
+        el('span', 'ch-antes', c.repetido ? tx('passava antes do merge · falhou de novo') : tx('passava antes do merge · não deu para repetir')));
+      li.title = c.nome; return li;
+    }));
+    const logs = m.checks.map((c) => c.log).filter(Boolean).join('\n\n');
+    let pode = null;
+    if (m.outra) { const [a, b] = (m.outra.min ? tx`Pode ser esta tarefa ou ${'\0'}, que entrou ${m.outra.min} min antes.` : tx`Pode ser esta tarefa ou ${'\0'}.`).split('\0'); pode = el('p', 'ch-pode', a, nomeDaTarefa(m.outra.numero, m.outra.titulo, `outra-${m.id}`), b); }
+    const s = el('section', 'ch-quebra', el('div', 'ch-quem', cara, el('b', '', ficha.nome)), el('p', '', antes, nomeDaTarefa(m.numero, titulo, `quebra-${m.id}`), depois), pode, checks,
+      logs ? mais(tx('Ver o fim do log'), el('pre', 'ch-log', logs), `log-${m.id}`) : null, acoesDaQuebra(m));
+    s.setAttribute('aria-label', `${antes}${titulo}${depois}`);
+    return s;
+  }
+  const assDaQuebra = (m) => m.tipo === 'main-quebrou' && [m.checks, m.outra, m.revert, m.correcao, m.recusa, daQuebra(m), naQuebra.get(m.id), m.correcao && quemEsta(tarefa(m.correcao.numero) ?? {}).nome];
+
   function pintarMarcos() {
     const lista = marcosDaConversa(dados.avisos), vivos = new Set(lista.map((m) => m.id));
     for (const [id, x] of marcos) if (!vivos.has(id)) { x.no.remove(); marcos.delete(id); }
     for (const m of lista) {
-      const t = tarefa(m.numero), ass = JSON.stringify([m.texto, m.pr, m.noAr, t?.titulo ?? m.titulo, m.tipo === 'criada' && [quemEsta(t ?? {}), t?.entregou, t?.etapa, naMain(t), esperaDaVez(t) !== null], temApp(m)]), ja = marcos.get(m.id);
+      const t = tarefa(m.numero), ass = JSON.stringify([m.texto, m.pr, m.noAr, t?.titulo ?? m.titulo, m.tipo === 'criada' && [quemEsta(t ?? {}), t?.entregou, t?.etapa, naMain(t), esperaDaVez(t) !== null], temApp(m), assDaQuebra(m)]), ja = marcos.get(m.id);
       if (ja?.ass === ass) continue;
-      const no = m.tipo === 'criada' ? cartaoDaCriada(m) : m.tipo === 'na-main' ? cartaoDaMain(m) : notaDo(m), foco = document.activeElement, focado = ja?.no.contains(foco);
+      const no = m.tipo === 'criada' ? cartaoDaCriada(m) : m.tipo === 'na-main' ? cartaoDaMain(m) : m.tipo === 'main-quebrou' ? cartaoDaQuebra(m) : notaDo(m), foco = document.activeElement, focado = ja?.no.contains(foco);
+      if (ja?.no.querySelector('details[open]')) { const k = ja.no.querySelector('details[open] > summary').dataset.k; const de = no.querySelector(`summary[data-k="${CSS.escape(k)}"]`); if (de) de.parentNode.open = true; }
       if (ja) { ja.no.replaceWith(no); if (focado) (no.contains(foco) ? foco : no.matches('button') ? no : no.querySelector('button')).focus({ preventScroll: true }); }
       marcos.set(m.id, { ...ja, m, no, ass });
     }
@@ -426,7 +490,7 @@ export function criarChatDeTarefas(d) {
     dados = { id, tarefas: r.tarefas ?? [], avisos: r.avisos ?? [], confirmacoes: r.confirmacoes ?? [] }; lidoEm = performance.now(); apps.receber(r.apps, desde);
     if (Number.isFinite(Date.parse(r.agora))) desvio = Date.parse(r.agora) - Date.now();
     if (!ligado) return;
-    const chaves = dados.confirmacoes.filter((c) => !resolvidas.has(`conf-${c.id}`)).map((c) => `conf-${c.id}`);
+    const chaves = dados.confirmacoes.filter((c) => !resolvidas.has(`conf-${c.id}`) && !DA_QUEBRA.includes(c.tipo)).map((c) => `conf-${c.id}`);
     if (primeira) { d.jaVisto(chaves); vistas = null; }
     else {
       const novas = chaves.filter((k) => !vistas?.has(k));

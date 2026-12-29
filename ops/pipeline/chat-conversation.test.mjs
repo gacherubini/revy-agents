@@ -75,6 +75,19 @@ test("notices: sent to main by owner becomes notice, at the time it was", () => 
   assert.deepEqual([l[2].id, l[2].quando, l[2].aberto, l[2].numero], ["main-2", "t2", false, 12]);
 });
 
+test("notices: a main break is one notice per merge, with what the owner did about it", () => {
+  const feito = card({ estado: "feito", pr: "https://github.com/a/b/pull/2" });
+  const quebra = (id, entrou, x = {}) => ev(id, "main-quebrou", { entrou, quando: `q${id}`, checks: [{ nome: "Testes / node 22", log: "token abc", repetido: true }], outra: null, ...x });
+  const de = (eventos) => avisosDoCard(feito, eventos, { limpar: (x) => x.replace("abc", "•••") }).filter((a) => a.tipo === "main-quebrou");
+  const base = [ev(1, "entrou", { commit: "c1", por: "main" }), quebra(2, 1, { outra: { numero: 7, titulo: "Menu", min: 9 } })];
+  assert.deepEqual(de(base), [{ numero: 12, titulo: "Arruma o login", id: "quebrou-2", tipo: "main-quebrou", quando: "q2", aberto: false, entrou: 1,
+    checks: [{ nome: "Testes / node 22", log: "token •••", repetido: true }], outra: { numero: 7, titulo: "Menu", min: 9 }, revert: null, correcao: null, recusa: null }]);
+  const [a] = de([...base, ev(3, "main-recusa", { entrou: 1, recusa: "sem-acesso" }), ev(4, "main-fix", { entrou: 1, numero: 13, titulo: "Corrigir" }), ev(5, "main-revert", { entrou: 99, pr: 1, url: "u" })]);
+  assert.deepEqual([a.recusa, a.correcao, a.revert], ["sem-acesso", { numero: 13, titulo: "Corrigir" }, null], "the other merge's revert is not this one's");
+  assert.deepEqual(de([...base, ev(3, "main-revert", { entrou: 1, pr: 318, url: "https://github.com/a/b/pull/318" })])[0].revert, { pr: 318, url: "https://github.com/a/b/pull/318" });
+  assert.deepEqual(de([...base, ev(3, "entrou", { commit: "c2", por: "main" }), quebra(4, 3)]).map((x) => [x.id, x.entrou]), [["quebrou-2", 1], ["quebrou-4", 3]]);
+});
+
 test("since when: time it asked owner or started moving again; switching stage alone does not change", () => {
   const desde = (c, eventos, pergunta = null) => { const x = card(c); return desdeQuando(x, eventos, { acao: acaoDe(x, { pergunta }), avisos: avisosDoCard(x, eventos, { pergunta }) }); };
   const andou = [ev(1, "etapa", { etapa: "grill" }), ev(2, "pergunta", Q("q1"))];

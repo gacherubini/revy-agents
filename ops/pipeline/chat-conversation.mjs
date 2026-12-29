@@ -42,6 +42,11 @@ export function desdeQuando(card, eventos, { acao = null, avisos = [] } = {}) {
   return (parou < 0 ? null : eventos.slice(parou + 1).find((e) => ANDA.includes(e.tipo))?.quando ?? card.atualizado) ?? card.criado ?? null;
 }
 
+const DEPOIS_DA_QUEBRA = {
+  "main-revert": (d) => ({ revert: { pr: d.pr, url: d.url } }),
+  "main-fix": (d) => ({ correcao: { numero: d.numero, titulo: d.titulo } }),
+  "main-recusa": (d) => ({ recusa: d.recusa }),
+};
 const DO_FATO = { "spec-para-aprovar": "plano", "pr-pronta": "pr-pronta", travou: "travou" };
 const textoDasPerguntas = (e) => JSON.stringify((e.dados?.perguntas ?? []).map((p) => p?.question));
 
@@ -72,6 +77,15 @@ export function avisosDoCard(card, eventos, { pergunta = null, limpar = (t) => t
     }
     if (e.tipo === "no-ar" && naMain) naMain.noAr = true;
     if (e.tipo === "fato" && e.dados?.estado === "pr-pronta") naMain = null; // another PR, another merge
+    // The main watch's warning (main-watch.mjs) and, later, what Desfazer and Corrigir did about it (main-undo.mjs). One per merge.
+    if (e.tipo === "main-quebrou") {
+      const d = e.dados ?? {};
+      avisos.push({ ...base, id: `quebrou-${e.id}`, tipo: "main-quebrou", quando: d.quando ?? e.quando, aberto: false, entrou: d.entrou,
+        checks: (d.checks ?? []).map((c) => ({ nome: limpar(c.nome ?? ""), log: limpar(c.log ?? ""), repetido: c.repetido === true })),
+        outra: d.outra ? { numero: d.outra.numero, titulo: limpar(d.outra.titulo ?? ""), min: d.outra.min ?? null } : null, revert: null, correcao: null, recusa: null });
+    }
+    const quebra = DEPOIS_DA_QUEBRA[e.tipo] && avisos.findLast((a) => a.tipo === "main-quebrou" && a.entrou === e.dados?.entrou);
+    if (quebra) Object.assign(quebra, DEPOIS_DA_QUEBRA[e.tipo](e.dados));
     const tipo = e.tipo === "fato" ? DO_FATO[e.dados?.estado] : null;
     if (tipo) {
       avisos.push({ ...base, id: `fato-${e.id}`, tipo, quando: e.quando, aberto: e === ultimoFato && card.estado === e.dados.estado,
