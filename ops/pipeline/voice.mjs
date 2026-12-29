@@ -21,6 +21,7 @@ export const LINHAS = Object.freeze({
   testesPassaram: "Testes passaram.",
   failsOnMain: "Os testes que falharam já falham na main.",
   testesFalharam: (volta = true) => eVoltei("Um teste falhou.", volta),
+  testsHung: "Um teste travou. Voltei para achar qual é e arrumar.",
   qa: "Testando como um usuário.",
   review: "Revisando o código.",
   seguranca: "Procurando falhas de segurança.",

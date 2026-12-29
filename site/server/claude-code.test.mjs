@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -1730,7 +1730,7 @@ test('rodarRotina with fake claude: --restricted, --strict-mcp-config without --
   assert.equal(reg.temChaveApi, false);
   assert.deepEqual(reg.gitConfig, { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'safe.bareRepository', GIT_CONFIG_VALUE_0: 'explicit', GIT_CONFIG_KEY_1: 'core.symlinks', GIT_CONFIG_VALUE_1: 'false' });
   assert.ok(reg.configDir.replace(/\\/g, '/').endsWith('.claude-contas/trabalho'));
-  assert.equal(reg.cwd, r.cwd);
+  assert.equal(reg.cwd, realpathSync(r.cwd)); // a Mac's temporary folder is a link
 });
 
 test('rodarRotina writes account limit like rodarEtapa', async (t) => {

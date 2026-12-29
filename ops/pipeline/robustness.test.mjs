@@ -286,42 +286,69 @@ test("check killed by out of memory: card says so, without returning to Dev as f
   assert.equal((await tipos(banco, c.numero, "wip")).length, 1);
 });
 
-test("check cut by time: neither Dev nor main runs, and card names the limit and the last lines", { skip: semBanco }, async (t) => {
+test("tests that never end go to Dev, with what was still running; the owner is called only if Dev finds nothing to fix", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const pedidos = [];
-  let naMain = 0;
+  const asked = [];
+  let onMain = 0, changed = true;
   const m = montar(t, banco, {
-    base: { rodarNaBase: async () => { naMain++; return null; } },
-    checagem: { rodarChecagem: async (o) => { pedidos.push(o); return { ok: false, semTempo: true, saida: "ok 1 - a\nok 2 - b\ntempo esgotado", assinatura: "tempo esgotado", fase: "checagem" }; } },
+    ciclo: { commitarCard: async () => ({ mudou: changed }) },
+    base: { rodarNaBase: async () => { onMain++; return null; } },
+    checagem: { rodarChecagem: async (o) => { asked.push(o); return { ok: false, semTempo: true, saida: "ok 1 - a\nok 2 - b\ntempo esgotado", assinatura: "tempo esgotado", fase: "checagem", stillRunning: ["node --test", "node stuck.test.mjs"] }; } },
   });
   mkdirSync(join(m.raiz, "Projects", "lento"), { recursive: true });
-  const ficha = join(m.raiz, "Projects", "lento", "INSTRUCOES.md");
-  for (const [linha, minutos] of [["", 20], ["Test time limit: `45`\n", 45]]) {
-    writeFileSync(ficha, `# lento\n\nRepo: gustavocardoso/x\n${linha}`);
-    const c = await cardEm(m, banco, { projeto: "lento" });
-    const antes = m.chamadas.length;
+  for (const [line, minutes] of [["", 20], ["Test time limit: `45`\n", 45]]) {
+    writeFileSync(join(m.raiz, "Projects", "lento", "INSTRUCOES.md"), `# lento\n\nRepo: gustavocardoso/x\n${line}`);
+    const c = await cardEm(m, banco, { projeto: "lento" }), before = m.chamadas.length;
     await m.esteira.tique(); await m.esteira.ocioso();
-    const depois = await lerCard(banco, c.numero);
-    assert.equal(depois.estado, "travou");
-    assert.match(depois.motivo, new RegExp(`^Os testes não terminaram em ${minutos} minutos\\.`));
-    assert.match(depois.motivo, /ok 1 - a\nok 2 - b$/);
-    assert.equal(m.chamadas.length - antes, 1, "o Dev não foi chamado de novo");
-    assert.equal(pedidos.at(-1).tempoMs, minutos * 60_000);
-    assert.equal((await tipos(banco, c.numero, "wip")).length, 1, "o Retomar roda a checagem de novo");
+    const back = await lerCard(banco, c.numero);
+    assert.deepEqual([back.estado, back.etapa], ["na-fila", "dev"]);
+    assert.equal(asked.at(-1).tempoMs, minutes * 60_000);
+    assert.equal((await tipos(banco, c.numero, "andamento")).some((e) => /^Um teste travou/.test(e.dados.texto)), true);
+    changed = false; // Dev looks and changes nothing
+    await minuto(m); await m.esteira.ocioso();
+    assert.equal(m.chamadas.length - before, 2);
+    const { texto } = m.chamadas.at(-1);
+    assert.match(texto, new RegExp(`não terminaram em ${minutes} minutos`)); assert.match(texto, /- node stuck\.test\.mjs/); assert.match(texto, /mesmo que ele não seja deste card/);
+    const after = await lerCard(banco, c.numero);
+    assert.equal(after.estado, "travou"); assert.match(after.motivo, new RegExp(`^Os testes não terminaram em ${minutes} minutos\\.`));
+    changed = true;
   }
-  assert.equal(pedidos.length, 2, "uma checagem por card");
-  assert.equal(naMain, 0, "a main não foi testada");
+  assert.equal(onMain, 0, "main was not tested");
+});
+
+test("tests that still never end after Dev changed them: Dev tries again, up to the usual limit of the same failure", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { checagem: { rodarChecagem: async () => ({ ok: false, semTempo: true, saida: "ok 1 - a", assinatura: "tempo esgotado", fase: "checagem" }) } });
+  const c = await cardEm(m, banco);
+  await m.esteira.tique(); await m.esteira.ocioso();
+  for (let i = 0; i < 4; i++) { await minuto(m); await m.esteira.ocioso(); }
+  const after = await lerCard(banco, c.numero);
+  assert.equal(m.chamadas.length, 3); assert.equal(after.estado, "travou"); assert.match(after.motivo, /^Os testes não terminaram em 20 minutos/);
+});
+
+test("an installation that did not finish is not a test: the card stops and Dev is not called", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { checagem: { rodarChecagem: async () => ({ ok: false, semTempo: true, saida: "npm", assinatura: "tempo esgotado", fase: "preparo" }) } });
+  const c = await cardEm(m, banco);
+  await m.esteira.tique(); await m.esteira.ocioso();
+  const after = await lerCard(banco, c.numero);
+  assert.equal(after.estado, "travou"); assert.match(after.motivo, /^A instalação das dependências não terminou/); assert.equal(m.chamadas.length, 1);
+  assert.equal((await tipos(banco, c.numero, "wip")).length, 1, "Resume runs the check again");
 });
 
 test("cut by time: the advice only shows when the project's limit can go up; the brain gate says its own", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const cut = { ok: false, semTempo: true, saida: "ok 1 - a", assinatura: "tempo esgotado" };
-  const m = montar(t, banco, { checagem: { rodarChecagem: async () => ({ ...cut, fase: "checagem" }), checagemDoBrain: async () => ({ ...cut, minutes: 10, fase: "checagem" }) } });
+  let changed = true;
+  const m = montar(t, banco, { ciclo: { commitarCard: async () => ({ mudou: changed }) }, checagem: { rodarChecagem: async () => ({ ...cut, fase: "checagem" }), checagemDoBrain: async () => ({ ...cut, minutes: 10, fase: "checagem" }) } });
   mkdirSync(join(m.raiz, "Projects", "lento"), { recursive: true });
   const reason = async (minutes, campos) => {
     writeFileSync(join(m.raiz, "Projects", "lento", "INSTRUCOES.md"), `# lento\n\nTest time limit: ${minutes}\n`);
+    changed = true;
     const c = await cardEm(m, banco, campos);
     await m.esteira.tique(); await m.esteira.ocioso();
+    changed = false; // Dev looked for a stuck test and found none
+    await minuto(m); await m.esteira.ocioso();
     const { estado, motivo } = await lerCard(banco, c.numero);
     assert.equal(estado, "travou");
     return motivo;

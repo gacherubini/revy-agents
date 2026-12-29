@@ -2,9 +2,11 @@
 // process.env would hand the model (and any code it writes and runs) every secret of .env and GH_TOKEN.
 // The server, which pushes and opens the PR, keeps its own environment. `claude` finds the login through HOME.
 import { mkdtempSync, rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { JANELA_DE_COMPACTACAO } from "../agent/model.mjs";
+import appNode from "../common/app-node.cjs";
 import { fuso } from "../common/timezone.mjs";
 
 // Every dashboard `claude` compacts near 400 thousand tokens (model.mjs): Claude Code uses min(model window, this value).
@@ -19,6 +21,10 @@ const EXATAS = new Set([
 ]);
 // XDG_RUNTIME_DIR is left out: with it the model's code would talk to systemd --user.
 const PREFIXOS = ["LC_"];
+
+// In the desktop app, what the project's code opens has to know that `node` is the app (app-node.cjs). Outside it, nothing.
+const APP_NODE = appNode.option(fileURLToPath(new URL("../common/app-node.cjs", import.meta.url)));
+const forAppNode = (env) => (env.ELECTRON_RUN_AS_NODE ? { NODE_OPTIONS: env.NODE_OPTIONS && !env.NODE_OPTIONS.includes(APP_NODE) ? `${env.NODE_OPTIONS} ${APP_NODE}` : APP_NODE } : {});
 
 let vazia = null;
 // Empty folder, only so the child's `gh` does not find the owner's login (GH_TOKEN and GITHUB_TOKEN are left out too).
@@ -40,7 +46,7 @@ export function ambienteLivre(env = process.env) {
   // Applies to the dashboard (the Docker image starts with it), not to the project claude works on: with it `npm install` skips
   // devDependencies, and the repo's app and tests do not start.
   if (saida.NODE_ENV === "production") delete saida.NODE_ENV;
-  return { ...saida, ...COMPACTACAO };
+  return { ...saida, ...forAppNode(saida), ...COMPACTACAO };
 }
 
 export function ambienteDoFilho(env = process.env, { ghConfigDir = pastaGhVazia() } = {}) {
@@ -51,7 +57,7 @@ export function ambienteDoFilho(env = process.env, { ghConfigDir = pastaGhVazia(
   }
   saida.GH_CONFIG_DIR = ghConfigDir;
   saida.GIT_TERMINAL_PROMPT = "0";
-  return { ...saida, ...COMPACTACAO };
+  return { ...saida, ...forAppNode(saida), ...COMPACTACAO };
 }
 
 // Restricted mode (prospecting runs, which read third-party data): only what `claude` needs to start. The run folder
