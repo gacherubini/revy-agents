@@ -18,7 +18,7 @@ export function mountPlace({ box, value, read, ask, remove, app = null, onChange
   box.className = 'es-onde'; box.hidden = true;
   box.innerHTML = txHtml`<h3 id="es-onde-t">Onde o Desenvolvedor trabalha</h3><div class="es-lugares" role="radiogroup" aria-labelledby="es-onde-t">${
     opcaoHtml('server', txHtml`<strong>No servidor</strong><small>Funciona com o seu computador desligado.</small>`)}${
-    opcaoHtml('computer', txHtml`<strong>Só no meu computador</strong><small>O código, os testes e o Claude rodam lá. A conversa e as tarefas continuam aqui.</small>`)}</div><div class="es-computador"></div>`;
+    opcaoHtml('computer', txHtml`<strong>Só no meu computador</strong><small>Código, testes e Claude rodam nele. Vale para as tarefas novas.</small>`)}</div><div class="es-computador"></div>`;
   const choices = box.querySelector('.es-lugares'), mine = box.querySelector('.es-computador');
   const draw = () => {
     box.hidden = hidden; marcarOpcao(choices, place);
@@ -29,9 +29,8 @@ export function mountPlace({ box, value, read, ask, remove, app = null, onChange
       isHere ? txHtml`<button type="button" class="cf-bt" data-prepare>Preparar</button>` : ''}<button type="button" class="cf-bt" data-remove>${tx('Remover')}</button></div>` : '';
     const how = computer ? '' : app
       ? txHtml`<button type="button" class="cf-bt cheio" data-connect${busy ? ' disabled' : ''}>${busy ? tx('Conectando…') : tx('Conectar este computador')}</button>`
-      : `<p class="es-nota">${tx('Para conectar um computador, abra esta tela pelo aplicativo do Revy instalado nele.')}</p>`;
-    mine.innerHTML = `${row}${how}<p class="erro" role="alert"${problem ? '' : ' hidden'}>${escapar(problem)}</p>`
-      + `<p class="es-nota">${tx('As chaves e as contas conectadas do servidor não vão para o seu computador: as tarefas usam o Claude e o GitHub dele. A escolha vale para as tarefas novas.')}</p>`;
+      : `<p class="es-nota">${tx('Para conectar, abra o aplicativo do Revy nele.')}</p>`;
+    mine.innerHTML = `${row}${how}<p class="erro" role="alert"${problem ? '' : ' hidden'}>${escapar(problem)}</p>`;
   };
   async function look() {
     try { const r = await read(); hidden = r.noProprio === true; computer = r.computador ?? null; } catch { return; }

@@ -17,10 +17,10 @@ const NO_AR_ANTES = ['grill', 'produto', 'dev'];
 // Where the last check of each repository's tasks runs. A repository with no test found on GitHub cannot be turned on: the owner says which file has them.
 function githubRow(r, i) {
   const known = Array.isArray(r.tests) && r.tests.length > 0, id = `es-gh-${i}`;
-  const what = r.resting ? tx('O GitHub não testou as últimas PRs daqui. Por um dia, os testes rodam no computador.') : r.tests === null && !r.workflows.length ? tx('Não consegui ver os testes deste repositório.')
-    : !known ? tx('Não achei testes que rodem numa PR. Escolha o arquivo dos testes.')
-      : r.privado === false ? tx('Público: testar no GitHub é de graça.')
-        : r.privado ? tx('Privado: gasta a cota de testes da sua conta no GitHub.') : tx('Se for privado, gasta a cota de testes da sua conta no GitHub.');
+  const what = r.resting ? tx('O GitHub não testou as últimas PRs: por um dia, testa no computador.') : r.tests === null && !r.workflows.length ? tx('Não achei os testes.')
+    : !known ? tx('Escolha o arquivo dos testes.')
+      : r.privado === false ? tx('Grátis')
+        : r.privado ? tx('Usa a cota da sua conta') : tx('Se for privado, usa a cota da sua conta');
   const choose = (!known || r.asked) && r.workflows.length
     ? `<select class="es-gh-arquivo" data-github-file="${i}" aria-label="${escapar(tx`Arquivo dos testes de ${r.repo}`)}"><option value="">${tx('Escolher arquivo')}</option>${r.workflows.map((w) => `<option value="${escapar(w)}"${r.tests?.includes(w) ? ' selected' : ''}>${escapar(w.split('/').pop())}</option>`).join('')}</select>` : '';
   return `<li><div class="linha fixa"><span class="txt"><strong id="${id}">${escapar(r.repo)}</strong><small>${what}</small>${choose}</span>`
@@ -45,7 +45,7 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar, readGithub, comp
   };
   const comSkills = ETAPAS.filter(([id]) => opcoes.skills?.[id]?.length);
   const detalhes = comSkills.length ? txHtml`<details class="es-detalhes"><summary>Detalhes</summary><dl>${comSkills.map(([id, nome]) => `<dt>${nome}</dt><dd class="es-skills-lista">${escapar(opcoes.skills[id].join(', '))}</dd>`).join('')}</dl></details>` : '';
-  raiz.innerHTML = txHtml`<p class="es-nota">Ele pode rodar qualquer comando no computador em que trabalha, sem trava. Ligue só as etapas que você quer.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul>${detalhes}<section hidden data-place></section><section class="es-github" hidden></section>`;
+  raiz.innerHTML = txHtml`<p class="es-nota">Ele roda qualquer comando no computador em que trabalha, sem trava.</p><ul class="linhas">${ETAPAS.map(etapaHtml).join('')}</ul>${detalhes}<section hidden data-place></section><section class="es-github" hidden></section>`;
   let moved = false, stored = esteira?.place;
   const where = computer && mountPlace({ ...computer, box: raiz.querySelector('[data-place]'), value: esteira?.place, onChange: () => { moved = true; aoMudar?.(); } });
 
@@ -53,8 +53,10 @@ export function montarEsteira({ raiz, esteira, opcoes, aoMudar, readGithub, comp
   const github = {}, place = raiz.querySelector('.es-github'), keyOf = (r) => r.repo.toLowerCase();
   let repos = [];
   const drawGithub = () => {
-    place.hidden = repos.length === 0;
-    if (repos.length) place.innerHTML = txHtml`<h3>Testar no GitHub</h3><p class="es-nota">Ligado, os testes finais de cada tarefa rodam no GitHub e deixam este computador livre. O código sobe antes, numa PR de rascunho.</p><ul class="linhas">${repos.map(githubRow).join('')}</ul>`;
+    // One with no test file has nothing to choose; it shows only while it is on, to be turned off.
+    const rows = repos.map((r, i) => (r.on || r.read.on || r.tests?.length || r.workflows.length ? githubRow(r, i) : '')).join('');
+    place.hidden = !rows;
+    if (rows) place.innerHTML = txHtml`<h3>Testar no GitHub</h3><p class="es-nota">Os testes finais rodam lá, numa PR de rascunho.</p><ul class="linhas">${rows}</ul>`;
   };
   const choose = (r) => { github[keyOf(r)] = { on: r.on, ...(r.asked && r.tests?.length && { workflows: r.tests }) }; aoMudar?.(); };
   readGithub?.().then((list) => { repos = (Array.isArray(list) ? list : []).map((r) => ({ ...r, read: r })); drawGithub(); }, () => {});

@@ -200,11 +200,10 @@ test('Configure Developer: where each repository tests, with the quota warning, 
   await p.locator('#abre-esteira').click();
   const row = (name) => p.locator('.es-github li', { hasText: name }), toggle = (name) => row(name).locator('[role=switch]');
   await row('Acme/App').waitFor();
-  assert.match(await row('Acme/App').textContent(), /de graça/);
-  assert.match(await row('acme/site').textContent(), /gasta a cota/);
+  assert.match(await row('Acme/App').textContent(), /Grátis/);
+  assert.match(await row('acme/site').textContent(), /Usa a cota/);
   assert.equal(await toggle('acme/tool').isDisabled(), true);
-  assert.equal(await toggle('acme/bare').isDisabled(), true);
-  assert.match(await row('acme/bare').textContent(), /Não consegui ver/);
+  assert.equal(await row('acme/bare').count(), 0, 'with no test file there is nothing to choose');
   await toggle('Acme/App').click();
   await aviso(p, 'Salvo');
   assert.deepEqual(partes(posts).at(-1).esteira.github, { 'acme/app': { on: true } });
@@ -222,7 +221,7 @@ test('Configure Developer: only the repository that changed is sent, a refused s
   await p.locator('#abre-esteira').click();
   const toggle = (name) => p.locator('.es-github li', { hasText: name }).locator('[role=switch]'), checked = (name) => toggle(name).getAttribute('aria-checked');
   await toggle('acme/b').waitFor();
-  assert.match(await p.locator('.es-github li', { hasText: 'acme/rests' }).textContent(), /Por um dia/);
+  assert.match(await p.locator('.es-github li', { hasText: 'acme/rests' }).textContent(), /por um dia/);
   await toggle('acme/b').click();
   await aviso(p, 'Salvo');
   assert.deepEqual(partes(posts).at(-1).esteira.github, { 'acme/b': { on: true } });
@@ -1129,6 +1128,6 @@ test('Configure Developer in a browser says to open the app; a Revy that lives o
     await p.locator('#abre-esteira').click(); await p.locator('#dlg-esteira [data-etapa]').first().waitFor();
     if (noProprio) { await p.waitForTimeout(300); assert.equal(await p.locator('.es-onde').isVisible(), false); continue; }
     await p.locator('.es-onde').getByRole('radio', { name: 'Só no meu computador' }).click();
-    await p.locator('.es-onde').getByText('abra esta tela pelo aplicativo do Revy').waitFor(); assert.equal(await p.locator('.es-onde [data-connect]').count(), 0);
+    await p.locator('.es-onde').getByText('abra o aplicativo do Revy').waitFor(); assert.equal(await p.locator('.es-onde [data-connect]').count(), 0);
   }
 });
