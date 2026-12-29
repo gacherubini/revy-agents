@@ -3611,6 +3611,7 @@ export default {
   "Se esperar, a versão nova entra quando você sair do app.": "If you wait, the new version comes in when you quit the app.",
   "Esperar": "Wait",
   "Reiniciar mesmo assim": "Restart anyway",
+  "Agora, {0}": "Now, {0}",
   "A versão nova não abriu; voltei para a anterior.": "The new version didn't open; I went back to the previous one.",
   "Seus dados, conversas e rotinas estão como antes. Essa versão não será baixada de novo; a próxima vem quando sair.": "Your data, chats and routines are as they were. That version won't be downloaded again; the next one comes when it's out.",
 };
