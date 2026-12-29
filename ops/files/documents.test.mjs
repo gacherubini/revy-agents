@@ -82,7 +82,7 @@ function setUpFolder() {
     for (const [n, rows] of Object.entries(sheets)) { const ws = wb.addWorksheet(n); rows.forEach((l, i) => { if (l) ws.getRow(i + 1).values = l; }); }
     await wb.xlsx.writeFile(join(d, name));
   };
-  return { ler: (n) => read(r, `arquivos/${n}`), grava: (n, c) => writeFileSync(join(d, n), c), planilha };
+  return { ler: (n, selection = {}) => readDocument({ raiz: r, pessoa: "ana", caminho: `arquivos/${n}`, ...selection }), grava: (n, c) => writeFileSync(join(d, n), c), planilha };
 }
 // Removes end notice and returns what came before, to check they are whole original lines.
 const withoutNotice = (t, notice) => { assert.ok(t.endsWith(notice), t.slice(-160)); return t.slice(0, -notice.length); };
@@ -219,4 +219,53 @@ test("company: ler_documento of _indice.md comes filtered", async () => {
     assert.ok((await readDocument({ raiz: r, pessoa: "gab", caminho: c })).includes(name), c);
   }
   assert.ok((await read(r, "Projects/_indice.md")).includes("livre"));
+});
+
+
+test("continue a presentation by slide without repeating the beginning", async () => {
+  const p = setUpFolder();
+  p.grava("slides.pptx", zipSync(Object.fromEntries(Array.from({ length: 80 }, (_, i) => [
+    `ppt/slides/slide${i + 1}.xml`, strToU8(`<a:p>Slide content ${i + 1}</a:p>`)
+  ]))));
+  assert.equal(await p.ler("slides.pptx", { page: 79 }), "--- slide 79 ---\nSlide content 79\n\n(próximo: page=80, de 80)");
+  assert.equal(await p.ler("slides.pptx", { page: 80 }), "--- slide 80 ---\nSlide content 80");
+  await assert.rejects(p.ler("slides.pptx", { page: 81 }), /não encontrado/);
+  await assert.rejects(p.ler("slides.pptx", { page: 0 }), /inteiro positivo/);
+  await assert.rejects(p.ler("slides.pptx", { row: 1 }), /row:/);
+});
+
+test("continue PDF from the requested physical page", async () => {
+  const p = setUpFolder(), pages = ["first", "second", "last"];
+  const kids = pages.map((_, i) => `${3 + i * 2} 0 R`).join(" ");
+  p.grava("pages.pdf", `%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n2 0 obj\n<</Type/Pages/Count ${pages.length}/Kids[${kids}]>>\nendobj\n${pages.map((text, i) => {
+    const stream = `BT /F 9 Tf 20 700 Td (${text}) Tj ET`;
+    return `${3 + i * 2} 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>/Contents ${4 + i * 2} 0 R>>\nendobj\n${4 + i * 2} 0 obj\n<</Length ${stream.length}>>\nstream\n${stream}\nendstream\nendobj\n`;
+  }).join("")}trailer\n<</Root 1 0 R>>\n%%EOF`);
+  assert.equal(await p.ler("pages.pdf", { page: 2 }), "--- página 2 ---\nsecond\n\n(próximo: page=3, de 3)");
+  assert.equal(await p.ler("pages.pdf", { page: 3 }), "--- página 3 ---\nlast");
+  await assert.rejects(p.ler("pages.pdf", { page: 4 }), /página não encontrada/);
+});
+
+test("continue XLSX from a real sparse row and keep row cap and sheet scope", async () => {
+  const p = setUpFolder(), rows = Array.from({ length: 5500 }, (_, i) => [`item ${i + 1}`]);
+  rows[2999] = null;
+  await p.planilha("long.xlsx", { Other: [["not selected"]], Orders: rows });
+  const text = await p.ler("long.xlsx", { row: 3000, sheet: "Orders" });
+  assert.match(text, /^\[planilha Orders, a partir da linha 3001\]\nitem 3001\n/);
+  assert.match(text, /item 5000\n\(cortado: vieram 2000 linhas de 2500, até a linha 5000\)$/);
+  assert.doesNotMatch(text, /not selected|item 2999|item 5001/);
+  assert.match(await p.ler("long.xlsx", { row: 5001, sheet: "Orders" }), /item 5500$/);
+  await assert.rejects(p.ler("long.xlsx", { row: 2 }), /sheet/);
+  await assert.rejects(p.ler("long.xlsx", { row: 6000, sheet: "Orders" }), /não há linhas/);
+  await assert.rejects(p.ler("long.xlsx", { sheet: "missing" }), /não encontrada/);
+});
+
+test("continue CSV records and text lines without bypassing access checks", async () => {
+  const p = setUpFolder();
+  p.grava("a.csv", 'head\n"two\nlines",2\nthree,3\nfour,4');
+  assert.equal(await p.ler("a.csv", { row: 3 }), "[a partir da linha 3]\nthree,3\nfour,4");
+  p.grava("a.txt", "first\nsecond\nthird");
+  assert.equal(await p.ler("a.txt", { row: 2 }), "[a partir da linha 2]\nsecond\nthird");
+  await assert.rejects(p.ler("a.txt", { row: 4 }), /não há linhas/);
+  await assert.rejects(p.ler("../../outra/arquivos/x.txt", { row: 1 }), /fora do alcance/);
 });

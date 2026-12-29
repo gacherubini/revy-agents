@@ -18,7 +18,7 @@ const NS = 'http://www.w3.org/2000/svg';
 const MINUTO = 60000;
 const CABEM = 6; // cards per day on Week; above that, 5 and "+N"
 const ROSTOS = 4; // faces per day on Month; above that, 3 and "+N"
-const PERSONAGENS = ['revy', 'trabalho', 'divulgacao', 'financas', 'agenda', 'vendas', 'atendimento', 'carreira', 'prospeccao', 'ideias', 'saude', 'professor', 'advogado', 'medico', 'chef', 'viagem', 'designer', 'dados', 'economias'];
+const PERSONAGENS = ['revy', 'trabalho', 'divulgacao', 'financas', 'agenda', 'vendas', 'atendimento', 'carreira', 'prospeccao', 'ideias', 'saude', 'professor', 'advogado', 'medico', 'chef', 'viagem', 'designer', 'dados', 'economias', 'releases', 'languages', 'games', 'home', 'books'];
 const MARCA = { ok: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', falha: '<path d="M6 6l12 12M18 6 6 18"/>', alerta: '<path d="M12 5v8M12 18.5v.01"/>' };
 
 let dados = null, csrf = null, desvio = 0, lendo = false, salvando = false;

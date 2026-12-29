@@ -246,6 +246,7 @@ test("buscar: finds a word that is only at the end of a long file, and says wher
   assert.equal(await find("ornitorrinco"), "- Resources/longo.docx: multa por ornitorrinco");
   assert.equal(await find("capivara"), "- Resources/longo.pptx (slide 80): multa por capivara");
   assert.equal(await find("suricato"), "- Resources/contrato.pdf (página 80): multa por suricato");
+  assert.equal(await readDocument({ raiz: r, pessoa: "ana", caminho: "Resources/contrato.pdf", page: 80 }), "--- página 80 ---\nmulta por suricato");
   assert.equal(await find("tamandua"), "- Resources/longo.csv (linha 9001): 9001,tamandua");
   assert.match(await find("axolote"), /^- Resources\/uma-linha\.txt \(linha 1\): .*axolote no fim$/);
   assert.match(await find("quokka"), /\(linha 1\): ….*quokka no meio.*…$/);
@@ -261,6 +262,7 @@ test("buscar: finds row 3,000 of a spreadsheet and counts blank rows as the shee
   assert.match(await find("vendas zebrafish"), /linha 3000\): zebrafish 12$/); // the name of the sheet counts
   assert.match(await find("capivara"), /\(planilha Vendas, linha 3003\): capivara$/);
   assert.match(await find("tamandua"), /\(planilha Vendas, linha 90000\): tamandua$/);
+  assert.equal(await readDocument({ raiz: r, pessoa: "ana", caminho: "Resources/vendas.xlsx", sheet: "Vendas", row: 3000 }), "[planilha Vendas, a partir da linha 3000]\nzebrafish\t\t12\ncapivara\ntamandua");
   assert.match(await readDocument({ raiz: r, pessoa: "ana", caminho: "Resources/vendas.xlsx" }), /vieram 2000 linhas de 3002/);
 });
 

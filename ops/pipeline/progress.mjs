@@ -8,6 +8,7 @@ import { ETAPAS } from "./config.mjs";
 import * as ordem from "./stages.mjs";
 import { cardDaEspera, ehEspera } from "./place.mjs";
 import { assuntoDe, nivelDo } from "./level.mjs";
+import { TRANSIENT_RETRY_MOTIVE, dia, hora } from "./voice.mjs";
 
 const MIN = 60_000;
 // How much each stage weighs without history, in ms: the order of magnitude of a normal card. With finished cards, their medians apply
@@ -152,7 +153,12 @@ function fraseDoCard({ card, eventos, partes, volta, agora, fase = null, pergunt
   if (card.estado === "travou") return parado ? tx("Parado por você") : tx("Travou e precisa de você");
   if (DO_ESTADO[card.estado]) return DO_ESTADO[card.estado];
   if (card.estado === "na-fila") {
-    if (card.retomarEm && new Date(card.retomarEm) > agora) return tx("Esperando o limite de uso voltar");
+    if (card.retomarEm && new Date(card.retomarEm) > agora) {
+      if (card.motivo === TRANSIENT_RETRY_MOTIVE) return dia(card.retomarEm) === dia(agora)
+        ? tx`Tentando de novo às ${hora(card.retomarEm)}`
+        : tx`Tentando de novo em ${dia(card.retomarEm)} às ${hora(card.retomarEm)}`;
+      return tx("Esperando o limite de uso voltar");
+    }
     const outro = cardDaEspera(card.motivo);
     return outro ? tx`Esperando o card ${outro} terminar: os dois mexem nos mesmos arquivos.` : ehEspera(card.motivo) ? card.motivo : tx("Na fila");
   }

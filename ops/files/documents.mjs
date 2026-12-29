@@ -103,15 +103,19 @@ function textOfCell(v) {
   return String(v ?? "").replace(/[\t\r\n]+/g, " ");
 }
 
-async function xlsx(buf, whole = false) {
+async function xlsx(buf, whole = false, { row: startRow, sheet } = {}) {
   const wb = new ExcelJS.Workbook();
   const z = withoutHugeRanges(openZip(buf));
   try { await wb.xlsx.load(Buffer.from(zipSync(z, { level: 0 })), { ignoreNodes: ["dataValidations"] }); } catch { throw new Error("planilha corrompida ou protegida"); }
+  const selected = sheet === undefined ? wb.worksheets : wb.worksheets.filter((ws) => ws.name === sheet);
+  if (!selected.length) throw new Error("planilha não encontrada");
+  if (startRow !== undefined && selected.length !== 1) throw new Error("diga o nome da planilha em sheet para continuar pela linha");
   let left = MAX_SEARCH_TEXT; // for all sheets together: one long text repeated in many cells is small in the file
-  const tabelas = wb.worksheets.map((ws) => {
+  const tabelas = selected.map((ws) => {
     const linhas = [], maxRows = whole ? Infinity : MAX_SHEET_ROWS, maxText = whole ? left : MAX_OUTPUT_CHARS;
     let size = 0, total = 0;
     ws.eachRow({ includeEmpty: false }, (row) => {
+      if (startRow !== undefined && row.number < startRow) return;
       total++;
       if (linhas.length >= maxRows || size > maxText) return; // past the output: the rest would be cut anyway
       const cells = [];
@@ -123,7 +127,9 @@ async function xlsx(buf, whole = false) {
       size += linhas[linhas.push({ n: row.number, texto: cells.join("\t") }) - 1].texto.length + 1;
     });
     left -= size;
-    return { cabeca: `[planilha ${ws.name}]\n`, nome: ws.name, linhas, total };
+    if (startRow !== undefined && !total) throw new Error("não há linhas a partir da linha pedida");
+    const first = startRow !== undefined && linhas.length ? `, a partir da linha ${linhas[0].n}` : "";
+    return { cabeca: `[planilha ${ws.name}${first}]\n`, nome: ws.name, linhas, total };
   });
   return { tabelas };
 }
@@ -131,13 +137,13 @@ async function xlsx(buf, whole = false) {
 const plainText = (text) => ({ paginas: [text], rotulo: null });
 
 // The rows of a CSV; a break inside a quoted field does not split the row. Keeps only those that may fit and counts the rest.
-function csv(text, withQuotes = true) {
-  if (text.length <= MAX_OUTPUT_CHARS) return plainText(text);
+function csv(text, withQuotes = true, startRow) {
+  if (startRow === undefined && text.length <= MAX_OUTPUT_CHARS) return plainText(text);
   const linhas = [];
   let rowStart = 0, size = 0, total = 0, insideQuotes = false;
   const closeRow = (rowEnd) => {
     total++;
-    if (size <= MAX_OUTPUT_CHARS) size += linhas[linhas.push({ n: total, texto: text.slice(rowStart, rowEnd) }) - 1].texto.length + 1;
+    if (total >= (startRow ?? 1) && size <= MAX_OUTPUT_CHARS) size += linhas[linhas.push({ n: total, texto: text.slice(rowStart, rowEnd) }) - 1].texto.length + 1;
     rowStart = rowEnd + 1;
   };
   for (let i = 0; i < text.length; i++) {
@@ -148,12 +154,13 @@ function csv(text, withQuotes = true) {
     else if (text[i + 1] === '"') i++;
     else insideQuotes = false;
   }
-  if (insideQuotes) return csv(text, false); // a quote that never closes: the line break counts
+  if (insideQuotes) return csv(text, false, startRow); // a quote that never closes: the line break counts
   if (rowStart < text.length) closeRow(text.length);
-  return { tabelas: [{ cabeca: "", linhas, total }] };
+  if (startRow !== undefined && total < startRow) throw new Error("não há linhas a partir da linha pedida");
+  return { tabelas: [{ cabeca: startRow === undefined ? "" : `[a partir da linha ${startRow}]\n`, linhas, total: total - (startRow ?? 1) + 1 }] };
 }
 
-async function pdf(buf) {
+async function pdf(buf, whole, { page } = {}) {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   let doc;
   try {
@@ -161,9 +168,10 @@ async function pdf(buf) {
   } catch (e) {
     throw new Error(e?.name === "PasswordException" ? "PDF protegido por senha" : "PDF corrompido ou inválido");
   }
-  const paginas = [];
+  const paginas = [], totalPages = doc.numPages;
   try {
-    for (let i = 1; i <= doc.numPages; i++) {
+    if (page !== undefined && page > totalPages) throw new Error("página não encontrada");
+    for (let i = page ?? 1; i <= (page ?? totalPages); i++) {
       const pg = await doc.getPage(i);
       const c = await pg.getTextContent();
       let t = "";
@@ -171,8 +179,8 @@ async function pdf(buf) {
       paginas.push(t.trim());
     }
   } finally { await doc.destroy(); }
-  if (!paginas.some(Boolean)) throw new Error("PDF sem texto (provavelmente escaneado); peça a imagem das páginas");
-  return { paginas, rotulo: "página" };
+  if (!paginas.some(Boolean) && page === undefined) throw new Error("PDF sem texto (provavelmente escaneado); peça a imagem das páginas");
+  return { paginas, rotulo: "página", ...(page !== undefined && { selectedPage: page, totalPages }) };
 }
 
 // The cut always says, at the end, how much came out of how much: without that the agent treats the piece as the whole file.
@@ -218,18 +226,40 @@ function cutTables(tables) {
   return parts.join("\n\n");
 }
 
-async function openDocument({ raiz, pessoa, caminho }, whole) {
+async function openDocument({ raiz, pessoa, caminho, page, row, sheet }, whole) {
   const abs = readablePath(raiz, pessoa, caminho);
   if (statSync(abs).size > MAX_BYTES) throw tooLarge("arquivo passa de 20 MB");
   const ext = abs.split(".").pop().toLowerCase();
+  if (page !== undefined && !["pdf", "pptx"].includes(ext)) throw new Error("page: use com PDF ou PPTX");
+  if (row !== undefined && !["xlsx", "csv", "txt", "md"].includes(ext)) throw new Error("row: use com xlsx, csv, txt ou md");
+  if (sheet !== undefined && ext !== "xlsx") throw new Error("sheet: use com xlsx");
   // For the search a CSV is plain text: the line it shows is the file's.
   const readers = { pdf, docx, xlsx, pptx }, textReaders = { csv: whole ? plainText : csv, txt: plainText, md: plainText };
   if (!readers[ext] && !textReaders[ext]) throw new Error("formato não suportado (use pdf, docx, xlsx, pptx, csv, txt ou md)");
-  return textReaders[ext] ? { ...textReaders[ext](textoDe(raiz, pessoa, abs)), numbered: true } : await readers[ext](readFileSync(abs), whole);
+  if (textReaders[ext]) {
+    const text = textoDe(raiz, pessoa, abs);
+    return { ...(row === undefined ? textReaders[ext](text) : csv(text, ext === "csv", row)), numbered: true };
+  }
+  return readers[ext](readFileSync(abs), whole, { page, row, sheet });
 }
 
 export async function readDocument(request) {
+  const { page, row, sheet } = request;
+  for (const [key, value] of Object.entries({ page, row })) {
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) throw new Error(`${key}: use um inteiro positivo`);
+  }
+  if (sheet !== undefined && (typeof sheet !== "string" || !sheet.trim())) throw new Error("sheet: diga o nome da planilha");
+  if (page !== undefined && (row !== undefined || sheet !== undefined)) throw new Error("use page ou row/sheet, não os dois");
   const doc = await openDocument(request);
+  if (page !== undefined) {
+    const total = doc.totalPages ?? doc.paginas.length;
+    if (page > total) throw new Error("página ou slide não encontrado");
+    const text = doc.paginas[doc.selectedPage ? 0 : page - 1];
+    const heading = `--- ${doc.rotulo} ${page} ---\n`;
+    const limit = MAX_OUTPUT_CHARS - heading.length;
+    return heading + text.slice(0, limit) + (text.length > limit ? `\n\n${cutNotice(limit, "caractere", text.length)}` : "") +
+      (page < total ? `\n\n(próximo: page=${page + 1}, de ${total})` : "");
+  }
   return doc.tabelas ? cutTables(doc.tabelas) : cut(doc);
 }
 

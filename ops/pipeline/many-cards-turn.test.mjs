@@ -447,25 +447,6 @@ comBanco("with a QA waiting for the turn, the two sides of a review do not take 
   await e.close(q, r, ...writing); clearInterval(fim);
 });
 
-comBanco("a card back in the queue after its tests keeps its files: who waited for them does not go first", async (t, banco) => {
-  const e = held(t, banco, { etapas: { qa: false, seguranca: false } }), [a] = await e.cards(1), writing = await e.writers(4);
-  const [same] = await e.cards(1);
-  writeFileSync(join(e.m.raiz, "estado", "esteira", String(same.numero), "spec.md"), e.m.arquivo(a, "spec.md"));
-  await e.m.esteira.reordenar?.({ numero: same.numero, antes: a.numero }).catch(() => {});
-  await e.chegar([a]);
-  for (let i = 1; i < 5; i++) await e.m.esteira.tique(T0 + i * MIN);
-  await ate(() => e.m.chamadas.length === 5);
-  await banco.consultar("update esteira_cards set ordem = 0 where numero = $1", [same.numero]);
-  await e.acabar(a);
-  await ate(async () => { const c = await e.m.ler(a); return c.estado === "na-fila" && c.etapa === "review"; });
-  e.finish(writing[0]);
-  await ate(() => e.vez.situacao(writing[0].numero) !== null);
-  await e.m.esteira.tique(T0 + 8 * MIN);
-  assert.equal(e.m.esteira.vivo(same.numero), false);
-  await ate(async () => (await e.m.ler(a)).estado === "pr-pronta");
-  await e.close(same, ...writing);
-});
-
 // Every slot is taken, a QA waits only for one, and `first` closes a stage it has to reopen: QA takes the slot in between.
 async function reopenWithoutSlot(t, banco, { etapa, extra }) {
   const vagas = criarVagas({ maximo: 6 }), e = held(t, banco, { vagas, vezes: 2, medida: { ...GB16 }, ...extra }), release = await e.vez.pedir(99999);

@@ -1,4 +1,4 @@
-// Several cards at once: how many fit on this computer, who waits for touching the same file, and queue order.
+// Several cards at once: how many fit on this computer, that touching the same file holds nobody, and queue order.
 import assert from "node:assert/strict";
 import { eventos } from "./cards.mjs";
 import { ENTRE_PARTIDAS, ESPERA } from "./place.mjs";
@@ -129,34 +129,18 @@ comBanco("expired login and limit not replaced by queue reason", async (t, banco
   await m.fim(a, b);
 });
 
-comBanco("two cards same repo same files: second waits with reason, third passes, second returns alone", async (t, banco) => {
+comBanco("cards that touch the same files of the same repo work together, and one held by the old rule starts too", async (t, banco) => {
   const m = comDevPreso(t, banco);
-  const a = await m.card({}, { spec: planoCom("src/tela/a.mjs") }), b = await m.card({}, { spec: planoCom("tela/a.mjs", "src/b.mjs") }), c = await m.card({}, { spec: planoCom("src/c.mjs") });
-  await m.minuto(0); await m.minuto(1);
-  assert.deepEqual(m.vivos(a, b, c), [true, false, true]);
-  assert.deepEqual([(await m.ler(b)).estado, (await m.ler(b)).motivo], ["na-fila", `Esperando o card ${a.numero} terminar: os dois mexem nos mesmos arquivos.`]);
-  assert.equal(progressoDoCard({ card: await m.ler(b), eventos: await eventos(banco, b.numero) }).frase, `Esperando o card ${a.numero} terminar: os dois mexem nos mesmos arquivos.`);
-  await m.andam(a, c);
-  await m.acabar(a);
-  await m.minuto(2);
-  assert.deepEqual([m.esteira.vivo(b.numero), (await m.ler(b)).motivo], [true, null]);
-  await m.andam(b);
-  await m.fim(b, c);
-});
-
-comBanco("what branch already changed also counts, and same path in other repo does not", async (t, banco) => {
-  const mudados = new Map();
-  const m = comDevPreso(t, banco, { ciclo: { arquivosMudados: async ({ conversa }) => mudados.get(conversa) ?? null } });
-  const a = await m.card(), b = await m.card(), c = await m.card({}, { repo: "acme/y" });
-  for (const x of [a, b, c]) mudados.set(x.conversa, ["src/a.mjs"]);
-  await m.minuto(0); await m.minuto(1);
-  assert.deepEqual(m.vivos(a, b, c), [true, false, true]);
-  assert.match((await m.ler(b)).motivo, /^Esperando o card/);
-  await m.andam(a, c);
+  const a = await m.card({}, { spec: planoCom("src/a.mjs") }), b = await m.card({}, { spec: planoCom("src/a.mjs", "src/b.mjs") });
+  const c = await m.card({ motivo: `Esperando o card ${a.numero} terminar: os dois mexem nos mesmos arquivos.` }, { spec: planoCom("src/a.mjs") });
+  await m.minuto(0); await m.minuto(1); await m.minuto(2);
+  assert.deepEqual(m.vivos(a, b, c), [true, true, true]);
+  assert.deepEqual([(await m.ler(b)).motivo, (await m.ler(c)).motivo], [null, null]);
+  await m.andam(a, b, c);
   await m.fim(a, b, c);
 });
 
-comBanco("no starvation: nobody jumps ahead of who waits slack, nor touches file the waiting one will", async (t, banco) => {
+comBanco("no starvation: nobody jumps ahead of who waits slack", async (t, banco) => {
   let agora = { ...FOLGA, livre: 2 * GB };
   const m = comDevPreso(t, banco, { recursos: async () => agora, freios: { processos: 2 } });
   const a = await m.card({}, { spec: planoCom("src/a.mjs") }), b = await m.card({}, { spec: planoCom("src/b.mjs") }), c = await m.card({}, { spec: planoCom("src/c.mjs") });
@@ -169,15 +153,6 @@ comBanco("no starvation: nobody jumps ahead of who waits slack, nor touches file
   await m.fim(a, b, c);
   await m.minuto(4); await m.esteira.ocioso();
   assert.equal((await m.ler(c)).estado, "pr-pronta");
-
-  // and waits for d; f touches e and will touch: passing now would make e wait again.
-  const n = comDevPreso(t, banco);
-  const d = await n.card({}, { spec: planoCom("src/d.mjs") }), e = await n.card({}, { spec: planoCom("src/d.mjs", "src/e.mjs") }), f = await n.card({}, { spec: planoCom("src/e.mjs") });
-  await n.minuto(10); await n.minuto(11);
-  assert.deepEqual(n.vivos(d, e, f), [true, false, false]);
-  assert.match((await n.ler(f)).motivo, new RegExp(`^Esperando o card ${e.numero} `));
-  await n.andam(d);
-  await n.fim(d, e, f);
 });
 
 comBanco("two dispatches at once start one extra card, never two", async (t, banco) => {

@@ -142,9 +142,14 @@ const TOOLS = [
   },
   {
     name: "ler_documento",
-    description: "Lê o texto de um PDF, docx, xlsx, pptx, csv, txt ou md (até 20 MB, saída cortada em ~60 mil caracteres). Caminho que começa com `arquivos/` é da sua pasta privada, por exemplo arquivos/recebido-2026-10-18-rel.pdf; qualquer outro é da pasta do brain, por exemplo Resources/documentos/x.pptx. Para imagem, use a ferramenta de leitura.",
-    inputSchema: { type: "object", properties: { caminho: texto("arquivos/<nome> (privado) ou caminho da pasta do brain") }, required: ["caminho"] },
-    rodar: (a) => readDocument({ raiz: RAIZ, pessoa: PESSOA, caminho: a.caminho }),
+    description: "Lê o texto de um PDF, docx, xlsx, pptx, csv, txt ou md (até 20 MB, saída cortada em ~60 mil caracteres). Caminho que começa com `arquivos/` é da sua pasta privada, por exemplo arquivos/recebido-2026-10-18-rel.pdf; qualquer outro é da pasta do brain, por exemplo Resources/documentos/x.pptx. Para continuar, use page para PDF/PPTX ou row para XLSX, CSV, TXT e MD; em XLSX use sheet para indicar a aba. Para imagem, use a ferramenta de leitura.",
+    inputSchema: { type: "object", properties: {
+      caminho: texto("arquivos/<nome> (privado) ou caminho da pasta do brain"),
+      page: { type: "integer", minimum: 1, description: "página ou slide a ler (começa em 1)" },
+      row: { type: "integer", minimum: 1, description: "linha inicial da planilha ou arquivo de texto (começa em 1; CSV conta registros)" },
+      sheet: texto("nome da aba no XLSX, necessário para row se houver mais de uma aba"),
+    }, required: ["caminho"] },
+    rodar: (a) => readDocument({ raiz: RAIZ, pessoa: PESSOA, caminho: a.caminho, page: a.page, row: a.row, sheet: a.sheet }),
   },
   {
     name: "listar",

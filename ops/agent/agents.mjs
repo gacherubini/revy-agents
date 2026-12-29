@@ -10,7 +10,7 @@ import { CLAUDE_CODE } from "./model.mjs";
 import { erro, gravarAtomico, ID_CONTA, ehObjeto as objeto } from "../common/util.mjs";
 
 export const REVY = "revy";
-export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao", "saude", "professor", "advogado", "medico", "chef", "viagem", "designer", "dados", "economias"]);
+export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao", "saude", "professor", "advogado", "medico", "chef", "viagem", "designer", "dados", "economias", "releases", "languages", "games", "home", "books"]);
 export const CONTAS_ESPECIAIS = Object.freeze(["navegador", "timesheet"]);
 // Account that "all" does not include: only goes in when marked on purpose (on Revy, in `maisContas`).
 export const SO_MARCADAS = Object.freeze(["whatsapp"]);

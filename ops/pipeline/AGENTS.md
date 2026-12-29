@@ -31,7 +31,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `heavy-turn.mjs`: a vez pesada, uma fila só por instalação para testes e navegador (`criarVezPesada`: `pedir`, `review`, `situacao`, `largar`), as frases da
   espera (`FRASE_DA_ESPERA`) e o diário dela (`criarDiarioDaVez`). Não conhece banco, processo nem tela.
 - `capacity.mjs`: liga as duas ao painel (`criarCapacidade`): uma vez pesada e um conjunto de vagas para o processo inteiro, com a mesma medida.
-- `place.mjs`: se há memória agora para mais um card (`cabeOutroCard`) e quais mexem nos mesmos arquivos (`arquivosDoPlano`, `arquivoEmComum`; tradução e changelog não contam). Funções puras.
+- `place.mjs`: se há memória agora para mais um card (`cabeOutroCard`) e por que um espera (`ESPERA`). Funções puras.
 - `level.mjs`: o nível do card (`rapida`, `normal`, `cuidadosa`; sem nível vale `normal`), `enxuto` (sem Produto nem Design),
   `sensiveis` (os caminhos que obrigam `cuidadosa`, mais os prefixos de `esteira.sensivel` em `config/cliente.json`) e `podeTrocarNivel`. Funções puras.
   `old-names.mjs` traduz o prefixo que ainda cita uma pasta ou um arquivo com o nome antigo, em português.
@@ -45,8 +45,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `brakes.mjs`: `avaliarVolta` decide se o card segue, passa ou trava (mesma falha, sem progresso, número de voltas).
 - `check.mjs`: roda o comando de checagem do repo depois de cada volta do Dev, com teto de tempo. O ambiente é uma lista fechada; do `.env` só entra
   `BRAIN_DB_URL_TESTE` (`bancoDaChecagem`), se o código do card fala dela, no comando dos testes e nunca no preparo; a rodada na branch padrão recebe o mesmo. Os testes pulados são contados (`pulados`): não provam nada.
-  Instalação e testes têm juntos 20 minutos, ou os da linha `Test time limit: 40` no `INSTRUCOES.md` do projeto (`testMinutes`, `folder.mjs`, de 1 a 240). Passou disso, volta `semTempo`: o card
-  trava com o limite e as últimas linhas, não volta ao Dev nem se compara com a main. Com o limite aumentado, a rodada na main usa o mesmo; sem isso, 10 minutos. O portão do brain tem os limites dele e volta igual.
+  Instalação e testes têm juntos 20 minutos, ou os da linha `Test time limit: 40` no `INSTRUCOES.md` do projeto (`testMinutes`, `folder.mjs`, de 1 a 240). Passou disso, volta `semTempo` com
+  o que ainda rodava (`stillRunning`). Teste que não termina vai para o Dev achar e arrumar, mesmo que não seja do card; se ele fecha sem mudar nada, ou no limite da mesma falha, o card trava com o
+  limite e as últimas linhas. A instalação que não terminou trava direto. Nada disso se compara com a main. Com o limite aumentado, a rodada na main usa o mesmo; sem isso, 10 minutos. O portão do brain tem os limites dele e volta igual.
 - `folder.mjs`: pasta de trabalho do card em `estado/esteira/<numero>/` (fora do git); spec e decisões vão para o workspace, com a linha de cada pasta no `_indice.md` no mesmo commit.
   `limpar` apaga a pasta 7 dias depois do fim do card, menos os vídeos entregues, que saem aos 30 dias.
 - `videos.mjs`: a única regra do que é vídeo entregue: `.mp4` de nome simples direto em `videos/`, na pasta do card, sem link simbólico.
@@ -163,7 +164,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Conflito com a main (`ciclo.conflitoComPadrao`, que só pergunta) é conferido antes de abrir ou atualizar a PR, a cada leitura do vigia e no toque, sempre antes dos testes.
   Havendo, o card volta sozinho ao Dev (`devolverConflito`), sem os achados abertos. Versão nova da main não conta nos freios nem os zera; o mesmo conflito que
   continua conta (`conflitoDeNovo`). O começo do Dev que juntou leva `juntou`: depois dele, as conferências ligadas rodam de novo e a revisão lê o diff inteiro contra a main nova.
-- O card que a fila segura diz por quê no `motivo` (`ESPERA` e `motivoDaEspera`, `place.mjs`); motivo novo de espera entra lá, com a frase em inglês.
+- O card que a fila segura diz por quê no `motivo` (`ESPERA`, `place.mjs`); motivo novo de espera entra lá, com a frase em inglês.
   Frase que muda continua reconhecida por `ehEspera`: há card esperando com a antiga no banco.
 - **Vez pesada**: ocupam a vez a checagem (com o portão do brain), o QA inteiro, a foto do Design e os testes e o navegador da sessão do Dev
   (`heavy-hook.mjs`, em `ops/claude-code/`). Escrever código, Review, Segurança, commit e PR não. Vale a ordem de chegada; só a foto do Design passa na frente. A primeira
@@ -204,8 +205,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   precisa dela. `freios.processos` é o teto de cards escrito à mão, sem padrão; um 3 gravado é o padrão antigo e vale como sem escolha. A revisão com os
   dois lados juntos é um card só, mas usa duas vagas de `claude`.
   A etapa com o dono não disputa essas vagas.
-- A ordem é a do número do card, ou a que o dono escolheu (`reordenar`). Quem espera folga não é ultrapassado (`cheio`); quem espera um card que mexe no mesmo arquivo do mesmo repo fica em
-  `na-fila` com o motivo de `motivoDaEspera`, e quem mexe no arquivo dele espera atrás (`parados`). Entre a última conferência e a reserva não há await.
+- A ordem é a do número do card, ou a que o dono escolheu (`reordenar`). Quem espera folga não é ultrapassado (`cheio`). Cards que mexem no mesmo arquivo andam juntos, cada um na
+  sua worktree: o que bater de verdade volta ao Dev como conflito com a main. Entre a última conferência e a reserva não há await.
 - Ordem: Dev, checagem, revisão (Review e Segurança juntas), QA, PR. A revisão é uma rodada só (`iniciarRevisao`): um `despacho`, uma entrada em
   `vivas` (o segundo lado em `entrada.par`), um Parar para os dois. Sem vaga, processo ou memória para dois (`cabemDois`), um roda depois do outro.
 - Cada lado grava o resultado assim que fecha (evento `review`/`seguranca`, ou `reprovou`), com o `commit` que olhou. Queda, limite, Parar ou

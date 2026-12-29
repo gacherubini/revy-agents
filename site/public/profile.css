@@ -40,16 +40,16 @@
 .perfil :is(h2,.atalho-nome){margin:0;font:650 18px/1.35 Sora,Manrope,sans-serif;letter-spacing:-.02em}
 .perfil .cartao>h2{margin-bottom:12px}
 
-/* Faces fill the line end to end: all in one, or in equal lines where they do not fit. */
-.rostos{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+/* Faces fill the lines end to end: 24 of them, in equal lines at every width. */
+.rostos{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}
 .perfil .rostos button{position:relative;width:100%;aspect-ratio:1;min-height:0;padding:0;border:0;border-radius:50%;background:var(--tom);transition:transform .15s}
 .rostos button::after{content:'';position:absolute;inset:-4px}
 .perfil .rostos button:hover{transform:translateY(-3px);background:var(--tom)}
 .perfil .rostos button[aria-pressed=true]{box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--ink)}
 .perfil .rostos button:focus-visible{outline-offset:6px}
 .rostos img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}
-@container(max-width:860px){.rostos{grid-auto-flow:row;grid-template-columns:repeat(10,minmax(0,1fr));gap:10px}}
-@container(max-width:560px){.rostos{grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}}
+@container(max-width:860px){.rostos{grid-template-columns:repeat(8,minmax(0,1fr));gap:10px}}
+@container(max-width:560px){.rostos{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}}
 
 /* Shortcuts: the whole card is the button or link. Icon, name and, at the end, the state (only Telegram has one) and arrow. */
 .cartoes{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:14px}

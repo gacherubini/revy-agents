@@ -21,6 +21,7 @@ export const LINHAS = Object.freeze({
   testesPassaram: "Testes passaram.",
   failsOnMain: "Os testes que falharam já falham na main.",
   testesFalharam: (volta = true) => eVoltei("Um teste falhou.", volta),
+  testsHung: "Um teste travou. Voltei para achar qual é e arrumar.",
   qa: "Testando como um usuário.",
   review: "Revisando o código.",
   seguranca: "Procurando falhas de segurança.",
@@ -63,6 +64,8 @@ export const linhaDaEtapa = (chave) => typeof chave === "string" && (["qa", "rev
 // The speech in place of the plan approval, on the quick task. The title is what the owner wrote: without the final punctuation.
 export const comecoDaRapida = (titulo) => `É uma tarefa rápida. Já vou fazer: ${String(titulo ?? "").trim().replace(/[.!?,;:…]+$/, "")}. Se não for isso, me fala.`;
 
+export const TRANSIENT_RETRY_MOTIVE = "falha temporária";
+
 export const hora = (quando) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(quando));
 export const dia = (quando) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso(), day: "2-digit", month: "2-digit" }).format(new Date(quando));
 // "14:10" if today; otherwise "14/12 às 14:10". `aHora`: with the preposition, "às 14:10" or "em 14/12 às 14:10".
@@ -74,6 +77,9 @@ export const LI = Object.freeze({
   naFase: (fase) => `Li. Estou ${fase[0].toLowerCase()}${fase.slice(1)} e já te respondo.`,
   atrasDe: (titulo) => `Li. Começo assim que ${titulo} terminar.`,
   noLimite: (quando, agora) => `Li. Bati o limite de uso. Volto ${aHora(quando, agora)} e já te respondo.`,
+  retryAt: (when, now) => dia(when) === dia(now)
+    ? `Li. Tive uma falha temporária. Tento de novo às ${hora(when)} e já te respondo.`
+    : `Li. Tive uma falha temporária. Tento de novo em ${dia(when)} às ${hora(when)} e já te respondo.`,
   jaComeco: "Li. Já vou começar.",
   jaRespondo: "Li. Já te respondo.",
   pergunta: "Li. Responda a pergunta acima e já te respondo.",

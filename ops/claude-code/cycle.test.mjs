@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { criarCiclo, argumentosDoPushNaPadrao, portaoPadrao } from './cycle.mjs';
@@ -43,6 +43,16 @@ test('brain: worktree in .claude/worktrees from current branch, links hidden fro
   cl.iniciou(CONVERSA);
   const q = await cl.preparar({ conversa: CONVERSA });
   assert.equal(q.cwd, p.cwd); assert.equal(q.primeira, false);
+});
+
+test('the clone is reached through a link (a Mac temporary folder, a home on another disk): the worktree is still of that clone', async (t) => {
+  const c = tudo(t), link = join(c.tmp, 'link');
+  try { symlinkSync(c.tmp, link, 'junction'); } catch { return t.skip('no links here'); }
+  const cl = ciclo({ raiz: join(link, 'brain'), reposDir: join(link, 'repos') }, { portao: verde });
+  const p = await cl.preparar({ conversa: CONVERSA, titulo: 'through a link' });
+  skill(p.cwd, 'nova', 'x\n');
+  await cl.fechar({ conversa: CONVERSA });
+  assert.equal(git(p.cwd, 'show', '--name-only', '--format=', p.branch), 'Skills/nova/SKILL.md');
 });
 
 // The Playwright MCP resolves `filename` against the client root (worktree); the cycle keeps the image out of the commit.

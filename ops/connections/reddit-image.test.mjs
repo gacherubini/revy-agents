@@ -372,7 +372,7 @@ test("the adapter process, as the engines start it: the image comes from the fol
   });
   await new Promise((ok) => s.listen(0, "127.0.0.1", ok)); t.after(() => { s.closeAllConnections(); s.close(); });
   const { PATH, Path, SystemRoot, TEMP, TMP } = process.env;
-  const filho = spawn(process.execPath, [fileURLToPath(new URL("./composio-mcp.mjs", import.meta.url))], { stdio: ["pipe", "pipe", "inherit"], env: { PATH: PATH ?? Path, SystemRoot, TEMP, TMP, BRAIN_RAIZ: raiz, BRAIN_PESSOA: "ana", BRAIN_AGENTE: "com", BRAIN_FALANTE: "ana", COMPOSIO_MCP_URL: `http://127.0.0.1:${s.address().port}/mcp` } });
+  const filho = spawn(process.execPath, [fileURLToPath(new URL("./composio-mcp.mjs", import.meta.url))], { stdio: ["pipe", "pipe", "inherit"], env: { ELECTRON_RUN_AS_NODE: process.env.ELECTRON_RUN_AS_NODE, PATH: PATH ?? Path, SystemRoot, TEMP, TMP, BRAIN_RAIZ: raiz, BRAIN_PESSOA: "ana", BRAIN_AGENTE: "com", BRAIN_FALANTE: "ana", COMPOSIO_MCP_URL: `http://127.0.0.1:${s.address().port}/mcp` } });
   t.after(() => filho.kill());
   const espera = new Map(); let resto = "";
   filho.stdout.on("data", (d) => { resto += d; const ls = resto.split("\n"); resto = ls.pop(); for (const l of ls) { const r = JSON.parse(l); espera.get(r.id)?.(r.result); } });

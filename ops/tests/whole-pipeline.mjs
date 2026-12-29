@@ -88,7 +88,7 @@ export function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = {}, c
   // Each Dev commit after first moves HEAD; `entre`: files changed since an earlier commit.
   const git = { cabeca: "c0ffee", historia: ["c0ffee"], entre: ["src/a.mjs"], naBranch: true, mudados: ["src/a.mjs"], novos: [], sujo: false, foto: true, descartar: null };
   const resultado = (o) => { checagens.push(o); return fila.length ? fila.shift() : { ok: true, saida: "ok", assinatura: "" }; };
-  const e = criarEsteira({
+  const pipelineOptions = {
     raiz, banco: cardsOf(banco), home, claudeCode: { rodarEtapa },
     ciclo: {
       alcancaRepo: async (r) => { alcances.push(r); return alcanca; },
@@ -131,8 +131,9 @@ export function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = {}, c
     fotografar: async () => ({ ok: false, motivo: "sem navegador no teste" }),
     recursos: async () => ({ livre: 32 * 1024 ** 3, total: 32 * 1024 ** 3 }),
     ...extra,
-  });
-  return { raiz, home, esteira: e, chamadas, regs, syncs, passos, timers, alcances, checagens, commits, wips, entregas, descartes, git, diffs };
+  };
+  const e = criarEsteira(pipelineOptions);
+  return { raiz, home, esteira: e, restart: () => criarEsteira(pipelineOptions), chamadas, regs, syncs, passos, timers, alcances, checagens, commits, wips, entregas, descartes, git, diffs };
 }
 
 // Card created straight in database, already `na-fila` at dev stage (as approve leaves), with spec in folder and check

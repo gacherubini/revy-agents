@@ -666,7 +666,7 @@ test('New: big drawing never disagrees with color and ring, with slow image and 
   await p.locator('#form').waitFor(); await chegou(p, 'ideias');
   await vigiar(p, '#elenco');
   const todos = await p.locator('#elenco [data-v]').evaluateAll((bs) => bs.map((b) => b.dataset.v));
-  assert.equal(todos.length, 18);
+  assert.equal(todos.length, 23);
   for (const pausa of [0, 90, 500]) {
     for (const id of pausa ? todos : [...todos].reverse()) { await p.locator(`#elenco [data-v=${id}]`).click(); if (pausa) await p.waitForTimeout(pausa); }
     const ultimo = pausa ? todos.at(-1) : todos[0];
@@ -697,7 +697,7 @@ test('New: choose character, write and create sends whole text, first sentence o
   await p.locator('#form').waitFor();
   assert.equal(await p.locator('h1').textContent(), 'Novo agente');
   assert.equal(await p.locator('a[aria-current=page]').getAttribute('data-s'), 'equipe');
-  assert.equal(await p.locator('#elenco [role=radio]').count(), 18);
+  assert.equal(await p.locator('#elenco [role=radio]').count(), 23);
   assert.equal(await p.locator('#elenco [data-v=revy]').count(), 0, 'a Revy é sempre o agente principal');
   await p.locator('#elenco [data-v=vendas]').click();
   assert.match(await p.locator('#boneco').getAttribute('src'), /vendas\.png$/);

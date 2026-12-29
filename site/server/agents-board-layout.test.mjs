@@ -441,6 +441,8 @@ test('player: opens stopped with controls, keyboard only; the rereading does not
     // The video leaves on `close`, a moment after the dialog closes. If it never leaves, the checks below say which way of closing failed.
     const fechou = async (como) => { await p.locator('.vp video').waitFor({ state: 'detached' }).catch(() => {}); assert.equal(await player.count(), 0, como); assert.equal(await popup(p).count(), 1, como); assert.equal(await p.locator('.vp video').count(), 0, como); assert.ok(await focado(assistir), como); };
     const solto = await video.evaluateHandle((v) => v); await p.keyboard.press('Escape'); await fechou('Esc');
+    // After load() without a source the browser passes through NO_SOURCE (3) before EMPTY (0).
+    await p.waitForFunction((v) => v.networkState === 0, solto).catch(() => {});
     assert.deepEqual(await solto.evaluate((v) => [v.paused, v.hasAttribute('src'), v.networkState]), [true, false, 0], 'solta o download');
     await abrirVideo(); await player.getByRole('button', { name: 'Fechar' }).click(); await fechou('X');
     // Dragging the video's bar and letting go outside is not a click outside.

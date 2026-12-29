@@ -110,7 +110,7 @@ test("under test runner, inherited production BRAIN_DB_URL is not used, nor .env
   writeFileSync(join(temp, ".env"), "BRAIN_DB_URL=postgres://tmp:x@127.0.0.1:1/tmp\n");
   const ler = (env, raiz) => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e",
     `import { urlDoBanco } from ${JSON.stringify(BANCO)}; console.log(JSON.stringify(urlDoBanco({ raiz: ${JSON.stringify(raiz)} })))`],
-  { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot ?? "", ...env }, encoding: "utf8" }));
+  { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot ?? "", TMPDIR: tmpdir(), ...env }, encoding: "utf8" })); // TMPDIR: a Mac's temporary folder is only there
   const PROD = "postgres://prod:x@127.0.0.1:1/producao";
   // First process of the run (without the mark): the inherited URL vanishes.
   assert.equal(ler({ NODE_TEST_CONTEXT: "child-v8", BRAIN_DB_URL: PROD }, join(temp, "nao-existe")), null);

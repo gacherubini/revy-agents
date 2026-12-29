@@ -1332,11 +1332,12 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
               return json(200,{conversa:{id:gravada.id ?? umaId.toLowerCase(),...(ehDono() && gravada.agente && {agente:gravada.agente}),...doChat}});
             }
             // ?com=<conversation>: the one the page has open or a link asks for comes too, even if older than the list.
-            const com = busca.get('com');
-            if (!agente) return json(200,{conversas:com ? await conversas.listar(dono(),{com}) : await conversas.listar(dono())});
+            // ?before=<date>,<conversation>: the next page of the list, after the oldest one the page has.
+            const com = busca.get('com'), before = busca.get('before'), qual = {...(com && {com}),...(before !== null && {before})};
+            if (!agente) return json(200,{conversas:Object.keys(qual).length ? await conversas.listar(dono(),qual) : await conversas.listar(dono())});
             const quem = dono(); if (!ehDono()) throw erro(403,'Só o dono.');
             // With the tasks chat, a task's own conversation born in it is not an item; `com` brings it anyway.
-            return json(200,{conversas:await conversas.listar(quem,{agente,...(com && {com}),...(esteiraLigada() && chatLigado(raiz,agente) && {semTarefas:true})})});
+            return json(200,{conversas:await conversas.listar(quem,{agente,...qual,...(esteiraLigada() && chatLigado(raiz,agente) && {semTarefas:true})})});
           }
           // Turns the agent is still answering: whoever returns to the page redraws the question and bubble.
           if (caminho === '/api/agente/andamento') {

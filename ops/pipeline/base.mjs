@@ -117,10 +117,31 @@ function pytestRetry(r, text) {
   if (ids.length !== summaries[0].failed || new Set(ids).size !== ids.length || ids.some((id) => !PYTEST_ID.test(id))) return null;
   return { comando: `${r.comando.trim()} -v -- ${ids.map((id) => `"${id}"`).join(" ")}`, nomes: ids, runner: "pytest" };
 }
+// Jest's default reporter writes to stderr, so use the combined tail instead of the stdout-only collector.
+const JEST_COMMAND = /^(?:(?:npx --no-install|pnpm exec|yarn run|bunx --no-install) )?jest$/;
+function jestRetry(r) {
+  if (r.codigo != null && r.codigo !== 1) return null;
+  const lines = String(r.saida ?? "").split(/\r?\n/).map((line) => line.trim());
+  const suite = lines.filter((line) => /^FAIL /.test(line));
+  // Only a single failed suite with a safe relative path. A missing header means the output was cut.
+  const file = suite.length === 1 && /^FAIL ((?:\.\/)?[A-Za-z0-9_][A-Za-z0-9_./-]*\.[cm]?[jt]sx?)(?: \([\d.]+ s\))?$/.exec(suite[0])?.[1];
+  if (!file || file.split("/").includes("..") || lines.some((line) => falhaDaLinha(line)?.inteiro)) return null;
+  const suites = lines.filter((line) => /^Test Suites:/.test(line));
+  const tests = lines.filter((line) => /^Tests:/.test(line));
+  if (suites.length !== 1 || !/^Test Suites: 1 failed,.*\d+ total$/.test(suites[0])) return null;
+  const count = tests.length === 1 && /^Tests:\s+(\d+) failed,.*\d+ total$/.exec(tests[0])?.[1];
+  if (!count || Number(count) > MAX_PARA_REPETIR || !lines.some((line) => /^Ran all test suites\./.test(line))) return null;
+  const names = lines.filter((line) => line.startsWith("● ")).map((line) => line.slice(2).replaceAll(" › ", " "));
+  // Only literal names that can be placed in a shell argument and exact regexp without escaping.
+  if (names.length !== Number(count) || new Set(names).size !== names.length || names.some((name) => !/^[\p{L}\p{N} _-]+$/u.test(name))) return null;
+  const pattern = names.map((name) => `^${name}$`).join("|");
+  return { comando: `${r.comando.trim()} --runInBand --json --testNamePattern="${pattern}" --runTestsByPath "${file}"`, nomes: names, runner: "jest" };
+}
 export function comandoParaRepetir(r) {
   if (r?.ok !== false || r.fase === "preparo" || r.interrompida || naoTerminou(r)) return null;
   const texto = r.linhasDeFalha ?? r.saida;
   if (PYTEST_COMMAND.test(String(r.comando ?? "").trim())) return pytestRetry(r, texto);
+  if (JEST_COMMAND.test(String(r.comando ?? "").trim())) return jestRetry(r);
   const falhas = falhasDaSaida(texto);
   if (!falhas.length || falhas.length > MAX_PARA_REPETIR || falhas.some((f) => !f.arquivo || ARQUIVO_DE_TESTE.test(f.nome))) return null;
   const n = resumoDeFalhas(texto);
@@ -136,6 +157,19 @@ export function comandoParaRepetir(r) {
 export function passouNaRepeticao(r, nomes, runner) {
   if (r?.ok !== true || !nomes?.length) return false;
   const passaram = new Set();
+  if (runner === "jest") {
+    // A green empty filter, skipped test, or incomplete JSON report is not a successful retry.
+    for (const line of String(r.saida ?? "").split(/\r?\n/)) {
+      if (!line.trim().startsWith("{")) continue;
+      try {
+        const report = JSON.parse(line);
+        if (report.success !== true || report.numFailedTests !== 0 || report.numPassedTests !== nomes.length || report.testResults?.length !== 1) continue;
+        const passed = report.testResults[0].assertionResults.filter((test) => test.status === "passed").map((test) => test.fullName);
+        return passed.length === nomes.length && nomes.every((name) => passed.includes(name));
+      } catch { /* not a complete Jest JSON report */ }
+    }
+    return false;
+  }
   if (runner === "pytest") {
     for (const line of String(r.saida ?? "").split(/\r?\n/)) {
       const match = /^(.+?) PASSED(?:\s+\[\s*\d+%\])?\s*$/.exec(line.trim());

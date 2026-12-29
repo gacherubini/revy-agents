@@ -122,7 +122,14 @@ test("image only published from main, with repo open and variable on", () => {
 test("nothing goes to registry without having started before, on both architectures", () => {
   assert.ok(jobs.montar.indexOf("ops/docker/verify.sh") > 0);
   assert.ok(jobs.montar.indexOf("ops/docker/verify.sh") < jobs.montar.indexOf("docker push"));
-  for (const m of ["ubuntu-24.04", "ubuntu-24.04-arm"]) assert.ok(jobs.montar.includes(`maquina: ${m} `), m);
+  const matrix = jobs.montar.match(/include: \$\{\{ fromJSON\(github\.event_name == 'pull_request' && '([^']+)' \|\| '([^']+)'\) \}\}/);
+  assert.ok(matrix, "pull requests use a separate architecture matrix");
+  const amd64 = { arquitetura: "amd64", maquina: "ubuntu-24.04" };
+  const arm64 = { arquitetura: "arm64", maquina: "ubuntu-24.04-arm" };
+  assert.deepEqual(JSON.parse(matrix[1]), [amd64]);
+  assert.deepEqual(JSON.parse(matrix[2]), [amd64, arm64]);
+  assert.match(jobs.montar, /runs-on: \$\{\{ matrix\.maquina \}\}/);
+  assert.match(jobs.montar, /if: env\.PUBLICAR == 'true' && github\.event_name != 'pull_request'/);
   assert.match(jobs.juntar, /needs: montar/);
 });
 

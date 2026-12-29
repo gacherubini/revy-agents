@@ -86,6 +86,16 @@ test("gateway: agent reads, lists and proposes only in what it sees; Revy and To
   }
 });
 
+test("gateway: document continuation forwards the row and preserves project access", async (t) => {
+  const { raiz, grava } = montar(t), { como, pedir } = abrir(t, raiz);
+  grava("Projects/obra/arquivos/rows.csv", "first,1\nsecond,2\nthird,3");
+  const restricted = como("ana--zelador");
+  assert.equal(await restricted("ler_documento", { caminho: "Projects/obra/arquivos/rows.csv", row: 2 }), "[a partir da linha 2]\nsecond,2\nthird,3");
+  assert.doesNotMatch(await restricted("ler_documento", { caminho: "Projects/loja/arquivos/planta.csv", row: 2 }), new RegExp(SEGREDO));
+  const tool = (await pedir("tools/list")).tools.find((tool) => tool.name === "ler_documento");
+  for (const name of ["page", "row", "sheet"]) assert.ok(tool.inputSchema.properties[name]);
+});
+
 test("gateway: without seal, with invented seal, another person's or tool's, no project comes out", async (t) => {
   const { raiz } = montar(t), { crua } = abrir(t, raiz);
   const caminho = "Projects/obra/MEMORY.md", bom = selar(raiz, { caminho }, { entrada: "ana", sessao: "s", tool: "ler" });

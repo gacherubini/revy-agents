@@ -43,6 +43,16 @@ comBanco("task conversation leaves list while chat exists; opened, comes with it
   const depois = await lista(); assert.equal(depois.length, 20); assert.ok(depois.every((c) => !c.doChat && c.id !== CHAT));
 });
 
+comBanco("older chats by pages: tasks born in a chat are in none, nor take a chat's place", async (t, banco) => {
+  const { grava, nova, daTela, lista } = await cenario(t, banco), chats = [CHAT, daTela.conversa];
+  for (let i = 0; i < 21; i++) { chats.push(randomUUID()); await grava(chats.at(-1), `chat ${i}`); if (i % 7 === 0) await nova(`T${i}`, CHAT); }
+  const first = await lista(), last = first.at(-1);
+  assert.equal(first.length, 20); assert.equal(last.hasOlder, true);
+  const second = await lista(`&before=${encodeURIComponent(`${last.quando},${last.id}`)}`);
+  assert.equal(second.length, 3); assert.ok(!second.some((c) => c.hasOlder));
+  assert.deepEqual(ids([...first, ...second]), [...chats].sort());
+});
+
 comBanco("task notice opens chat with popup, or board if chat vanished; screen card opens its conversation", async (t, banco) => {
   const { p, conversas, doChat, daTela, links } = await cenario(t, banco), onde = { raiz: p.raiz, banco };
   const noChat = `/conversa?agente=dev&abrir=${CHAT}&popup=${doChat.numero}`, noQuadro = `/quadro?agente=dev&tarefa=${doChat.numero}`;

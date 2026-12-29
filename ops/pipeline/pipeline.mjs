@@ -51,12 +51,13 @@ import { FALLBACK, lastTested, openDraft, owesLastCheck, testWorkflows, verdict,
 import { numeroDaPR } from "./watchdog.mjs";
 import { avaliarCI, estadoDosTestes, separarComentarios } from "./watchdog-rules.mjs";
 import { cabeMais, medirRecursos } from "./resources.mjs";
-import { ENTRE_PARTIDAS, arquivoEmComum, arquivosDoPlano, cabeOutroCard, cardDaEspera, ehEspera, ESPERA, motivoDaEspera } from "./place.mjs";
+import { ENTRE_PARTIDAS, cabeOutroCard, cardDaEspera, ehEspera, ESPERA } from "./place.mjs";
 import { limitesDaMaquina } from "./machine-limits.mjs";
 import { FRASE_DA_ESPERA, SAIU, esperaAberta } from "./heavy-turn.mjs";
 import { situacaoAgora } from "./situation.mjs";
 import { repoUnico } from "./single-repo.mjs";
-import { FASES, LI, LINHAS, comecoDaRapida } from "./voice.mjs";
+import { NETWORK_CODES, errorDetails, isTransientFailure, retryDelay } from "./transient.mjs";
+import { FASES, LI, LINHAS, TRANSIENT_RETRY_MOTIVE, comecoDaRapida } from "./voice.mjs";
 
 export const OUTRO_CARD = "Outro card está com você agora. Responda ou pare aquele primeiro.";
 export const JA_RESPONDIDA = "Essa pergunta já foi respondida.";
@@ -527,21 +528,31 @@ function discordanciasDe(resultado, retorno) {
 }
 
 // The dependency installation (`preparo`) that failed because of the computer, not the repo: what was missing, in words, or null.
-const SEM_REDE = /\b(?:ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT)\b/;
 const SEM_DISCO = /\bENOSPC\b|no space left on device/i;
 function faltouNoComputador(r) {
   if (r?.ok !== false || r.fase !== "preparo" || r.semTempo) return null;
-  return SEM_DISCO.test(r.saida) ? "acabou o espaço em disco" : SEM_REDE.test(r.saida) ? "a internet ou o servidor de pacotes não respondeu" : null;
+  return SEM_DISCO.test(r.saida) ? "acabou o espaço em disco" : NETWORK_CODES.test(r.saida) ? "a internet ou o servidor de pacotes não respondeu" : null;
 }
 
 // The check was cut by time: what did not finish, the limit, how to raise it (only when it can go up: `canRaise`, the card has a project) and where it was.
 const DID_NOT_FINISH = { preparo: "A instalação das dependências não terminou", lint: "A conferência dos arquivos não terminou" };
+const lastLines = (saida) => stripVTControlCharacters(String(saida ?? "")).replace(/\n?tempo esgotado$/, "").split(/\r?\n/).filter((l) => l.trim()).slice(-5).join("\n").slice(-600);
 function ranOutOfTime({ fase, minutes, saida }, canRaise) {
-  const lines = stripVTControlCharacters(String(saida ?? "")).replace(/\n?tempo esgotado$/, "").split(/\r?\n/).filter((l) => l.trim()).slice(-5).join("\n").slice(-600);
+  const lines = lastLines(saida);
   const next = canRaise && minutes < MAX_TEST_MINUTES
     ? `Para dar mais tempo, ponha a linha Test time limit: ${Math.min(minutes * 2, MAX_TEST_MINUTES)} nas instruções do projeto e retome o card.` : "Retome o card para tentar de novo.";
   return `${DID_NOT_FINISH[fase] ?? "Os testes não terminaram"} em ${minutes} minutos. Isso não é um teste que falhou. ${next} Últimas linhas da saída: ${lines || "nenhuma"}`;
 }
+
+// The tests that did not finish go to Dev first: a test that never ends is a defect with a cause in the code, and finding it takes nobody else.
+const hungForDev = ({ minutes, saida, stillRunning }) => [
+  `Os testes não terminaram em ${minutes} minutos e foram cortados. Quase sempre é um teste que trava e nunca termina.`,
+  ...(stillRunning?.length ? [`O que ainda estava rodando na hora do corte (o último costuma ser o culpado):\n${stillRunning.map((l) => `- ${l}`).join("\n")}`] : []),
+  `Últimas linhas da saída:\n${lastLines(saida) || "nenhuma"}`,
+  "Ache o teste e arrume nesta volta, mesmo que ele não seja deste card. Rode cada suspeito sozinho e com limite de tempo (60 segundos, por exemplo), nunca a bateria inteira sem limite. " +
+    "Corrija a causa da espera sem fim, no código ou no teste: não apague, não pule e não só aumente o tempo do teste. Rode de novo para ver terminar. " +
+    "Se nada trava e a bateria só é longa, não mude nada e diga isso.",
+].join("\n\n");
 
 export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
@@ -968,15 +979,43 @@ export function criarEsteira({
   }
 
   // `usada`: the account the stopped process ran on.
-  async function porLimite(card, limite, despacho, usada = contaDe(card)) {
+  async function porLimite(card, limite, despacho, usada = contaDe(card), { motivo: customReason, eventType = "limite", eventData = {}, stage } = {}) {
     const trocado = await seTrocouDeConta(card.numero, usada, despacho);
     if (trocado) return trocado;
     await guardarWip(card, despacho);
     const voltaEm = quandoVolta(card, limite);
-    const motivo = noDeepseek(card) ? "limite do OpenCode" : `limite da conta ${card.conta ?? "pessoal"}`;
-    const c = await mudar(banco, card.numero, { estado: "na-fila", retomarEm: voltaEm, motivo, retomar: true }, { despacho });
-    if (c) await anotar(card.numero, "limite", { voltaEm: voltaEm?.toISOString() ?? null });
+    const motivo = customReason ?? (noDeepseek(card) ? "limite do OpenCode" : `limite da conta ${card.conta ?? "pessoal"}`);
+    const c = await mudar(banco, card.numero, { estado: "na-fila", ...(stage && { etapa: stage }), retomarEm: voltaEm, motivo, retomar: true }, { despacho });
+    if (c) await anotar(card.numero, eventType, { ...eventData, voltaEm: voltaEm?.toISOString() ?? null });
     return c;
+  }
+
+  async function transientFailures(number) {
+    const lidos = await eventos(banco, number);
+    // A successful stage, a lock or the owner resuming ends the previous consecutive-failure streak.
+    const sinceReset = lidos.slice(lidos.findLastIndex((e) => ["transient-retry-reset", "travou", "retomado"].includes(e.tipo)) + 1);
+    return sinceReset.filter((e) => e.tipo === "transient-failure").length;
+  }
+
+  async function clearTransientFailures(number) {
+    if (await transientFailures(number)) await anotar(number, "transient-retry-reset", {});
+  }
+
+  async function scheduleTransientRetry(card, failure, despacho, stage = card.etapa) {
+    const attempt = await transientFailures(card.numero) + 1;
+    const details = errorDetails(failure) || String(failure);
+    const wait = retryDelay(attempt);
+    if (wait === null) {
+      await anotar(card.numero, "transient-failure", { attempt, stage });
+      return travar(card.numero, `Falha temporária após ${attempt} tentativas: ${details}`, despacho, { etapa: stage, retomar: false, retomarEm: null });
+    }
+    const retryAt = new Date(agora() + wait);
+    return porLimite(card, { voltaEm: retryAt.getTime() }, despacho, contaDe(card), {
+      motivo: TRANSIENT_RETRY_MOTIVE,
+      eventType: "transient-failure",
+      eventData: { attempt, stage, retryAt: retryAt.toISOString() },
+      stage,
+    });
   }
 
   // The answer the pipeline gave in place of the owner: the question and the choice become speech, as in their reply.
@@ -1132,6 +1171,7 @@ export function criarEsteira({
         await entrada.gravando;
         if (e?.limite) { await porLimite(card, e.limite, entrada.despacho); return; }
         if (e?.semLogin && await seTrocouDeConta(card.numero, contaDe(card), entrada.despacho)) return;
+        if (isTransientFailure(e)) { await scheduleTransientRetry(card, e, entrada.despacho, etapa); return; }
         await travar(card.numero, e?.message ?? String(e), entrada.despacho, {}, { semLogin: e?.semLogin ? contaDe(card) : null });
         return;
       }
@@ -1403,7 +1443,11 @@ export function criarEsteira({
       if (trocado) return trocado;
     }
     // `fraseDoPainel` (expired login, refused key): rodarEtapa already brings the chat sentence, which goes as is.
-    if (resultado?.erro) return travar(numero, resultado.fraseDoPainel ? resultado.erro : `O Claude terminou com erro: ${resultado.erro}`, despacho, {}, { semLogin: resultado.semLogin ? contaDe(card) : null });
+    if (resultado?.erro) {
+      if (isTransientFailure(resultado)) return scheduleTransientRetry(dono, resultado, despacho, etapa);
+      return travar(numero, resultado.fraseDoPainel ? resultado.erro : `O Claude terminou com erro: ${resultado.erro}`, despacho, {}, { semLogin: resultado.semLogin ? contaDe(card) : null });
+    }
+    await clearTransientFailures(numero);
     const resposta = textoDoResultado(resultado);
     // The speech already sent right away does not go again. The final one answers the messages it received and had not answered yet.
     if (resposta && !entrada?.ditas.has(resposta)) {
@@ -1636,8 +1680,15 @@ export function criarEsteira({
     return depoisDoCommit(card, fechou, despacho, entrada);
   }
 
+  // Dev already got the tests that did not finish and closed without changing anything: there is no test to fix, and it is the owner's turn.
+  async function lookedAndLeft(numero) {
+    const lidos = await eventos(banco, numero), i = lidos.findLastIndex((e) => e.tipo === "volta");
+    return lidos[i]?.dados?.hung === true && !lidos.slice(i).some((e) => (e.tipo === "dev-fechou" && e.dados?.mudou) || e.tipo === "wip" || e.tipo === "retomado");
+  }
+
   // Runs the card's check here, in the heavy turn: { r, instaveis, daBase }, `{ stopped }` if it was cut, or `{ stuck }`, the reason why the computer gave no
-  // answer (Dev has nothing to fix). `desde`: only the tests of what changed since that commit; null looks at the whole card.
+  // answer (Dev has nothing to fix). `hung`: the tests did not finish and Dev gets them; it is the reason the owner reads if Dev cannot solve it.
+  // `desde`: only the tests of what changed since that commit; null looks at the whole card.
   async function runCheck(card, despacho, entrada, desde) {
     const numero = card.numero;
     // A test that fails now and then (22 Dec 2026: three Dev loops, 25 min each, for three different flaky tests): those that fell
@@ -1670,7 +1721,12 @@ export function criarEsteira({
     // Dev does not fix the network or the disk: returning to it spent three loops and locked with a reason that was not it.
     const faltou = faltouNoComputador(r);
     if (faltou) return { stuck: `Não consegui instalar as dependências do projeto: ${faltou}. Retome o card quando isso voltar.` };
-    if (r.semTempo) return { stuck: mascarar(ranOutOfTime(r, card.projeto != null && !ehOBrain(card.repo)), segredos()) };
+    if (r.semTempo) {
+      const reason = mascarar(ranOutOfTime(r, card.projeto != null && !ehOBrain(card.repo)), segredos());
+      if (r.fase === "preparo" || (await lookedAndLeft(numero))) return { stuck: reason };
+      r.saida = mascarar(hungForDev(r), segredos());
+      return { r, instaveis, daBase, hung: reason };
+    }
     return { r, instaveis, daBase };
   }
   // What a check leaves in its event, and the notices of what it did not run or let pass.
@@ -1733,18 +1789,19 @@ export function criarEsteira({
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
     await anotar(numero, "checagem", { ...checkData(ran), volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(deferred && { deferred: true }) });
     await checkNotices(numero, ran);
-    if (!r.ok) await anotar(numero, "volta", { origem: "checagem", itens: [r.saida] });
+    if (!r.ok) await anotar(numero, "volta", { origem: "checagem", itens: [r.saida], ...(ran.hung && { hung: true }) });
     // Green without a diff only counts as a loop without progress when Dev was answering QA or Review: the red one already counts through the
     // check, and the owner's decision may ask for no change at all (contarProgresso false).
     const contarProgresso = retorno != null && retorno.origem !== "checagem" && retorno.contarProgresso !== false;
     const v = avaliarVolta(card, { ok: r.ok, mudou, assinatura: r.assinatura, contarProgresso }, freiosDe(card.agente));
     if (v.estado === "travou") {
-      if (!r.ok) await dizer(numero, "testes-falharam", LINHAS.testesFalharam(false));
+      if (ran.hung) v.motivo = ran.hung;
+      else if (!r.ok) await dizer(numero, "testes-falharam", LINHAS.testesFalharam(false));
       const c = await mudar(banco, numero, { ...v.campos, estado: "travou", motivo: v.motivo }, { despacho });
       if (c) await anotar(numero, "freio", { motivo: v.motivo });
       return c;
     }
-    if (!deferred && !r.semTestes && !r.nadaLigado && !r.semFerramenta) await dizer(numero, r.ok ? "testes-passaram" : "testes-falharam", r.ok ? LINHAS.testesPassaram : LINHAS.testesFalharam());
+    if (!deferred && !r.semTestes && !r.nadaLigado && !r.semFerramenta) await dizer(numero, r.ok ? "testes-passaram" : "testes-falharam", r.ok ? LINHAS.testesPassaram : ran.hung ? LINHAS.testsHung : LINHAS.testesFalharam());
     // Failed: the next loop resumes the same session and receives only the check output (iniciar reads the last volta event) and, in
     // the QA and Review phase, the items of their loop not yet closed (ultimoRetorno). Without the session, the restart sends everything.
     if (v.estado === "dev") return mudar(banco, numero, { ...v.campos, estado: "na-fila", retomar: Boolean(card.sessao), motivo: null }, { despacho });
@@ -1879,13 +1936,13 @@ export function criarEsteira({
       if (!(await aindaDono(numero, despacho))) return null;
       await save({ ...checkData(ran), where: "computer", ...(g.reason && { reason: g.reason }), ...(ran.r.ok && g.ids && { excusedRuns: g.ids }) });
       await checkNotices(numero, ran);
-      if (!ran.r.ok) red = { saida: ran.r.saida, assinatura: ran.r.assinatura };
+      if (!ran.r.ok) red = { saida: ran.r.saida, assinatura: ran.r.assinatura, hung: ran.hung };
     }
     if (red) {
       // The same brakes as a red check after Dev; `mudou`: did its last loop change the code.
       const mudou = (await eventos(banco, numero)).findLast((e) => e.tipo === "checagem")?.dados.mudou === true;
-      const c = await devolver(atual, "checagem", [red.saida], null, { despacho }, red.assinatura, { mudou });
-      if (c) await dizer(numero, "testes-falharam", LINHAS.testesFalharam(c.estado !== "travou"));
+      const c = await devolver(atual, "checagem", [red.saida], null, { despacho }, red.assinatura, { mudou, hung: red.hung });
+      if (c && !(red.hung && c.estado === "travou")) await dizer(numero, "testes-falharam", red.hung ? LINHAS.testsHung : LINHAS.testesFalharam(c.estado !== "travou"));
       return c;
     }
     await dizer(numero, "testes-passaram", g.do === "green" && !g.passed.length ? LINHAS.failsOnMain : LINHAS.testesPassaram);
@@ -2362,9 +2419,12 @@ export function criarEsteira({
     const caiu = fins.find((f) => f.erro && !f.limite);
     if (caiu) {
       const trocado = caiu.semLogin ? await seTrocouDeConta(numero, contaDe(card), despacho) : null;
-      return trocado ?? travar(numero, caiu.erro, despacho, { etapa: caiu.etapa }, { semLogin: caiu.semLogin ? contaDe(card) : null });
+      if (trocado) return trocado;
+      if (isTransientFailure(caiu)) return scheduleTransientRetry(dono, caiu, despacho, caiu.etapa);
+      return travar(numero, caiu.erro, despacho, { etapa: caiu.etapa }, { semLogin: caiu.semLogin ? contaDe(card) : null });
     }
     if (limite) return porLimite(dono, limite.limite, despacho, contaDe(card));
+    await clearTransientFailures(numero);
     const parou = await limparDepoisDa(dono, entrada.etapa, despacho);
     if (parou !== undefined) return parou;
     return seguir(dono, despacho, entrada);
@@ -2447,13 +2507,14 @@ export function criarEsteira({
   // A loop returned by QA, Review, CI or a PR comment: counts in the brakes and the card goes back to Dev with the
   // items (volta event). Locked by the brake, stays at the dev stage: Resume takes the same items to Dev. `guarda`: the options
   // of mudar (the run's dispatch, or the pr-pronta state for the watcher). `conferentes`: who failed in the review (origin "review").
-  async function devolver(card, origem, itens, motivo, guarda, assinatura = assinaturaDaEtapa(origem, itens), { conferentes = null, main = null, mudou = false } = {}) {
+  async function devolver(card, origem, itens, motivo, guarda, assinatura = assinaturaDaEtapa(origem, itens), { conferentes = null, main = null, mudou = false, hung = null } = {}) {
     const v = avaliarVolta(card, { ok: false, origem, assinatura, mudou }, freiosDe(card.agente));
     const travou = v.estado === "travou";
+    if (travou && hung) v.motivo = hung;
     if (travou && origem === "conflito") v.motivo = `não consegui resolver o conflito com a main em ${itens.slice(0, 5).join(", ")}`;
     const c = await mudar(banco, card.numero, { ...v.campos, etapa: "dev", retomar: false, estado: travou ? "travou" : "na-fila", motivo: travou ? v.motivo : motivo }, guarda);
     if (!c) return null;
-    await anotar(card.numero, "volta", { origem, itens, ...(conferentes && { conferentes }), ...(main && { main }) });
+    await anotar(card.numero, "volta", { origem, itens, ...(conferentes && { conferentes }), ...(main && { main }), ...(hung && { hung: true }) });
     const quem = conferentes?.join() === "seguranca" ? "seguranca" : origem;
     const linha = { qa: LINHAS.qaDevolveu, review: LINHAS.reviewDevolveu, seguranca: LINHAS.segurancaDevolveu }[quem];
     if (linha) await dizer(card.numero, `${quem}-devolveu`, linha(itens.length, !travou));
@@ -2726,11 +2787,6 @@ export function criarEsteira({
     await despacharFila(t);
   }
 
-  // The files the card touches, from what is known now: those the plan cites and those its branch already changed.
-  async function arquivosDoCard(card) {
-    const mudados = await Promise.resolve(ciclo.arquivosMudados?.({ conversa: card.conversa })).catch(() => null);
-    return [...arquivosDoPlano(specDo(card.numero)), ...(Array.isArray(mudados) ? mudados : [])];
-  }
   // For the screen only: what the card branch changed so far, with the lines. null without a worktree (cleaned card or one not started yet).
   // The repositories of an agent's cards and those with a choice, for the settings screen: { repo, privado, on, chosen, tests, workflows }. `tests`: the names of
   // the workflows that test a pull request (the owner's, when they said which), or null when the files could not be read; `workflows`: every file, to choose from.
@@ -2756,39 +2812,19 @@ export function criarEsteira({
     if (!card) throw erro(404, "Card não encontrado.");
     return (await Promise.resolve(ciclo.linhasMudadas?.({ conversa: card.conversa })).catch(() => null)) ?? null;
   }
-  // The first of the `outros` touching the same file of the same repo, or null. `lidos`: what this queue pass already read, per card.
-  async function quemEstaNoCaminho(card, outros, lidos) {
-    const ler = async (numero) => {
-      if (!lidos.has(numero)) { const c = numero === card.numero ? card : await lerCard(banco, numero); lidos.set(numero, { repo: String(c?.repo ?? "").toLowerCase(), arquivos: null, card: c }); }
-      return lidos.get(numero);
-    };
-    const comArquivos = async (l) => (l.arquivos ??= await arquivosDoCard(l.card));
-    const este = await ler(card.numero);
-    for (const numero of outros) {
-      const l = await ler(numero);
-      if (este.repo && l.repo === este.repo && arquivoEmComum(await comArquivos(este), await comArquivos(l))) return numero;
-    }
-    return null;
-  }
-
   // The queue moves by arrival order (the card number), or the order the owner set (`ordem`, reordenar). In the background, the first starts as always; the others only with room on the
-  // computer now, one at a time. Two that touch the same file do not move together, and whoever arrived later does not get ahead of
-  // whoever waits: neither for lack of room (`cheio`), nor for touching what it will touch (`parados`).
+  // computer now, one at a time. Whoever arrived later does not get ahead of whoever waits for room (`cheio`). Two that touch the same file move together: each has its
+  // worktree, and a real conflict goes back to Dev before the PR goes in (devolverConflito).
   // `naHora`: the wake-up pass (the queue moved off the clock): the card that just came back with 409 waits for the tick.
   async function despacharFila(t, { naHora = false } = {}) {
     const ms = t.getTime();
-    const parados = [], arquivos = new Map();
-    // Cards back in the queue with their code written, waiting only for room to be checked: who has not started does not touch their files first.
-    // One held by its account's limit or login may take days, and holds nobody.
-    const canRunNow = (c) => !(c.retomarEm && new Date(c.retomarEm).getTime() > ms) && (noDeepseek(c) || !semLogin.has(contaDe(c)));
-    const waiting = await listarCards(banco, { estados: ["na-fila"], fila: true }), written = waiting.filter((c) => CONFERENCIAS.includes(c.etapa) && canRunNow(c)).map((c) => c.numero);
     let cheio = null, medida; // cheio: why no other background card gets in on this pass (ESPERA)
     const esperar = async (card, motivo) => {
       if (card.motivo !== motivo) await mudar(banco, card.numero, { motivo }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
     };
     // The expired login and the limit explain more than the queue: they stay.
     const segurar = (card) => (card.motivo == null || ehEspera(card.motivo) ? esperar(card, cheio) : null);
-    for (const card of waiting) {
+    for (const card of await listarCards(banco, { estados: ["na-fila"], fila: true })) {
       if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
       if (naHora && voltaram.has(card.numero)) continue;
       if (vagas && vagas.livres() < 1) return;
@@ -2813,8 +2849,6 @@ export function criarEsteira({
       const emFundo = () => [...vivas.values()].filter((v) => !v.comDono && v.numero !== card.numero).map((v) => v.numero);
       const andando = comDono ? [] : emFundo();
       if (!comDono) {
-        const outro = await quemEstaNoCaminho(card, written.includes(card.numero) ? andando : [...andando, ...parados, ...written.filter((n) => !andando.includes(n) && !parados.includes(n))], arquivos);
-        if (outro) { await esperar(card, motivoDaEspera(outro)); parados.push(card.numero); continue; }
         if (andando.length) {
           if (medida === undefined) { medida = await Promise.resolve(recursos({ cpu: true })).catch(() => null); if (medida?.total > 0 && medida.nucleos > 0) maquina = medida; }
           // One `claude` slot stays for the chat, and the one a review with both sides took is not the owner's. Whoever just started does not yet use
@@ -3673,7 +3707,11 @@ export function criarEsteira({
     const f = fase(card.numero);
     if (f) return LI.naFase(f.texto);
     if (card.estado === "na-fila") {
-      if (card.retomarEm && new Date(card.retomarEm).getTime() > agora()) return LI.noLimite(card.retomarEm, agora());
+      if (card.retomarEm && new Date(card.retomarEm).getTime() > agora()) {
+        return card.motivo === TRANSIENT_RETRY_MOTIVE
+          ? fraseEm(idiomaDe(card), LI.retryAt(card.retomarEm, agora()))
+          : LI.noLimite(card.retomarEm, agora());
+      }
       const frente = await naFrenteDe(card.numero);
       return frente ? LI.atrasDe(frente) : LI.jaComeco;
     }

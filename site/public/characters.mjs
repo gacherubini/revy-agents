@@ -1,5 +1,5 @@
 // Mirrors PERSONAGENS of ops/agent/agents.mjs (server module, not importable in the browser).
-export const PERSONAGENS = ['revy', 'carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao', 'saude', 'professor', 'advogado', 'medico', 'chef', 'viagem', 'designer', 'dados', 'economias'];
+export const PERSONAGENS = ['revy', 'carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao', 'saude', 'professor', 'advogado', 'medico', 'chef', 'viagem', 'designer', 'dados', 'economias', 'releases', 'languages', 'games', 'home', 'books'];
 
 // Revy card text when the registry has none (server and Team screen use this).
 export const FAZ_REVY = 'Seu agente do dia a dia: lembretes, anotações e qualquer pedido.';
@@ -38,4 +38,5 @@ export function ajustarAvatares(raiz = document) {
 
 // The light of each character: the color of its threads, the same as the website's --luz (landing/public/css/site.css).
 export const LIGHTS = { revy: '#fff5e8', financas: '#4be38c', agenda: '#2fdcd8', trabalho: '#ff8426', prospeccao: '#b277ff', atendimento: '#5790ff', carreira: '#7d9bff', divulgacao: '#e07bff', vendas: '#7ddc6a', ideias: '#ffe9c4',
-  saude: '#b6e04a', professor: '#ff7d72', advogado: '#e56b8c', medico: '#6fd0f5', chef: '#e8bd78', viagem: '#3fd9c2', designer: '#ff6fae', dados: '#ffc247', economias: '#8c9bff' };
+  saude: '#b6e04a', professor: '#ff7d72', advogado: '#e56b8c', medico: '#6fd0f5', chef: '#e8bd78', viagem: '#3fd9c2', designer: '#ff6fae', dados: '#ffc247', economias: '#8c9bff',
+  releases: '#aeb6c4', languages: '#7cecb4', games: '#ff5c8a', home: '#d08a54', books: '#cfa8ff' };
