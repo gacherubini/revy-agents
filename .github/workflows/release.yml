@@ -1,0 +1,51 @@
+# The Release button: Actions > release > Run workflow, on a computer or in the GitHub mobile app. It makes a commit of main the
+# public version by creating or moving the `estavel` tag, which installed engines follow. The owner's server follows main and
+# doesn't wait for this. Nothing else moves `estavel`: no schedule, no push.
+#
+# ops/operations/release.mjs decides: the commit must be on main, with a green `tests` run (testes.yml) of that exact commit,
+# and newer than the current `estavel` (installs never go back past a database migration). Any refusal is written in the run
+# summary. GitHub only lets people with write access run this.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit of main to release (empty = the latest one)
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, fetch-depth: 0, fetch-tags: true }
+      - id: decide
+        name: Check the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+        run: node ops/operations/release.mjs
+      - name: The desktop app changed
+        if: steps.decide.outputs.action == 'release-app-then-move-tag'
+        run: |
+          msg="Not released: publishing a new desktop app from Release isn't available yet. The public version didn't change."
+          echo "${msg}" >> "$GITHUB_STEP_SUMMARY"; echo "::error::${msg}"; exit 1
+      - name: Move estavel
+        if: steps.decide.outputs.action == 'move-tag'
+        env:
+          SHA: ${{ steps.decide.outputs.sha }}
+        run: |
+          git push -f origin "${SHA}:refs/tags/estavel"
+          echo "Done: \`estavel\` now points at ${SHA}." >> "$GITHUB_STEP_SUMMARY"
