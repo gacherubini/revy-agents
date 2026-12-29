@@ -31,7 +31,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `heavy-turn.mjs`: a vez pesada, uma fila só por instalação para testes e navegador (`criarVezPesada`: `pedir`, `review`, `situacao`, `largar`), as frases da
   espera (`FRASE_DA_ESPERA`) e o diário dela (`criarDiarioDaVez`). Não conhece banco, processo nem tela.
 - `capacity.mjs`: liga as duas ao painel (`criarCapacidade`): uma vez pesada e um conjunto de vagas para o processo inteiro, com a mesma medida.
-- `place.mjs`: se há memória agora para mais um card (`cabeOutroCard`) e quais mexem nos mesmos arquivos (`arquivosDoPlano`, `arquivoEmComum`). Funções puras.
+- `place.mjs`: se há memória agora para mais um card (`cabeOutroCard`) e quais mexem nos mesmos arquivos (`arquivosDoPlano`, `arquivoEmComum`; tradução e changelog não contam). Funções puras.
 - `level.mjs`: o nível do card (`rapida`, `normal`, `cuidadosa`; sem nível vale `normal`), `enxuto` (sem Produto nem Design),
   `sensiveis` (os caminhos que obrigam `cuidadosa`, mais os prefixos de `esteira.sensivel` em `config/cliente.json`) e `podeTrocarNivel`. Funções puras.
   `old-names.mjs` traduz o prefixo que ainda cita uma pasta ou um arquivo com o nome antigo, em português.
