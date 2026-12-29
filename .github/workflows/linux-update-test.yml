@@ -4,16 +4,17 @@
 # What it can't prove is in README.md. No secrets, read-only: code from a fork runs here.
 name: linux-update-test
 on:
+  # On a pull request, only what installs, updates, migrates or starts the services: the server rehearsal takes 16 minutes, 10 of them the
+  # real wait of the automatic deploy. Every other change is rehearsed on main.
   pull_request:
     paths:
       # This file first: GitHub only looks at the first 300 changed files.
       - .github/workflows/linux-update-test.yml
-      - ops/**
-      - site/server/**
-      - site/public/**
+      - ops/operations/**
+      - ops/operacao/**
+      - ops/common/**
+      - ops/docker/**
       - templates/**
-      - Skills/**
-      - Skills-en/**
       - compose.yml
       - package.json
       - package-lock.json
