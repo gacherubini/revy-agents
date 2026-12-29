@@ -166,8 +166,9 @@ npm ci
 
 - It worked: `git checkout` ends with `HEAD is now at ...` and `npm ci` with `added ... packages`.
 - `--detach does not take a path argument 'estavel'` or `pathspec 'estavel' did not match`: the tag of the stable version is
-  missing. Run `git fetch origin tag estavel` and repeat. If it goes on (`couldn't find remote ref`), the repository has no
-  stable version yet: stop and tell the person. Don't go on from `main`: `--atualizar` only moves up to that tag.
+  missing. Run `git fetch origin tag estavel` and repeat. If it goes on (`couldn't find remote ref`), the owner hasn't
+  released any version to the public yet: stop and tell the person. Don't go on from `main`: `--atualizar` only moves up to
+  that tag.
 - After the checkout there is no `ops/operations/install.mjs`: that stable version is older than the installer. Stop and tell
   the person.
 
@@ -340,6 +341,9 @@ It fetches the `estavel` tag, runs `git checkout --detach estavel` on the engine
 OpenClaw version and the database migration, and restarts the gateway and the dashboard. On Windows it stops the five services
 during the switch (the agent is away for a few minutes) and turns them back on at the end, whether it worked or not. It exits
 with 0 or 1.
+
+The `estavel` tag is the public version: it only moves when the owner presses **Release** on GitHub (Actions › `release` › Run
+workflow). A new commit on `main` doesn't reach this install until it is released.
 
 | Message | What to do |
 |---|---|

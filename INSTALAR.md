@@ -162,8 +162,8 @@ npm ci
 
 - Deu certo: o `git checkout` termina com `HEAD is now at ...` e o `npm ci` com `added ... packages`.
 - `--detach does not take a path argument 'estavel'` ou `pathspec 'estavel' did not match`: falta a tag da versão estável. Rode
-  `git fetch origin tag estavel` e repita. Se continuar (`couldn't find remote ref`), o repositório ainda não tem versão
-  estável: pare e avise a pessoa. Não siga pela `main`: o `--atualizar` só anda até essa tag.
+  `git fetch origin tag estavel` e repita. Se continuar (`couldn't find remote ref`), o dono ainda não liberou nenhuma
+  versão para o público: pare e avise a pessoa. Não siga pela `main`: o `--atualizar` só anda até essa tag.
 - Depois do checkout não existe `ops/operations/install.mjs`: a versão estável é de antes do instalador. Pare: a pessoa
   pede a quem a convidou uma versão estável nova.
 
@@ -326,6 +326,9 @@ node ops/operations/install.mjs --atualizar
 Busca a tag `estavel`, roda `git checkout --detach estavel` no motor (nunca `git pull`), `npm ci`, o OpenClaw da versão
 fixa, a migração do banco, e reinicia o gateway e o painel. No Windows para os cinco serviços durante a troca (o agente
 fica fora do ar uns minutos) e os religa no fim, dando certo ou não. Sai com 0 ou 1. Depois de "reiniciados" o gateway leva até uns 30 segundos para responder: não reinicie de novo; confira com os comandos do código `13` (seção 4).
+
+A tag `estavel` é a versão do público: só anda quando o dono aperta **Liberar** no GitHub (Actions › `release` › Run
+workflow). Commit novo na `main` não chega aqui até ser liberado.
 
 | Mensagem | O que fazer |
 |---|---|
