@@ -536,12 +536,23 @@ function faltouNoComputador(r) {
 
 // The check was cut by time: what did not finish, the limit, how to raise it (only when it can go up: `canRaise`, the card has a project) and where it was.
 const DID_NOT_FINISH = { preparo: "A instalação das dependências não terminou", lint: "A conferência dos arquivos não terminou" };
+const lastLines = (saida) => stripVTControlCharacters(String(saida ?? "")).replace(/\n?tempo esgotado$/, "").split(/\r?\n/).filter((l) => l.trim()).slice(-5).join("\n").slice(-600);
 function ranOutOfTime({ fase, minutes, saida }, canRaise) {
-  const lines = stripVTControlCharacters(String(saida ?? "")).replace(/\n?tempo esgotado$/, "").split(/\r?\n/).filter((l) => l.trim()).slice(-5).join("\n").slice(-600);
+  const lines = lastLines(saida);
   const next = canRaise && minutes < MAX_TEST_MINUTES
     ? `Para dar mais tempo, ponha a linha Test time limit: ${Math.min(minutes * 2, MAX_TEST_MINUTES)} nas instruções do projeto e retome o card.` : "Retome o card para tentar de novo.";
   return `${DID_NOT_FINISH[fase] ?? "Os testes não terminaram"} em ${minutes} minutos. Isso não é um teste que falhou. ${next} Últimas linhas da saída: ${lines || "nenhuma"}`;
 }
+
+// The tests that did not finish go to Dev first: a test that never ends is a defect with a cause in the code, and finding it takes nobody else.
+const hungForDev = ({ minutes, saida, stillRunning }) => [
+  `Os testes não terminaram em ${minutes} minutos e foram cortados. Quase sempre é um teste que trava e nunca termina.`,
+  ...(stillRunning?.length ? [`O que ainda estava rodando na hora do corte (o último costuma ser o culpado):\n${stillRunning.map((l) => `- ${l}`).join("\n")}`] : []),
+  `Últimas linhas da saída:\n${lastLines(saida) || "nenhuma"}`,
+  "Ache o teste e arrume nesta volta, mesmo que ele não seja deste card. Rode cada suspeito sozinho e com limite de tempo (60 segundos, por exemplo), nunca a bateria inteira sem limite. " +
+    "Corrija a causa da espera sem fim, no código ou no teste: não apague, não pule e não só aumente o tempo do teste. Rode de novo para ver terminar. " +
+    "Se nada trava e a bateria só é longa, não mude nada e diga isso.",
+].join("\n\n");
 
 export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
@@ -1669,8 +1680,15 @@ export function criarEsteira({
     return depoisDoCommit(card, fechou, despacho, entrada);
   }
 
+  // Dev already got the tests that did not finish and closed without changing anything: there is no test to fix, and it is the owner's turn.
+  async function lookedAndLeft(numero) {
+    const lidos = await eventos(banco, numero), i = lidos.findLastIndex((e) => e.tipo === "volta");
+    return lidos[i]?.dados?.hung === true && !lidos.slice(i).some((e) => (e.tipo === "dev-fechou" && e.dados?.mudou) || e.tipo === "wip" || e.tipo === "retomado");
+  }
+
   // Runs the card's check here, in the heavy turn: { r, instaveis, daBase }, `{ stopped }` if it was cut, or `{ stuck }`, the reason why the computer gave no
-  // answer (Dev has nothing to fix). `desde`: only the tests of what changed since that commit; null looks at the whole card.
+  // answer (Dev has nothing to fix). `hung`: the tests did not finish and Dev gets them; it is the reason the owner reads if Dev cannot solve it.
+  // `desde`: only the tests of what changed since that commit; null looks at the whole card.
   async function runCheck(card, despacho, entrada, desde) {
     const numero = card.numero;
     // A test that fails now and then (22 Dec 2026: three Dev loops, 25 min each, for three different flaky tests): those that fell
@@ -1703,7 +1721,12 @@ export function criarEsteira({
     // Dev does not fix the network or the disk: returning to it spent three loops and locked with a reason that was not it.
     const faltou = faltouNoComputador(r);
     if (faltou) return { stuck: `Não consegui instalar as dependências do projeto: ${faltou}. Retome o card quando isso voltar.` };
-    if (r.semTempo) return { stuck: mascarar(ranOutOfTime(r, card.projeto != null && !ehOBrain(card.repo)), segredos()) };
+    if (r.semTempo) {
+      const reason = mascarar(ranOutOfTime(r, card.projeto != null && !ehOBrain(card.repo)), segredos());
+      if (r.fase === "preparo" || (await lookedAndLeft(numero))) return { stuck: reason };
+      r.saida = mascarar(hungForDev(r), segredos());
+      return { r, instaveis, daBase, hung: reason };
+    }
     return { r, instaveis, daBase };
   }
   // What a check leaves in its event, and the notices of what it did not run or let pass.
@@ -1766,18 +1789,19 @@ export function criarEsteira({
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
     await anotar(numero, "checagem", { ...checkData(ran), volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(deferred && { deferred: true }) });
     await checkNotices(numero, ran);
-    if (!r.ok) await anotar(numero, "volta", { origem: "checagem", itens: [r.saida] });
+    if (!r.ok) await anotar(numero, "volta", { origem: "checagem", itens: [r.saida], ...(ran.hung && { hung: true }) });
     // Green without a diff only counts as a loop without progress when Dev was answering QA or Review: the red one already counts through the
     // check, and the owner's decision may ask for no change at all (contarProgresso false).
     const contarProgresso = retorno != null && retorno.origem !== "checagem" && retorno.contarProgresso !== false;
     const v = avaliarVolta(card, { ok: r.ok, mudou, assinatura: r.assinatura, contarProgresso }, freiosDe(card.agente));
     if (v.estado === "travou") {
-      if (!r.ok) await dizer(numero, "testes-falharam", LINHAS.testesFalharam(false));
+      if (ran.hung) v.motivo = ran.hung;
+      else if (!r.ok) await dizer(numero, "testes-falharam", LINHAS.testesFalharam(false));
       const c = await mudar(banco, numero, { ...v.campos, estado: "travou", motivo: v.motivo }, { despacho });
       if (c) await anotar(numero, "freio", { motivo: v.motivo });
       return c;
     }
-    if (!deferred && !r.semTestes && !r.nadaLigado && !r.semFerramenta) await dizer(numero, r.ok ? "testes-passaram" : "testes-falharam", r.ok ? LINHAS.testesPassaram : LINHAS.testesFalharam());
+    if (!deferred && !r.semTestes && !r.nadaLigado && !r.semFerramenta) await dizer(numero, r.ok ? "testes-passaram" : "testes-falharam", r.ok ? LINHAS.testesPassaram : ran.hung ? LINHAS.testsHung : LINHAS.testesFalharam());
     // Failed: the next loop resumes the same session and receives only the check output (iniciar reads the last volta event) and, in
     // the QA and Review phase, the items of their loop not yet closed (ultimoRetorno). Without the session, the restart sends everything.
     if (v.estado === "dev") return mudar(banco, numero, { ...v.campos, estado: "na-fila", retomar: Boolean(card.sessao), motivo: null }, { despacho });
@@ -1912,13 +1936,13 @@ export function criarEsteira({
       if (!(await aindaDono(numero, despacho))) return null;
       await save({ ...checkData(ran), where: "computer", ...(g.reason && { reason: g.reason }), ...(ran.r.ok && g.ids && { excusedRuns: g.ids }) });
       await checkNotices(numero, ran);
-      if (!ran.r.ok) red = { saida: ran.r.saida, assinatura: ran.r.assinatura };
+      if (!ran.r.ok) red = { saida: ran.r.saida, assinatura: ran.r.assinatura, hung: ran.hung };
     }
     if (red) {
       // The same brakes as a red check after Dev; `mudou`: did its last loop change the code.
       const mudou = (await eventos(banco, numero)).findLast((e) => e.tipo === "checagem")?.dados.mudou === true;
-      const c = await devolver(atual, "checagem", [red.saida], null, { despacho }, red.assinatura, { mudou });
-      if (c) await dizer(numero, "testes-falharam", LINHAS.testesFalharam(c.estado !== "travou"));
+      const c = await devolver(atual, "checagem", [red.saida], null, { despacho }, red.assinatura, { mudou, hung: red.hung });
+      if (c && !(red.hung && c.estado === "travou")) await dizer(numero, "testes-falharam", red.hung ? LINHAS.testsHung : LINHAS.testesFalharam(c.estado !== "travou"));
       return c;
     }
     await dizer(numero, "testes-passaram", g.do === "green" && !g.passed.length ? LINHAS.failsOnMain : LINHAS.testesPassaram);
@@ -2483,13 +2507,14 @@ export function criarEsteira({
   // A loop returned by QA, Review, CI or a PR comment: counts in the brakes and the card goes back to Dev with the
   // items (volta event). Locked by the brake, stays at the dev stage: Resume takes the same items to Dev. `guarda`: the options
   // of mudar (the run's dispatch, or the pr-pronta state for the watcher). `conferentes`: who failed in the review (origin "review").
-  async function devolver(card, origem, itens, motivo, guarda, assinatura = assinaturaDaEtapa(origem, itens), { conferentes = null, main = null, mudou = false } = {}) {
+  async function devolver(card, origem, itens, motivo, guarda, assinatura = assinaturaDaEtapa(origem, itens), { conferentes = null, main = null, mudou = false, hung = null } = {}) {
     const v = avaliarVolta(card, { ok: false, origem, assinatura, mudou }, freiosDe(card.agente));
     const travou = v.estado === "travou";
+    if (travou && hung) v.motivo = hung;
     if (travou && origem === "conflito") v.motivo = `não consegui resolver o conflito com a main em ${itens.slice(0, 5).join(", ")}`;
     const c = await mudar(banco, card.numero, { ...v.campos, etapa: "dev", retomar: false, estado: travou ? "travou" : "na-fila", motivo: travou ? v.motivo : motivo }, guarda);
     if (!c) return null;
-    await anotar(card.numero, "volta", { origem, itens, ...(conferentes && { conferentes }), ...(main && { main }) });
+    await anotar(card.numero, "volta", { origem, itens, ...(conferentes && { conferentes }), ...(main && { main }), ...(hung && { hung: true }) });
     const quem = conferentes?.join() === "seguranca" ? "seguranca" : origem;
     const linha = { qa: LINHAS.qaDevolveu, review: LINHAS.reviewDevolveu, seguranca: LINHAS.segurancaDevolveu }[quem];
     if (linha) await dizer(card.numero, `${quem}-devolveu`, linha(itens.length, !travou));

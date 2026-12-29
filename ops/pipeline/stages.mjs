@@ -575,6 +575,7 @@ function fimDoRetorno(retorno, idioma) {
   const itens = (Array.isArray(retorno.itens) ? retorno.itens : [retorno.itens]).map(textoDoItem).filter(Boolean);
   if (!itens.length) return "";
   const lista = itens.map((i) => `- ${i}`).join("\n");
+  if (retorno.hung) return itens.join("\n"); // hungForDev (pipeline.mjs) already says it all
   if (retorno.origem === "checagem") return `A checagem anterior falhou. Saída:\n${itens.join("\n")}`;
   if (retorno.origem === "qa") return `O QA reprovou estes critérios (corrija e a checagem roda de novo):\n${lista}`;
   if (retorno.origem === "review") {

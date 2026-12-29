@@ -222,6 +222,15 @@ test("time out: output says where test was, and signature stays same", async () 
   assert.equal(r.semTempo, true);
 });
 
+test("time out: says which program was still running, the one inside the runner included", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "chec-")); t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
+  writeFileSync(join(dir, "fine.test.mjs"), 'import test from "node:test"; test("a", () => {});');
+  writeFileSync(join(dir, "stuck.test.mjs"), 'import test from "node:test"; test("b", () => new Promise(() => setInterval(() => {}, 1000)));');
+  const r = await rodarChecagem({ cwd: dir, tempoMs: 5000, checagem: "node --test fine.test.mjs stuck.test.mjs" });
+  assert.equal(r.semTempo, true);
+  assert.match(r.stillRunning.at(-1), /stuck\.test\.mjs/); assert.doesNotMatch(r.stillRunning.at(-1), /fine/);
+});
+
 // Playwright opens Chrome in its own group: killing only the test's group left it running.
 test("time out and Stop: what the test opened in its own group dies too, with its children", { skip: process.platform === "win32" }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "chec-"));

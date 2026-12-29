@@ -14,7 +14,7 @@
 //    git, and the server only commits what it may write.
 //  - full access always (owner's decision, 19 Dec 2026): every conversation writes and the server commits and pushes; there is
 //    no more read-only mode or "Unlock writing" switch. Approval of external systems remains in the hooks.
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { TRAVAS_GIT, ambienteGit } from "./safe-git.mjs";
 import { cabeNo, padroesDoRecorte, podeGravar, porGitVazio, veDoRecorte } from "./project-subset.mjs";
@@ -257,12 +257,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // A worktree's .git is a FILE inside the working folder, where the model writes (final sandbox review, C1).
   // The server never follows it: the gitdir comes from the main clone, and every git in the worktree goes with GIT_DIR/GIT_WORK_TREE.
   const barra = (x) => String(x).replace(/\\/g, "/").replace(/\/+$/, "");
+  // git writes the real path, and the folder may be reached through a link (a Mac's temporary folder, a home on another disk). Only the folder is
+  // followed, never the `.git` inside it.
+  const realPath = (folder) => { try { return barra(realpathSync(folder)); } catch { return barra(folder); } };
+  const realFolder = (dotGit) => realPath(dirname(resolve(dotGit)));
   async function gitdirDa(principal, wt) {
     const comum = resolve(principal, await exigir(principal, ["rev-parse", "--git-common-dir"]));
     const dir = join(comum, "worktrees", basename(wt));
     let aponta = "";
     try { aponta = readFileSync(join(dir, "gitdir"), "utf8").trim(); } catch { /* it is not a worktree of this clone */ }
-    if (!aponta || barra(resolve(aponta)) !== barra(resolve(join(wt, ".git")))) throw new Error(`a worktree ${wt} não é do clone ${principal}`);
+    if (!aponta || basename(aponta) !== ".git" || realFolder(aponta) !== realFolder(join(wt, ".git"))) throw new Error(`a worktree ${wt} não é do clone ${principal}`);
     return barra(dir);
   }
   const ponteiro = (e) => join(e.worktree, ".git");
@@ -280,7 +284,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     // lstat first: a FIFO would freeze the whole dashboard on open, and a link to /dev/zero would fill memory (final review, I7).
     try { const f = ponteiro(e), s = lstatSync(f); if (s.isFile() && s.size < 4096) atual = readFileSync(f, "utf8").trim(); } catch { /* gone */ }
     const m = /^gitdir:\s*(.+)$/.exec(atual);
-    if (!m || barra(resolve(e.worktree, m[1])) !== barra(e.gitdir)) throw new Error("o .git da worktree foi alterado: nada foi commitado nem empurrado.");
+    if (!m || realPath(resolve(e.worktree, m[1])) !== realPath(e.gitdir)) throw new Error("o .git da worktree foi alterado: nada foi commitado nem empurrado.");
   }
   const naWorktree = (e) => ({ GIT_DIR: e.gitdir, GIT_WORK_TREE: e.worktree });
   // Restricted agent conversation: the server's git does not enter a repo it created in the worktree (its config would run a command

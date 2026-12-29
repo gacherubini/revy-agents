@@ -145,9 +145,9 @@ comBanco("with the computer on, the person gets its answer or its refusal", asyn
 });
 
 comBanco("what had to be now and nobody answered does not happen later", async (t, banco) => {
-  const done = []; let off = false;
-  const p = await pair(t, banco, { cut: () => (off ? "before" : null), onAction: async (name) => { done.push(name); } });
-  await ate(() => p.link.online(p.id)); off = true; await wait(350);
+  const done = []; let off = false, cut = 0;
+  const p = await pair(t, banco, { cut: () => (off ? (cut++, "before") : null), onAction: async (name) => { done.push(name); } });
+  await ate(() => p.link.online(p.id)); off = true; await ate(() => cut > 0); // the wait already open could still hand it over: only the next one is cut
   await assert.rejects(p.link.ask(p.id, "mandarNaMain", [], { later: false, ms: 50 }), (e) => e.status === 504);
   off = false; await wait(400);
   assert.deepEqual(done, []);

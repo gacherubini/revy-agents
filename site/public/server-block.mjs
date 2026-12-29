@@ -9,7 +9,7 @@ import { linhaDeResultado, resultadoBom } from './work-block.mjs';
 
 const plural = (n, um, varios) => (n === 1 ? um : varios);
 // Old server (without the `etapa` mark on lines): the pipeline stage speeches (ops/pipeline/voice.mjs, LINHAS) by text.
-const DE_ETAPA = /^(Rodando os testes do que mudou|Testando no GitHub|Testes passaram|Um teste falhou|Testando como um usuário|Revisando o código|Procurando falhas de segurança|O teste achou|A revisão achou|A conferência de segurança achou|A main mudou no mesmo lugar|Isto mexe em|Não consegui ver tudo o que mudou)\b/;
+const DE_ETAPA = /^(Rodando os testes do que mudou|Testando no GitHub|Testes passaram|Um teste falhou|Um teste travou|Testando como um usuário|Revisando o código|Procurando falhas de segurança|O teste achou|A revisão achou|A conferência de segurança achou|A main mudou no mesmo lugar|Isto mexe em|Não consegui ver tudo o que mudou)\b/;
 export const linhaDeEtapa = (l) => (typeof l?.etapa === 'boolean' && l.etapa ? true : DE_ETAPA.test(String(l?.texto ?? '')));
 // A notice without the `interno` mark (old server) asks the owner: stays in view.
 export const avisoInterno = (a) => a?.interno === true;
@@ -82,7 +82,7 @@ export function distribuir(itens, blocos) {
 
 // What the collapsed block shows beside the count: its last bad result ("tests: 1 failed"). Green has no badge.
 export function seloDoBloco(itens) {
-  const selo = (x) => (!x.ruim ? '' : x.selo ? x.selo : x.tipo === 'linha' && /^Um teste falhou/.test(x.texto) ? tx('testes falharam') : '');
+  const selo = (x) => (!x.ruim ? '' : x.selo ? x.selo : x.tipo === 'linha' && /^Um teste (falhou|travou)/.test(x.texto) ? tx('testes falharam') : '');
   return (Array.isArray(itens) ? itens : []).map(selo).findLast(Boolean) ?? '';
 }
 
