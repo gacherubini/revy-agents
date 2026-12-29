@@ -24,7 +24,8 @@ import { cardDaEspera, ehEspera } from "../../ops/pipeline/place.mjs";
 import { FRASE_DA_ESPERA } from "../../ops/pipeline/heavy-turn.mjs";
 import { caminhosDasTarefas } from "../../ops/pipeline/path.mjs";
 import { acaoDe, avisosDoCard, desdeQuando, papeisDe } from "../../ops/pipeline/chat-conversation.mjs";
-import { criarConfirmacoes } from "../../ops/pipeline/confirmations.mjs";
+import { criarConfirmacoes, DA_MAIN } from "../../ops/pipeline/confirmations.mjs";
+import { breakOf, NAO_ACHEI } from "../../ops/pipeline/main-undo.mjs";
 import { relidosDaSeguranca } from "../../ops/pipeline/verification.mjs";
 import { comentariosDoHtml, versaoDoPlano } from "../../ops/pipeline/plan.mjs";
 import { nomeDeVideo, videoDaTarefa, videosDaTarefa } from "../../ops/pipeline/videos.mjs";
@@ -44,7 +45,7 @@ import { teamKey, teamVersion } from '../public/team-dismiss.mjs';
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/arrumar", "/api/esteira/decidir", "/api/esteira/retomar",
-  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/conta", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto",
+  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/conta", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto", "/api/esteira/main-quebrou",
   "/api/esteira/computador/pedir", "/api/esteira/computador/remover",
   ...ROTAS_POST_DO_APP,
 ]);
@@ -450,7 +451,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
     return { partes: lerTickets(spec ?? "").map(tituloDaEntrega), ...((spec || decisoes) && { versao: versaoDoPlano(p) }) };
   }
   // What the chat proposed and waits for the owner to confirm. Fulfilling uses the same routes below.
-  const confirmacoes = criarConfirmacoes({ raiz, banco, duvidaDe: async (c) => perguntaDo(c, await eventos(banco, c.numero)), escrever: (...a) => rotas.escrever(...a) });
+  const confirmacoes = criarConfirmacoes({ raiz, banco, duvidaDe: async (c) => perguntaDo(c, await eventos(banco, c.numero)), escrever: (...a) => rotas.escrever(...a),
+    // Desfazer has no screen route: only a confirmed `reverter-main` reaches it.
+    reverterMain: (x) => esteira.reverterMain(x) });
 
   // The plan Approve counts for, whole (owner-plan.mjs): the popup shows everything here. `comentariosNaTela`: what the Designer's screen
   // has written in comments and does not show. Only while it waits for the owner.
@@ -727,6 +730,17 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
           return { card: await esteira.pedirMudanca(d.numero, d.texto, { etapa }) };
         }
         case "/api/esteira/cancelar": return { card: await esteira.cancelar(d.numero) };
+        // The Desfazer or Corrigir button of a main break: only saves the confirmation, which the owner then decides (confirmations.mjs).
+        case "/api/esteira/main-quebrou": {
+          const n = Number(d.numero), entrou = Number(d.entrou);
+          if (!DA_MAIN.includes(d.acao) || !Number.isSafeInteger(n) || !Number.isSafeInteger(entrou) || typeof d.conversa !== "string" || !UUID.test(d.conversa)) throw erro(400, "Pedido inválido.");
+          const c = await lerCard(banco, n);
+          if (!c || c.pessoa !== dono) throw erro(404, "Card não encontrado.");
+          const achado = breakOf(await eventos(banco, n), entrou);
+          if (!achado) throw erro(409, NAO_ACHEI);
+          const { tela } = await confirmacoes.propor({ pessoa: dono, agente: c.agente, conversa: d.conversa.toLowerCase(), acao: d.acao, card: n, dados: { entrou, check: achado.quebra.checks.map((x) => x.nome).join(", ") } });
+          return { confirmacao: tela };
+        }
         case "/api/esteira/main": {
           try {
             const card = await esteira.mandarNaMain({ numero: d.numero, commit: d.commit });

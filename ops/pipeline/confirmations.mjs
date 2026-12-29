@@ -11,7 +11,8 @@ import { INVISIVEL, limpo, semVao, soVisivel, temInvisivel } from "../common/inv
 import { fraseEm } from "../common/text.mjs";
 import { erro } from "../common/util.mjs";
 import { aprender } from "../company/preferences.mjs";
-import { eventos, lerCard } from "./cards.mjs";
+import { evento, eventos, lerCard } from "./cards.mjs";
+import { fixBreak } from "./main-undo.mjs";
 import { ABRA_O_PLANO, planoDoDono } from "./owner-plan.mjs";
 import { opcaoDeCriar } from "./new-repo.mjs";
 import { PARADO_PELO_DONO } from "./pipeline.mjs";
@@ -33,10 +34,14 @@ const FRASES = {
     : v.parte === "tela" ? `Pedir esta mudança na tela da tarefa #${c.card}?` : v.parte === "plano" ? `Pedir esta mudança no plano da tarefa #${c.card}?` : `Pedir esta mudança na tarefa #${c.card}?`), sim: "Pedir a mudança", feito: (c) => `Levei a mudança para a tarefa #${c.card}.` },
   retomar: { pergunta: (c) => `Retomar a tarefa #${c.card}, que você pausou?`, sim: "Retomar a tarefa", feito: (c) => `Retomei a tarefa #${c.card}.` },
   criar: { pergunta: (c) => (c.dados.tarefas.length === 1 ? "Criar mais 1 tarefa?" : `Criar mais ${c.dados.tarefas.length} tarefas?`), sim: "Criar as tarefas", feito: () => "Criei as tarefas." },
+  // After the main watch warned (main-watch.mjs). `feito` also gets what cumprir returned.
+  "reverter-main": { pergunta: (c) => `Abrir uma PR que desfaz a tarefa #${c.card} na main? Ela passa pelos testes como qualquer mudança. Nada vai direto para a main.`, sim: "Abrir a PR", feito: (_, r) => `Abri a PR #${r.pr}, que desfaz o merge.` },
+  "corrigir-main": { pergunta: (c) => `Criar uma tarefa nova para corrigir ${c.dados.check}, com o fim do log dele?`, sim: "Criar a tarefa", feito: (_, r) => `Criei a tarefa #${r.numero} para corrigir.` },
   lembrar: { pergunta: (_, v) => (v.vale === "geral" ? "Guardar esta preferência para todos os agentes?" : "Guardar esta preferência para este agente?"), sim: "Guardar a preferência", feito: () => "Guardei a preferência." },
 };
 const NAO = "Agora não";
 const DA_DUVIDA = ["responder", "criar-repo", "desfazer"];
+export const DA_MAIN = Object.freeze(["reverter-main", "corrigir-main"]);
 const repoDe = (c) => Object.values(c.dados.respostas ?? {}).find((r) => r.startsWith(opcaoDeCriar("")))?.slice(opcaoDeCriar("").length) ?? "";
 
 /** The code the Telegram button carries: a piece of the id, which is random. */
@@ -68,7 +73,8 @@ const linha = (r) => r && ({ id: r.id, pessoa: r.pessoa, agente: r.agente, conve
 /**
  * `duvidaDe(card)`: the task's open question, or null. `escrever(route, data, options)`: the screen routes (site/server/pipeline.mjs).
  */
-export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () => Date.now() }) {
+// `reverterMain({ numero, entrou })`: the pipeline's Desfazer, which has no screen route.
+export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMain = null, agora = () => Date.now() }) {
   const idioma = (pessoa) => idiomaDaPessoa(raiz, pessoa);
 
   // How the task is, in what matters for this action. Another mark: the confirmation fell.
@@ -142,6 +148,13 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     if (c.acao === "cancelar" || c.acao === "retomar") return rota(c.acao, { numero });
     if (DA_DUVIDA.includes(c.acao)) return rota("responder", { numero, id: d.id, respostas: comoPerguntaram(await duvidaDe(await lerCard(banco, numero)), d.respostas) });
     if (c.acao === "mudar") return (await lerCard(banco, numero)).estado === "spec-para-aprovar" ? rota("mudar", { numero, texto: d.texto, etapa: d.etapa }) : rota("mensagem", { numero, texto: d.texto });
+    if (c.acao === "reverter-main") {
+      if (!reverterMain) throw erro(409, NAO_VALE);
+      return reverterMain({ numero, entrou: d.entrou });
+    }
+    if (c.acao === "corrigir-main") {
+      return fixBreak({ lidos: await eventos(banco, numero), entrou: d.entrou, card: await lerCard(banco, numero), nascer: (t) => nascer(c, t), anotar: (tipo, dados) => evento(banco, numero, tipo, dados) });
+    }
     if (c.acao === "lembrar") return aprender({ raiz, pessoa: c.pessoa, entrada: idDaEntrada(c.pessoa, c.agente), texto: d.texto, vale: d.vale, agora: agora() });
     // Several: the one not born stays on the card, so the owner can try again without repeating the others.
     const faltam = [...d.tarefas];
@@ -160,12 +173,13 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, agora = () 
     if (c.acao === "aprovar") throw erro(409, ABRA_O_PLANO(c.card));
     // Two taps: only the first gets past here.
     if (!(await fechar(c.id, "sim")).rows.length) throw erro(409, NAO_VALE);
-    try { await cumprir(c); }
+    let feito;
+    try { feito = await cumprir(c); }
     catch (e) {
       await banco.consultar("update esteira_confirmacoes set decidida = null, resultado = null where id = $1", [c.id]);
       throw e?.status ? e : c.acao === "lembrar" ? erro(409, e.message) : e;
     }
-    return { sim: true, acao: c.acao, numero: c.card, agente: c.agente, texto: fraseEm(idioma(pessoa), FRASES[c.acao].feito(c)) };
+    return { sim: true, acao: c.acao, numero: c.card, agente: c.agente, texto: fraseEm(idioma(pessoa), FRASES[c.acao].feito(c, feito)), ...(DA_MAIN.includes(c.acao) && { resultado: feito }) };
   }
 
   return {

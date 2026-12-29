@@ -27,6 +27,8 @@ import { atPlace, cardsWithDraft, comMensagemPendente, criarCard as novoCard, de
 import { linkDoCard } from "./notices.mjs";
 import { criarNoAr } from "./live.mjs";
 import { createMainWatch } from "./main-watch.mjs";
+import { openRevertPR, undoBreak } from "./main-undo.mjs";
+import { ambienteDeAutor, identidadeDe } from "../common/identity.mjs";
 import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, newFailures, testesQueFalharam } from "./base.mjs";
 import { outOfMemory } from "../claude-code/scopes.mjs";
 import { bancoDaChecagem, checagemDoBrain, rodarChecagem } from "./check.mjs";
@@ -551,6 +553,8 @@ export function criarEsteira({
   detectar = detectarComandos, fotografar = verTela, vagas = null, vez = null, recursos = medirRecursos, skillsDoMotor = PASTA_SKILLS_DO_MOTOR, matarOrfao = null,
   // This pipeline runs on the person's own computer, away from the server (link/computer.mjs).
   atHome = false,
+  // Opens the PR that undoes a merge that broke main (main-undo.mjs); tests pass a fake one.
+  reverter = openRevertPR,
   waitForGithub = (ms, signal) => sleep(ms, undefined, { signal }).catch(() => {}),
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
@@ -3266,6 +3270,17 @@ export function criarEsteira({
       return c ?? (await lerCard(banco, card.numero));
     } finally { mandando.delete(card.numero); }
   }
+  // "Desfazer" after the main watch warned, once the owner confirmed (confirmations.mjs, `reverter-main`): a PR that reverts the merge, never a push to main.
+  async function reverterMain({ numero, entrou } = {}) {
+    const card = Number.isSafeInteger(numero) ? await lerCard(banco, numero) : null;
+    if (!card) throw erro(404, "Card não encontrado.");
+    const abrir = (x) => {
+      let autor;
+      try { autor = ambienteDeAutor(identidadeDe(raiz, x.slug)); } catch (e) { return { erro: e.message }; }
+      return reverter({ ...x, autor });
+    };
+    return undoBreak({ lidos: await eventos(banco, card.numero), entrou, card, alcanceDe: (slug) => alcanceDoRepo(slug, agora()), abrir, anotar: (tipo, dados) => anotar(card.numero, tipo, dados) });
+  }
   // May this PR go to main now? Throws the refusal; returns the conflict read ("limpo", or "conflito" for the caller to return the card).
   async function conferirEnvio(card, commit) {
     const { numero } = card, lidos = await eventos(banco, numero), alvo = numeroDaPR(card.pr);
@@ -4185,6 +4200,6 @@ export function criarEsteira({
 
   return {
     githubRepos, criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, reordenar, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados, adotar, retrato,
+    mandarNaMain, reverterMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados, adotar, retrato,
   };
 }
