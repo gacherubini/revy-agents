@@ -103,7 +103,8 @@ comBanco("a card goes to its PR with the pipeline alone in another process, and 
   // Neither the key nor anything of the server reached what runs there, nor is it on that disk.
   const envs = readFileSync(seen, "utf8");
   assert.equal([KEY, "BRAIN_DB_URL", "postgres:", "planted-secret"].some((x) => envs.includes(x)), false);
-  assert.throws(() => execFileSync("grep", ["-rlE", `${KEY}|planted-secret`, mine], { encoding: "utf8" }), (e) => e.status === 1);
+  // `-e`: the key is random and may start with "-".
+  assert.throws(() => execFileSync("grep", ["-rlF", "-e", KEY, "-e", "planted-secret", mine], { encoding: "utf8" }), (e) => e.status === 1);
   child.stdin.write(`${JSON.stringify({ pause: true })}\n`); await gone;
   assert.equal((await home.status()).paused, true);
   assert.match(said, /"what":"ended","pause":true/);
