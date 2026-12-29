@@ -99,6 +99,13 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     return r ? r.stdout.slice(-FIM_DO_LOG) : `(não consegui ler o log do run ${id})`;
   }
 
+  // What a job's failed steps printed, without GitHub's columns (job, step, time) and colours, for falhasDaSaida. null: could not read it whole.
+  async function jobLog({ slug, id }) {
+    if (!Number.isSafeInteger(id)) return null;
+    const r = await gh(["run", "view", "--job", String(id), "--repo", slug, "--log-failed"], { tempo: 60_000 });
+    return !r || r.cortado ? null : r.stdout.replace(/^[^\t\n]*\t[^\t\n]*\t\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z ?/gm, "").replace(/\x1b\[[\d;]*m/g, "");
+  }
+
   // null: gh failed. CORTADA: the output passed executar's cap and the list would come half.
   async function itens(caminho, jq = ".[] | tojson") {
     const r = await gh(["api", "--paginate", caminho, "--jq", jq]);
@@ -169,7 +176,7 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     const all = await Promise.all(runs.map((x) => jobsOf(slug, x)));
     return all.includes(null) ? null : all.flat();
   }
-  // How each test job ended in the last finished run of `branch`: Map(jobKey -> conclusion), of all its jobs. null: could not read.
+  // How each test job ended in the last finished run of `branch`: Map(jobKey -> { conclusion, id }), of all its jobs. null: could not read.
   async function mainJobs({ slug, branch, workflows }) {
     const found = new Map();
     for (const w of workflows) {
@@ -182,7 +189,7 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
       const run = runs.find((x) => x.event !== "pull_request" && x.event !== "pull_request_target" && ["success", ...FALHAS_DE_CI].includes(x.conclusion));
       const jobs = run ? await jobsOf(slug, { w: { ...w, jobs: [] }, run }) : [];
       if (!jobs) return null;
-      for (const j of jobs) found.set(jobKey(j), j.conclusion);
+      for (const j of jobs) found.set(jobKey(j), { conclusion: j.conclusion, id: j.id });
     }
     return found;
   }
@@ -190,5 +197,5 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     for (const { run } of (await runsAt({ slug, sha, workflows })) ?? []) if (run.status !== "completed") await gh(["run", "cancel", String(run.id), "--repo", slug]);
   }
 
-  return { testJobs, mainJobs, cancelRuns, quemSouEu, lerPR, runsDoCommit, temTestes, temWorkflows, rodarDeNovo, logDaFalha, comentarios };
+  return { testJobs, mainJobs, cancelRuns, quemSouEu, lerPR, runsDoCommit, temTestes, temWorkflows, rodarDeNovo, logDaFalha, jobLog, comentarios };
 }

@@ -162,6 +162,14 @@ test("logDaFalha returns last 8000 characters, with 60 s time", async () => {
   assert.equal(await criarLeitorGitHub({ executar: falso({}).executar }).logDaFalha({ slug: SLUG, id: 7 }), "(não consegui ler o log do run 7)");
 });
 
+test("jobLog gives what the job printed, without GitHub's columns, or null when it is not whole", async () => {
+  const at = "2026-12-28T23:17:11.3032723Z", printed = `part (3)\tTests\t\uFEFF${at} \u001b[31m✖ a (1ms)\u001b[0m\npart (3)\tTests\t${at}   not\tok\n`;
+  const { executar, chamadas } = falso({ "--job 5": ok(printed), "--job 6": { ...ok(printed), cortado: true } }), l = criarLeitorGitHub({ executar });
+  assert.equal(await l.jobLog({ slug: SLUG, id: 5 }), "✖ a (1ms)\n  not\tok\n");
+  assert.deepEqual(chamadas[0].args, ["run", "view", "--job", "5", "--repo", SLUG, "--log-failed"]);
+  assert.deepEqual([await l.jobLog({ slug: SLUG, id: 6 }), await l.jobLog({ slug: SLUG, id: 7 }), await l.jobLog({ slug: SLUG, id: "run-7" })], [null, null, null]);
+});
+
 const linha = (o) => JSON.stringify(o);
 const respostasComentarios = () => ({
   "issues/5/comments": ok(linha({ id: 1, user: { login: "gustavocardoso", type: "User" }, body: "oi", html_url: "u1" }) + "\n" + linha({ id: 2, user: { login: "github-actions[bot]", type: "Bot" }, body: "cobertura", html_url: "u2" }) + "\n"),
@@ -271,7 +279,7 @@ test("mainJobs: the last finished run of the default branch, never one of a pull
   const route = `repos/${SLUG}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=20`;
   const f = falso({ [route]: listed(aRun(9, { event: "pull_request" }), aRun(8, { event: "push", conclusion: "cancelled" }), aRun(7, { event: "push", conclusion: "failure" }), aRun(6, { event: "push" })),
     "actions/runs/7/jobs": listed(aJob(1, "part (1)", { conclusion: "failure" }), aJob(2, "part (2)")) });
-  assert.deepEqual([...await criarLeitorGitHub(f).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] })], [[`${CI.path} part (1)`, "failure"], [`${CI.path} part (2)`, "success"]]);
+  assert.deepEqual([...await criarLeitorGitHub(f).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] })], [[`${CI.path} part (1)`, { conclusion: "failure", id: 1 }], [`${CI.path} part (2)`, { conclusion: "success", id: 2 }]]);
   assert.equal((await criarLeitorGitHub(falso({ [route]: listed(aRun(9, { event: "pull_request" })) })).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] })).size, 0, "read, and no run to compare with");
   assert.equal(await criarLeitorGitHub(falso({ [route]: listed(aRun(9, { event: "push" })) })).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] }), null, "the jobs could not be read");
   assert.equal(await criarLeitorGitHub(falso({})).mainJobs({ slug: SLUG, branch: "main", workflows: [CI] }), null);

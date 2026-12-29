@@ -26,7 +26,7 @@ import { erro, ehObjeto as objeto, gravarAtomico } from "../common/util.mjs";
 import { atPlace, cardsWithDraft, comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, lugarNaFila, mudarComAntes, nasceuNoChat, githubRests, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./notices.mjs";
 import { criarNoAr } from "./live.mjs";
-import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
+import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase, falhaSoDaBase, newFailures, testesQueFalharam } from "./base.mjs";
 import { outOfMemory } from "../claude-code/scopes.mjs";
 import { bancoDaChecagem, checagemDoBrain, rodarChecagem } from "./check.mjs";
 import { comandosDoCard, detectarComandos } from "./commands.mjs";
@@ -104,8 +104,8 @@ export function perguntaDeDesfazer(card, lidos) {
 }
 const REPO_INVALIDO = "Escreva o repo como dono/nome.";
 const REPO_NAO_ACHEI = "Não achei esse repo. Escreva o nome dele, dono/nome ou o link do GitHub. Para um repo novo, escreva criar e o nome.";
-const BRAIN_NEEDS_ACCESS = "Mudanças na pasta do próprio Revy rodam no servidor, e lá o Acesso completo está desligado.";
-const BRAIN_ON_SERVER = "Mudanças na pasta do próprio Revy rodam no servidor, não no seu computador.";
+const BRAIN_NEEDS_ACCESS = "As anotações, configurações e skills do seu Revy ficam no servidor, e lá o Acesso completo está desligado.";
+const BRAIN_ON_SERVER = "As anotações, configurações e skills do seu Revy ficam no servidor: mudanças nelas rodam lá, não no seu computador.";
 const REPO_REPETIDO = (slugs) => `Há mais de um repo com esse nome: ${slugs.join(", ")}. Escreva dono/nome.`;
 // A loose name in the answer ("meu-app"): searched in the card's and GitHub repos, never sent to gh.
 const NOME_SOLTO = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
@@ -470,6 +470,8 @@ function continuacaoDe(lidos, retorno) {
 }
 
 const ehConflito = (e) => e.tipo === "volta" && e.dados?.origem === "conflito";
+// The card's branch is on GitHub, in a PR of its own.
+const onGithub = (card, lidos) => Boolean(card.pr || openDraft(lidos));
 function faseDeConferencia(lidos) {
   const desde = lidos.findLastIndex((e) => e.tipo === "subcard");
   return lidos.slice(desde + 1).some((e) => e.tipo === "pr" || ehConflito(e) || (e.tipo === "etapa" && CONFERENCIAS.includes(e.dados?.etapa)));
@@ -1282,7 +1284,10 @@ export function criarEsteira({
         }
       }
       // Card that already has a PR, or that came back because of a conflict: the default may have moved and conflict with it. The merge stays open in the worktree for Dev to resolve.
-      const junta = etapa === "dev" && (card.pr || lidos.some(ehConflito)) ? await ciclo.trazerPadrao?.({ conversa: card.conversa }) : null;
+      // What GitHub added to its branch comes first ("Update branch", or someone's commit): without it the next push would be refused.
+      const branch = etapa === "dev" && onGithub(card, lidos) ? await ciclo.bringBranch?.({ conversa: card.conversa, keep: true }) : null;
+      if (branch?.erro) console.error(`esteira: não trouxe o que o GitHub tem a mais na branch do card ${numero}: ${branch.erro}`);
+      const junta = branch?.conflitos?.length ? branch : etapa === "dev" && (card.pr || lidos.some(ehConflito)) ? await ciclo.trazerPadrao?.({ conversa: card.conversa }) : null;
       if (junta?.erro) console.error(`esteira: não conferi o conflito do card ${numero} com a padrão: ${junta.erro}`);
       const conflitos = junta?.conflitos ?? [];
       const bloco = await situacaoAgora({ card, lidos, deploy, agora: agora() });
@@ -1832,6 +1837,16 @@ export function criarEsteira({
     return workflows.length ? workflows : null;
   }
 
+  // GitHub may have more in the card's branch than the card ("Update branch" on the PR, or someone's commit): it comes in, and what came is reviewed and tested like
+  // the rest. { moved }, or { end: card } when it conflicts and Dev has to solve it.
+  async function catchUp(card, lidos, despacho) {
+    const b = onGithub(card, lidos) ? await ciclo.bringBranch?.({ conversa: card.conversa }) : null;
+    if (b?.erro) console.error(`esteira: não trouxe o que o GitHub tem a mais na branch do card ${card.numero}: ${b.erro}`);
+    // New code that nobody tested: it owes the last check, as Dev's does.
+    if (b?.moved) await anotar(card.numero, "checagem", { ok: true, saida: "", assinatura: "", volta: card.volta, mudou: true, cabeca: await cabecaDe(card), deferred: true });
+    return b?.conflitos?.length ? { end: await devolverConflito(card, { arquivos: b.conflitos, main: b.commit }, { despacho }) } : { moved: b?.moved === true };
+  }
+
   // The last check of the card, after the review and before QA: on GitHub, in a draft PR, or here when GitHub gives no answer. Waiting for GitHub takes no
   // place, no heavy turn, and does not hold the publication. The card stays at `review` meanwhile: a restart or Resume goes through seguir, which comes back here.
   async function lastCheck(card, despacho, entrada, cabeca) {
@@ -1839,6 +1854,9 @@ export function criarEsteira({
     if (entrada && vivas.get(numero) === entrada) { entrada.noPlace = true; vagaLiberou(); }
     const atual = await mudar(banco, numero, { etapa: "review", retomar: false }, { despacho });
     if (!atual) return null;
+    const before = await catchUp(atual, await eventos(banco, numero), despacho);
+    if ("end" in before) return before.end;
+    if (before.moved) return seguir(atual, despacho, entrada);
     const workflows = await githubTests(atual);
     await anotar(numero, "last-check-start", {});
     let g = { do: "computer", reason: null };
@@ -1859,7 +1877,7 @@ export function criarEsteira({
       if (ran.stopped) return null;
       if (ran.stuck || ran.r.travar) return travar(numero, ran.stuck ?? ran.r.travar, despacho);
       if (!(await aindaDono(numero, despacho))) return null;
-      await save({ ...checkData(ran), where: "computer", ...(g.reason && { reason: g.reason }) });
+      await save({ ...checkData(ran), where: "computer", ...(g.reason && { reason: g.reason }), ...(ran.r.ok && g.ids && { excusedRuns: g.ids }) });
       await checkNotices(numero, ran);
       if (!ran.r.ok) red = { saida: ran.r.saida, assinatura: ran.r.assinatura };
     }
@@ -1871,7 +1889,9 @@ export function criarEsteira({
       return c;
     }
     await dizer(numero, "testes-passaram", g.do === "green" && !g.passed.length ? LINHAS.failsOnMain : LINHAS.testesPassaram);
-    return seguir(atual, despacho, entrada);
+    // Clicked while GitHub tested: seen before QA, instead of after it.
+    const after = await catchUp(atual, await eventos(banco, numero), despacho);
+    return "end" in after ? after.end : seguir(atual, despacho, entrada);
   }
 
   // The owner merged or closed the draft: the card ends, instead of opening another PR (entregarCard would): { card }. null: it is open, or could not be read.
@@ -1932,13 +1952,15 @@ export function criarEsteira({
     if (f?.nome === "github") f.link = pr;
     const limitMs = Math.max(MIN_GITHUB_WAIT, 2 * testMinutes(raiz, card.projeto) * 60_000), rerun = new Map();
     let readAt = agora(), onMain, mainReads = 0, revive = reused;
-    const revived = new Map(); // run -> the attempt that had been cancelled
+    // run -> the attempt that had been cancelled. Written down: after a restart here it still does not count as a try.
+    const again = reused ? lidos.findLast((e) => e.tipo === "github-again" && e.dados?.commit === cabeca) : null, revived = new Map(again?.dados.runs);
+    if (again) sentAt = new Date(again.quando).getTime();
     for (;;) {
       cut();
       const seen = await Promise.resolve(github.testJobs({ slug, sha: cabeca, workflows })).catch(() => null);
       const jobs = seen?.map((x) => (x.attempt <= revived.get(x.run) ? { ...x, status: "queued", conclusion: null } : x)) ?? null;
       if (jobs) readAt = agora();
-      const read = () => verdict({ jobs, onMain, rerun, sentAt, readAt, now: agora(), limitMs });
+      const read = () => verdict({ jobs, onMain, rerun, revived, sentAt, readAt, now: agora(), limitMs });
       let v = read();
       if (v.do === "red" && onMain === undefined) {
         const found = await Promise.resolve(github.mainJobs({ slug, branch: ciclo.estadoDe?.(card.conversa)?.padrao ?? "main", workflows })).catch(() => null);
@@ -1949,14 +1971,23 @@ export function criarEsteira({
       if (v.reason === "cancelled" && revive) {
         revive = false;
         for (const { run, attempt } of new Map(jobs.filter((x) => x.conclusion === "cancelled").map((x) => [x.run, x])).values()) if ((await github.rodarDeNovo({ slug, id: run, whole: true }))?.ok) revived.set(run, attempt);
-        if (revived.size) { sentAt = agora(); v = { do: "wait" }; }
+        if (jobs.some((x) => x.attempt === revived.get(x.run))) { sentAt = agora(); v = { do: "wait" }; await anotar(numero, "github-again", { commit: cabeca, runs: [...revived] }); }
+      }
+      // The same job fails on main: only the tests that fail there too are not the card's.
+      if (v.compare) {
+        const read = (id) => Promise.resolve(github.jobLog?.({ slug, id })).catch(() => null), news = [];
+        for (const j of v.compare) { const [here, there] = await Promise.all([read(j.id), read(j.main)]); news.push({ ...j, tests: here && there ? newFailures({ saida: here }, { ok: false, saida: there }) : null }); }
+        const mine = news.filter((j) => j.tests?.length);
+        if (mine.length) v = { do: "red", failed: mine.map((j) => j.name), ids: [...new Set(mine.map((j) => j.run))], tests: [...new Set(mine.flatMap((j) => j.tests))] };
+        else if (news.some((j) => !j.tests)) v = { do: "computer", reason: "mainRed", ids: v.ids };
       }
       if (v.do === "rerun") for (const id of v.ids) rerun.set(id, (await github.rodarDeNovo({ slug, id }))?.ok === true);
       else if (v.do === "red") {
         const logs = [];
         for (const id of v.ids) logs.push((await github.logDaFalha({ slug, id })) ?? "");
         const unsure = v.unsure ? `A main não tem resultado de ${v.unsure.join(", ")} para comparar: veja se a falha vem mesmo desta tarefa.\n` : "";
-        return { ...v, pr, saida: mascarar(`Os testes falharam no GitHub (${v.failed.join(", ")}):\n${unsure}${logs.join("\n")}`, segredos()) };
+        const only = v.tests ? `Outros testes já falham na main. Estes falham aqui e passam na main: ${v.tests.join(", ")}.\n` : "";
+        return { ...v, pr, saida: mascarar(`Os testes falharam no GitHub (${v.failed.join(", ")}):\n${unsure}${only}${logs.join("\n")}`, segredos()) };
       } else if (v.do !== "wait") return { ...v, pr };
       if (!(await aindaDono(numero, despacho))) return { do: "end", card: null };
       cut();
@@ -2002,6 +2033,9 @@ export function criarEsteira({
       if (!atual) return {};
       const lidos = await eventos(banco, numero);
       // The owner may have changed the level with the review running: what they started asking for is still due.
+      const { moved, end } = await catchUp(atual, lidos, despacho);
+      if (end !== undefined) return { fim: end };
+      if (moved) return { falta: atual };
       const f = await oQueConferir(atual, lidos);
       if (f.semCommit || faltaAlgo(f) || (await owesCheck(atual, lidos, f))) return { falta: atual };
       // Before the PR: GitHub does not even start the tests of one that conflicts. Unable to know, it opens anyway and the watcher checks later.

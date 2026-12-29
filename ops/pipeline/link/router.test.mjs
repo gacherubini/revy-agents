@@ -1,10 +1,11 @@
 // The dashboard talks to one Developer; each card goes to where it runs.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import * as cards from "../cards.mjs";
+import { definirBrain } from "../config.mjs";
 import { anexosDoCard, pastaDeTrabalho } from "../folder.mjs";
 import { comBanco, montar } from "../../tests/pipeline-fixture.mjs";
 import { ACTIONS, LOOKS, pipelineByPlace } from "./router.mjs";
@@ -67,6 +68,18 @@ comBanco("a new card is born here and starts there: its repository is looked at 
   await assert.rejects(m.one.criarCard({ pessoa: "ana", agente: "dev", repo: "acme/x", pedido: "x" }), (e) => e.status === 409 && /nenhum está conectado/.test(e.message));
   const server = await mount(t, banco, { home: false, ciclo: { alcancaRepo: async () => ({ ok: true, permissao: "WRITE" }) } }), own = await server.one.criarCard({ pessoa: "ana", agente: "dev", repo: "acme/x", pedido: "x" });
   assert.equal(own.computer, null);
+});
+
+comBanco("Revy's own code runs on the computer like any project; only the installation's private folder stays here", async (t, banco) => {
+  t.after(() => definirBrain()); definirBrain("ana/my-notes");
+  const m = await mount(t, banco, { answers: { "look.alcancaRepo": (slug) => ({ ok: true, permissao: "WRITE", slug }) } });
+  const file = join(m.raiz, "config", "cliente.json"), access = (terminal) => writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), terminal }));
+  access(true);
+  const ask = (repo) => m.one.criarCard({ pessoa: "ana", agente: "dev", repo, pedido: "muda o painel" });
+  assert.equal((await ask("gacherubini/revy-agents")).computer, m.id);
+  assert.equal((await ask("ana/my-notes")).computer, null);
+  access(false);
+  await assert.rejects(ask("ana/my-notes"), (e) => e.status === 409 && /anotações, configurações e skills/.test(e.message));
 });
 
 comBanco("an attachment stays in the card's folder here and only its name crosses", async (t, banco) => {

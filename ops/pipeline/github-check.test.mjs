@@ -63,6 +63,7 @@ test("the jobs GitHub shows are matched to the test ones, matrix parts included"
 });
 
 const job = (name, conclusion, extra = {}) => ({ run: 7, path: "ci.yml", id: name, name, status: conclusion ? "completed" : "in_progress", conclusion, steps: 3, attempt: 1, ...extra });
+const said = (list) => new Map(list.map(([key, conclusion], i) => [key, { conclusion, id: 90 + i }]));
 const ask = (jobs, extra = {}) => verdict({ jobs, onMain: undefined, sentAt: T0, now: T0 + 5 * MIN, limitMs: 60 * MIN, ...extra });
 
 test("green needs one test that passed, and none that failed", () => {
@@ -92,9 +93,16 @@ test("a failure runs once more before it counts", () => {
   assert.deepEqual(ask([job("a", "failure")], { rerun: new Map([[7, true]]) }), { do: "wait" });
 });
 
+test("the attempts of before a Stop do not count: a failure after Resume still runs once more", () => {
+  const revived = new Map([[7, 1]]);
+  assert.deepEqual(ask([job("a", "failure", { attempt: 2 })], { revived }), { do: "rerun", ids: [7] });
+  assert.equal(ask([job("a", "failure", { attempt: 3 })], { revived }).do, "red");
+  assert.equal(ask([job("a", "failure", { attempt: 2, run: 8 })], { revived }).do, "red", "another run");
+});
+
 test("red on main too is not the card's: only when every failed job is red there, in the same workflow", () => {
-  const jobs = [job("a", "failure", { attempt: 2 }), job("b", "failure", { attempt: 2 }), job("c", "success", { attempt: 2 })], main = (o) => new Map(Object.entries(o));
-  assert.deepEqual(ask(jobs, { onMain: main({ "ci.yml a": "failure", "ci.yml b": "timed_out" }) }), { do: "green", passed: [{ path: "ci.yml", jobs: ["c"] }], skipped: [], excused: ["a", "b"], ids: [7] });
+  const jobs = [job("a", "failure", { attempt: 2 }), job("b", "failure", { attempt: 2 }), job("c", "success", { attempt: 2 })], main = (o) => said(Object.entries(o));
+  assert.deepEqual(ask(jobs, { onMain: main({ "ci.yml a": "failure", "ci.yml b": "timed_out" }) }), { do: "green", passed: [{ path: "ci.yml", jobs: ["c"] }], skipped: [], excused: ["a", "b"], ids: [7], compare: [{ name: "a", run: 7, id: "a", main: 90 }, { name: "b", run: 7, id: "b", main: 91 }] });
   assert.deepEqual(ask(jobs, { onMain: main({ "ci.yml a": "failure", "ci.yml b": "success" }) }), { do: "red", failed: ["b"], ids: [7] });
   assert.deepEqual(ask(jobs, { onMain: main({ "other.yml a": "failure", "other.yml b": "failure" }) }), { do: "red", failed: ["a", "b"], ids: [7], unsure: ["a", "b"] });
   // Another job of that run failed, one that is not a test: the watcher still has to look at the run.
@@ -107,15 +115,15 @@ test("red on main too is not the card's: only when every failed job is red there
 test("red with no answer from main is the card's, and says which could not be compared", () => {
   const jobs = [job("a", "failure", { attempt: 2 }), job("b", "failure", { attempt: 2 })];
   assert.deepEqual(ask(jobs, { onMain: new Map() }), { do: "red", failed: ["a", "b"], ids: [7], unsure: ["a", "b"] });
-  assert.deepEqual(ask(jobs, { onMain: new Map([["ci.yml a", "failure"], ["ci.yml b", "skipped"]]) }), { do: "red", failed: ["b"], ids: [7], unsure: ["b"] });
-  assert.deepEqual(ask(jobs, { onMain: new Map([["ci.yml a", "success"], ["ci.yml b", "success"]]) }), { do: "red", failed: ["a", "b"], ids: [7] });
+  assert.deepEqual(ask(jobs, { onMain: said([["ci.yml a", "failure"], ["ci.yml b", "skipped"]]) }), { do: "red", failed: ["b"], ids: [7], unsure: ["b"] });
+  assert.deepEqual(ask(jobs, { onMain: said([["ci.yml a", "success"], ["ci.yml b", "success"]]) }), { do: "red", failed: ["a", "b"], ids: [7] });
   assert.deepEqual(ask(jobs, { onMain: undefined }), { do: "red", failed: ["a", "b"], ids: [7] }, "not asked yet");
 });
 
 test("a job that is not a test and kept the tests from running: the card's when main passes it, no proof when main fails it too", () => {
   const jobs = [job("lint", "failure", { attempt: 2, gate: true })];
-  assert.equal(ask(jobs, { onMain: new Map([["ci.yml lint", "success"]]) }).do, "red");
-  assert.deepEqual(ask(jobs, { onMain: new Map([["ci.yml lint", "failure"]]) }), { do: "computer", reason: "skipped" });
+  assert.equal(ask(jobs, { onMain: said([["ci.yml lint", "success"]]) }).do, "red");
+  assert.deepEqual(ask(jobs, { onMain: said([["ci.yml lint", "failure"]]) }), { do: "computer", reason: "skipped" });
 });
 
 test("what is not an answer about the code goes to the computer", () => {
@@ -137,7 +145,7 @@ test("no run, or no reading, for 10 minutes goes to the computer; so does one pa
   assert.deepEqual(ask([job("a", "success")], { now: T0 + 90 * MIN }).do, "green");
 });
 
-test("every reason has its sentence", () => assert.deepEqual(Object.keys(FALLBACK).sort(), ["approval", "cancelled", "internet", "noDraft", "noRun", "push", "quota", "skipped", "tooLong"]));
+test("every reason has its sentence", () => assert.deepEqual(Object.keys(FALLBACK).sort(), ["approval", "cancelled", "internet", "mainRed", "noDraft", "noRun", "push", "quota", "skipped", "tooLong"]));
 
 test("the last check is due until one passes on this commit", () => {
   const ev = (tipo, dados) => ({ tipo, dados });

@@ -73,17 +73,19 @@ const resumoDeFalhas = (saida) => {
 // The base failed and everything that failed in the card already failed in it, by test name (and file, when both sides say it). Only
 // counts with test names: without them, a preparation failure, crash, incomplete output or "time out" is not excused (a base that
 // hits the cap does not even get here: becomes null). `linhasDeFalha`: the failure lines of the whole output (`saida` keeps only the end).
-export function falhaSoDaBase(card, base) {
-  if (!base || base.ok !== false) return false;
-  if (naoTerminou(card) || card?.fase === "preparo" || base.fase === "preparo") return false;
+export const falhaSoDaBase = (card, base) => newFailures(card, base)?.length === 0;
+// The names of the tests that fail in the card and not in the base; null when the two cannot be compared.
+export function newFailures(card, base) {
+  if (!base || base.ok !== false) return null;
+  if (naoTerminou(card) || card?.fase === "preparo" || base.fase === "preparo") return null;
   const doTexto = (r) => r?.linhasDeFalha ?? r?.saida;
   const doCard = falhasDaSaida(doTexto(card));
   const daBase = falhasDaSaida(doTexto(base));
-  if (!doCard.length || !daBase.length) return false;
-  if (doCard.some((i) => ARQUIVO_DE_TESTE.test(i.nome)) || String(doTexto(card)).split(/\r?\n/).some((l) => falhaDaLinha(l)?.inteiro)) return false; // the whole file broke
+  if (!doCard.length || !daBase.length) return null;
+  if (doCard.some((i) => ARQUIVO_DE_TESTE.test(i.nome)) || String(doTexto(card)).split(/\r?\n/).some((l) => falhaDaLinha(l)?.inteiro)) return null; // the whole file broke
   const n = resumoDeFalhas(doTexto(card));
-  if (n != null && n > falhasBrutas(doTexto(card)).length) return false;
-  return doCard.every((c) => daBase.some((b) => b.nome === c.nome && mesmoArquivo(b.arquivo, c.arquivo)));
+  if (n != null && n > falhasBrutas(doTexto(card)).length) return null;
+  return [...new Set(doCard.filter((c) => !daBase.some((b) => b.nome === c.nome && mesmoArquivo(b.arquivo, c.arquivo))).map((c) => c.nome))];
 }
 
 // The command's test files in which the card had a failure, as the command writes them. Empty: the command is not `node --test`

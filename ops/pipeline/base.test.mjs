@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { rodarChecagem } from "./check.mjs";
-import { arquivosQueFalharam, comandoParaRepetir, falhaSoDaBase, falhasDaSaida, mesmoArquivo, passouNaRepeticao, rodarNaBase, testesQueFalharam } from "./base.mjs";
+import { arquivosQueFalharam, comandoParaRepetir, falhaSoDaBase, falhasDaSaida, mesmoArquivo, newFailures, passouNaRepeticao, rodarNaBase, testesQueFalharam } from "./base.mjs";
 
 test("testesQueFalharam reads TAP and spec, without duplicate", () => {
   assert.deepEqual(testesQueFalharam("not ok 3 - salva o agente\n✖ abre a tela (12ms)"), ["salva o agente", "abre a tela"]);
@@ -66,6 +66,14 @@ test("sempre", () => { if (process.env.QUEBRA) throw new Error("bug"); });`);
   const dois = { comando: "node --test b.test.mjs", ...(await rodar("node --test b.test.mjs", { QUEBRA: "1" })) }, outro = comandoParaRepetir(dois);
   assert.equal(passouNaRepeticao(await rodar(outro.comando, { QUEBRA: "1" }), outro.nomes), false);
   assert.equal(passouNaRepeticao(await rodar('node --test --test-name-pattern="^nada$" b.test.mjs'), ["nada"]), false);
+});
+
+test("newFailures: what fails in the card and not on the base; null when the two cannot be compared", () => {
+  const base = { ok: false, saida: "not ok 1 - a\nnot ok 2 - b" };
+  assert.deepEqual(newFailures({ saida: "not ok 1 - a\nnot ok 2 - c" }, base), ["c"]);
+  assert.deepEqual(newFailures({ saida: "not ok 1 - a" }, base), []);
+  for (const saida of ["Error: boom", "", "not ok 1 - a\n# fail 2"]) assert.equal(newFailures({ saida }, base), null, saida);
+  assert.equal(newFailures({ saida: "not ok 1 - a" }, { ok: false, saida: "Error: boom" }), null);
 });
 
 test("falhaSoDaBase", () => {

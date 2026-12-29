@@ -35,6 +35,14 @@ comBanco("whoever looks for cards only finds those of its place; whoever shows t
   assert.throws(() => cards.atPlace(banco, "1' or true --"), /computer/);
 });
 
+comBanco("the timer here leaves the cards of the connected computer to it, which has a folder of its own to clean, and takes those of a removed one", async (t, banco) => {
+  const mac = await computer(banco), old = { estado: "feito", fim: LONG_AGO }, now = new Date();
+  const here = await born(banco, null, old), there = await born(banco, mac, old), due = async () => numbers(await cards.vencidosParaLimpar(banco, now));
+  assert.deepEqual(await due(), [here.numero]);
+  await banco.consultar("update developer_computers set removed = now() where id = $1", [mac]);
+  assert.deepEqual(await due(), [here.numero, there.numero]);
+});
+
 comBanco("from a computer, an operation about a card of another place is refused, and the card cannot change place", async (t, banco) => {
   const mac = await computer(banco), here = await born(banco, mac), there = await born(banco, null), at = cards.atPlace(banco, mac);
   assert.equal((await runOperation(at, "lerCard", [here.numero])).numero, here.numero);

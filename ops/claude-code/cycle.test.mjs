@@ -1073,6 +1073,37 @@ test('card conflicting with main: trazerPadrao leaves merge open, marker does no
   assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('n.txt'));
 });
 
+test('bringBranch: what GitHub added to the PR branch comes in and the push goes through; a conflict only stays open for Dev', async (t) => {
+  const { origem, cl } = entrega(t), tmp = join(origem, '..'), ask = (o) => cl.bringBranch({ conversa: CONVERSA, ...o });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), 'do card\n'); await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m' });
+  assert.deepEqual(await ask(), { conflitos: [], moved: false }, 'the branch is not there yet');
+  assert.ok((await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' })).pr);
+  assert.deepEqual(await ask(), { conflitos: [], moved: false }, 'nothing new there');
+  // "Update branch": main goes into the branch, on GitHub.
+  const outro = join(tmp, 'outro'), eu = ['-c', 'user.name=x', '-c', 'user.email=x@x']; git(tmp, 'clone', '-q', origem, outro);
+  writeFileSync(join(outro, 'n.txt'), 'da main\n'); git(outro, 'add', '-A'); git(outro, ...eu, 'commit', '-qm', 'n'); git(outro, 'push', '-q', 'origin', 'HEAD:main');
+  const update = () => { git(outro, ...eu, 'merge', '-q', '--no-edit', 'main'); git(outro, 'push', '-q', 'origin', `HEAD:${p.branch}`); };
+  git(outro, 'checkout', '-q', '-b', 'pr', `origin/${p.branch}`); update();
+  writeFileSync(join(p.cwd, 'm2.txt'), 'mais\n'); await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m2' });
+  assert.match((await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' })).erro, /andou no GitHub/);
+  assert.deepEqual(await ask(), { conflitos: [], moved: true });
+  assert.ok((await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x', cabeca: git(p.cwd, 'rev-parse', 'HEAD') })).pr);
+  assert.deepEqual(git(origem, 'ls-tree', '--name-only', p.branch).split('\n').filter((f) => /^[mn]2?\.txt$/.test(f)), ['m.txt', 'm2.txt', 'n.txt']);
+  // Someone changes the same file there.
+  git(outro, 'fetch', '-q'); git(outro, 'reset', '-q', '--hard', `origin/${p.branch}`); writeFileSync(join(outro, 'm.txt'), 'de fora\n'); git(outro, ...eu, 'commit', '-qam', 'm'); git(outro, 'push', '-q', 'origin', `HEAD:${p.branch}`);
+  const there = git(outro, 'rev-parse', 'HEAD');
+  writeFileSync(join(p.cwd, 'm.txt'), 'do card, de novo\n'); await cl.commitarCard({ conversa: CONVERSA, resumo: 'Change m' });
+  assert.deepEqual(await ask(), { conflitos: ['m.txt'], moved: false, commit: there });
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '', 'nothing is left halfway');
+  assert.deepEqual((await ask({ keep: true })).conflitos, ['m.txt']);
+  assert.match(readFileSync(join(p.cwd, 'm.txt'), 'utf8'), /<<<<<<</);
+  assert.deepEqual((await ask()).conflitos, ['m.txt'], 'the open one is still the same');
+  writeFileSync(join(p.cwd, 'm.txt'), 'os dois\n');
+  assert.equal((await cl.commitarCard({ conversa: CONVERSA, resumo: 'Join' })).mudou, true);
+  assert.ok((await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' })).pr);
+});
+
 test('conflitoComPadrao: merges clean, conflicts, main out of reach; nothing changes in the card folder, and it holds without the worktree', async (t) => {
   const { origem, cl } = entrega(t), tmp = join(origem, '..');
   const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });

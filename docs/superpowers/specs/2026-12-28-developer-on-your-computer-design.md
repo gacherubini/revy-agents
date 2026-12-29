@@ -67,7 +67,7 @@ C follows a line the code already has: `criarEsteira` receives the database, the
 **Two pipelines, one table.** Each card records where it runs. The queue, the recovery after a restart and the PR watcher of each side only see their own cards. The existing ownership mark
 (`despacho`) keeps protecting against two runs of the same card.
 
-**Cards about the workspace itself** (Revy's own knowledge folder) stay on the server, because that folder lives there. The card says so.
+**Cards about the workspace itself** (the installation's private folder: notes, settings, skills) stay on the server, because that folder lives there. Revy's own code (`revy-agents`) is a project like any other, and runs on the computer. The card says so.
 
 **The card's files.** Attachments go down before the stage. The plan, design, reports, screenshots and videos come up when they change, and the screens and the workspace's published copy keep
 reading them on the server. The code does not come up: it goes to GitHub, as today.

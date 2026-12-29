@@ -32,7 +32,7 @@ const REPEATS = new Set(["steps", "alive", "context", "files.list"]), MAX_IDS = 
 // `services`: { name: (computer, ...args) => answer }. `files`: files.mjs, or null. `written(computer, name, args)`: after each write of a card.
 // `late(computer, { name, card }, error)`: an action failed there when nobody was waiting for its answer any more.
 export function createLink({ banco, computers, services = {}, files = null, written: afterWrite = () => {}, late: afterLate = () => {}, waitMs = 25_000, now = () => Date.now() }) {
-  const seen = new Map(), written = new Map(), sleeping = new Map(), waiting = new Map(), running = new Map(), older = new Map(), shown = new Set();
+  const seen = new Map(), written = new Map(), sleeping = new Map(), waiting = new Map(), running = new Map(), older = new Map(), shown = new Set(), unkept = new Map();
   let closed = false;
   const wake = (computer) => { const w = sleeping.get(computer); sleeping.delete(computer); w?.(); };
   const online = (computer) => sleeping.has(computer) || now() - (seen.get(computer) ?? -Infinity) < AWAY_MS;
@@ -76,10 +76,17 @@ export function createLink({ banco, computers, services = {}, files = null, writ
       if (name === "steps") { if (shown.has(id)) return { result: null }; shown.add(id); if (shown.size > MAX_IDS) shown.delete(shown.values().next().value); }
       return { result: encode(await services[name](c, ...args)) };
     }
-    const before = await answerOf(banco, c.id, id);
-    if (before) return before;
-    const answer = { result: encode(await services[name](c, ...args)) };
+    // It already happened, and the database failed right after: only the writing is still missing. A notice must not go out twice.
+    const key = `${c.id} ${id}`;
+    if (!unkept.has(key)) {
+      const before = await answerOf(banco, c.id, id);
+      if (before) return before;
+      unkept.set(key, { result: encode(await services[name](c, ...args)) });
+      if (unkept.size > MAX_IDS) unkept.delete(unkept.keys().next().value);
+    }
+    const answer = unkept.get(key);
     await keep(banco, c.id, id, answer);
+    unkept.delete(key);
     return answer;
   }
   async function answer(c, { id, name, args }) {

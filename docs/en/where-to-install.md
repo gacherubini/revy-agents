@@ -31,7 +31,7 @@ your Windows PC or your Mac. The chat, the tasks and Telegram stay on the server
 3. The app shows what is missing there: your GitHub and Claude accounts and the test browser.
 
 With the computer off, its tasks wait and say so; they never go to the server by themselves. What you answer or approve meanwhile is kept and done when it comes back.
-The server's keys and connected accounts don't go to your computer. Tasks about Revy's own folder stay on the server. The tray icon pauses or disconnects it.
+The server's keys and connected accounts don't go to your computer. Every project of yours runs there, Revy's own code included. Only changes to the server's private folder (notes, settings and skills) stay on the server. The tray icon pauses or disconnects it.
 
 ## On a server, with one line
 

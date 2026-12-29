@@ -105,15 +105,17 @@ write code -> code and security review -> last check -> QA -> PR ready
 2. The server checks for a conflict with main, because GitHub does not start the tests of a PR that conflicts. Then it pushes the branch and opens a **draft** PR.
 3. **Green:** QA starts, and hears what already passed on that commit. Then the server marks the PR as ready.
 4. **Red:** the failed jobs run once more. Red again, the log goes to Dev, and the fix is reviewed again, only what changed.
-5. **Red on main too:** if the same job is also red in main's latest run, the failure is not the card's, and it goes on. If main has no result
-   for that job, the failure is the card's, and Dev is told that it could not be compared. (Changed while building: the log is cut and rarely names the files, so comparing it on the
-   computer let real failures through.) The excuse is kept for that commit, so the watcher does not send the
-   card back after QA. "Send to main" keeps refusing a red PR.
+5. **Red on main too:** if the same job is also red in main's latest run, the failing tests of the two are compared by name, in the log of each job. A test that fails here
+   and passes on main goes to Dev, by name. If every one also fails on main, the failure is not the card's, and it goes on. When the logs do not say which tests failed, the
+   whole card is tested on the computer, which compares with main by itself. If main has no result for that job, the failure is the card's, and Dev is told that it could not
+   be compared. The excuse is kept for that commit, so the watcher does not send the card back after QA. "Send to main" keeps refusing a red PR.
+6. **The branch moved on GitHub** ("Update branch" on the PR, or someone's commit): what is there comes into the card, and is reviewed and tested like the rest. Nothing is
+   forced. A conflict goes to Dev.
 
 ### When GitHub does not answer
 
 Today's last-batch check runs on the computer, in the heavy turn, and the card says why, when there is: no internet, no quota, a run cancelled by someone else, one waiting for
-approval, no run within 10 minutes, or **every test job skipped**. Many workflows skip draft PRs, and a skipped test is not a passed one. Revy remembers that a repository skips
+approval, no run within 10 minutes, a failure that main also has and that cannot be compared, or **every test job skipped**. Many workflows skip draft PRs, and a skipped test is not a passed one. Revy remembers that a repository skips
 drafts, and stops trying there. "I could not read it" never counts as green.
 
 ### What GitHub does not cover

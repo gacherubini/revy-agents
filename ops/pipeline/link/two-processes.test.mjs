@@ -96,7 +96,7 @@ comBanco("a card goes to its PR with the pipeline alone in another process, and 
   const branch = git(remote, "for-each-ref", "--format=%(refname:short)").split("\n").find((b) => b !== "main");
   assert.match(git(remote, "show", `${branch}:export.mjs`), /csv/, "the code went to GitHub, and only there");
   // The screens of the server show it as if it ran there.
-  await ate(() => steps.some(([, k]) => k === "fim"));
+  await ate(() => steps.some(([, k]) => k === "fim") && told.some(([, estado]) => estado === "pr-pronta"));
   assert.ok(connected && phases + live > 0, `the live state arrives: ${phases} ${live}`);
   assert.ok(talk.length > 0 && steps.every(([id]) => id === c0.conversa) && told.some(([, estado, n]) => estado === "pr-pronta" && n === c0.numero), JSON.stringify({ talk: talk.length, steps: steps.length, told }));
   assert.equal(readFileSync(join(pastaDeTrabalho(mine, c0.numero), "spec.md"), "utf8"), SPEC, "the plan came down before the stage");

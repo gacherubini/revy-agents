@@ -536,6 +536,31 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch (erro) { return { conflitos: [], erro: String(erro?.message ?? erro) }; }
   }
 
+  // GitHub has commits in the card's branch that the card does not ("Update branch" on the PR, or someone's push): they come in, so that the next push goes through
+  // without forcing anything. { conflitos, moved, commit? }. In a conflict `commit` is what is there, and only with `keep` the merge stays open, for Dev.
+  async function bringBranch({ conversa, keep = false }) {
+    let e = ler(conversa);
+    const none = { conflitos: [], moved: false };
+    if (!e?.branch || e.repoTravado) return none;
+    try {
+      if (!e.worktree || !existsSync(e.worktree)) { await preparar({ conversa }); e = ler(conversa); }
+      conferirPonteiro(e);
+      const ref = `refs/remotes/origin/${e.branchRemota ?? e.branch}`;
+      const open = await juntando(e);
+      if (!open) await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+      const there = await gitWt(e, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+      if (there.status !== 0) return none;
+      const commit = there.stdout.trim();
+      if (open) return { conflitos: await emConflito(e), moved: false, commit };
+      if ((await exigirWt(e, ["rev-list", "--count", `HEAD..${commit}`])) === "0") return none;
+      const m = await gitWt(e, ["merge", "--no-verify", "--no-edit", ref], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      if (m.status === 0) return { conflitos: [], moved: true };
+      const conflitos = await emConflito(e);
+      if (!conflitos.length || !keep) await gitWt(e, ["merge", "--abort"]);
+      return conflitos.length ? { conflitos, moved: false, commit } : { ...none, erro: fim(m.stderr || m.stdout, 300) };
+    } catch (erro) { return { ...none, erro: String(erro?.message ?? erro) }; }
+  }
+
   // Would `commit` merge clean with GitHub's default branch as it is now? { estado: "limpo" | "conflito" | "nao-sei", main, arquivos }. `main`: the commit
   // compared. Only asks: changes no file, index or branch. Any git or network failure is "nao-sei", never "limpo".
   async function conflitoComPadrao({ conversa, commit }) {
@@ -1267,5 +1292,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turn stopped by the button: the flag stays in the state until the conversation's next message reads it (and erases it).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, conflitoComPadrao, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, bringBranch, conflitoComPadrao, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
 }

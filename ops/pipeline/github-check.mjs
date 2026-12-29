@@ -15,6 +15,7 @@ export const FALLBACK = Object.freeze({
   skipped: "O GitHub pulou testes desta PR. Vou testar no computador.",
   tooLong: "Os testes no GitHub passaram do tempo. Vou testar no computador.",
   noDraft: "Este repositório não aceita PR de rascunho. Vou testar no computador.",
+  mainRed: "Os testes já falham na main, e não deu para comparar pelo GitHub. Vou testar no computador.",
   push: "Não consegui abrir a PR de rascunho no GitHub. Vou testar no computador.",
 });
 
@@ -115,10 +116,11 @@ export const jobKey = (j) => `${j.path} ${j.name}`;
 // jobs: { run, path, id, name, status, conclusion, steps, attempt, otherRed?, whole?, gate? } of the commit's test workflows, latest attempt; null: could not read. `steps`: how many the job started.
 // `otherRed`: the jobs of that run that are not tests and failed. `whole`: from a file of the owner's where no test was recognised (onlyTests).
 // `gate`: not a test, but it failed and the tests of its run never started.
-// onMain: Map(jobKey -> conclusion) of main's last finished run; undefined: not read yet. rerun: Map(run -> did GitHub accept the new attempt).
+// onMain: Map(jobKey -> { conclusion, id }) of main's last finished run; undefined: not read yet. rerun: Map(run -> did GitHub accept the new attempt).
+// revived: Map(run -> its last attempt before a Stop), which said nothing of the code.
 // sentAt: when the commit was pushed. readAt: the last time GitHub answered. Returns { do }:
-//   "wait"   "rerun" (ids: runs)   "green" (passed: [{ path, jobs }], skipped: job names; excused: jobs also red on main, ids: their runs where nothing else is newly red)   "red" (failed: job names, ids: runs, unsure: those main has no answer for)   "computer" (reason: a key of FALLBACK)
-export function verdict({ jobs, onMain, rerun = new Map(), sentAt, readAt = sentAt, now, limitMs }) {
+//   "wait"   "rerun" (ids: runs)   "green" (passed: [{ path, jobs }], skipped: job names; excused: jobs also red on main, ids: their runs where nothing else is newly red; compare: [{ name, run, id, main }], the job ids whose logs still have to show the same failures)   "red" (failed: job names, ids: runs, unsure: those main has no answer for)   "computer" (reason: a key of FALLBACK)
+export function verdict({ jobs, onMain, rerun = new Map(), revived = new Map(), sentAt, readAt = sentAt, now, limitMs }) {
   const computer = (reason) => ({ do: "computer", reason }), wait = () => (now - sentAt >= limitMs ? computer("tooLong") : { do: "wait" });
   if (!Array.isArray(jobs)) return now - readAt >= ESPERA_DOS_TESTES ? computer("internet") : wait();
   if (!jobs.length) return now - sentAt >= ESPERA_DOS_TESTES ? computer("noRun") : wait();
@@ -126,11 +128,11 @@ export function verdict({ jobs, onMain, rerun = new Map(), sentAt, readAt = sent
   const red = jobs.filter(failed);
   if (red.some((j) => !j.steps)) return computer("quota");
   if (red.length) {
-    const again = red.filter((j) => j.attempt < 2 && rerun.get(j.run) !== false);
+    const again = red.filter((j) => j.attempt - (revived.get(j.run) ?? 0) < 2 && rerun.get(j.run) !== false);
     const ask = [...new Set(again.map((j) => j.run))].filter((r) => !rerun.has(r));
     if (ask.length) return { do: "rerun", ids: ask };
     if (again.length) return wait();
-    const there = (j) => onMain?.get(jobKey(j)), mine = red.filter((j) => !FALHAS_DE_CI.includes(there(j)));
+    const there = (j) => onMain?.get(jobKey(j))?.conclusion, mine = red.filter((j) => !FALHAS_DE_CI.includes(there(j)));
     const unsure = onMain ? mine.filter((j) => there(j) !== "success").map((j) => j.name) : [];
     if (mine.length) return { do: "red", failed: mine.map((j) => j.name), ids: [...new Set(mine.map((j) => j.run))], ...(unsure.length && { unsure }) };
     if (red.some((j) => j.gate)) return computer("skipped");
@@ -141,9 +143,9 @@ export function verdict({ jobs, onMain, rerun = new Map(), sentAt, readAt = sent
   // In a file where no test was recognised, a skipped job may be the tests, unless the names say that they ran and it is something else.
   const maybeTests = (j) => j.whole && !(NOT_TESTS.test(j.name) && !TESTY.test(j.name) && good.some((g) => g.path === j.path && TESTY.test(g.name)));
   if ((!good.length && !red.length) || rest.some(maybeTests)) return computer("skipped");
-  const newlyRed = (j) => j.otherRed?.some((name) => !FALHAS_DE_CI.includes(onMain?.get(jobKey({ path: j.path, name }))));
+  const newlyRed = (j) => j.otherRed?.some((name) => !FALHAS_DE_CI.includes(onMain?.get(jobKey({ path: j.path, name }))?.conclusion));
   const passed = [...new Set(good.map((j) => j.path))].map((path) => ({ path, jobs: good.filter((j) => j.path === path).map((j) => j.name) }));
-  return { do: "green", passed, skipped: rest.map((j) => j.name), ...(red.length && { excused: red.map((j) => j.name), ids: [...new Set(red.filter((j) => !newlyRed(j)).map((j) => j.run))] }) };
+  return { do: "green", passed, skipped: rest.map((j) => j.name), ...(red.length && { excused: red.map((j) => j.name), ids: [...new Set(red.filter((j) => !newlyRed(j)).map((j) => j.run))], compare: red.map((j) => ({ name: j.name, run: j.run, id: j.id, main: onMain.get(jobKey(j)).id })) }) };
 }
 
 // The workflows a card waits for: the owner's (`chosen`, paths), or those that test. A chosen one where no test was recognised counts whole.

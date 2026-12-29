@@ -104,6 +104,16 @@ comBanco("the database away is not an answer: home asks again until it is back",
   assert.equal((await eventos(banco, c.numero)).length, 1);
 });
 
+comBanco("a notice is not sent twice when the database fails right after it", async (t, banco) => {
+  let fail = false; const said = [];
+  const flaky = { ...banco, consultar: (sql, args) => { if (fail && /insert into developer_link_answers/.test(sql)) { fail = false; throw Object.assign(new Error("down"), { code: "57P01" }); } return banco.consultar(sql, args); } };
+  const p = await pair(t, flaky, { services: { "avisos.dizer": async (c, text) => { said.push(text); fail = said.length === 1; return text; } } });
+  assert.equal(await p.home.ask("avisos.dizer", ["pronto"]), "pronto");
+  assert.equal(await p.home.ask("avisos.dizer", ["outro"]), "outro");
+  assert.deepEqual([said, p.home.state().retries], [["pronto", "outro"], 1]);
+  assert.equal((await banco.consultar("select 1 from developer_link_answers")).rows.length, 2);
+});
+
 comBanco("only the operations and the services given run, and only on the cards of that computer", async (t, banco) => {
   const said = [], p = await pair(t, banco, { services: { "conversas.registrar": async (...a) => { said.push(a); return { id: 1 }; } } }), other = await aCard(banco, null), mine = await aCard(banco, p.id);
   assert.deepEqual(await p.home.ask("conversas.registrar", ["ana", { when: new Date(5) }]), { id: 1 });

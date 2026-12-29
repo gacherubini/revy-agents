@@ -226,9 +226,10 @@ export const proximoNaFila = far("proximoNaFila", (banco, agora) =>
   um(banco, `select * from esteira_cards where estado = 'na-fila' and (retomar_em is null or retomar_em <= $1) and ${here(banco)}
              order by ${NA_ORDEM} limit 1`, [agora]));
 
+// Without a place (the timer of the server) it leaves the cards of the connected computer to it: it has a folder of its own to clean, and says when it did.
 export const vencidosParaLimpar = far("vencidosParaLimpar", async (banco, agora, dias = 7) => {
   const { rows } = await banco.consultar(
-    `select * from esteira_cards where estado in ('feito', 'cancelado') and limpo_em is null and ${here(banco)}
+    `select * from esteira_cards where estado in ('feito', 'cancelado') and limpo_em is null and ${banco.place === undefined ? "(computer is null or computer in (select id from developer_computers where removed is not null))" : here(banco)}
        and fim < $1::timestamptz - make_interval(days => $2) order by numero`, [agora, dias]);
   return rows.map(card);
 });
