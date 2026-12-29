@@ -4,7 +4,8 @@
 //
 // `release({ git, gh, published, ref, commit, slug })` → { action: "refuse" | "already-released" | "move-tag" | "release-app-then-move-tag", ... }.
 // `git(...args)` returns stdout trimmed, or null if git failed; `gh(args)` returns the parsed JSON, or null;
-// `published(version)`: whether the app release v<version> is out (not a draft) in the installers' repository.
+// `published(version)`: whether the app release v<version> is out (not a draft) in the installers' repository,
+// or null when GitHub couldn't answer (then nothing moves).
 // On the app path, `version` is the app version to publish and `bump` says whether desktop/package.json must go up to it.
 // Run with no arguments in the workflow: it reads RELEASE_COMMIT, GITHUB_REF, GITHUB_REPOSITORY, RELEASES_TOKEN and
 // INSTALLERS_REPO, writes `action`, `sha`, `previous`, `version` and `bump` to GITHUB_OUTPUT and the reason to the run
@@ -21,15 +22,19 @@ const OWN_RUNS = new Set(["push", "workflow_dispatch"]);
 
 function testsState(gh, sha, slug) {
   const list = gh(["run", "list", ...(slug ? ["--repo", slug] : []), "--workflow", WORKFLOW_DOS_TESTES, "--commit", sha, "--limit", "20", "--json", "headSha,event,status,conclusion"]);
-  const runs = (Array.isArray(list) ? list : []).filter((r) => r?.headSha === sha && OWN_RUNS.has(r.event));
+  if (!Array.isArray(list)) return "unknown";
+  const runs = list.filter((r) => r?.headSha === sha && OWN_RUNS.has(r.event));
   if (runs.some((r) => r.status === "completed" && r.conclusion === "success")) return "green";
   if (runs.some((r) => r.status !== "completed")) return "running";
+  if (runs.length && runs.every((r) => r.conclusion === "cancelled")) return "cancelled";
   return runs.length ? "failed" : "missing";
 }
 
 const TESTS = {
   running: "The tests for this commit are still running. Wait until they finish and press Release again.",
   failed: "The tests for this commit failed. Fix main and release a commit whose tests passed.",
+  cancelled: "The test run for this commit was cancelled, usually by a newer push. Rerun the tests on it, or release a newer commit of main.",
+  unknown: "Couldn't read the test runs from GitHub. Wait a minute and press Release again.",
   missing: "This commit has no finished test run on main. Release a commit whose tests ran, such as the latest one of main.",
 };
 
@@ -49,7 +54,9 @@ export function release({ git, gh, published, ref, commit, slug }) {
   if (previous && !ancestor(previous, sha)) return refuse(`Commit ${sha} is older than or apart from the public version ${previous}. Public installs never go back, so release a newer commit of main.`);
   const appVersion = JSON.parse(git("show", `${sha}:desktop/package.json`)).version;
   // Not published yet (never, or a press whose app build failed): publish this same version, with no new bump.
-  if (!published(appVersion)) return { action: "release-app-then-move-tag", sha, previous, appVersion, version: appVersion, bump: false };
+  const out = published(appVersion);
+  if (out === null) return refuse(`Couldn't ask GitHub whether the desktop app ${appVersion} is published. Wait a minute and press Release again.`);
+  if (!out) return { action: "release-app-then-move-tag", sha, previous, appVersion, version: appVersion, bump: false };
   const base = git("rev-parse", "--verify", "-q", `refs/tags/desktop-v${appVersion}^{commit}`);
   const appChanged = !base || git("diff", "--quiet", base, sha, "--", ...APP_INPUTS) === null;
   if (!appChanged) return { action: "move-tag", sha, previous, appVersion };
@@ -72,7 +79,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Same question desktop-release asks: the tag endpoint answers only for a release that is out.
   const published = (v) => {
     const r = spawnSync("gh", ["api", `repos/${INSTALLERS_REPO}/releases/tags/v${v}`, "-q", ".draft"], { encoding: "utf8", env: { ...process.env, GH_TOKEN: RELEASES_TOKEN ?? "" } });
-    return r.status === 0 && r.stdout.trim() === "false";
+    if (r.status === 0) return r.stdout.trim() === "false";
+    return /HTTP 404/.test(r.stderr) ? false : null; // 404 = no such release out; anything else = GitHub didn't answer
   };
   const d = release({ git, gh, published, ref: GITHUB_REF, commit: RELEASE_COMMIT, slug: GITHUB_REPOSITORY });
   const text = d.action === "refuse" ? `Not released: ${d.reason}` : SUMMARY[d.action](d);

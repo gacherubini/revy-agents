@@ -174,6 +174,21 @@ test("an app version not published yet is reused, without a new bump", (t) => {
   assert.deepEqual(asked, ["1.0.0"]);
 });
 
+test("when GitHub can't say whether the app version is published, nothing moves", (t) => {
+  const r = repo(t);
+  const d = rel({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "", published: () => null });
+  assert.equal(d.action, "refuse");
+  assert.match(d.reason, /whether the desktop app 1\.0\.0 is published/);
+});
+
+test("a cancelled test run and a failed lookup of the runs say so, not 'failed'", (t) => {
+  const r = repo(t);
+  const cancelled = rel({ git: r.git, gh: ghWith({ [r.c3]: { status: "completed", conclusion: "cancelled" } }), ref: MAIN, commit: r.c3 });
+  assert.match(cancelled.reason, /cancelled/);
+  const lookup = rel({ git: r.git, gh: () => null, ref: MAIN, commit: r.c3 });
+  assert.match(lookup.reason, /Couldn't read the test runs/);
+});
+
 test("the Release workflow starts only by hand and presses queue", () => {
   const text = readFileSync(join(raizDoMotor(), ".github", "workflows", "release.yml"), "utf8");
   const triggers = text.split(/^on:\n/m)[1].split(/^\S/m)[0];

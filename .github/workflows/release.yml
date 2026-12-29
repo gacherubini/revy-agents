@@ -97,12 +97,16 @@ jobs:
             SHA=$(git rev-parse HEAD)
             # Forced: a branch left by a press that stopped midway gets the same bump again.
             git push -qf origin "HEAD:refs/heads/${branch}"
-            gh pr view "$branch" --json number >/dev/null 2>&1 || gh pr create --base main --head "$branch" \
+            # Only an open pull request counts: an old closed one for the same branch must not stand in for it.
+            open_pr() { gh pr list --head "$branch" --state open --json number -q '.[0].number // empty'; }
+            [ -n "$(open_pr)" ] || gh pr create --base main --head "$branch" \
               --title "Bump the desktop app to ${VERSION}" --body "Opened by the Release workflow (${RUNS}/${GITHUB_RUN_ID}), which merges it once tests pass."
+            pr=$(open_pr)
+            [ -n "$pr" ] || fail "The pull request for the app version bump wasn't opened."
             id=$(WAIT=45m start_and_wait testes.yml "$branch") || fail "The tests on the app version bump didn't start."
             [ "$(conclusion "$id")" = success ] || fail "The tests on the app version bump didn't pass: ${RUNS}/${id}"
             merged=""
-            for _ in 1 2 3; do gh pr merge "$branch" --merge && { merged=1; break; }; sleep 20; done
+            for _ in 1 2 3; do gh pr merge "$pr" --merge && { merged=1; break; }; sleep 20; done
             [ -n "$merged" ] || fail "GitHub refused to merge the app version bump pull request. Check the rules of main."
             git fetch -q origin main
             git merge-base --is-ancestor "$SHA" origin/main || fail "The app version bump isn't in main's history after the merge."
