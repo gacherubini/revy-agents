@@ -1068,14 +1068,15 @@ function renderTexto(alvo, texto, { aberto = false } = {}) {
   if (fontes.length && !aberto) alvo.append(linhaDeFontes(fontes)); // still arriving: sources wait for the end
 }
 const ICONE_COPIAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
-function botaoCopiar(texto) {
+const ICONE_COPIADO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+function botaoCopiar(texto, nome = tx('Copiar resposta')) {
   const b = elemento('button', undefined, 'cv-icone');
-  b.type = 'button'; b.title = tx('Copiar'); b.setAttribute('aria-label', tx('Copiar resposta'));
+  b.type = 'button'; b.title = tx('Copiar'); b.setAttribute('aria-label', nome);
   b.insertAdjacentHTML('beforeend', ICONE_COPIAR); // fixed markup, without third-party text
   b.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(texto); b.title = tx('Copiado'); b.setAttribute('aria-label', tx('Copiado')); }
+    try { await navigator.clipboard.writeText(texto); b.title = tx('Copiado'); b.setAttribute('aria-label', tx('Copiado')); b.innerHTML = ICONE_COPIADO; }
     catch { b.title = tx('Não foi possível copiar'); }
-    setTimeout(() => { b.title = tx('Copiar'); b.setAttribute('aria-label', tx('Copiar resposta')); }, 1600);
+    setTimeout(() => { b.title = tx('Copiar'); b.setAttribute('aria-label', nome); b.innerHTML = ICONE_COPIAR; }, 1600);
   });
   return b;
 }
@@ -1255,6 +1256,9 @@ function montarFala(role, texto, pendente = false, skill = null, anexos = [], cu
       for (const a of anexos) lista.append(EXT_IMAGEM.includes(a.formato) ? miniatura(a) : cartao(`/privado/_/arquivos/${a.nome}`, nomeAmigavel(a.nome)));
       coluna.append(lista); if (texto) coluna.append(corpo); div.append(coluna);
     } else div.append(corpo);
+    // Only what they wrote: without the question an answer quotes.
+    const written = citada ? citada.resposta : texto;
+    if (written) { const actions = elemento('div', undefined, 'cv-acoes'); actions.append(botaoCopiar(written, tx('Copiar mensagem'))); div.append(actions); }
   }
   else {
     // Options and routine blocks, on every agent (Revy too): the valid block leaves the text and becomes a card.

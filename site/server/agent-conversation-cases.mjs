@@ -6106,7 +6106,7 @@ test('composer: paste limit warns only on truncation and displays count', sem, a
   const paste = async (texto) => {
     await campo.focus();
     await r.p.evaluate((text) => navigator.clipboard.writeText(text), texto);
-    await campo.press('Control+v');
+    await campo.press('ControlOrMeta+v');
   };
   await paste('a'.repeat(100));
   await r.p.waitForFunction(() => document.querySelector('#pedido').value.length === 100);
@@ -6141,4 +6141,28 @@ test('composer: paste limit warns only on truncation and displays count', sem, a
     assert.equal(r.envios.length + r.claude.length + r.meio.length, antes);
     assert.equal(await r.p.locator('#fila-envio .cv-fila-item').count(), 0);
   } finally { liberar({}); }
+});
+
+test('own message: what is selected is seen in both themes, and it copies by the keyboard and by the button', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas'), { p } = r;
+  await r.ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: r.url });
+  const text = 'A long enough sentence,\nin two lines, to copy';
+  await p.locator('#pedido').fill(text); await p.keyboard.press('Enter');
+  const own = p.locator('#conversa .cv-msg.user').last(), bubble = own.locator('.cv-corpo'), copied = () => p.evaluate(() => navigator.clipboard.readText());
+  await p.locator('.cv-msg.assistant:not(.digitando)').last().waitFor();
+  for (const theme of ['light', 'dark']) {
+    const c = await bubble.evaluate((e, x) => { document.documentElement.dataset.theme = x; const s = getComputedStyle(e, '::selection'); return { bubble: getComputedStyle(e).backgroundColor, selection: s.backgroundColor, letters: s.color }; }, theme);
+    assert.notEqual(c.selection, c.bubble, theme); assert.notEqual(c.letters, c.selection, theme);
+  }
+  const box = await bubble.boundingBox();
+  await p.mouse.move(box.x + 14, box.y + 12); await p.mouse.down(); await p.mouse.move(box.x + box.width - 6, box.y + box.height - 10, { steps: 6 }); await p.mouse.up();
+  await foto(p, 'own-message-selected.png');
+  await p.keyboard.press('ControlOrMeta+c');
+  assert.equal((await copied()).replace(/\r/g, '').trim(), text);
+  await p.evaluate(() => navigator.clipboard.writeText('other')); await own.hover();
+  await own.getByRole('button', { name: 'Copiar mensagem' }).click(); await own.getByRole('button', { name: 'Copiado' }).waitFor();
+  assert.equal(await copied(), text);
+  const b = await own.locator('.cv-acoes').boundingBox(), again = await bubble.boundingBox();
+  assert.ok(b.x + b.width <= again.x && Math.abs(again.x - box.x) < 1, 'beside the bubble, which stays where it was');
+  assert.deepEqual(r.erros, []);
 });

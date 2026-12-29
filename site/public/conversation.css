@@ -911,6 +911,11 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-msg.user .cv-corpo{max-width:80%;padding:calc(8*var(--u)) calc(16*var(--u));border-radius:calc(20*var(--u));background:var(--ink);color:var(--bg)}
 /* With attachment, the column already limits width (85%): the bubble takes the whole column, like the queue item one. */
 .cv-msg.user .cv-user-col .cv-corpo{max-width:100%}
+/* The bubble has the color the selection has on the rest of the page: here it is the other way around, or nobody sees what is selected. */
+.cv-msg.user:not(.na-fila):not(.tirada) .cv-corpo::selection,.cv-msg.user:not(.na-fila):not(.tirada) .cv-corpo ::selection{background:var(--bg);color:var(--ink)}
+/* Copy, at the left of the bubble; one still in the queue has its own buttons. */
+.cv-msg.user>.cv-acoes{order:-1;flex:none;align-self:flex-end;margin:0 calc(4*var(--u)) calc(4*var(--u)) 0}
+.cv-msg.user:is(.na-fila,.tirada)>.cv-acoes{display:none}
 .cv-msg.user .cv-chip{background:color-mix(in srgb,var(--bg) 18%,transparent);color:inherit}
 .cv-msg.assistant{display:flex;flex-direction:column;align-items:flex-start;gap:calc(6*var(--u))}
 .cv-msg.assistant>.cv-marca{display:none}
