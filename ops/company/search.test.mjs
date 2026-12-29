@@ -378,3 +378,41 @@ test("index: a restored backup, which has no pieces, answers and builds them aga
   assert.equal((await atualizarIndice({ raiz: r, banco, cabeca: "aaa" })).pulado, false);
   assert.match(await find("zebrafish"), /linha 9001/);
 });
+
+
+test("bilingual search ignores English stop words, stems plurals and preserves Portuguese results", { skip: semBanco }, async (t) => {
+  const { banco, r, find } = await indexed(t, {
+    "Resources/refunds.md": "A refund policy covers returned orders.",
+    "Resources/distractor.md": "What is our shipping schedule?",
+    "Resources/mixed.md": "Our policies cover refunds. A reunião acontece de manhã.",
+  });
+  const english = await find("what is our refund policy");
+  assert.match(english.split("\n")[0], /Resources\/(refunds|mixed)\.md/);
+  assert.doesNotMatch(english, /distractor/);
+  assert.match(await find("refunds policies"), /Resources\/refunds\.md/);
+  assert.match(await find("reuniões de manhã"), /Resources\/mixed\.md/);
+  assert.equal((await find("refunds")).split("\n").filter((line) => line.includes("Resources/mixed.md")).length, 1);
+  await conversa(banco, ID1, "ana", "Refunds", "A refund policy covers returned orders.");
+  await conversa(banco, ID2, "bia", "Private", "A refund policy covers returned orders.");
+  const chats = await buscar({ raiz: r, pessoa: "ana", abrirBanco: async () => banco, texto: "what is the refund policy", onde: "conversas" });
+  assert.match(chats, /Refunds/);
+  assert.doesNotMatch(chats, /Private/);
+});
+
+test("English migration backfills indexed pieces and messages without reindexing", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t);
+  const before = mkdtempSync(join(tmpdir(), "migrations-en-"));
+  t.after(() => rmSync(before, { recursive: true, force: true }));
+  for (const name of readdirSync(MIGRACOES).filter((name) => name < "049")) copyFileSync(join(MIGRACOES, name), join(before, name));
+  await migrar(banco, before);
+  const r = raiz();
+  await banco.consultar("insert into search_pieces (path, piece, signature, text, words) values ($1, 0, 'old', $2, to_tsvector('portuguese', $2))", ["Spaces/refunds.md", "The refund policy"]);
+  await banco.consultar("insert into search_state(head) values ('old')");
+  await conversa(banco, ID1, "ana", "Orders", "The refund policy");
+  await migrar(banco);
+  assert.equal((await banco.consultar("select head from search_state")).rows[0].head, "old");
+  for (const onde of ["empresa", "conversas"]) {
+    const result = await buscar({ raiz: r, pessoa: "ana", abrirBanco: async () => banco, texto: "what is the refund policy", onde });
+    assert.match(result, /refund policy/);
+  }
+});
