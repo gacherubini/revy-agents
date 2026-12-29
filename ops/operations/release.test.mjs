@@ -48,17 +48,19 @@ const ghWith = (runs) => (args) => {
 const GREEN = { status: "completed", conclusion: "success" };
 const allGreen = (r) => ghWith({ [r.c1]: GREEN, [r.c2]: GREEN, [r.c3]: GREEN });
 const MAIN = "refs/heads/main";
+// The current app version is published in the releases repository, unless the test says otherwise.
+const rel = (o) => release({ published: () => true, ...o });
 
 test("no estavel yet: the head of main with green tests creates it, without a new app", (t) => {
   const r = repo(t);
-  const d = release({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "" });
+  const d = rel({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "" });
   assert.deepEqual(d, { action: "move-tag", sha: r.c3, previous: null, appVersion: "1.0.0" });
 });
 
 test("a newer commit of main moves estavel; a typed short id works", (t) => {
   const r = repo(t);
   r.tag("estavel", r.c1);
-  const d = release({ git: r.git, gh: allGreen(r), ref: MAIN, commit: r.c2.slice(0, 8) });
+  const d = rel({ git: r.git, gh: allGreen(r), ref: MAIN, commit: r.c2.slice(0, 8) });
   assert.equal(d.action, "move-tag");
   assert.equal(d.sha, r.c2);
   assert.equal(d.previous, r.c1);
@@ -66,7 +68,7 @@ test("a newer commit of main moves estavel; a typed short id works", (t) => {
 
 test("Release started from another branch is refused", (t) => {
   const r = repo(t);
-  const d = release({ git: r.git, gh: allGreen(r), ref: "refs/heads/feature", commit: "" });
+  const d = rel({ git: r.git, gh: allGreen(r), ref: "refs/heads/feature", commit: "" });
   assert.equal(d.action, "refuse");
   assert.match(d.reason, /main/);
 });
@@ -76,21 +78,21 @@ test("a commit that isn't on main is refused", (t) => {
   run(r.origin, "checkout", "-qb", "feature", r.c2);
   const other = r.commit({ "site/b.mjs": "x\n" }, "other");
   run(r.origin, "checkout", "-q", "main"); r.clone();
-  const d = release({ git: r.git, gh: ghWith({ [other]: GREEN }), ref: MAIN, commit: other });
+  const d = rel({ git: r.git, gh: ghWith({ [other]: GREEN }), ref: MAIN, commit: other });
   assert.equal(d.action, "refuse");
   assert.match(d.reason, /not on main/);
 });
 
 test("an unknown or malformed commit is refused", (t) => {
   const r = repo(t);
-  assert.match(release({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "abcdef12" }).reason, /not found/);
-  assert.match(release({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "--all" }).reason, /commit id/);
+  assert.match(rel({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "abcdef12" }).reason, /not found/);
+  assert.match(rel({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "--all" }).reason, /commit id/);
 });
 
 test("failed, running and missing tests are refused, each with its own reason", (t) => {
   const r = repo(t);
   const reason = (runs) => {
-    const d = release({ git: r.git, gh: ghWith(runs), ref: MAIN, commit: r.c3 });
+    const d = rel({ git: r.git, gh: ghWith(runs), ref: MAIN, commit: r.c3 });
     assert.equal(d.action, "refuse");
     return d.reason;
   };
@@ -105,19 +107,19 @@ test("failed, running and missing tests are refused, each with its own reason", 
 test("a test run from a pull request doesn't count", (t) => {
   const r = repo(t);
   const gh = (args) => ghWith({ [r.c3]: GREEN })(args).map((x) => ({ ...x, event: "pull_request" }));
-  assert.match(release({ git: r.git, gh, ref: MAIN, commit: r.c3 }).reason, /no finished test run/);
+  assert.match(rel({ git: r.git, gh, ref: MAIN, commit: r.c3 }).reason, /no finished test run/);
 });
 
 test("a green rerun after a failed run counts", (t) => {
   const r = repo(t);
   const gh = () => [{ headSha: r.c3, event: "push", status: "completed", conclusion: "failure" }, { headSha: r.c3, event: "workflow_dispatch", ...GREEN }];
-  assert.equal(release({ git: r.git, gh, ref: MAIN, commit: r.c3 }).action, "move-tag");
+  assert.equal(rel({ git: r.git, gh, ref: MAIN, commit: r.c3 }).action, "move-tag");
 });
 
 test("the commit already public says so and changes nothing", (t) => {
   const r = repo(t);
   r.tag("estavel", r.c3);
-  const d = release({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "" });
+  const d = rel({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "" });
   assert.equal(d.action, "already-released");
   assert.equal(d.sha, r.c3);
 });
@@ -125,7 +127,7 @@ test("the commit already public says so and changes nothing", (t) => {
 test("a commit older than the public version is refused", (t) => {
   const r = repo(t);
   r.tag("estavel", r.c3);
-  const d = release({ git: r.git, gh: allGreen(r), ref: MAIN, commit: r.c2 });
+  const d = rel({ git: r.git, gh: allGreen(r), ref: MAIN, commit: r.c2 });
   assert.equal(d.action, "refuse");
   assert.match(d.reason, /older than or apart from the public version/);
 });
@@ -136,7 +138,7 @@ test("a commit apart from the public version is refused", (t) => {
   const side = r.commit({ "site/b.mjs": "x\n" }, "side");
   run(r.origin, "checkout", "-q", "main");
   r.tag("estavel", side);
-  const d = release({ git: r.git, gh: allGreen(r), ref: MAIN, commit: r.c3 });
+  const d = rel({ git: r.git, gh: allGreen(r), ref: MAIN, commit: r.c3 });
   assert.equal(d.action, "refuse");
   assert.match(d.reason, /apart from the public version/);
 });
@@ -145,7 +147,7 @@ for (const [what, files] of [["desktop/", { "desktop/main.mjs": "x\n" }], ["pack
   test(`a change in ${what} since the last published app takes the app path`, (t) => {
     const r = repo(t);
     r.commit(files, "app"); r.clone();
-    const d = release({ git: r.git, gh: ghWith({ [r.git("rev-parse", "origin/main")]: GREEN }), ref: MAIN, commit: "" });
+    const d = rel({ git: r.git, gh: ghWith({ [r.git("rev-parse", "origin/main")]: GREEN }), ref: MAIN, commit: "" });
     assert.equal(d.action, "release-app-then-move-tag");
     assert.equal(d.appVersion, "1.0.0");
   });
@@ -154,7 +156,22 @@ for (const [what, files] of [["desktop/", { "desktop/main.mjs": "x\n" }], ["pack
 test("no tag for the current app version takes the app path", (t) => {
   const r = repo(t);
   run(r.origin, "tag", "-d", "desktop-v1.0.0"); r.clone();
-  assert.equal(release({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "" }).action, "release-app-then-move-tag");
+  assert.equal(rel({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "" }).action, "release-app-then-move-tag");
+});
+
+test("a published app that changed gets the next patch version through a bump", (t) => {
+  const r = repo(t);
+  r.commit({ "desktop/main.mjs": "x\n" }, "app"); r.clone();
+  const d = rel({ git: r.git, gh: ghWith({ [r.git("rev-parse", "origin/main")]: GREEN }), ref: MAIN, commit: "" });
+  assert.deepEqual([d.action, d.version, d.bump], ["release-app-then-move-tag", "1.0.1", true]);
+});
+
+test("an app version not published yet is reused, without a new bump", (t) => {
+  const r = repo(t);
+  const asked = [];
+  const d = rel({ git: r.git, gh: allGreen(r), ref: MAIN, commit: "", published: (v) => { asked.push(v); return false; } });
+  assert.deepEqual([d.action, d.version, d.bump], ["release-app-then-move-tag", "1.0.0", false]);
+  assert.deepEqual(asked, ["1.0.0"]);
 });
 
 test("the Release workflow starts only by hand and presses queue", () => {
