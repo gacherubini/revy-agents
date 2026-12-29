@@ -114,6 +114,8 @@ export function argumentosDoPushNaPadrao({ local, padrao, destino = "origin" }) 
   return ["push", "--no-verify", destino, `refs/heads/${local}:refs/heads/${padrao}`];
 }
 const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
+// GitHub refusing a push because of a rule of the branch (branch protection or ruleset), not because of the commits themselves.
+const PROTECTED_BRANCH = /GH006|GH013|protected branch|repository rule violations/i;
 const caminhosDoGit = (saida) => saida.split("\0").filter(Boolean);
 
 // Brain gate: the same as `npm run skills:lint`, `npm run skills:teste` and `npm test`, called directly by node (npm.cmd does not run without a shell
@@ -821,7 +823,10 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const lfs = await subirLfs(gitWt, e);
     if (lfs) return { erro: lfs };
     const p = await gitWt(e, args, {}, { rede: true });
-    if (p.status !== 0) return volta(`o GitHub recusou o push na ${e.padrao}: ${fim(p.stderr, 200)}`);
+    if (p.status !== 0) {
+      const r = await volta(`o GitHub recusou o push na ${e.padrao}: ${fim(p.stderr, 200)}`);
+      return semPR && PROTECTED_BRANCH.test(p.stderr) ? { ...r, protectedBranch: true, antes: padraoAntes.stdout.trim() } : r;
+    }
     await git(e.principal, ["fetch", "origin"], {}, { rede: true });
     e.base = alvo; gravar(e);
     const commit = (await exigirWt(e, ["rev-parse", "--short=7", "HEAD"])).trim();
@@ -1056,8 +1061,32 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (r.status !== 0) console.error(`Claude Code: a branch ${e.branch} não voltou ao commit ${commit} depois do envio recusado: ${fim(r.stderr, 200)}`);
   }
 
+  async function cardPR(e, slug) {
+    const pr = e.pr?.url ?? e.prAberta;
+    if (pr) return pr;
+    const l = await gh(["pr", "list", "--repo", slug, "--head", e.branchRemota ?? e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
+    return l.status === 0 && l.stdout.trim() ? l.stdout.trim() : null;
+  }
+
+  // Main only takes a commit its checks passed on, and the rebase before the push makes a new one. The PR has the tested commit: GitHub merges it.
+  async function mergeCardPR(e, slug, { commit, antes }) {
+    const no = (motivo) => ({ erro: `Não enviei para a ${e.padrao}: ${motivo}.` });
+    const pr = await cardPR(e, slug);
+    if (!pr) return no("a branch é protegida no GitHub e este card não tem uma PR aberta");
+    const v = await gh(["repo", "view", slug, "--json", "squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed"], { cwd: e.principal, ambiente: GH });
+    let pode = {};
+    try { if (v.status === 0) pode = JSON.parse(v.stdout); } catch { /* GitHub itself refuses a way the repo does not allow */ }
+    const como = pode.squashMergeAllowed !== false ? "--squash" : pode.mergeCommitAllowed !== false ? "--merge" : "--rebase";
+    const m = await gh(["pr", "merge", pr, "--repo", slug, como, "--match-head-commit", commit], { cwd: e.principal, ambiente: GH });
+    // What counts is how the PR ended: the answer may get lost, and a merge queue answers before merging.
+    const junto = (await estadoDaPR(pr)) === "mergeada" ? await mergeDaPR(pr) : null;
+    if (!junto) return no(m.status === 0 ? "o GitHub ainda não juntou a PR. Quando juntar, este card termina sozinho" : `o GitHub não juntou a PR: ${fim(m.stderr || m.stdout, 300).replace(/\.$/, "")}`);
+    await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+    return { main: e.padrao, commit: junto.commit.slice(0, 7), antes, commitInteiro: junto.commit };
+  }
+
   // The card's "Send to main": only a released owner's repo (cliente.esteira) and never a read-only repo. No fallback to draft PR:
-  // any obstacle comes back as { erro }. Once pushed, the card PR is closed with a comment.
+  // any obstacle comes back as { erro }. Once pushed, the card PR is closed with a comment. A protected main takes the PR instead of the push.
   async function mandarNaPadrao({ conversa, cliente, resumo = "" }) {
     const RECUSA = { erro: "Este repo não aceita envio direto na main." };
     let e = ler(conversa);
@@ -1074,14 +1103,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       let enviado;
       try { enviado = await enviarNaPadrao(e, resumo, { semPR: true }); }
       catch (x) { enviado = { erro: String(x?.message ?? x) }; }
-      if (enviado.erro) { await voltarAoCommit(e, antes); return enviado; }
+      if (enviado.erro) {
+        await voltarAoCommit(e, antes);
+        const { protectedBranch, antes: main, ...recusa } = enviado;
+        return protectedBranch ? await mergeCardPR(e, slug, { commit: antes, antes: main }) : recusa;
+      }
       // The whole commit (40 characters) is what the deploy watchdog compares with what the VPS has already pulled.
       const r = { ...enviado, commitInteiro: (await exigirWt(e, ["rev-parse", "HEAD"])).trim() };
-      let pr = e.pr?.url ?? e.prAberta;
-      if (!pr) {
-        const l = await gh(["pr", "list", "--repo", slug, "--head", e.branchRemota ?? e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
-        if (l.status === 0 && l.stdout.trim()) pr = l.stdout.trim();
-      }
+      const pr = await cardPR(e, slug);
       if (pr) {
         const f = await gh(["pr", "close", pr, "--repo", slug, "--comment", `Merged by push to ${e.padrao}.`], { cwd: e.principal, ambiente: GH });
         // With its commits on main, GitHub has already marked it merged, and close refuses. It is only a failure if it stayed open.

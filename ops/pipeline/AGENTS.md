@@ -156,6 +156,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   que o dono viu, nenhum relevante aberto, sem conflito com a main e testes verdes (ou repo sem testes). Recusa é 409 com a frase; conflito devolve o card. A tela usa a
   última leitura do vigia (evento `leitura-pr`, `situacaoDaPR`), que só vale para aquele commit. O que não deu para ler nunca libera: `lida`
   é false sem leitura deste commit, e `aceitaMain` diz se o repo tem envio direto; com os dois a tela explica por que o botão não está ali.
+  When GitHub protects main and refuses the push, the card goes in through its PR, at the tested commit (`mergeCardPR`, `ops/claude-code/cycle.mjs`).
 - Sem testes é o repo sem workflow ativo, ou nenhum run 10 min depois do envio do commit (`ESPERA_DOS_TESTES`). Contam os runs do GitHub Actions e
   os checks e status que outros serviços põem no commit (sem Actions, o repo tem testes se a branch padrão tiver algum). Check de fora que falha
   volta direto ao Dev: não há rerun nem log por aqui. Só check de fora verde, num repo com workflow ativo, espera os mesmos 10 min pelo Actions (`temWorkflows`).
