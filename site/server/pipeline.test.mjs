@@ -321,7 +321,7 @@ test('with module on and no injected pipeline, server builds real one and expose
 });
 
 async function comAgenteDev(raiz) {
-  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
+  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3 } };
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' } } }));
 }
 
@@ -1220,7 +1220,7 @@ test('every POST route switch serves is in list; Conferido reaches pipeline', as
 const DEV_LIGADO = { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false };
 async function comCards(t, linhas, { fase = () => null, vez } = {}) {
   const raiz = await fixture(t), banco = await bancoDeTeste(t, { migrado: true }), consultas = [];
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', tipo: 'desenvolvedor', dono: 'gustavo', esteira: { etapas: DEV_LIGADO, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } } } } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', tipo: 'desenvolvedor', dono: 'gustavo', esteira: { etapas: DEV_LIGADO, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3 } } } } }));
   const numeros = [];
   for (const { eventos = [], spec, ...campos } of linhas) {
     const c = await criarCard(banco, { agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', titulo: 'T', pedido: 'x', conversa: randomUUID() });
