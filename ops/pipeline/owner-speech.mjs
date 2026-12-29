@@ -10,13 +10,25 @@ const VERBOS = {
   retomar: /^(retoma|retome|retomar|resume)$/,
 };
 const LIGACAO = /^(o|a|da|do|the|of)$/, TAREFA = /^(tarefa|card|task)$/, PLANO = /^(plano|plan)$/, NUMERO = /^#?(\d{1,9})$/;
+// Send to main takes a list ("a #48, a #45 e a #49"), in the order said, and has to say where: "na main", "pra main", "to main".
+const MANDAR = /^(manda|mande|mandar|envia|envie|enviar|send|merge)$/, DESTINO = "(?:na|pra|para a|para|to|into|to the|into the) main";
+const PARA_MAIN = new RegExp(`^${DESTINO} (.+)$|^(.+) ${DESTINO}$`), ARTIGO = /^(o|a|os|as|the)$/;
+const LISTA = /^(?:(?:tarefas?|tasks?|cards?) )?#?\d{1,9}(?:(?: ,(?: e| and)?| e| and) #?\d{1,9})*$/;
 
-/** { acao, numero } or null. */
+function paraMain(resto) {
+  const m = PARA_MAIN.exec(resto), lista = (m?.[1] ?? m?.[2] ?? "").replace(/,/g, " , ").split(" ").filter((p) => p && !ARTIGO.test(p)).join(" ");
+  if (!LISTA.test(lista)) return null;
+  const numeros = lista.match(/\d+/g).map(Number);
+  return new Set(numeros).size === numeros.length ? { acao: "mandar", numeros } : null;
+}
+
+/** { acao, numero } or null. Send to main: { acao: "mandar", numeros }, in the order said. */
 export function ordemCurta(texto) {
   const cru = String(texto ?? "").trim();
   if (!cru || cru.length > 80 || /[\r\n]/.test(cru)) return null;
   const m = /^(?:pode |please )?(\p{L}+) ([^.!?]+?)(?:,? (?:por favor|please))?[.!]?$/u.exec(normalizar(cru));
   if (!m) return null;
+  if (MANDAR.test(m[1])) return paraMain(m[2]);
   const acao = Object.keys(VERBOS).find((a) => VERBOS[a].test(m[1]));
   const ditos = m[2].split(" ").filter((p) => !LIGACAO.test(p)), numero = NUMERO.exec(ditos.pop() ?? "")?.[1];
   if (!acao || !numero) return null;
