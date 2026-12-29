@@ -502,12 +502,3 @@ comBanco("a computer that takes 1 card, or was never measured: nothing runs besi
   }
 });
 
-comBanco("the handwritten cap counts who waits too", async (t, banco) => {
-  for (const [processos, expected] of [[1, [true, false, false]], [2, [true, true, false]]]) {
-    const e = comVez(t, banco, { freios: { processos } }), cs = await e.cards(3);
-    await e.chegar(cs.slice(0, processos));
-    for (let i = 3; i < 6; i++) await e.m.esteira.tique(T0 + i * MIN);
-    assert.deepEqual(live(e, cs), expected, String(processos));
-    await e.fim(...cs);
-  }
-});

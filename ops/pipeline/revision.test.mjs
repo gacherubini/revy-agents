@@ -162,8 +162,8 @@ comBanco("only Security fails and fix is style only: it and Review check; with R
   assert.deepEqual([m.etapas().filter((e) => e === "review").length, m.etapas().filter((e) => e === "seguranca").length], [2, 2]);
 });
 
-comBanco("without memory, slot or process slack: one after other, same result", async (t, banco) => {
-  for (const [nome, extra] of [["memória", { recursos: async () => ({ livre: 2 * GB, total: 8 * GB }) }], ["sem medida", { recursos: async () => null }], ["vaga", { vagas: criarVagas({ maximo: 1 }) }], ["freio", { freios: { processos: 1 } }]]) {
+comBanco("without memory or slot slack: one after other, same result", async (t, banco) => {
+  for (const [nome, extra] of [["memória", { recursos: async () => ({ livre: 2 * GB, total: 8 * GB }) }], ["sem medida", { recursos: async () => null }], ["vaga", { vagas: criarVagas({ maximo: 1 }) }]]) {
     const m = montar(t, banco, { ...extra, rodar: { review: () => fala(achado("R1")), seguranca: () => fala(achado("S1")) } });
     const c = await m.card();
     await m.rodada();

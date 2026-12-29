@@ -30,9 +30,8 @@ export const MAX_PROCESSOS = MAX_TAREFAS + VAGAS_A_MAIS;
 // Turning it on changes only computers the calculation gives 1 task and that have 8 GB.
 export const DUAS_TAREFAS_COM_8_GB = false;
 
-// limitesDaMaquina({ total, nucleos }, { teto }) -> { tarefas, pesadas, processos }
-// `teto` is the task cap written by hand (freios.processos); without a valid one, the computer decides. Without a reading, 1 and 1.
-export function limitesDaMaquina(medida, { teto, duasCom8 = DUAS_TAREFAS_COM_8_GB } = {}) {
+// limitesDaMaquina({ total, nucleos }) -> { tarefas, pesadas, processos }. Without a reading, 1 and 1.
+export function limitesDaMaquina(medida, { duasCom8 = DUAS_TAREFAS_COM_8_GB } = {}) {
   const lido = medida?.total > 0 && Number.isFinite(medida.total) && medida.nucleos > 0 && Number.isFinite(medida.nucleos);
   let tarefas = 1, pesadas = 1;
   if (lido) {
@@ -42,7 +41,6 @@ export function limitesDaMaquina(medida, { teto, duasCom8 = DUAS_TAREFAS_COM_8_G
     tarefas = Math.min(MAX_TAREFAS, Math.max(duasCom8 && gb >= 8 ? 2 : 1, Math.floor((sobra - grupos * POR_PESADA_GB) / (taskCost(medida) / GB))));
     pesadas = Math.max(1, Math.min(Math.floor(grupos), Math.floor(medida.nucleos / NUCLEOS_POR_PESADA)));
   }
-  if (Number.isInteger(teto) && teto >= 1) tarefas = Math.min(tarefas, teto);
   return { tarefas, pesadas, processos: tarefas + VAGAS_A_MAIS };
 }
 

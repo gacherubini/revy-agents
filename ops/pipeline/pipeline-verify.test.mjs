@@ -13,6 +13,7 @@ import { criarAvisos } from "./notices.mjs";
 import { DESFAZER, MANTER, PERGUNTA_DESFAZER, PERGUNTA_EXPIROU } from "./pipeline.mjs";
 import { pastaDeTrabalho } from "./folder.mjs";
 import { qaBarrado } from "./config.mjs";
+import { criarVagas } from "../claude-code/slots.mjs";
 import { SKILLS, PEDIDO, DO_DONO, nunca, pasta, ate, QA, REVIEW, PADRAO, PR, montar, cardEm, vermelha, rodada, tipos, TUDO, SPEC2, etapasDe, emOrdem, escrever, DUAS_RODADAS, ATE_O_FIM, fim, travado } from "../tests/whole-pipeline.mjs";
 
 // Only QA: the tests of it and its rounds, without review before.
@@ -552,16 +553,16 @@ test("proceeding without slot for QA (409): card waits in queue at qa stage, and
   const banco = await bancoDeTeste(t, { migrado: true });
   let soltarDev;
   const devPreso = new Promise((r) => { soltarDev = r; });
-  const m = montar(t, banco, { etapas: SO_QA, rodar: { dev: async () => { await devPreso; return PADRAO.dev(); }, grill: nunca } });
+  const vagas = criarVagas({ maximo: 4 });
+  const m = montar(t, banco, { etapas: SO_QA, vagas, rodar: { dev: async () => { await devPreso; return PADRAO.dev(); }, grill: nunca } });
   const a = await cardEm(m, banco);
   await m.esteira.tique();
   await ate(() => m.chamadas.length === 1);
   const b = await m.esteira.criarCard(PEDIDO);
-  // With the owner slot busy by B's grill, a single process: A's QA does not fit.
-  const arquivo = join(m.raiz, "config", "agentes.json");
-  const cfg = JSON.parse(readFileSync(arquivo, "utf8"));
-  cfg.agentes.dev.esteira.freios = { processos: 1 };
-  writeFileSync(arquivo, JSON.stringify(cfg));
+  // Every `claude` slot is taken, and the one A's Dev frees goes to someone else (a chat): A's QA does not fit.
+  const tomadas = [], tomar = () => { for (let solta; (solta = vagas.tentar());) tomadas.push(solta); };
+  let soltas = false;
+  tomar(); vagas.onFree(() => { if (!soltas) tomar(); });
   soltarDev();
   await ate(async () => (await lerCard(banco, a.numero)).estado === "na-fila");
   const c = await lerCard(banco, a.numero);
@@ -569,6 +570,7 @@ test("proceeding without slot for QA (409): card waits in queue at qa stage, and
   assert.equal(c.motivo, null);
   assert.deepEqual(etapasDe(m), ["dev", "grill"]);
   await m.esteira.cancelar(b.numero);
+  soltas = true; for (const solta of tomadas) solta();
   await m.esteira.ocioso();
   await rodada(m);
   assert.deepEqual(etapasDe(m), ["dev", "grill", "qa"]);
