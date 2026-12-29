@@ -51,7 +51,7 @@ import { FALLBACK, lastTested, openDraft, owesLastCheck, testWorkflows, verdict,
 import { numeroDaPR } from "./watchdog.mjs";
 import { avaliarCI, estadoDosTestes, separarComentarios } from "./watchdog-rules.mjs";
 import { cabeMais, medirRecursos } from "./resources.mjs";
-import { ENTRE_PARTIDAS, arquivoEmComum, arquivosDoPlano, cabeOutroCard, cardDaEspera, ehEspera, ESPERA, motivoDaEspera } from "./place.mjs";
+import { ENTRE_PARTIDAS, cabeOutroCard, cardDaEspera, ehEspera, ESPERA } from "./place.mjs";
 import { limitesDaMaquina } from "./machine-limits.mjs";
 import { FRASE_DA_ESPERA, SAIU, esperaAberta } from "./heavy-turn.mjs";
 import { situacaoAgora } from "./situation.mjs";
@@ -2762,11 +2762,6 @@ export function criarEsteira({
     await despacharFila(t);
   }
 
-  // The files the card touches, from what is known now: those the plan cites and those its branch already changed.
-  async function arquivosDoCard(card) {
-    const mudados = await Promise.resolve(ciclo.arquivosMudados?.({ conversa: card.conversa })).catch(() => null);
-    return [...arquivosDoPlano(specDo(card.numero)), ...(Array.isArray(mudados) ? mudados : [])];
-  }
   // For the screen only: what the card branch changed so far, with the lines. null without a worktree (cleaned card or one not started yet).
   // The repositories of an agent's cards and those with a choice, for the settings screen: { repo, privado, on, chosen, tests, workflows }. `tests`: the names of
   // the workflows that test a pull request (the owner's, when they said which), or null when the files could not be read; `workflows`: every file, to choose from.
@@ -2792,39 +2787,19 @@ export function criarEsteira({
     if (!card) throw erro(404, "Card não encontrado.");
     return (await Promise.resolve(ciclo.linhasMudadas?.({ conversa: card.conversa })).catch(() => null)) ?? null;
   }
-  // The first of the `outros` touching the same file of the same repo, or null. `lidos`: what this queue pass already read, per card.
-  async function quemEstaNoCaminho(card, outros, lidos) {
-    const ler = async (numero) => {
-      if (!lidos.has(numero)) { const c = numero === card.numero ? card : await lerCard(banco, numero); lidos.set(numero, { repo: String(c?.repo ?? "").toLowerCase(), arquivos: null, card: c }); }
-      return lidos.get(numero);
-    };
-    const comArquivos = async (l) => (l.arquivos ??= await arquivosDoCard(l.card));
-    const este = await ler(card.numero);
-    for (const numero of outros) {
-      const l = await ler(numero);
-      if (este.repo && l.repo === este.repo && arquivoEmComum(await comArquivos(este), await comArquivos(l))) return numero;
-    }
-    return null;
-  }
-
   // The queue moves by arrival order (the card number), or the order the owner set (`ordem`, reordenar). In the background, the first starts as always; the others only with room on the
-  // computer now, one at a time. Two that touch the same file do not move together, and whoever arrived later does not get ahead of
-  // whoever waits: neither for lack of room (`cheio`), nor for touching what it will touch (`parados`).
+  // computer now, one at a time. Whoever arrived later does not get ahead of whoever waits for room (`cheio`). Two that touch the same file move together: each has its
+  // worktree, and a real conflict goes back to Dev before the PR goes in (devolverConflito).
   // `naHora`: the wake-up pass (the queue moved off the clock): the card that just came back with 409 waits for the tick.
   async function despacharFila(t, { naHora = false } = {}) {
     const ms = t.getTime();
-    const parados = [], arquivos = new Map();
-    // Cards back in the queue with their code written, waiting only for room to be checked: who has not started does not touch their files first.
-    // One held by its account's limit or login may take days, and holds nobody.
-    const canRunNow = (c) => !(c.retomarEm && new Date(c.retomarEm).getTime() > ms) && (noDeepseek(c) || !semLogin.has(contaDe(c)));
-    const waiting = await listarCards(banco, { estados: ["na-fila"], fila: true }), written = waiting.filter((c) => CONFERENCIAS.includes(c.etapa) && canRunNow(c)).map((c) => c.numero);
     let cheio = null, medida; // cheio: why no other background card gets in on this pass (ESPERA)
     const esperar = async (card, motivo) => {
       if (card.motivo !== motivo) await mudar(banco, card.numero, { motivo }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
     };
     // The expired login and the limit explain more than the queue: they stay.
     const segurar = (card) => (card.motivo == null || ehEspera(card.motivo) ? esperar(card, cheio) : null);
-    for (const card of waiting) {
+    for (const card of await listarCards(banco, { estados: ["na-fila"], fila: true })) {
       if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
       if (naHora && voltaram.has(card.numero)) continue;
       if (vagas && vagas.livres() < 1) return;
@@ -2849,8 +2824,6 @@ export function criarEsteira({
       const emFundo = () => [...vivas.values()].filter((v) => !v.comDono && v.numero !== card.numero).map((v) => v.numero);
       const andando = comDono ? [] : emFundo();
       if (!comDono) {
-        const outro = await quemEstaNoCaminho(card, written.includes(card.numero) ? andando : [...andando, ...parados, ...written.filter((n) => !andando.includes(n) && !parados.includes(n))], arquivos);
-        if (outro) { await esperar(card, motivoDaEspera(outro)); parados.push(card.numero); continue; }
         if (andando.length) {
           if (medida === undefined) { medida = await Promise.resolve(recursos({ cpu: true })).catch(() => null); if (medida?.total > 0 && medida.nucleos > 0) maquina = medida; }
           // One `claude` slot stays for the chat, and the one a review with both sides took is not the owner's. Whoever just started does not yet use
