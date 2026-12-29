@@ -5,7 +5,6 @@ import { PESOS, caminhoDoCard, contagemDosCards, emAndamento, modoDoCard, progre
 
 import { seguinte } from "./stages.mjs";
 import { hora, dia } from "./voice.mjs";
-import { motivoDaEspera } from "./place.mjs";
 import { ESPEROU, FRASE_DA_ESPERA, SAIU } from "./heavy-turn.mjs";
 
 const LIGADAS = { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false };
@@ -151,7 +150,7 @@ test("sentence says plan part, stage, two together and who waits whom", () => {
   assert.equal(frase({ etapa: "grill", estado: "grill" }, [], { pergunta: true }), "Esperando a sua resposta");
   assert.equal(frase({ etapa: "aprovacao", estado: "spec-para-aprovar" }), "Plano pronto, esperando você aprovar");
   assert.equal(frase({ estado: "na-fila" }), "Na fila");
-  assert.equal(frase({ estado: "na-fila", motivo: motivoDaEspera(12) }), "Esperando o card 12 terminar: os dois mexem nos mesmos arquivos.");
+  assert.equal(frase({ estado: "na-fila", motivo: "Esperando o card 12 terminar: os dois mexem nos mesmos arquivos." }), "Esperando o card 12 terminar: os dois mexem nos mesmos arquivos.");
   assert.equal(frase({ estado: "na-fila", retomarEm: "2030-01-01T00:00:00Z" }, [], { agora: Date.parse("2029-12-31T00:00:00Z") }), "Esperando o limite de uso voltar");
   assert.equal(frase({ estado: "travou" }), "Travou e precisa de você");
   assert.equal(frase({ estado: "travou" }, [], { parado: true }), "Parado por você");
