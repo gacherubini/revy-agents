@@ -236,18 +236,10 @@ test('closing page with Undo on screen still forgets (keepalive)', sem, async (t
 
 for (const action of ['forget', 'edit']) {
   test(`a delayed ${action} conflict refresh preserves every current draft once`, sem, async (t) => {
-    // TEMPORARY: says where it gets stuck on GitHub.
-    let at = 'open'; const seen = [], began = Date.now();
     const { p, raiz } = await abrir(t);
-    for (const e of ['request', 'requestfailed']) p.on(e, (r) => { if (/memoria/.test(r.url())) seen.push(`${Date.now() - began} ${e} ${r.method()} ${new URL(r.url()).pathname}`); });
-    p.on('response', (r) => { if (/memoria/.test(r.url())) seen.push(`${Date.now() - began} ${r.status()} ${new URL(r.url()).pathname}`); });
-    let clock; const stuck = new Promise((_, no) => { clock = setTimeout(async () => no(new Error(`STUCK at ${at}: ${JSON.stringify({ seen, page: await Promise.race([p.locator('#mem').innerText().catch(String), new Promise((ok) => setTimeout(ok, 3000, 'no answer'))]) })}`)), 45_000); });
-    t.after(() => clearTimeout(clock));
-    await Promise.race([stuck, (async () => {
     const mem = p.locator('#mem');
     const changed = mem.locator('.mem-item', { hasText: 'Trato' });
     await changed.waitFor();
-      at = 'file';
     await writeFile(join(raiz, 'USER.md'), '# U\n\n- Nome: Outro nome\n');
     const { promise: started, resolve: signal } = Promise.withResolvers();
     const { promise: gate, resolve: release } = Promise.withResolvers();
@@ -258,15 +250,12 @@ for (const action of ['forget', 'edit']) {
     });
     try {
       if (action === 'edit') {
-      at = 'click';
         await changed.getByRole('button', { name: /^Editar:/ }).click();
         await mem.locator('#caderno .mem-edita').fill('First submitted draft');
-      at = 'enter';
         await mem.locator('#caderno .mem-edita').press('Enter');
       } else {
         await changed.getByRole('button', { name: /^Esquecer/ }).click();
       }
-      at = 'started';
       await started;
       if (action === 'edit') await mem.locator('#caderno .mem-edita').fill('Typed during refresh');
       else {
@@ -274,19 +263,14 @@ for (const action of ['forget', 'edit']) {
         await editor.getByRole('button', { name: /^Editar:/ }).click();
         await mem.locator('#caderno .mem-edita').fill('Typed during refresh');
       }
-      at = 'another';
       const another = mem.locator('.mem-item', { hasText: 'Escrita no brain' });
       await another.getByRole('button', { name: /^Editar:/ }).click();
       await mem.locator('#caderno .mem-edita').last().fill('Second draft');
-      at = 'released';
       release();
       await mem.locator('.mem-item', { hasText: 'Outro nome' }).waitFor();
-      at = 'recovery';
       await mem.locator('.mem-recovery input').last().waitFor();
-      at = 'check';
       assert.deepEqual((await mem.locator('.mem-recovery input').evaluateAll(inputs => inputs.map(input => input.value))).sort(), ['Second draft', 'Typed during refresh']);
       assert.equal(await readFile(join(raiz, 'USER.md'), 'utf8'), '# U\n\n- Nome: Outro nome\n');
     } finally { release(); }
-    })()]);
   });
 }
