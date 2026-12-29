@@ -1,9 +1,13 @@
 import { juntarYml } from "./merge-yml-mac.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
-  BUNDLE_ID, URL_DO_YML, bundleDoExe, compararVersoes, criarAtualizadorMac, dentroDoRepo, eMaisNova, escolherArquivo,
+  BUNDLE_ID, URL_DO_YML, bundleDoExe, compararVersoes, criarAtualizadorMac, dentroDoRepo, download, eMaisNova, escolherArquivo,
   hashConfere, lerInfoPlist, lerYml, lugarRecusado, planoDeTroca, trocarBundle, urlDoArquivo,
 } from "./update-mac.mjs";
 
@@ -238,4 +242,47 @@ test("one latest-mac.yml per Mac becomes one, each architecture finds its zip", 
   for (const arch of ["arm64", "x64"]) assert.equal(escolherArquivo(arquivos, arch).sha512, `zip-${arch}`);
   assert.throws(() => juntarYml([de("arm64"), de("x64", "0.4.1")]), /versões diferentes/);
   assert.throws(() => juntarYml(["outra coisa"]), /formato/);
+});
+
+// --- the download, against a real server that fails ---
+const FILE = randomBytes(300_000), WANTED = createHash("sha512").update(FILE).digest("base64");
+// `turns`: what each request gets. { cut: n } sends n bytes and drops; { hang: n } sends n and goes quiet; { status }; { whole } ignores Range.
+async function fileServer(t, turns) {
+  const asked = [];
+  const s = createServer((req, res) => {
+    const turn = turns[asked.length] ?? {}; asked.push(req.headers.range ?? null);
+    if (turn.status) return res.writeHead(turn.status).end();
+    const from = turn.whole ? 0 : Number(/bytes=(\d+)-/.exec(req.headers.range ?? "")?.[1] ?? 0), part = FILE.subarray(from);
+    res.writeHead(from ? 206 : 200, { etag: '"a"', "content-length": part.length, ...(from && { "content-range": `bytes ${from}-${FILE.length - 1}/${FILE.length}` }) });
+    const some = turn.cut ?? turn.hang;
+    if (some === undefined) return res.end(part);
+    res.write(part.subarray(0, some), () => { if (turn.cut !== undefined) setTimeout(() => res.destroy(), 20); });
+  });
+  await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  const folder = mkdtempSync(join(tmpdir(), "revy-download-"));
+  t.after(() => { s.closeAllConnections(); s.close(); rmSync(folder, { recursive: true, force: true }); });
+  return { asked, file: join(folder, "revy.zip"), url: `http://127.0.0.1:${s.address().port}/` };
+}
+const QUICK = { pauses: [1, 1, 1], quietMs: 300 };
+
+test("download: the connection drops or goes quiet, and it goes on from where it stopped", async (t) => {
+  const s = await fileServer(t, [{ cut: 200_000 }, { status: 503 }, { hang: 50_000 }, {}]);
+  assert.equal(await download(s.url, s.file, QUICK), WANTED);
+  assert.ok(readFileSync(s.file).equals(FILE));
+  assert.equal(s.asked[0], null); assert.equal(s.asked.length, 4);
+  assert.deepEqual(s.asked.slice(1), ["bytes=200000-", "bytes=200000-", "bytes=250000-"]);
+});
+
+test("download: a server that sends it all again starts the file over, without mixing", async (t) => {
+  const s = await fileServer(t, [{ cut: 120_000 }, { whole: true }]);
+  assert.equal(await download(s.url, s.file, QUICK), WANTED);
+  assert.ok(readFileSync(s.file).equals(FILE));
+});
+
+test("download: what does not exist fails at once; with no network, it gives up after the tries", async (t) => {
+  const gone = await fileServer(t, [{ status: 404 }]);
+  await assert.rejects(download(gone.url, gone.file, QUICK), /404/); assert.equal(gone.asked.length, 1);
+  let tries = 0;
+  await assert.rejects(download("http://127.0.0.1:1/", gone.file, { ...QUICK, get: async () => { tries++; throw new Error("fetch failed"); } }), /fetch failed/);
+  assert.equal(tries, 3);
 });

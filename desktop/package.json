@@ -1,7 +1,7 @@
 {
   "name": "revy-desktop",
   "productName": "Revy",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Revy Agents no computador: uma janela para o seu painel, ou tudo neste computador.",
   "private": true,
   "type": "module",

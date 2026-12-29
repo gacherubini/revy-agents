@@ -65,6 +65,12 @@ test("microphone and notices for dashboard only; computer program for nobody", (
   assert.equal(permissaoDaPagina("media", { ...painel, principal: false }, origem), false);
   assert.equal(permissaoDaPagina("media", { url: "https://github.com/x", principal: true }, origem), false);
   assert.equal(permissaoDaPagina("media", painel, null), false);
+  // The app's own screen copies the GitHub code, before there is any dashboard too; nothing else is given to it.
+  const own = { url: "file:///Applications/Revy.app/Contents/Resources/app.asar/pages/developer.html", principal: true };
+  assert.equal(permissaoDaPagina("clipboard-sanitized-write", own, null), true);
+  assert.equal(permissaoDaPagina("clipboard-sanitized-write", { ...own, principal: false }, origem), false);
+  assert.equal(permissaoDaPagina("clipboard-sanitized-write", { url: "https://github.com/x", principal: true }, origem), false);
+  for (const other of ["clipboard-read", "media", "openExternal"]) assert.equal(permissaoDaPagina(other, own, origem), false, other);
 });
 
 test("user agent leaves without Electron mark", () => {
