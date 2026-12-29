@@ -27,6 +27,7 @@
     },
     "files": [
       "main.mjs",
+      "computer.mjs",
       "logic.mjs",
       "google.mjs",
       "preload.cjs",

@@ -13,6 +13,7 @@ import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { developerStarts } from "./developer-starts.mjs";
 
 if (process.platform !== "win32" || !process.env.CI) throw new Error("só num Windows descartável, com CI=1");
 const [ANTIGO, NOVA, LIBS] = process.argv.slice(2).map((p) => resolve(p));
@@ -158,6 +159,8 @@ try {
   await conferirDados(ids);
   await gatewayDePe();
   dizer("gateway de pé");
+  await developerStarts({ node: exe(), motor: join(dirname(exe()), "resources", "motor"), env: AMBIENTE });
+  dizer("the Developer's program opens from the installed app");
   await ate("o nome como a pessoa digitou", async () => /Pessoa de Teste/.test(await pagina.textContent("#nome-agente")), 30);
   await pagina.screenshot({ path: join(SAIDA, "3-nova.png") });
   await pagina.goto(`${new URL(pagina.url()).origin}/projetos`);

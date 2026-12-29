@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ioDoMac, planoDeTroca, trocarBundle } from "./update-mac.mjs";
 import { binariosEm, lerMachO } from "./macho.mjs";
+import { developerStarts } from "./developer-starts.mjs";
 
 if (process.platform !== "darwin" || !process.env.CI) throw new Error("só num Mac descartável, com CI=1");
 const DMG = process.argv[2], CASA = homedir();
@@ -164,6 +165,9 @@ try {
   await gatewayDePe();
   await conferirDados(ids);
   dizer(`agente ${ids.agente} e conversa gravados; o gateway reiniciou (${gatewayAntes} → ${servicos("gateway").map((p) => p.pid)})`);
+
+  await developerStarts({ node: join(APP, "Contents", "MacOS", "node"), motor: join(RES, "motor"), env: { HOME: CASA, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" } });
+  dizer("the Developer's program opens from the installed app");
 
   // 3. What services use: git from inside app (also over https), database backup, npm, Claude Code
   const limpo = { HOME: CASA, PATH: "/usr/bin:/bin" }, git = join(RES, "git", "bin", "git");
