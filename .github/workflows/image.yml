@@ -5,7 +5,7 @@
 # carries Chrome for Testing and Widevine, which cannot be redistributed without permission: .github/workflows/README.md.
 #
 # Each architecture is built on its own machine, starts from scratch (ops/docker/verify.sh) and only then goes to registry: what
-# is published is the same image that passed. A PR touching this file and Run workflow build and check, without publishing.
+# is published is the same image that passed. PRs affecting image inputs run amd64 and verify without publishing.
 name: imagem
 
 on:
@@ -13,7 +13,34 @@ on:
     branches: [main]
     paths-ignore: ["docs/**", "landing/**"]
   pull_request:
-    paths: [.github/workflows/image.yml]
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!landing/**"
+      - "!signin/**"
+      - "!backups/**"
+      - "!**/node_modules/**"
+      - "!runtime*"
+      - "!estado/**"
+      - "!**/.claude/**"
+      - "!**/.playwright-mcp/**"
+      - "!**/.superpowers/**"
+      - "!**/.env"
+      - "!**/.env.*"
+      - "!**/*.pem"
+      - "!**/*.key"
+      - "!**/*.log"
+      - "!**/*.test.mjs"
+      - "!**/fixtures/**"
+      - "!ops/tests/**"
+      - "!.github/**"
+      - "!desktop/**"
+      - "Dockerfile"
+      - "compose.yml"
+      - ".dockerignore"
+      - "ops/docker/verify.sh"
+      - ".github/workflows/image.yml"
+      - "desktop/local/supervisor.mjs"
   workflow_dispatch:
 
 permissions:
@@ -31,9 +58,7 @@ jobs:
     if: github.event_name != 'push' || (!github.event.repository.private && vars.PUBLICAR_IMAGEM == 'sim')
     strategy:
       matrix:
-        include:
-          - { arquitetura: amd64, maquina: ubuntu-24.04 }
-          - { arquitetura: arm64, maquina: ubuntu-24.04-arm }
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arquitetura":"amd64","maquina":"ubuntu-24.04"}]' || '[{"arquitetura":"amd64","maquina":"ubuntu-24.04"},{"arquitetura":"arm64","maquina":"ubuntu-24.04-arm"}]') }}
     runs-on: ${{ matrix.maquina }}
     timeout-minutes: 30
     permissions:
@@ -55,7 +80,7 @@ jobs:
         run: ops/docker/verify.sh
 
       - name: Publicar esta arquitetura
-        if: env.PUBLICAR == 'true'
+        if: env.PUBLICAR == 'true' && github.event_name != 'pull_request'
         env:
           TOKEN: ${{ github.token }}
           ARQUITETURA: ${{ matrix.arquitetura }}

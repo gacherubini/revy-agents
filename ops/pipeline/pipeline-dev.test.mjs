@@ -9,6 +9,7 @@ import { evento, eventos, lerCard, mudar, vencidosParaLimpar } from "./cards.mjs
 import { corpoDaPR, DESFAZER, MANTER, NADA_LIGADO, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, SEM_TESTES } from "./pipeline.mjs";
 import { LINHAS } from "./voice.mjs";
 import { pastaDeTrabalho } from "./folder.mjs";
+import { ESPERA } from "./place.mjs";
 import { MARCADOR, SPEC, PEDIDO, ALCANCA, DO_DONO, nunca, pasta, ate, PADRAO, PR, montar, cardEm, vermelha, rodada, tipos, projetoNoBrain, perguntaDoRepo, semLinhaDeChecagem, noMeio, TUDO, etapasDe, falasDe, naPR, verde, mandar } from "../tests/whole-pipeline.mjs";
 
 // --- Task 13: dispatcher, Dev, check, PR and recovery ---
@@ -99,10 +100,10 @@ test("tick with a live background stage does not start another", { skip: semBanc
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(m.chamadas.length, 1);
   assert.equal((await lerCard(banco, a.numero)).estado, "fazendo");
-  // The dispatcher does not even take B (never goes through `fazendo` and back): of its line only the reason changes, once (both touch the same file).
+  // The dispatcher does not even take B (never goes through `fazendo` and back): of its line only the reason changes, once (this computer takes one).
   const depois = await lerCard(banco, b.numero);
   assert.deepEqual({ ...depois, motivo: null, atualizado: b.atualizado }, b);
-  assert.equal(depois.motivo, `Esperando o card ${a.numero} terminar: os dois mexem nos mesmos arquivos.`);
+  assert.equal(depois.motivo, ESPERA.lugar);
   await m.esteira.cancelar(a.numero);
   await m.esteira.cancelar(b.numero);
   await m.esteira.ocioso();
