@@ -207,6 +207,22 @@ test("restart after the rerun was asked: no second rerun, and the failure is war
   assert.equal(m.lines(card).length, 1);
 });
 
+test("restart after the hour with a rerun already asked: the rerun is still followed and warned once", async () => {
+  const m = setup({ merge: [tests("failure"), lint("success")] });
+  const card = m.card();
+  m.merge(card);
+  await m.at(0, 10);
+  assert.deepEqual(m.reruns, [101]);
+  m.restart();
+  m.gh[C] = [tests(null, { tentativa: 2 }), lint("success")];
+  await m.at(65);
+  m.gh[C] = [tests("failure", { tentativa: 2 }), lint("success")];
+  await m.every(66, 80);
+  assert.deepEqual(m.reruns, [101]);
+  assert.equal(m.said.length, 1);
+  assert.equal(m.broke(card).length, 1);
+});
+
 test("restart after the warning: nothing new is said", async () => {
   const m = setup({ merge: [tests("failure", { tentativa: 2 })] });
   m.rerun = { erro: "sem permissão" };

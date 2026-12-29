@@ -150,7 +150,7 @@ export function criarChatDeTarefas(d) {
 
   // ---------- the open request ----------
 
-  const mais = (texto, corpo, k) => { const s = el('summary', '', el('span', '', texto), icone('dir')); s.dataset.k = k; return el('details', 'ch-mais', s, corpo); };
+  const mais = (texto, corpo, k, setaAntes) => { const s = el('summary', '', ...(setaAntes ? [icone('dir'), el('span', '', texto)] : [el('span', '', texto), icone('dir')])); s.dataset.k = k; return el('details', 'ch-mais', s, corpo); };
   const verOPlano = (numero, rotulo = tx('Ver o plano')) => botao(rotulo, 'plano', (b) => { if (!cedo()) abrirTarefa(numero, b, 'plano'); }, 'cheio');
   const partes = (t) => (t?.plano?.partes?.length ? [el('ol', '', ...t.plano.partes.map((p) => el('li', '', p)))] : []);
   const acoes = (...bs) => el('div', 'ch-acoes', ...bs);
@@ -415,10 +415,12 @@ export function criarChatDeTarefas(d) {
     const logs = m.checks.map((c) => c.log).filter(Boolean).join('\n\n');
     let pode = null;
     if (m.outra) { const [a, b] = (m.outra.min ? tx`Pode ser esta tarefa ou ${'\0'}, que entrou ${m.outra.min} min antes.` : tx`Pode ser esta tarefa ou ${'\0'}.`).split('\0'); pode = el('p', 'ch-pode', a, nomeDaTarefa(m.outra.numero, m.outra.titulo, `outra-${m.id}`), b); }
-    const s = el('section', 'ch-quebra', el('div', 'ch-quem', cara, el('b', '', ficha.nome)), el('p', '', antes, nomeDaTarefa(m.numero, titulo, `quebra-${m.id}`), depois), pode, checks,
-      logs ? mais(tx('Ver o fim do log'), el('pre', 'ch-log', logs), `log-${m.id}`) : null, acoesDaQuebra(m));
+    // The time, as in the conversation: on a line above the card and at the top right of it.
+    const hora = Number.isFinite(m.quando) ? new Date(m.quando).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
+    const s = el('section', 'ch-quebra', el('div', 'ch-quem', cara, el('b', '', ficha.nome), hora ? el('span', 'ch-hora', hora) : null), el('p', '', antes, nomeDaTarefa(m.numero, titulo, `quebra-${m.id}`), depois), pode, checks,
+      logs ? mais(tx('Ver o fim do log'), el('pre', 'ch-log', logs), `log-${m.id}`, true) : null, acoesDaQuebra(m));
     s.setAttribute('aria-label', `${antes}${titulo}${depois}`);
-    return s;
+    return hora ? el('div', 'ch-quebra-caixa', el('div', 'ch-quando', hora), s) : s;
   }
   const assDaQuebra = (m) => m.tipo === 'main-quebrou' && [m.checks, m.outra, m.revert, m.correcao, m.recusa, daQuebra(m), naQuebra.get(m.id), m.correcao && quemEsta(tarefa(m.correcao.numero) ?? {}).nome];
 

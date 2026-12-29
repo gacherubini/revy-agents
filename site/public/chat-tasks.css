@@ -202,6 +202,11 @@
 .ch-xis svg{width:calc(10*var(--p));height:calc(10*var(--p));fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 .ch-check{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ch-antes{color:var(--muted);font-size:calc(13*var(--p));white-space:nowrap}
+.ch-quando{margin:calc(14*var(--p)) 0 calc(8*var(--p));text-align:center;font-size:calc(13*var(--p));color:var(--muted);font-variant-numeric:tabular-nums}
+.ch-quebra-caixa>.ch-quebra{margin-top:0}
+.ch-quebra .ch-hora{margin-left:auto;font-size:calc(13*var(--p));font-variant-numeric:tabular-nums}
+.ch-quebra .ch-mais summary svg{width:calc(12*var(--p));height:calc(12*var(--p));transition:transform .2s}
+.ch-quebra .ch-mais[open] summary svg{transform:rotate(90deg)}
 .ch-quebra .ch-mais{margin-top:calc(8*var(--p))}
 .ch-quebra .ch-mais summary{font-size:calc(14*var(--p))}
 .ch-log{max-height:200px;margin:calc(4*var(--p)) 0 0;padding:calc(12*var(--p));overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--muted);font-size:calc(12.5*var(--p));line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}

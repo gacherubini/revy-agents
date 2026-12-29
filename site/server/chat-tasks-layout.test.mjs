@@ -1042,7 +1042,10 @@ test('main broke: red card with each check, the log end, and Undo opens a PR onl
   assert.deepEqual(await botoesDaQuebra(p), ['Desfazer', 'Corrigir']);
   assert.equal(await p.evaluate(() => document.fonts.check('16px Inter') && getComputedStyle(document.querySelector('.ch-quebra')).fontFamily.startsWith('Inter')), true);
   // Cards in time order: the green one when it entered, the red one when it broke.
-  assert.equal(await p.evaluate(() => { const n = [...document.querySelectorAll('#conversa > .ch-main, #conversa > .ch-quebra')]; return n.map((x) => x.className).join(' '); }), 'ch-main ch-quebra');
+  assert.equal(await p.evaluate(() => { const n = [...document.querySelectorAll('#conversa > .ch-main, #conversa > .ch-quebra-caixa')]; return n.map((x) => x.className).join(' '); }), 'ch-main ch-quebra-caixa');
+  // As in the design: the arrow comes before the log link, and the time is on a line above the card and at its top right.
+  assert.equal(await card.locator('summary').evaluate((e) => e.firstElementChild.tagName), 'svg');
+  assert.match(await card.locator('.ch-hora').innerText(), /^\d{1,2}:\d{2}/); assert.equal(await p.locator('.ch-quebra-caixa > .ch-quando').innerText(), await card.locator('.ch-hora').innerText());
   await foto(p, 'quebrou-1280');
   await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-desfazer]').click();
   await p.locator('.ch-qpergunta').waitFor(); assert.match(await p.locator('.ch-qpergunta').innerText(), /^Abrir uma PR que desfaz/);

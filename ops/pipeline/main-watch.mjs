@@ -109,7 +109,8 @@ export function createMainWatch({ banco, github, avisos, store = fromDatabase(ba
     const asked = new Map(mine.filter((e) => e.tipo === "main-rerun").map((e) => [e.dados.run, ms(e.quando)]));
     // Past the hour only a rerun already asked is followed; checks still running are dropped quietly.
     if ((late && !asked.size) || now >= since + WATCH_MS + RERUN_GRACE_MS) return finish(card, w, "hora");
-    if (!m.parentSha) return;
+    // Late, only checks with a rerun already asked are read, and they don't need the commit before.
+    if (!m.parentSha && !late) return;
 
     const checks = await github.checksDoCommit({ slug, sha: w.commit });
     if (!checks) return; // GitHub unreadable: try at the next read, never "broken"
