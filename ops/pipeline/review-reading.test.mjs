@@ -70,6 +70,19 @@ test("a line that really says something blocks still blocks, out of format, in a
     assert.equal(lerSegurancaDoReview(`## Findings\nNone.\n\n## Security findings\nNone.\n${linha}\n`).filter((a) => a.bloqueante).length, 1, `segurança pelo review: ${linha}`);
   }
 });
+test("real reports: task 57, a list under a line saying nothing blocks is what was checked, even when it talks about blocking", () => {
+  assert.deepEqual(lerReview(real("57-seguranca-volta-2.md"), "seguranca").achados, []);
+  assert.deepEqual(resumo(lerReview(real("57-review-volta-1.md")).achados), [["R1", false], ["R2", false]]);
+});
+test("under a line denying a block, an item with a number or weight that says it blocks still blocks, and so does a line after the list", () => {
+  const bloqueia = (...linhas) => lerReview(secao(...linhas)).achados.filter((a) => a.bloqueante).length;
+  assert.equal(bloqueia("None.", "Checked, nothing blocking:", "- a line that denies is read as blocking"), 0);
+  assert.equal(bloqueia("None.", "Conferi e não encontrei nada bloqueante:", "- uma linha que nega e afirma continua sendo lida como bloqueante"), 0);
+  assert.equal(bloqueia("None.", "Checked, nothing blocking:", "- R3 blocking: the route skips the owner check"), 1);
+  assert.equal(bloqueia("None.", "Checked, nothing blocking:", "- [blocking] the route skips the owner check"), 1);
+  assert.equal(bloqueia("None.", "Checked, nothing blocking:", "- tests pass", "But this one is blocking the merge"), 1);
+  assert.equal(bloqueia("None.", "Checked against the spec:", "- this one is blocking the merge"), 1);
+});
 test("a closing sentence denying a block, with no marker, stays out of the finding text and of its owner line", () => {
   const txt = secao("- R1 [non-blocking] a.mjs:1 — naming", "  For the owner [skip]: The name is odd. | Only code readers see it.", "No blocking findings. Good to merge.");
   const [r1, ...resto] = lerReview(txt).achados;

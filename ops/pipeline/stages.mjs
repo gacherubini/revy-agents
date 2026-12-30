@@ -961,10 +961,11 @@ const MARCADOR_DE_ITEM = /^(?:[-*]\s*|\d+[.)]\s+)/;
 // Denying in one part and stating in another ("No blocking findings in the UI, but R3 is blocking") still blocks.
 const PALAVRA_DE_BLOQUEIO = String.raw`(?:blocking|blockers?|bloqueantes?|bloqueia[mr]?|bloqueio)`;
 const NEGACAO =
-  String.raw`(?:\b(?:no|not|nothing|none|without|never|non|nem|n[aã]o|sem|nada|nenhum|nenhuma)|n['’]t)` +
+  String.raw`(?:\b(?:no|not|nothing|none|without|never|non|den(?:y|ies|ying)|nem|n[aã]o|sem|nada|nenhum|nenhuma|nega[mr]?|negando)|n['’]t)` +
     String.raw`(?:[-\s]+(?:a|an|any|other|more|else|longer|really|yet|is|are|was|were|still|há|ha|é|e|um|uma|são|sao|outros?|mais|ainda|achados?|problemas?|itens|item|findings?|issues?))*` +
     String.raw`[-\s]+${PALAVRA_DE_BLOQUEIO}\b`;
 const NEGA_BLOQUEIO = new RegExp(NEGACAO, "giu");
+const NEGA_UM_BLOQUEIO = new RegExp(NEGACAO, "iu");
 // A line that opens by denying a block ("No blocking findings. Good to merge."): the reviewer's closing sentence.
 const ABRE_NEGANDO = new RegExp(`^(?:\\*\\*|__)?${NEGACAO}`, "iu");
 const AFIRMA_BLOQUEIO = new RegExp(String.raw`\b${PALAVRA_DE_BLOQUEIO}\b`, "i");
@@ -973,6 +974,9 @@ const dizBloqueante = (linha) => AFIRMA_BLOQUEIO.test(linha.replace(NEGA_BLOQUEI
 const NUMERO_OU_PESO = /^(?:[RS]\d+\b|[[(]?\s*(?:non[-\s]?)?blocking\b)/i;
 // A line opening the list of what was checked, in a report without ## Checked: a heading, or a line without a marker ending in ":".
 const ABRE_O_CONFERIDO = /^#|:\s*(?:\*\*|__)?$/;
+// That line denying a block ("Checked against the spec, no blocking finding:"): its list is what was checked, even where it talks about blocking.
+const abreConferidoSemBloqueio = (l) => ABRE_O_CONFERIDO.test(l) && NEGA_UM_BLOQUEIO.test(l) && !dizBloqueante(l);
+const numeroOuPeso = (l) => NUMERO_OU_PESO.test(l.replace(MARCADOR_DE_ITEM, "").replace(/^(?:\*\*|__)/, ""));
 // A path, with or without line: has a slash, extension dot or `:<line>`.
 const LOCAL = /^(?=\S*[\p{L}\p{N}])\S*(?:\/|\.[\p{L}\p{N}]|:\d)\S*$/u;
 // A finding written outside the format: what can be read (number, weight, location), the rest is the text. Without a number, gets one later.
@@ -998,18 +1002,20 @@ function lerLinhaDoDono(linha) {
 // Outside the format, a line with `-`, `*` or a list number is a small finding only if it starts with a finding number or a weight;
 // otherwise it is a note and is dropped. A line without a marker continues the previous finding. In a report without ## Checked,
 // after `None.` or a line opening what was checked (ABRE_O_CONFERIDO), the rest is a note: only a finding in the format or a line
-// saying something blocks counts. A line for the owner with no finding before it becomes a finding: never a clean report.
+// saying something blocks counts; under a line that opens it denying a block, a bulleted line counts only if it starts with a finding
+// number or a weight. A line for the owner with no finding before it becomes a finding: never a clean report.
 // `ilegiveis`: [] with the section, null without it (pronta only reopens for that or for an empty section).
 // `etapa`: whose report it is; the finding number gets its letter (R for Review, S for Security), whatever it wrote.
 // `dono` (only when it came right) is the line for the owner: never part of `texto`, which is what identifies the finding (chaveDoAchado).
 export function lerReview(txt, etapa = "review", secao = "Findings") {
   const linhas = linhasDaSecao(txt, secao);
   const achados = [];
-  let doDono = null, atual = null, conferido = false;
+  let doDono = null, atual = null, conferido = false, semBloqueio = false;
   const fecharLinha = () => { const dono = doDono && atual && lerLinhaDoDono(doDono); if (dono) atual.dono = dono; doDono = null; };
   const novo = (a) => { achados.push(a); atual = a; };
   for (const l of linhas ?? []) {
     const marcado = MARCADOR_DE_ITEM.test(l);
+    if (!marcado) semBloqueio = abreConferidoSemBloqueio(l);
     if (COMECA_PARA_O_DONO.test(l)) { fecharLinha(); if (atual) doDono = l; else if (!conferido) novo(achadoSolto(l)); continue; }
     const fecha = !marcado && ABRE_NEGANDO.test(l) && !dizBloqueante(l);
     if (doDono && !marcado && !fecha && !ABRE_O_CONFERIDO.test(l)) { doDono += ` ${l}`; continue; }
@@ -1017,7 +1023,7 @@ export function lerReview(txt, etapa = "review", secao = "Findings") {
     if (fecha) { atual = null; continue; }
     const m = l.match(ACHADO);
     if (m) { novo({ id: m[1].toUpperCase(), bloqueante: m[2].toLowerCase() === "blocking", local: m[3], texto: m[4].trim() }); continue; }
-    if (dizBloqueante(l)) { if (atual && !marcado) atual.texto = `${atual.texto} ${l}`.trim(); else novo(achadoSolto(l)); continue; }
+    if (dizBloqueante(l) && !(semBloqueio && !numeroOuPeso(l))) { if (atual && !marcado) atual.texto = `${atual.texto} ${l}`.trim(); else novo(achadoSolto(l)); continue; }
     if (atual && !marcado && !ABRE_O_CONFERIDO.test(l)) { atual.texto = `${atual.texto} ${l}`.trim(); continue; }
     if (!conferido && NUMERO_OU_PESO.test(l.replace(MARCADOR_DE_ITEM, ""))) { novo(achadoSolto(l)); continue; }
     atual = null;
