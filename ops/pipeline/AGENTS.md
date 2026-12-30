@@ -28,7 +28,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   antigo, sem `## Checked`, depois de `None.` ou de uma linha que abre o conferido (terminada em `:`) o resto é relato, menos achado no
   formato ou linha que afirma bloqueio; sob uma linha sem marcador que nega bloqueio (depois de `None.`, ou terminada em `:`) ou que,
   depois de `None.`, nega achado ("no open findings", "não tinha achado aberto"), item
-  de lista só conta com número ou peso. Os textos reais que provam isso estão em `fixtures/reviews/`.
+  de lista que fala da própria leitura (linha, item, frase, teste, achado, "still", "continua", "read as") só conta com número ou peso;
+  item que diz que um caso concreto bloqueia ("This one is blocking, it leaks the password") continua bloqueante. Os textos reais que provam isso estão em `fixtures/reviews/`.
 - `verification.mjs`: `oQueFalta` diz, pelos eventos e pelo diff desde cada fecho, quais conferências (Review, Segurança, QA) ainda precisam
   rodar antes da PR deste commit; `alcanca` diz se um diff atinge o que uma conferência olhou. Na dúvida, repete.
 - `resources.mjs`: a memória livre agora (`medirRecursos`: MemAvailable e cgroup no Linux, vm_stat no macOS) e se cabem mais processos (`cabeMais`); com `{ cpu: true }`,

@@ -981,6 +981,10 @@ const NEGA_ACHADO = /(?:\b(?:no|not|nothing|none|without|never|n[aã]o|sem|nada|
 const abreConferidoSemBloqueio = (l, conferido) =>
   (conferido || ABRE_O_CONFERIDO.test(l)) && (NEGA_UM_BLOQUEIO.test(l) || (conferido && NEGA_ACHADO.test(l))) && !dizBloqueante(l);
 const numeroOuPeso = (l) => NUMERO_OU_PESO.test(l.replace(MARCADOR_DE_ITEM, "").replace(/^(?:\*\*|__)/, ""));
+// Under that line, an item about the reading itself ("a line that blocks is still read as blocking", "isto continua bloqueante") is
+// what was checked; an item saying a concrete thing blocks ("This one is blocking, it leaks the password") still blocks.
+const FALA_DA_LEITURA = /\b(?:lines?|linhas?|items?|itens|read|lidas?|lidos?|still|continua\w*|sentences?|frases?|tests?|testes?|findings?|achados?)\b/iu;
+const relatoDaLeitura = (l) => !numeroOuPeso(l) && FALA_DA_LEITURA.test(l);
 // A path, with or without line: has a slash, extension dot or `:<line>`.
 const LOCAL = /^(?=\S*[\p{L}\p{N}])\S*(?:\/|\.[\p{L}\p{N}]|:\d)\S*$/u;
 // A finding written outside the format: what can be read (number, weight, location), the rest is the text. Without a number, gets one later.
@@ -1006,8 +1010,8 @@ function lerLinhaDoDono(linha) {
 // Outside the format, a line with `-`, `*` or a list number is a small finding only if it starts with a finding number or a weight;
 // otherwise it is a note and is dropped. A line without a marker continues the previous finding. In a report without ## Checked,
 // after `None.` or a line opening what was checked (ABRE_O_CONFERIDO), the rest is a note: only a finding in the format or a line
-// saying something blocks counts; under a line that opens it denying a block (after `None.`, any line denying a block or a finding), a bulleted line counts only if it starts with a finding
-// number or a weight. A line for the owner with no finding before it becomes a finding: never a clean report.
+// saying something blocks counts; under a line that opens it denying a block (after `None.`, any line denying a block or a finding), a bulleted line about the reading
+// itself (FALA_DA_LEITURA) counts only if it starts with a finding number or a weight. A line for the owner with no finding before it becomes a finding: never a clean report.
 // `ilegiveis`: [] with the section, null without it (pronta only reopens for that or for an empty section).
 // `etapa`: whose report it is; the finding number gets its letter (R for Review, S for Security), whatever it wrote.
 // `dono` (only when it came right) is the line for the owner: never part of `texto`, which is what identifies the finding (chaveDoAchado).
@@ -1027,7 +1031,7 @@ export function lerReview(txt, etapa = "review", secao = "Findings") {
     if (fecha) { atual = null; continue; }
     const m = l.match(ACHADO);
     if (m) { novo({ id: m[1].toUpperCase(), bloqueante: m[2].toLowerCase() === "blocking", local: m[3], texto: m[4].trim() }); continue; }
-    if (dizBloqueante(l) && !(semBloqueio && !numeroOuPeso(l))) { if (atual && !marcado) atual.texto = `${atual.texto} ${l}`.trim(); else novo(achadoSolto(l)); continue; }
+    if (dizBloqueante(l) && !(semBloqueio && relatoDaLeitura(l))) { if (atual && !marcado) atual.texto = `${atual.texto} ${l}`.trim(); else novo(achadoSolto(l)); continue; }
     if (atual && !marcado && !ABRE_O_CONFERIDO.test(l)) { atual.texto = `${atual.texto} ${l}`.trim(); continue; }
     if (!conferido && NUMERO_OU_PESO.test(l.replace(MARCADOR_DE_ITEM, ""))) { novo(achadoSolto(l)); continue; }
     atual = null;
