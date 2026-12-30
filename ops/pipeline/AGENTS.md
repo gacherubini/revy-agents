@@ -173,7 +173,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - What takes one of the computer's places (`occupies`, `pipeline.mjs`): a background card, until it asks for the heavy turn with no `claude` open (`noPlace`). It takes one again
   when a stage opens (`conferirVaga`); one that goes on in its own place is not refused. On a computer that takes 1 card, every live card has a place. QA gets the heavy turn,
   a place and a `claude` slot together (`fits`); without them it waits as `lugar`, and the turn goes to the next one that can use it. New cards leave places for the QAs that may get
-  the turn next (`keptForQa`). A stage that has to reopen and finds no `claude` slot waits in the queue and keeps its notice (`reopen`). Live cards stop at twice the number of places. `freios.processos` counts every live card. Tests ended with every place taken: the card waits in the queue for its
+  the turn next (`keptForQa`). A stage that has to reopen and finds no `claude` slot waits in the queue and keeps its notice (`reopen`). Live cards stop at twice the number of places. Tests ended with every place taken: the card waits in the queue for its
   next stage, and who has not started does not touch its files first.
 - **Last check on GitHub** (`lastCheck` in `pipeline.mjs`). Each repository's choice is in the agent's `esteira.github`, off by default. With it on, the last batch runs no test here:
   its `checagem` event is `{ ok: true, deferred: true }`, which means "Dev closed", never "tested". What ran is in `last-check` (`lastTested`). After the review and before QA, the code goes up in a
@@ -203,7 +203,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   `na-fila` com o motivo (`esperaOLogin`), até uma etapa passar nela, o Retomar do dono ou o login voltar.
 - Segundo plano (`despacharFila`): o primeiro card da fila parte como sempre; outro só com folga agora (memória, CPU, uma vaga de `claude` para o chat)
   e dentro do que o computador aguenta (`limitesDaMaquina`): cresce com a memória, e sem medida é 1. A CPU só conta para a vez pesada: escrever código não
-  precisa dela. `freios.processos` é o teto de cards escrito à mão, sem padrão; um 3 gravado é o padrão antigo e vale como sem escolha. A revisão com os
+  precisa dela. Quem decide é só o computador: um `processos` antigo nos freios é ignorado (`validarEsteira`). A revisão com os
   dois lados juntos é um card só, mas usa duas vagas de `claude`.
   A etapa com o dono não disputa essas vagas.
 - A ordem é a do número do card, ou a que o dono escolheu (`reordenar`). Quem espera folga não é ultrapassado (`cheio`). Cards que mexem no mesmo arquivo andam juntos, cada um na

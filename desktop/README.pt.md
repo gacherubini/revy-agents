@@ -243,27 +243,31 @@ skills) pode vir também num pacote leve de uns 11 MB (`update-engine.mjs`).
 
 ## Lançar uma versão, passo a passo
 
-1. Tudo o que vai na versão já está na `main` (PRs mergeados).
-2. Num PR só para isso, subir `version` em `desktop/package.json` (`npm version <versão> --no-git-tag-version` dentro de
-   `desktop/`) e fazer merge.
-3. Empurrar a tag da versão a partir da `main`:
+Versão nova sai pelo botão **Liberar** (Actions › `release` › Run workflow, também no app do GitHub no celular), que também
+faz do commit a versão do público (`estavel`). Ver [.github/workflows/README.md](../.github/workflows/README.md).
 
-   ```sh
-   git fetch origin && git tag desktop-v<versão> origin/main && git push origin desktop-v<versão>
-   ```
-
-4. Acompanhar em Actions › `desktop-release` (de 15 a 30 min). O GitHub cancela o job do Mac com chip Apple quando falta máquina: refazer só
-   ele, com `gh run rerun <rodada> --failed`. Os jobs (`versao`, `windows`, `mac` arm64 e x64, `publicar`) têm de
-   ficar verdes. Se algum falha, o release fica em rascunho em `revy-releases` e nenhum app recebe nada: corrigir, apagar
-   o rascunho e a tag (`git push origin :desktop-v<versão>`) e repetir.
-5. Conferir o release `v<versão>` em `revy-releases`: `Revy-<v>-instalador.exe`, `Revy-<v>-{arm64,x64}-mac.{dmg,zip}`,
+1. Tudo o que vai na versão já está na `main` (PRs mergeados) e o `tests` está verde nesse commit.
+2. Apertar **Liberar**, com o commit vazio para o mais novo da `main`. Se `desktop/` ou o `package.json` / `package-lock.json`
+   da raiz mudaram desde `desktop-v<versão atual>`, ele sobe a `version` em `desktop/package.json` num PR que ele mesmo
+   mergeia, cria a tag `desktop-v<versão>`, aciona o `desktop-release` e espera. Sem mudança, só anda a `estavel`, e nenhum
+   app novo sai.
+3. O `desktop-release` leva de 15 a 30 min. O GitHub cancela o job do Mac com chip Apple quando falta máquina: refazer só
+   ele, com `gh run rerun <rodada> --failed`. Os jobs (`versao`, `windows`, `mac` arm64 e x64, `publicar`) têm de ficar
+   verdes. Se algum falha, o release fica em rascunho em `revy-releases`, nenhum app recebe nada e a `estavel` não anda.
+   Com essa rodada verde, apertar **Liberar** de novo: ele reaproveita a mesma versão, sem subir o número outra vez.
+4. Conferir o release `v<versão>` em `revy-releases`: `Revy-<v>-instalador.exe`, `Revy-<v>-{arm64,x64}-mac.{dmg,zip}`,
    `latest.yml`, `latest-mac.yml`, os `.blockmap` e os dois `codigo-fonte-de-terceiros` (Windows e Mac).
-6. Os apps instalados recebem sozinhos (até 4 h, ou "Procurar atualização" no menu do ícone).
+5. Os apps instalados recebem sozinhos (até 4 h, ou "Procurar atualização" no menu do ícone).
+
+Não empurre uma tag `desktop-v*` à mão: ela publica o app sem andar a `estavel`.
+
+O "Procurar versão nova" do app compara com a `estavel`. O motor dentro do app só muda com um app novo, então depois de
+uma liberação sem app novo ele pode dizer que o app está atrás. É esperado.
 
 Com a versão no ar, trocar os botões de baixar do site (`landing/public/index.html` e `landing/public/en/index.html`) e publicar
 o site. Eles apontam para uma versão fixa, não para a mais nova.
 
-Antes da tag, provar que quem já tem o app recebe a versão nova sem perder nada: rodar `desktop-release` à mão (só monta) e,
+Antes de apertar Liberar, provar que quem já tem o app recebe a versão nova sem perder nada: rodar `desktop-release` à mão (só monta) e,
 com o número dessa rodada, `gh workflow run windows-update-test.yml -f rodada=<id>`. Ele instala a versão publicada num
 Windows limpo, cria conta, agente e conversa, atualiza pelo próprio app e confere (`windows-update.mjs`). Sem `rodada` e com
 `--ref <ramo>`, monta ali mesmo o instalador do ramo. Com `-f interromper=true`, também corta a primeira subida do gateway em vários

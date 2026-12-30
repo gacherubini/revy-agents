@@ -54,6 +54,7 @@
   "ops/operations/deploy.test.mjs": 21,
   "ops/operations/handover.test.mjs": 35,
   "ops/operations/install.test.mjs": 4,
+  "ops/operations/release.test.mjs": 5,
   "ops/operations/tasks.test.mjs": 6,
   "ops/operations/test-parts.test.mjs": 4,
   "ops/operations/timer.test.mjs": 10,

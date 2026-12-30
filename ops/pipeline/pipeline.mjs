@@ -882,10 +882,9 @@ export function criarEsteira({
   // A chat that closes frees a slot too, and a QA may be waiting only for that.
   vagas?.onFree?.(() => vez?.review?.());
 
-  // Slots: in the background, the cards this computer takes (occupies), or fewer with `freios.processos` written by hand, which counts every live
-  // card, waiting or not (1 is one card and nothing beside it); with the owner, 1, which the background does not take. The other stage with the owner
+  // Slots: in the background, the cards this computer takes (occupies); with the owner, 1, which the background does not take. The other stage with the owner
   // stopped on a question gives up the slot (returned for the caller to close); working, refuses. Synchronous: the caller takes the slot without await.
-  function conferirVaga(numero, comDono, freios) {
+  function conferirVaga(numero, comDono) {
     const outras = [...vivas.values()].filter((v) => v.numero !== numero);
     let ceder = [];
     if (comDono) {
@@ -895,10 +894,9 @@ export function criarEsteira({
     const resto = outras.filter((v) => !ceder.includes(v));
     // Without a global slot the refusal exits before returning `ceder`: the caller only preempts with the return value, so it never kills another run.
     if (vagas && vagas.livres() < 1) throw erro(409, SEM_VAGA);
-    const soUm = freios.processos < 2 && resto.length > 0;
     // A card that goes on in the place it already has is not refused by the computer's limit.
     const background = resto.filter((v) => !v.comDono), own = vivas.get(numero), hasPlace = Boolean(own && !own.comDono && occupies(own));
-    if (soUm || (!comDono && (background.length >= (freios.processos ?? Infinity) || (!hasPlace && background.filter(occupies).length >= cardLimit())))) throw erro(409, SEM_VAGA);
+    if (!comDono && !hasPlace && background.filter(occupies).length >= cardLimit()) throw erro(409, SEM_VAGA);
     return ceder;
   }
 
@@ -1270,7 +1268,7 @@ export function criarEsteira({
       await mudar(banco, numero, { estado: "spec-para-aprovar", etapa: "aprovacao", motivo: null }, { despacho: dono });
       return null;
     }
-    for (const outra of conferirVaga(numero, comDono, freiosDe(card.agente))) encerrar(outra, "preemptada");
+    for (const outra of conferirVaga(numero, comDono)) encerrar(outra, "preemptada");
     // QA gets its place with the heavy turn (umProcesso): taking one while it only prepares would make the turn skip a QA that already waits.
     const entrada = { numero, etapa, pessoa: card.pessoa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, noPlace: etapa === "qa" && Boolean(vez), ...ouvidos() };
     vivas.set(numero, entrada);
@@ -2239,7 +2237,7 @@ export function criarEsteira({
       await travar(numero, faltaASkill(abertura), dono, { etapa });
       return null;
     }
-    for (const outra of conferirVaga(numero, false, freiosDe(card.agente))) encerrar(outra, "preemptada");
+    for (const outra of conferirVaga(numero, false)) encerrar(outra, "preemptada");
     const parar = new AbortController();
     const lado = (etapa) => ({ numero, etapa, pessoa: card.pessoa, comDono: false, revisor: true, parar, controle: null, despacho: null, ...ouvidos() });
     const entrada = { ...lado(lados[0]), encerrada: null };
@@ -2836,7 +2834,7 @@ export function criarEsteira({
       if (naHora && voltaram.has(card.numero)) continue;
       if (vagas && vagas.livres() < 1) return;
       const etapa = card.etapa && card.etapa !== "aprovacao" ? card.etapa : "dev";
-      const comDono = COM_O_DONO.includes(etapa), freios = freiosDe(card.agente);
+      const comDono = COM_O_DONO.includes(etapa);
       if (cheio && !comDono) { await segurar(card); continue; }
       const conta = card.conta ?? "pessoal";
       let registro = null;
@@ -2864,7 +2862,6 @@ export function criarEsteira({
           // Live cards stop at twice what the computer takes: past that, they would only pile up at the tests.
           const { tarefas } = limitesDaMaquina(medida);
           if (occupying(card.numero) + keptForQa(card.numero) >= tarefas || andando.length >= 2 * tarefas
-            || andando.length + fechandoFora(card.numero) >= (freios.processos ?? Infinity)
             || (vagas && vagasDeSobra(card.numero) < 2 + emSegundoPlano(card.numero).filter(ehDupla).length)) cheio = ESPERA.lugar;
           else if (acabouDePartir) { cheio = ESPERA.partida; despertarEm(ENTRE_PARTIDAS - (ms - partida.em)); }
           else if (!cabeOutroCard(medida)) cheio = ESPERA.folga;
@@ -2875,10 +2872,9 @@ export function criarEsteira({
       const vivos = [...vivas.values()].filter((v) => v.numero !== card.numero);
       // Another card started while this one was being checked (the tick pass and the wake-up one together): stays for the next pass.
       if (!comDono && emFundo().some((n) => !andando.includes(n))) { cheio = ESPERA.partida; await segurar(card); continue; }
-      const soUm = freios.processos < 2 && vivos.length > 0;
       // Asked again: during the measure, a card that only waited may have taken its place.
       const taken = andando.length > 0 && occupying(card.numero) + keptForQa(card.numero) >= cardLimit();
-      if (soUm || (!comDono && (taken || emFundo().length + fechandoFora(card.numero) >= (freios.processos ?? Infinity)))) { if (!comDono) { cheio = ESPERA.lugar; await segurar(card); } continue; }
+      if (!comDono && taken) { cheio = ESPERA.lugar; await segurar(card); continue; }
       if (vivas.has(card.numero) || fechando(card.numero) || respondendoAgora.has(card.numero)) continue;
       // A stage with the owner only gets in with their slot free: the tick never takes the owner off another card.
       if (comDono && vivos.some((v) => v.comDono)) continue;
@@ -3403,7 +3399,7 @@ export function criarEsteira({
     // With a repo, the slot is checked before creating and stays reserved until grill occupies it: no loose card or conversation on the 409.
     let chave = slug && !at ? Symbol("reserva") : null;
     if (chave) {
-      try { conferirVaga(chave, true, esteira.freios); }
+      try { conferirVaga(chave, true); }
       catch (e) { if (!origem || e?.status !== 409 || !ESPERA_A_VAGA.includes(e.message)) throw e; chave = null; }
     }
     if (chave) {
@@ -3495,7 +3491,7 @@ export function criarEsteira({
     // The reservation is under the card key (like the tick's): iniciar receives it in `substituir`. Two answers together: the
     // second finds the first one's reservation.
     if (vivas.has(numero)) throw erro(409, JA_RESPONDIDA);
-    try { conferirVaga(numero, true, freiosDe(card.agente)); }
+    try { conferirVaga(numero, true); }
     catch (e) {
       if (e?.status !== 409 || !ESPERA_A_VAGA.includes(e.message)) throw e;
       // No slot: the repo is saved and Grill starts when it frees up (reabrirPresos). The answer is never refused.
@@ -3945,7 +3941,7 @@ export function criarEsteira({
     if (etapa !== "produto" && etapa !== "design") throw erro(400, "Etapa inválida.");
     const card = await exigirEstado(numero, ["spec-para-aprovar"], "Este card não está esperando aprovação.");
     if (etapa === "design" && !existsSync(join(pastaDeTrabalho(raiz, card.numero), "design.html"))) throw erro(400, "Este card não tem tela para mudar.");
-    conferirVaga(card.numero, true, freiosDe(card.agente));
+    conferirVaga(card.numero, true);
     const despacho = randomUUID();
     const dono = await mudar(banco, card.numero, { despacho }, { despacho: card.despacho });
     if (!dono) throw erro(409, MUDOU);
@@ -4121,7 +4117,7 @@ export function criarEsteira({
     if (discordanciasAbertas(lidos).length) throw erro(409, "Decida os achados primeiro.");
     const etapa = card.etapa && card.etapa !== "aprovacao" ? card.etapa : "grill";
     const comDono = !EM_SEGUNDO_PLANO.includes(etapa);
-    if (comDono) conferirVaga(numero, true, freiosDe(card.agente));
+    if (comDono) conferirVaga(numero, true);
     semLogin.delete(contaDe(card)); // they just logged in again, or the stage fails and the wait restarts
     const pr = !comDono && (await soFaltaAPR(card, lidos));
     const despacho = randomUUID();

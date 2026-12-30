@@ -371,7 +371,7 @@ test('POST /api/pessoas/agentes: who stopped being owner gets 401', async (t) =>
 test('estadoAgentes: list carries esteira only on agent with block', async (t) => {
   const raiz = await fixture(t);
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
-  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
+  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3 } };
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
     'desenvolvedor-2': { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
     agenda: { nome: 'Agenda', personagem: 'agenda', faz: '', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-02T00:00:00.000Z' },

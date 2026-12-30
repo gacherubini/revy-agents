@@ -105,7 +105,7 @@ comBanco("facts: stopping is not fact, blocking is", async (t, banco) => {
 });
 
 comBanco("reorder: first, last and before another; running or finished gives 409", async (t, banco) => {
-  const m = montar(t, banco, { freios: { processos: 1 }, rodar: { dev: nunca } });
+  const m = montar(t, banco, { rodar: { dev: nunca } });
   const [a, b, c, d] = [await m.card(), await m.card(), await m.card(), await m.card()];
   const fila = async () => (await banco.consultar("select numero from esteira_cards where estado = 'na-fila' order by coalesce(ordem, numero), numero")).rows.map((r) => Number(r.numero));
   await m.esteira.reordenar({ numero: c.numero, lugar: "primeira" });

@@ -34,16 +34,27 @@ async function fakeGithub(t, status) {
   return { asked, repo: `http://127.0.0.1:${s.address().port}/owner/repo` };
 }
 
-test('image on the newest commit: up to date', async (t) => {
+test('image on the public version: up to date, even with main ahead', async (t) => {
   const { stamps, check } = await scene(t);
-  const r = await check(docker(stamps[2]));
-  assert.equal(r.state, 'current'); assert.equal(r.build.commit, stamps[2].slice(0, 40));
+  const r = await check(docker(stamps[1]));
+  assert.equal(r.state, 'current'); assert.equal(r.build.commit, stamps[1].slice(0, 40));
 });
 
 test('image behind: says the date of the new one and the Docker command', async (t) => {
   const { stamps, check } = await scene(t);
   const r = await check(docker(stamps[0]));
-  assert.deepEqual([r.state, r.kind, r.command, r.latest], ['behind', 'docker', 'ops/docker/update.sh', stamps[2].slice(41)]);
+  assert.deepEqual([r.state, r.kind, r.command, r.latest], ['behind', 'docker', 'ops/docker/update.sh', stamps[1].slice(41)]);
+});
+
+test('the app and a locally built image follow estavel; the ready-made image follows main', async (t) => {
+  const { stamps, check } = await scene(t);
+  const app = (stamp) => check({ env: { BRAIN_SUPERVISOR: 'desktop', REVY_COMMIT: stamp } });
+  assert.equal((await app(stamps[1])).state, 'current');
+  assert.deepEqual([(await app(stamps[0])).state, (await app(stamps[0])).latest], ['behind', stamps[1].slice(41)]);
+  for (const image of ['', 'revy:local']) assert.equal((await check({ env: { ...docker(stamps[1]).env, REVY_IMAGEM: image } })).state, 'current', image);
+  const registry = (stamp) => check({ env: { ...docker(stamp).env, REVY_IMAGEM: 'registry.example/revy:latest' } });
+  assert.equal((await registry(stamps[2])).state, 'current');
+  assert.equal((await registry(stamps[1])).state, 'behind');
 });
 
 test('no internet, GitHub refusing or silent: could not check, each with its reason', async (t) => {

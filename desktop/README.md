@@ -244,27 +244,31 @@ templates, skills) can also come in a light package of about 11 MB (`update-engi
 
 ## Release a version, step by step
 
-1. Everything going into the version is already on `main` (PRs merged).
-2. In a PR dedicated to this, bump `version` in `desktop/package.json` (`npm version <versão> --no-git-tag-version` inside
-   `desktop/`) and merge it.
-3. Push the version tag from `main`:
+New versions go out through the **Release** button (Actions › `release` › Run workflow, also in the GitHub mobile app), which
+also makes the commit the public version (`estavel`). See [.github/workflows/README.md](../.github/workflows/README.md).
 
-   ```sh
-   git fetch origin && git tag desktop-v<versão> origin/main && git push origin desktop-v<versão>
-   ```
-
-4. Follow Actions › `desktop-release` (15 to 30 min). GitHub cancels the Apple silicon Mac job when no machine is available: rerun
-   only the failed jobs with `gh run rerun <rodada> --failed`. The jobs (`versao`, `windows`, `mac` arm64 and x64, `publicar`)
-   must be green. If any fail, the release remains a draft in `revy-releases` and no app receives anything: fix the problem,
-   delete the draft and tag (`git push origin :desktop-v<versão>`) and repeat.
-5. Check the `v<versão>` release in `revy-releases`: `Revy-<v>-instalador.exe`, `Revy-<v>-{arm64,x64}-mac.{dmg,zip}`,
+1. Everything going into the version is already on `main` (PRs merged) and `tests` is green on that commit.
+2. Press **Release**, leaving the commit empty for the latest one on `main`. If `desktop/` or the root `package.json` /
+   `package-lock.json` changed since `desktop-v<current version>`, it bumps `version` in `desktop/package.json` through a pull
+   request it merges itself, tags `desktop-v<versão>`, starts `desktop-release` and waits for it. With nothing changed, it only
+   moves `estavel`, and no new app goes out.
+3. `desktop-release` takes 15 to 30 min. GitHub cancels the Apple silicon Mac job when no machine is available: rerun only the
+   failed jobs with `gh run rerun <rodada> --failed`. The jobs (`versao`, `windows`, `mac` arm64 and x64, `publicar`) must be
+   green. If any fail, the release remains a draft in `revy-releases`, no app receives anything and `estavel` doesn't move. Once
+   that run is green, press **Release** again: it reuses the same version, without a second bump.
+4. Check the `v<versão>` release in `revy-releases`: `Revy-<v>-instalador.exe`, `Revy-<v>-{arm64,x64}-mac.{dmg,zip}`,
    `latest.yml`, `latest-mac.yml`, the `.blockmap` files and both `codigo-fonte-de-terceiros` files (Windows and Mac).
-6. Installed apps receive it automatically (within 4 h, or "Check for updates" in the tray menu).
+5. Installed apps receive it automatically (within 4 h, or "Check for updates" in the tray menu).
+
+Don't push a `desktop-v*` tag by hand: it publishes the app without moving `estavel`.
+
+"Check now" in the app compares it with `estavel`. The engine inside the app only changes with a new app, so after a
+release with no new app it can say the app is behind. That is expected.
 
 After the version is live, change the download buttons on the website (`landing/public/index.html` and `landing/public/en/index.html`)
 and publish the website. They point to a fixed version, not the latest one.
 
-Before tagging, prove that people with the app already installed receive the new version without losing anything: run `desktop-release`
+Before pressing Release, prove that people with the app already installed receive the new version without losing anything: run `desktop-release`
 manually (build only) and, with that run's number, `gh workflow run windows-update-test.yml -f rodada=<id>`. It installs the published version
 on a clean Windows machine, creates an account, agent and conversation, updates through the app and verifies the result (`windows-update.mjs`).
 Without `rodada` and with `--ref <ramo>`, it builds the branch's installer in the same run. With `-f interromper=true`, it also interrupts

@@ -258,7 +258,7 @@ comBanco("view and list in English: status, stage and progress come in owner lan
 });
 
 comBanco("view, pause, resume and order pass screen functions; owner-stopped only they release", async (t, banco) => {
-  const m = chat(t, banco, { freios: { processos: 1 } }), c = await m.comPlano(), usar = m.disse("pausa e retoma");
+  const m = chat(t, banco), c = await m.comPlano(), usar = m.disse("pausa e retoma");
   const v = JSON.parse((await usar("ver", { numero: c.numero })).texto);
   assert.deepEqual([v.estado, v.plano.startsWith("# Spec"), v.duvida], ["spec-para-aprovar", true, null]);
   // How long and why go ready to model; bar percentage does not, since not measured.

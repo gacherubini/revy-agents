@@ -1,5 +1,8 @@
 # Builds the desktop app for Windows and Mac and publishes both in the same release of gacherubini/revy-releases.
 #
+# The usual way in is the Release button (release.yml), which bumps the version, tags desktop-v<version> and starts this on
+# that tag, then moves `estavel` only once this published.
+#
 # Fires with a tag desktop-v<version> (same as desktop/package.json) or by hand (Actions > desktop-release > Run
 # workflow, with the version in package.json of the chosen branch). By hand, only builds and keeps installers in the run; to
 # publish, check "publicar".

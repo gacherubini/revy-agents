@@ -640,7 +640,7 @@ test('empty Waiting for you is the drawing, without the visible title, which sho
 
 test('Developer cards count on its badge and carry its face', { skip: !CHROME, timeout: 60000 }, async t => {
   const conversa = '00000000-0000-4000-8000-000000000007';
-  const agentes = { dev: reg('Desenvolvedor', 'trabalho', { grupo: 'pessoal', esteira: { etapas: { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } } }) };
+  const agentes = { dev: reg('Desenvolvedor', 'trabalho', { grupo: 'pessoal', esteira: { etapas: { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3 } } }) };
   const p = await subir(t, { agentes, modulos: { desenvolvedor: true }, rotas: async ctx => {
     await ctx.route('**/api/esteira/esperando', r => r.fulfill({ json: { itens: [{ numero: 7, titulo: 'Tela', tipo: 'aprovar', conversa }, { numero: 8, titulo: 'Repo?', tipo: 'pergunta', conversa }] } }));
   } });
@@ -765,7 +765,7 @@ test('all caught up: nothing moves on a normal page load', { skip: !CHROME, time
 });
 
 // Taking a card out of "Waiting for you".
-const devAgent = { dev: reg('Desenvolvedor', 'trabalho', { esteira: { etapas: { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } } }) };
+const devAgent = { dev: reg('Desenvolvedor', 'trabalho', { esteira: { etapas: { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3 } } }) };
 const twoCards = [{ numero: 7, titulo: 'Tela de contas com um nome bem comprido para dar a volta', tipo: 'travou', conversa: CONVERSA, atualizado: '2026-12-10T00:00:00.000Z' }, { numero: 8, titulo: 'Relatório', tipo: 'conferir', conversa: CONVERSA.replace(/7$/, '8'), atualizado: '2026-12-11T00:00:00.000Z' }];
 const withCards = (sent, status, hold) => async ctx => {
   await comModelo(ctx);

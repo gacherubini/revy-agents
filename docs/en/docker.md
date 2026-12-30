@@ -250,10 +250,23 @@ On Linux and Mac, in the engine's folder:
 ops/docker/update.sh
 ```
 
-It gets the code, builds the new image, saves a backup, swaps the containers and waits for Revy to answer. If something fails
+It gets the code of the public version, builds the new image, saves a backup, swaps the containers and waits for Revy to answer. If something fails
 before the swap, the previous version keeps running. If the new version doesn't come up, it tells you where to look; the
 backup from before is in the `backups` volume, and the next run installs the fix as soon as there is one. The swap interrupts
 whatever the agents are doing.
+
+The public version is the `estavel` tag, which only moves when the owner presses **Release** on GitHub. The script never runs
+`git pull` on `main` and never moves the code backwards, because the database has already gone through the installed
+version's migrations:
+
+- no `estavel` yet: it says there is no public version released yet and changes nothing;
+- install behind `estavel`: it moves onto it;
+- install ahead of `estavel` (built from a newer `main`, like the ones made before this rule): it stays where it is and says
+  it is ahead of the public version. It follows `estavel` by itself once the public version catches up;
+- an engine file edited by hand, or code off the `estavel` line: it stops, changes nothing, and asks you to check with
+  `git status`.
+
+"Check now" in **Settings › Updates** compares an image built on this computer with `estavel` (a ready-made image, below, with `main`).
 
 To update by itself every night, run `crontab -e` and add this line with the right folder. With no new version, nothing
 restarts; if Revy is stopped, it leaves it alone. Any new version restarts it, even one that only changes docs or tests.
@@ -268,7 +281,7 @@ On Windows, use PowerShell in the engine folder:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ops\docker\update.ps1
 ```
 
-The script pulls the code, builds or downloads the image, makes a backup when the image changes, starts Revy Agents and waits for it
+The script gets the public version's code the same way, builds or downloads the image, makes a backup when the image changes, starts Revy Agents and waits for it
 before removing the previous image. It reports failures and leaves the old image in place if the new version does not start. As on
 Linux and Mac, a stopped Revy Agents is left alone, and an unchanged image is not backed up.
 
@@ -341,4 +354,5 @@ REVY_COMMIT="$(git log -1 --format='%H %cI')" docker compose build
 docker compose push preparar
 ```
 
-With `REVY_IMAGEM`, updating on Windows is `git pull`, `docker compose pull` and `docker compose up -d`.
+With `REVY_IMAGEM`, `update.sh` and `update.ps1` get the public version's code as above and download the image instead of
+building it. "Check now" compares a ready-made image with `main`, because `image.yml` builds `latest` from it.

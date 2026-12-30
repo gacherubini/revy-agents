@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { avaliarVolta, assinaturaDaEtapa } from "./brakes.mjs";
 
-const F = { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 };
+const F = { voltas: 5, semProgresso: 2, mesmaFalha: 3 };
 const falha = (a = "x", mudou = true) => ({ ok: false, mudou, assinatura: a });
 
 test("ok with diff passes and zeroes semProgresso", () => {
@@ -79,7 +79,7 @@ test("same failure beats no progress", () => {
   assert.match(r.motivo, /a mesma falha 3 vezes/);
 });
 test("reason number comes from brakes", () => {
-  const r = avaliarVolta({ volta: 6, semProgresso: 0, falhas: {} }, falha("nova"), { voltas: 7, semProgresso: 2, mesmaFalha: 3, processos: 2 });
+  const r = avaliarVolta({ volta: 6, semProgresso: 0, falhas: {} }, falha("nova"), { voltas: 7, semProgresso: 2, mesmaFalha: 3 });
   assert.equal(r.estado, "travou");
   assert.match(r.motivo, /7 voltas/);
 });

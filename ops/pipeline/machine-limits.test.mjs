@@ -67,12 +67,6 @@ test("all heavy turns at their ceiling, the light tasks and the system fit in th
   }
 });
 
-test("handwritten cap lowers tasks and slots, never raises them; a bad one is ignored", () => {
-  assert.deepEqual(de(32, 8, { teto: 2 }), { tarefas: 2, pesadas: 4, processos: 4 });
-  assert.equal(de(16, 8, { teto: 10 }).tarefas, de(16, 8).tarefas);
-  for (const teto of [undefined, null, 0, -1, NaN, "x"]) assert.equal(de(32, 8, { teto }).tarefas, 10, String(teto));
-});
-
 test("without a reading of memory or cores: 1 task and 1 heavy turn", () => {
   const um = { tarefas: 1, pesadas: 1, processos: 3 };
   for (const m of [null, undefined, {}, { total: 64 * GB }, { nucleos: 16 }, { total: NaN, nucleos: 16 }, { total: 64 * GB, nucleos: null }, { total: 0, nucleos: 0 }]) {

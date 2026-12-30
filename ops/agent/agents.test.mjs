@@ -137,16 +137,16 @@ test("esteira: saving without brakes (dashboard does not edit them) keeps stored
   salvarAgente(r, outro, { ...dev, nome: "Outro", esteira: { repos: [] } });
   assert.deepEqual(lerAgentes(r)[outro].esteira.freios, ESTEIRA_PADRAO.freios);
 });
-test("esteira: the old processos 3 leaves the file on the next save; a cap written by hand stays", () => {
+test("esteira: an old processos of any value leaves the file on the next save", () => {
   const r = tmp(), dev = { ...ok, nome: "Dev" }, { id } = criarAgente(r, { ...dev, esteira: {} });
   const arquivo = join(r, "config", "agentes.json"), gravado = () => JSON.parse(readFileSync(arquivo, "utf8")).agentes[id].esteira.freios;
-  for (const [processos, fica] of [[3, undefined], [1, 1], [2, 2], [4, 4], [10, 10]]) {
+  for (const processos of [0, 1, 2, 3, 4, 10, 11, "x"]) {
     const dados = JSON.parse(readFileSync(arquivo, "utf8"));
     dados.agentes[id].esteira.freios.processos = processos;
     writeFileSync(arquivo, JSON.stringify(dados));
-    assert.equal(lerAgentes(r)[id].esteira.freios.processos, fica);
+    assert.equal(lerAgentes(r)[id].esteira.freios.processos, undefined);
     salvarAgente(r, id, { ...dev, esteira: { etapas: { qa: false } } });
-    assert.equal(gravado().processos, fica);
+    assert.equal(gravado().processos, undefined);
   }
 });
 test("esteira: new Developer is born with task chat; chat: false leaves it without, and common agent gets no pipeline", () => {
