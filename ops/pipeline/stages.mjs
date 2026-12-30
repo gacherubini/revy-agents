@@ -959,7 +959,7 @@ const MARCADOR_DE_ITEM = /^(?:[-*]\s*|\d+[.)]\s+)/;
 // An out-of-format line says something blocks when, once the denials are taken out ("no blocking findings", "nothing else is
 // blocking", "non-blocking", "sem achados bloqueantes", "não bloqueia"), "blocking", "blocker", "bloqueante" or "bloqueia" is left.
 // Denying in one part and stating in another ("No blocking findings in the UI, but R3 is blocking") still blocks.
-const PALAVRA_DE_BLOQUEIO = String.raw`(?:blocking|blockers?|bloqueantes?|bloqueia[mr]?|bloqueio)`;
+const PALAVRA_DE_BLOQUEIO = String.raw`(?:blocking|blockers?|bloqueantes?|bloqueia[mr]?|bloqueando|bloqueio|something\s+blocks)`;
 const NEGACAO =
   String.raw`(?:\b(?:no|not|nothing|none|without|never|non|den(?:y|ies|ying)|nem|n[aã]o|sem|nada|nenhum|nenhuma|nega[mr]?|neguem?|negando)|n['’]t)` +
     String.raw`(?:[-\s]+(?:a|an|any|other|more|else|longer|really|yet|is|are|was|were|still|há|ha|é|e|um|uma|são|sao|outros?|mais|ainda|achados?|problemas?|itens|item|findings?|issues?|find|found|see|saw|anything|paths?|achei|encontrei|vi|vejo|caminhos?|confirm(?:s|ed)?|confirma[mr]?))*` +
@@ -985,10 +985,10 @@ const numeroOuPeso = (l) => NUMERO_OU_PESO.test(l.replace(MARCADOR_DE_ITEM, "").
 // what was checked; an item saying a concrete thing blocks ("This one is blocking: the login still accepts any password",
 // "The test endpoint is blocking") still blocks. Only phrases about the reading count, never a common word: when in doubt, it blocks.
 const FALA_DA_LEITURA = new RegExp([
-  String.raw`\bread\s+as\b`, String.raw`\bcounts?\s+as\b`, String.raw`\bbecomes?\s+an?\s+(?:blocking\s+)?finding\b`, String.raw`\bsomething\s+blocks\b`,
-  String.raw`\bden(?:y|ies)\b.{0,40}\bstates?\b`, String.raw`\blid[ao]s?\s+como\b`, String.raw`\bcontinuam?\s+(?:sendo\s+lid|bloque)`, String.raw`\bcontam?\s+como\b`,
-  String.raw`\bvir(?:a|am|ar|ava|ando)\s+(?:um\s+)?(?:achado|nota|bloque)`, String.raw`\b(?:é|são)\s+descartad[ao]s?\b`, String.raw`\bafirm\w*\s+bloque`,
-  String.raw`\bnega\w*\b.{0,40}\bafirma`, String.raw`\balgo\s+bloqueia\b`,
+  String.raw`\bread\s+as\b`, String.raw`\bcon(?:ta|tam)\s+como\s+nega`, String.raw`\bde\s+verdade\s+continua\s+bloque`, String.raw`\bcounts?\s+as\s+(?:a\s+)?denial\b`, String.raw`\bbecomes?\s+an?\s+(?:blocking\s+)?finding\b`,
+  String.raw`\bden(?:y|ies)\b.{0,40}\bstates?\b`, String.raw`\blid[ao]s?\s+como\b`, String.raw`\bcontinuam?\s+sendo\s+lid`,
+  String.raw`\bvir(?:a|am|ar|ava|ando)\s+(?:um\s+)?(?:achado|nota|bloque)`, String.raw`\b(?:é|são)\s+descartad[ao]s?\b`,
+  String.raw`\bnega\w*\b.{0,40}\bafirma`, String.raw`\bque\s+(?:afirm|diz|diga)\w*\b.{0,40}\bbloque`,
 ].join("|"), "iu");
 const relatoDaLeitura = (l) => !numeroOuPeso(l) && FALA_DA_LEITURA.test(l);
 // A path, with or without line: has a slash, extension dot or `:<line>`.

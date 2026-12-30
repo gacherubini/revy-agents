@@ -114,7 +114,7 @@ test("real reports: task 57, after None. a paragraph saying there is no finding 
   const bloqueia = (...linhas) => lerReview(secao(...linhas)).achados.filter((a) => a.bloqueante).length;
   assert.equal(bloqueia("None.", "O relatório anterior não tinha achado aberto.", "- **Bloqueio de verdade continua bloqueando.** Os testes cobrem."), 0);
   assert.equal(bloqueia("None.", "The earlier report had no open findings.", "- a line that blocks is still read as blocking"), 0);
-  assert.equal(bloqueia("None.", "O diff não abre caminho de exploração.", "- isto continua bloqueante"), 0);
+  assert.equal(bloqueia("None.", "O diff não abre caminho de exploração.", "- isto continua sendo lido como bloqueante"), 0);
   assert.equal(bloqueia("None.", "O relatório anterior não tinha achado aberto.", "- R3 blocking: the route skips the owner check"), 1);
   assert.equal(bloqueia("None.", "The earlier report had no open findings.", "- tests pass", "But this one is blocking the merge"), 1);
   assert.equal(bloqueia("O relatório anterior não tinha achado aberto.", "- this one is blocking the merge"), 1, "without None. the paragraph opens nothing");
@@ -128,6 +128,15 @@ test("under a line denying a block, an item with a number or weight that says it
   assert.equal(bloqueia("None.", "Checked, nothing blocking:", "- [blocking] the route skips the owner check"), 1);
   assert.equal(bloqueia("None.", "Checked, nothing blocking:", "- tests pass", "But this one is blocking the merge"), 1);
   assert.equal(bloqueia("None.", "Checked against the spec:", "- this one is blocking the merge"), 1);
+});
+test("after None. and a denial, an item that says a concrete thing blocks still blocks (no common word hides it)", () => {
+  const bloqueia = (...linhas) => lerReview(secao("None.", "I found nothing blocking.", ...linhas)).achados.filter((a) => a.bloqueante).length;
+  for (const l of [
+    "- This one is blocking, it leaks the password", "- This one is blocking: the login still accepts any password",
+    "- The test endpoint is blocking: it leaks the password", "- Este erro continua bloqueando o login: a senha vaza",
+    "- This counts as blocking: it leaks the password", "- Something blocks the export: no owner check", "- Algo bloqueia o envio: sem checagem do dono",
+  ]) assert.equal(bloqueia(l), 1, l);
+  assert.equal(bloqueia("- Tests: new cases cover the empty list"), 0);
 });
 test("a closing sentence denying a block, with no marker, stays out of the finding text and of its owner line", () => {
   const txt = secao("- R1 [non-blocking] a.mjs:1 — naming", "  For the owner [skip]: The name is odd. | Only code readers see it.", "No blocking findings. Good to merge.");
