@@ -137,7 +137,8 @@ jobs:
           echo "moved=true" >> "$GITHUB_OUTPUT"
           echo "Done: \`estavel\` now points at ${SHA}." >> "$GITHUB_STEP_SUMMARY"
 
-  # Its own queue (site-publico), not this one's (release), so neither waits on the other.
+  # The site has its own queue (site-publico), so the two queues can't deadlock. But this job runs inside the
+  # Release run, so the run holds the release queue until the upload ends: a later Release press waits for it.
   site:
     needs: release
     if: contains(fromJSON('["move-tag", "release-app-then-move-tag", "already-released"]'), needs.release.outputs.action)
