@@ -26,6 +26,7 @@
 .ta-quem{flex:1;display:flex;align-items:center;gap:7px;min-width:0;color:var(--muted);font-size:14px;white-space:nowrap}.ta-quem b{flex:none;color:var(--ink);font-weight:600}.ta-quem span:last-child{overflow:hidden;text-overflow:ellipsis}.ta-quem.na-vez{white-space:normal}.ta-quem .tf-motivo b{font-weight:650}
 .tarefa .ta-ico{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:8px;color:var(--muted)}.tarefa .ta-ico:is(:hover,[aria-expanded=true]){background:var(--hover);color:var(--ink)}.ta-ico:last-child{margin-right:-8px}
 .tarefa h2{font:650 22px/1.25 var(--font-display);letter-spacing:-.025em;overflow-wrap:anywhere}
+.ta-tit{display:flex;align-items:baseline;gap:12px;min-width:0}.ta-tit h2{flex:1;min-width:0}.ta-tit .tf-num{font-size:15px}
 .ta-repo{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:14px}.ta-repo span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ta-conta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}.ta-conta .ta-pede{flex:1 1 260px;margin:0}
 .ta-pede{max-height:7.5em;overflow:hidden auto;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}.ta-aviso{color:var(--muted);font-size:14px;overflow-wrap:anywhere}

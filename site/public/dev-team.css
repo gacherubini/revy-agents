@@ -11,3 +11,6 @@
 .tf-motivo { color: var(--muted); }
 .tf-motivo b { color: var(--ink); font-weight: 650; }
 .tf-aviso { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The task number (numeroDaTarefa, task-actions.mjs): small, muted and never shrinks, so a long title is what gets cut. */
+.tf-num { flex: none; color: var(--muted); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; }
+.tf-num .so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

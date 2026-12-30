@@ -4,7 +4,7 @@
 //    opens local dashboard. Closing window hides; Quit turns off services and, last, database (local/local-mode.mjs).
 //    Windows and Mac (logic.mjs, temModoLocal).
 import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, powerSaveBlocker, safeStorage, nativeTheme, dialog, clipboard } from "electron";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
 import { join, dirname } from "node:path";
@@ -12,13 +12,15 @@ import { fileURLToPath } from "node:url";
 import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, guardarNavegacao, permissaoDaPagina, agenteSemElectron, idiomaDoApp, trocarIdioma, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logic.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/local-logic.mjs";
 import { criarModoLocal, limparSobrasDoLocal, matarArvore } from "./local/local-mode.mjs";
-import { recursos } from "./local/paths.mjs";
+import { recursos, usarMotor } from "./local/paths.mjs";
 import { createHomeDeveloper, doorCookies, trayLine } from "./computer.mjs";
 import { entrarComBilhete } from "./local/session.mjs";
 import { criarGoogleDoApp } from "./google.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./update.mjs";
 import { bundleDoExe, criarAtualizadorMac, ioDoMac, lugarRecusado, PAGINA_DO_RELEASE } from "./update-mac.mjs";
 import atualizador from "electron-updater";
+import { afterFullUpdate, backToReleased, confirmTrying, createEngineUpdater, engineIo, foldersToRemove, openingChoice } from "./update-engine.mjs";
+import { ENGINE_KEYS } from "./engine-keys.mjs";
 import "./pages/texts.js"; // puts RevyTextos on globalThis
 
 const { traduzir: tx } = globalThis.RevyTextos;
@@ -35,6 +37,9 @@ let saindo = false;
 let local = null; // mode B, when on
 let desligado = false; // mode B already turned all off (quit may go on)
 let atualizacao = null; // only in installed app (or with REVY_ATUALIZACAO_URL, in tests)
+let atualizacaoLeve = null; // the engine only (update-engine.mjs), installed app only
+// The ready one, full first: it already brings a newer engine.
+const prontaAgora = () => (atualizacao?.pronta ? atualizacao : atualizacaoLeve?.pronta ? atualizacaoLeve : null);
 const versaoDoClaudeCode = () => JSON.parse(readFileSync(join(aqui, "package.json"), "utf8")).revy.claudeCode;
 
 // --- configuration (dashboard address, window size, tray notice) ---
@@ -87,6 +92,7 @@ function usarIdioma(idioma) {
 }
 
 async function iniciar() {
+  abrirMotor();
   const { idioma, guardar } = idiomaDoApp({ ambiente: process.env.REVY_IDIOMA, config: lerConfig(), sistema: globalThis.RevyTextos.idiomaDe(app.getPreferredSystemLanguages()[0] ?? app.getLocale()) });
   usarIdioma(idioma);
   if (guardar) try { gravarConfig({ idioma: guardar }); } catch (e) { registrar(`idioma: ${e.message}`); }
@@ -105,6 +111,9 @@ async function iniciar() {
   if (MAC) powerMonitor.on("shutdown", (e) => { if ((local || homeDeveloper) && !desligado) { e.preventDefault(); app.quit(); } });
   ligarAtualizacao();
   openHomeDeveloper();
+  // A version on trial that nothing here runs (no local mode, no Developer): nothing to wait for.
+  if (lerConfig().modo !== "local" && !lerConfig().developer?.key) confirmarTentativa();
+  avisarVolta();
 }
 
 // On Mac, opened from inside dmg or temporary copy macOS makes of internet downloads, Revy works but does not
@@ -129,28 +138,146 @@ async function oferecerAplicativos() {
 // revy-releases.
 function ligarAtualizacao() {
   if (MAC ? !app.isPackaged : !app.isPackaged && !fonteDaAtualizacao()) return;
+  const aoPronto = () => {
+    montarMenu();
+    avisarAtualizacao();
+    const pronta = prontaAgora();
+    if (!pronta || !Notification.isSupported()) return;
+    const corpo = pronta.acao === "baixar"
+      ? `Saiu a versão ${pronta.pronta}. Baixe pelo botão no pé da barra.`
+      : `A versão ${pronta.pronta} está pronta. Reinicie pelo botão no pé da barra.`;
+    const n = new Notification({ title: "Revy Agents", body: tx(corpo), icon: icone() });
+    n.on("click", () => mostrar());
+    n.show();
+  };
   atualizacao = criarAtualizacao({
     atualizador: MAC ? atualizadorDoMac() : atualizador.autoUpdater,
     env: MAC ? {} : process.env,
     log: registrar,
     aoMudar: () => montarMenu(),
-    aoPronto: (versao) => {
-      montarMenu();
-      avisarAtualizacao();
-      if (!Notification.isSupported()) return;
-      const corpo = atualizacao.acao === "baixar"
-        ? `Saiu a versão ${versao}. Baixe pelo botão no pé da barra.`
-        : `A versão ${versao} está pronta. Reinicie pelo botão no pé da barra.`;
-      const n = new Notification({ title: "Revy Agents", body: tx(corpo), icon: icone() });
-      n.on("click", () => mostrar());
-      n.show();
-    },
+    aoPronto,
   });
   atualizacao.ligar();
+  if (!app.isPackaged) return;
+  atualizacaoLeve = criarAtualizacao({ atualizador: atualizadorDoMotor(), env: {}, log: registrar, aoMudar: () => montarMenu(), aoPronto: () => { if (!atualizacao.pronta) aoPronto(); } });
+  atualizacaoLeve.ligar();
 }
+// Public channel unless the owner turned "Follow main" on. Linked to a server, the Developer's link says whether the server
+// speaks this engine's LINK_VERSION.
+function atualizadorDoMotor() {
+  const pasta = join(app.getPath("userData"), "motor");
+  const servidor = () => {
+    if (lerConfig().modo === "local" || !lerConfig().developer?.key) return undefined;
+    return homeDeveloper?.state().status === "connected";
+  };
+  return motorAt = createEngineUpdater({
+    folder: pasta, keys: ENGINE_KEYS, log: registrar,
+    channel: () => (lerConfig().seguirMain === true ? "main" : "estavel"),
+    io: engineIo({ factory: recursos().fabrica, folder: pasta, app: app.getVersion(), server: servidor, restart: () => { app.relaunch(); app.exit(0); } }),
+  });
+}
+// --- light update: which engine this opening runs, confirming it, going back (update-engine.mjs) ---
+// The version on trial confirms when the dashboard answered (local mode) or the Developer's program spoke (linked to a server),
+// within PRAZO_DA_TENTATIVA_MS. Failed, hung or the app closed first: the next opening goes back to the version before.
+const PRAZO_DA_TENTATIVA_MS = 3 * 60_000;
+let motorAt = null, voltou = null, tentando = false, prazoDaTentativa = null, leveMarcada = false;
+const pastaDoMotor = () => join(app.getPath("userData"), "motor");
+const arquivoDoMotor = () => join(pastaDoMotor(), "state.json");
+const lerEstadoDoMotor = () => { try { return JSON.parse(readFileSync(arquivoDoMotor(), "utf8")); } catch { return {}; } };
+function gravarEstadoDoMotor(estado) {
+  mkdirSync(pastaDoMotor(), { recursive: true });
+  writeFileSync(`${arquivoDoMotor()}.tmp`, JSON.stringify(estado, null, 2));
+  renameSync(`${arquivoDoMotor()}.tmp`, arquivoDoMotor());
+}
+// Before anything asks recursos(). The state is saved before the engine runs: a crash on trial counts as a failed try.
+function abrirMotor() {
+  if (!app.isPackaged) return;
+  try {
+    let fabrica = null;
+    try { fabrica = JSON.parse(readFileSync(join(recursos().fabrica, "motor.json"), "utf8")).number ?? null; } catch { /* a base without it */ }
+    const antes = lerEstadoDoMotor(), { state, engine, back } = openingChoice(fabrica == null ? antes : afterFullUpdate(antes, fabrica), existsSync);
+    gravarEstadoDoMotor(state);
+    usarMotor(engine);
+    voltou = back;
+    tentando = state.trying?.attempted === true;
+    if (engine) registrar(`motor: ${engine}${tentando ? " (em teste)" : ""}`);
+    if (back) registrar(`motor: a versão ${back.version} não abriu; voltei para ${back.previous ?? "a que veio com o app"}`);
+    if (tentando) prazoDaTentativa = setTimeout(() => desistirDaTentativa(`não abriu em ${PRAZO_DA_TENTATIVA_MS / 60_000} min`), PRAZO_DA_TENTATIVA_MS);
+    else limparVersoes(state);
+  } catch (e) { registrar(`motor: ${e.message}; uso o que veio com o app`); usarMotor(null); tentando = false; }
+}
+function confirmarTentativa() {
+  if (!tentando) return;
+  tentando = false;
+  clearTimeout(prazoDaTentativa);
+  try {
+    const estado = confirmTrying(lerEstadoDoMotor());
+    gravarEstadoDoMotor(estado);
+    registrar(`motor: a versão ${estado.current?.commit?.slice(0, 7)} abriu; fica`);
+    limparVersoes(estado);
+  } catch (e) { registrar(`motor: ${e.message}`); }
+}
+// Opens again: openingChoice of the next opening goes back and says so.
+function desistirDaTentativa(porque) {
+  if (!tentando) return;
+  tentando = false;
+  registrar(`motor: a versão em teste ${porque}; abrindo de novo com a anterior`);
+  saindo = true;
+  guardarMedidas();
+  desligarTudo().finally(() => { app.relaunch(); app.exit(0); });
+}
+function limparVersoes(estado) {
+  const pasta = join(pastaDoMotor(), "versions");
+  if (!existsSync(pasta)) return;
+  for (const n of foldersToRemove(readdirSync(pasta), estado)) try { rmSync(join(pasta, n), { recursive: true, force: true }); } catch (e) { registrar(`motor: sobrou ${n} (${e.message})`); }
+}
+// "The new version didn't open; I went back to the one before": system notice and the page (preload aoVoltar).
+function avisarVolta() {
+  if (!voltou) return;
+  const conteudo = janela?.webContents;
+  if (conteudo && !conteudo.isDestroyed() && naOrigemDoPainel(conteudo.getURL(), lerConfig().endereco)) conteudo.send("revy:atualizacao-voltou", voltou);
+  if (avisouVolta || !Notification.isSupported()) return;
+  avisouVolta = true;
+  const n = new Notification({ title: "Revy Agents", body: tx("A versão nova não abriu; voltei para a anterior."), icon: icone() });
+  n.on("click", () => mostrar());
+  n.show();
+}
+let avisouVolta = false;
+// What Restart would cut: the Developer's tasks on this computer and, in local mode, what the engine has running. Never holds
+// Restart for long: without an answer in 2 s, it is as if nothing ran.
+async function emAndamento() {
+  const itens = [], tarefas = homeDeveloper?.state().working ?? 0, { modo, endereco } = lerConfig();
+  if (tarefas) itens.push({ tipo: "tarefa", quem: "Desenvolvedor", o: "", tarefas });
+  if (modo === "local" && local && endereco) {
+    try {
+      const r = await session.defaultSession.fetch(`${endereco}/api/em-andamento`, { credentials: "include", redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(2000) });
+      if (r.ok) itens.push(...((await r.json()).itens ?? []));
+    } catch (e) { registrar(`em andamento: ${e.message}`); }
+  }
+  return itens;
+}
+// In words, for the page's "Restart now?" and the tray's: { tipo, quem, o }.
+const emPalavras = (i) => ({ tipo: i.tipo, quem: i.quem, o: i.o || (i.tipo === "resposta" ? tx("respondendo") : i.tipo === "rotina" ? tx("rodando")
+  : tx(i.tarefas === 1 ? "1 tarefa neste computador" : `${i.tarefas} tarefas neste computador`)) });
+const linhaEmAndamento = (i) => { const p = emPalavras(i); return `${p.quem}: ${p.o}`; };
+async function confirmarReinicio(itens) {
+  const opcoes = {
+    type: "question", title: tx("Atualização"), message: tx("Reiniciar agora?"),
+    detail: `${itens.slice(0, 6).map(linhaEmAndamento).join("\n")}\n\n${tx("Reiniciar agora interrompe o que está em andamento.")}`,
+    buttons: [tx("Esperar"), tx("Reiniciar mesmo assim")], defaultId: 0, cancelId: 0, noLink: true,
+  };
+  const r = await (janela?.isVisible() ? dialog.showMessageBox(janela, opcoes) : dialog.showMessageBox(opcoes));
+  return r.response === 1;
+}
+// Before the light one applies: the database backup (local mode, database still up) and the mark for the next opening.
+async function prepararLeve() {
+  if (local) await local.copiarBanco(join(pastaDoMotor(), "backups"));
+}
+
 // Tray "Check for update": checks at once and says what found (finding, downloads and warns as usual).
 // What the search found, in a sentence; null when new version already ready (dashboard pill warns).
 async function buscarAtualizacao() {
+  atualizacaoLeve?.conferir(); // the engine one warns by itself when it is ready
   const achou = await atualizacao.conferir();
   const corpo = { ultima: `O Revy Agents já está na versão mais nova (${app.getVersion()}).`, erro: "Não consegui procurar atualização agora. Confira a internet e tente de novo.", nova: atualizacao.pronta ? null : `Achei a versão ${atualizacao.baixando}. Baixando; aviso quando estiver pronta.` }[achou];
   return corpo ? tx(corpo) : null;
@@ -175,22 +302,37 @@ function atualizadorDoMac() {
 // Sends ready version to page, only if it is the dashboard (not Google login nor error screen). A page
 // opening later asks by itself (revy:atualizacao-estado).
 function avisarAtualizacao() {
-  const conteudo = janela?.webContents;
-  if (!conteudo || conteudo.isDestroyed() || !atualizacao?.pronta) return;
-  if (naOrigemDoPainel(conteudo.getURL(), lerConfig().endereco)) conteudo.send("revy:atualizacao-pronta", atualizacao.pronta, atualizacao.acao);
+  const conteudo = janela?.webContents, pronta = prontaAgora();
+  if (!conteudo || conteudo.isDestroyed() || !pronta) return;
+  if (naOrigemDoPainel(conteudo.getURL(), lerConfig().endereco)) conteudo.send("revy:atualizacao-pronta", pronta.pronta, pronta.acao);
 }
 // "Download" (Mac without permission to swap app) opens release page and returns false: nothing restarted.
-function reiniciarParaAtualizar() {
-  if (atualizacao.acao === "baixar") { shell.openExternal(PAGINA_DO_RELEASE); return false; }
+// Work in progress asks first ("Wait" or "Restart anyway"): never restarts behind the person's back. From the page, the list goes
+// back to it ({ ok: false, emAndamento }) and the page asks; from the tray, a system dialog asks. `mesmoAssim`: already asked.
+async function reiniciarParaAtualizar({ mesmoAssim = false, daPagina = false } = {}) {
+  if (prontaAgora()?.acao === "baixar") { shell.openExternal(PAGINA_DO_RELEASE); return false; }
+  if (!mesmoAssim) {
+    const itens = await emAndamento();
+    if (itens.length && daPagina) return { ok: false, emAndamento: itens.map(emPalavras) };
+    if (itens.length && !(await confirmarReinicio(itens))) return false;
+  }
+  if (!prontaAgora()) return false;
   instalarAtualizacao();
-  return true;
+  return { ok: true };
 }
 async function instalarAtualizacao() {
+  const leve = prontaAgora() === atualizacaoLeve;
   saindo = true;
+  if (leve) try { leveMarcada = true; await prepararLeve(); } catch (e) {
+    saindo = false; leveMarcada = false;
+    registrar(`atualização do motor: backup do banco: ${e.message}`);
+    dialog.showErrorBox(tx("Atualização"), tx(`Não deu para fazer a cópia do banco antes de atualizar: ${e.message}\n\nO Revy Agents segue na versão atual.`));
+    return;
+  }
   guardarMedidas();
   await desligarTudo(); // services and database before installer swaps files
   try {
-    await atualizacao.instalar();
+    await prontaAgora().instalar();
   } catch (e) { // Mac only: swap of Revy.app failed and it returned as was
     saindo = false;
     registrar(`atualização: ${e.message}`);
@@ -357,9 +499,12 @@ async function ligarLocal({ continuar = false } = {}) {
     await new Promise((r) => setTimeout(r, 600)); // 100% stays on screen an instant before dashboard
     gravarConfig({ endereco: origem });
     if (!(await janelaDentro(origem))) await entrarSozinho(origem).catch((e) => registrar(`entrar sozinho: ${e.message}`));
-    if (!lerConfig().conectarVisto) { gravarConfig({ conectarVisto: true }); janela.loadURL(enderecoDasConfiguracoes(origem)); }
-    else janela.loadURL(enderecoInicial(origem));
+    const abrindo = !lerConfig().conectarVisto ? (gravarConfig({ conectarVisto: true }), janela.loadURL(enderecoDasConfiguracoes(origem))) : janela.loadURL(enderecoInicial(origem));
+    // A version on trial counts as opened only when the page loaded and the dashboard answered this window's session;
+    // otherwise the trial's deadline decides.
+    if (tentando) abrindo.catch(() => {}).then(() => janelaDentro(origem)).then((ok) => { if (ok) confirmarTentativa(); else registrar("motor: o painel ainda não respondeu à janela"); });
   } catch (e) {
+    if (tentando) return desistirDaTentativa(`não ligou (${e.message})`);
     registrar(`não ligou: ${e.stack ?? e.message}`);
     avisarProgresso({ erro: e.message });
   }
@@ -413,7 +558,10 @@ function developerHere() {
     headers: async (url) => doorCookies(await session.defaultSession.cookies.get({ url })),
     prepare: async () => { await limpando; return toolsHere().prepararSoODesenvolvedor(); },
     awake: (on) => { if (on === (sleepBlock !== null)) return; if (on) sleepBlock = powerSaveBlocker.start("prevent-app-suspension"); else { powerSaveBlocker.stop(sleepBlock); sleepBlock = null; } },
-    onChange: () => { if (bandeja && !saindo) montarMenu(); },
+    onChange: (s) => {
+      if (tentando && s?.status === "connected") confirmarTentativa(); // the Developer's program reached the server
+      if (bandeja && !saindo) montarMenu();
+    },
   });
 }
 function openHomeDeveloper() {
@@ -547,7 +695,8 @@ ipcMain.handle("revy:endereco", () => lerConfig().endereco ?? "");
 const daAtualizacao = (e) => podeFalarDaAtualizacao({
   remetente: e.sender, janela: janela?.webContents, principal: e.senderFrame === e.sender.mainFrame, url: e.senderFrame?.url, origem: lerConfig().endereco,
 });
-ipcMain.handle("revy:atualizacao-estado", (e) => (daAtualizacao(e) && atualizacao?.pronta ? { versao: atualizacao.pronta, acao: atualizacao.acao } : null));
+ipcMain.handle("revy:atualizacao-voltou", (e) => (daAtualizacao(e) ? voltou : null));
+ipcMain.handle("revy:atualizacao-estado", (e) => { const pronta = daAtualizacao(e) && prontaAgora(); return pronta ? { versao: pronta.pronta, acao: pronta.acao } : null; });
 // "Prepare the Developer" button of dashboard Setup, inside app: GitHub CLI and test browser
 // only app downloads. Same check as pill (main window, dashboard on app's origin), local mode only.
 ipcMain.handle("revy:painel-desenvolvedor", (e) => {
@@ -556,9 +705,40 @@ ipcMain.handle("revy:painel-desenvolvedor", (e) => {
   abrirPagina("developer");
   return true;
 });
-ipcMain.handle("revy:atualizacao-reiniciar", (e) => {
-  if (!daAtualizacao(e) || !atualizacao?.pronta) return false;
-  return reiniciarParaAtualizar();
+// Settings "Follow main": without argument reads, with true/false saves and, turned on, checks main's release now. `pode`: this
+// app has the light updater (packaged) and the person is the owner (the page hides the line otherwise). Not saved: the call rejects.
+// Owner only, asked of the dashboard itself (not the page): on this computer's Revy (local mode) the person is its owner; linked to a
+// server, that server says whether this window's session is the owner's.
+async function doDono() {
+  const { modo, endereco } = lerConfig();
+  if (modo === "local") return true;
+  if (!endereco) return false;
+  try {
+    const r = await session.defaultSession.fetch(`${endereco}/api/ajustes`, { credentials: "include", redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(3000) });
+    return r.ok && (await r.json()).dono === true;
+  } catch { return false; }
+}
+ipcMain.handle("revy:seguir-main", async (e, ligar) => {
+  if (!daAtualizacao(e)) return null;
+  const pode = !!motorAt && await doDono();
+  if (typeof ligar === "boolean" && !pode) throw new Error("only the owner");
+  if (typeof ligar === "boolean") {
+    gravarConfig({ seguirMain: ligar });
+    if (ligar) atualizacaoLeve?.conferir();
+  }
+  const atual = lerEstadoDoMotor().current;
+  return { pode, ligado: lerConfig().seguirMain === true, versao: { canal: atual?.channel ?? "estavel", commit: atual?.commit?.slice(0, 7) ?? "", data: atual?.date ?? "" } };
+});
+// "Back to released on restart": the next opening runs the newest released version on disk, or the app's own.
+ipcMain.handle("revy:voltar-a-liberada", async (e) => {
+  if (!daAtualizacao(e) || !motorAt || lerConfig().seguirMain === true || !(await doDono())) return false;
+  gravarEstadoDoMotor(backToReleased(lerEstadoDoMotor()));
+  registrar("motor: volta à versão liberada na próxima abertura");
+  return true;
+});
+ipcMain.handle("revy:atualizacao-reiniciar", (e, opcoes) => {
+  if (!daAtualizacao(e) || !prontaAgora()) return false;
+  return reiniciarParaAtualizar({ mesmoAssim: opcoes?.mesmoAssim === true, daPagina: true });
 });
 // Title bar in dashboard theme (light is its default; dark only by choice).
 ipcMain.on("revy:tema", (e, tema) => {
@@ -692,8 +872,8 @@ function montarMenu() {
       },
     },
     { type: "separator" },
-    ...(atualizacao?.pronta
-      ? [{ label: atualizacao.acao === "baixar" ? `Baixar a versão ${atualizacao.pronta}…` : `Reiniciar para atualizar (${atualizacao.pronta})`, click: () => reiniciarParaAtualizar() }]
+    ...(prontaAgora()
+      ? [{ label: prontaAgora().acao === "baixar" ? `Baixar a versão ${prontaAgora().pronta}…` : `Reiniciar para atualizar (${prontaAgora().pronta})`, click: () => reiniciarParaAtualizar() }]
       : atualizacao
         ? [atualizacao.baixando ? { label: `Baixando a versão ${atualizacao.baixando}…`, enabled: false }
           : atualizacao.conferindo ? { label: "Procurando atualização…", enabled: false }
@@ -705,6 +885,13 @@ function montarMenu() {
 
 app.on("before-quit", (e) => {
   saindo = true;
+  // Quit without Restart, with a light one ready: it enters on the next opening (the full one has its own, autoInstallOnAppQuit).
+  if (!leveMarcada && atualizacaoLeve?.pronta && !atualizacao?.pronta && !desligado) {
+    e.preventDefault();
+    leveMarcada = true;
+    prepararLeve().then(() => motorAt.markForNextOpening()).catch((err) => registrar(`atualização do motor: fica para depois (${err.message})`)).finally(() => app.quit());
+    return;
+  }
   guardarMedidas();
   // Mode B: quit waits for services and database to stop.
   if ((local || homeDeveloper) && !desligado) {

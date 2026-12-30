@@ -44,6 +44,8 @@
 .notif-ch-texto{display:grid;gap:2px;min-width:0}
 .notif-ch-texto b{font-weight:650;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .notif-ch-texto small{color:var(--muted);font-size:12.5px}
+.notif-ch-hora{font-variant-numeric:tabular-nums}
+.notif-rosto.cor-volta,:root:not([data-theme=light]) .notif-rosto.cor-volta{background:#E8E8E8;color:#000}
 .notif-chegada>.notif-ch-linha:first-child{padding-right:48px}
 .notif-chegada .notif-cartao-x{position:absolute;top:6px;right:6px;width:44px;height:44px;border:0;border-radius:9px;background:none;color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
 .notif-chegada .notif-cartao-x:hover{color:var(--ink);background:var(--hover)}

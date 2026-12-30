@@ -45,7 +45,18 @@ if (location.protocol !== "file:") {
   contextBridge.exposeInMainWorld("revyApp", {
     atualizacao: {
       aoPronto: (fn) => { if (typeof fn !== "function") return; ouvintes.push(fn); if (pronta) fn(pronta, acao); },
-      reiniciar: () => ipcRenderer.invoke("revy:atualizacao-reiniciar"),
+      // { ok: true } restarting; { ok: false, emAndamento: [{ tipo, quem, o }] } work would be cut (the page asks, then calls again
+      // with { mesmoAssim: true }); false: did not restart (download page on Mac, refused).
+      reiniciar: (opcoes) => ipcRenderer.invoke("revy:atualizacao-reiniciar", { mesmoAssim: opcoes?.mesmoAssim === true }),
+      // Settings "Follow main": without argument reads, with true/false saves. { pode, ligado, versao: { canal, commit, data } }.
+      seguirMain: (ligar) => ipcRenderer.invoke("revy:seguir-main", ligar),
+      voltarALiberada: () => ipcRenderer.invoke("revy:voltar-a-liberada"),
+      // Once, on the opening after a light version that did not open: { version, previous } (short commits; previous null = the app's own).
+      aoVoltar: (fn) => {
+        if (typeof fn !== "function") return;
+        ipcRenderer.on("revy:atualizacao-voltou", (_e, v) => { try { fn(v); } catch { /* a page error stays in the page */ } });
+        ipcRenderer.invoke("revy:atualizacao-voltou").then((v) => { if (v) fn(v); }, () => {});
+      },
     },
     // Dashboard Setup in local mode: opens app screen that downloads GitHub CLI and test browser.
     prepararDesenvolvedor: () => ipcRenderer.invoke("revy:painel-desenvolvedor"),

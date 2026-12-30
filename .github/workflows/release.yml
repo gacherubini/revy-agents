@@ -51,6 +51,7 @@ jobs:
     # Tests on the bump (up to 45 min) plus desktop-release (up to 90 min).
     timeout-minutes: 150
     outputs:
+      moved: ${{ steps.move.outputs.moved }}
       sha: ${{ steps.app.outputs.sha || steps.decide.outputs.sha }}
       action: ${{ steps.decide.outputs.action }}
     steps:
@@ -127,11 +128,13 @@ jobs:
           echo "App ${VERSION} published: ${RUNS}/${id}" >> "$GITHUB_STEP_SUMMARY"
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
       - name: Move estavel
+        id: move
         if: steps.decide.outputs.action == 'move-tag' || steps.decide.outputs.action == 'release-app-then-move-tag'
         env:
           SHA: ${{ steps.app.outputs.sha || steps.decide.outputs.sha }}
         run: |
           git push -f origin "${SHA}:refs/tags/estavel"
+          echo "moved=true" >> "$GITHUB_OUTPUT"
           echo "Done: \`estavel\` now points at ${SHA}." >> "$GITHUB_STEP_SUMMARY"
 
   # Its own queue (site-publico), not this one's (release), so neither waits on the other.
@@ -163,3 +166,14 @@ jobs:
             msg="The public site was not published (${SITE}) and stayed on the previous version. The app and the engine are released. To publish it: Actions > Public site > Run workflow, with commit ${SHA}, or press Release again on the same commit."
             echo "${msg}" >> "$GITHUB_STEP_SUMMARY"; echo "::warning::${msg}"
           fi
+
+  # A tag pushed with GITHUB_TOKEN starts no workflow, so engine-package's own tag trigger never fires from here: call it.
+  light-package:
+    needs: release
+    if: needs.release.outputs.moved == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/engine-package.yml
+    with:
+      channel: estavel
+    secrets: inherit

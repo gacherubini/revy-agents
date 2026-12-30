@@ -69,7 +69,9 @@ function cartao(c, coluna) {
   const onde = ondeDoCard(c), repo = el('span', onde.texto ? 'repo' : 'repo sem-repo', onde.texto ?? tx('Onde: a escolher'));
   if (onde.dica) repo.title = onde.dica;
   const rodape = el('span', 'rodape'), esq = el('span', 'esq');
-  esq.append(repo);
+  // The task number, read as "Tarefa N" and never cut: the agent names tasks by it in the chat.
+  const num = el('span', 'num'); num.title = tx`Tarefa ${c.numero}`; num.setAttribute('role', 'img'); num.setAttribute('aria-label', num.title); num.textContent = `#${c.numero}`;
+  esq.append(num, repo);
   if (Number.isFinite(c.volta) && c.volta > 0) esq.append(el('span', 'volta', tx`volta ${c.volta} de ${maxVoltas}`));
   // DeepSeek uses no account: the card says the model, never the personal account.
   esq.append(el('span', 'conta', /^claude-code-/.test(c.modelo ?? '') ? c.modeloNome || 'DeepSeek' : c.conta || 'pessoal'));
