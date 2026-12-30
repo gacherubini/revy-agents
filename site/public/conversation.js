@@ -115,7 +115,8 @@ let skills = [], skillEscolhida = null, achadas = [], destaque = 0;
 const titulosDasSkills = () => Object.fromEntries(skills.filter(s => s?.nome && s.titulo).map(s => [s.nome, s.titulo]));
 let audioLigado = false, audioMotivo = '', gravador = null, transcrevendo = false, relogio = null;
 const MAX_GRAVACAO_S = 120;
-// History in the database (/api/conversas): {id,titulo,quando,projeto,canal,mensagens}, 100 messages each, MAX_HIST chats a page (history.mjs).
+// History in the database (/api/conversas?leve=1): {id,titulo,quando,projeto,canal,mensagens}, MAX_HIST chats a page (history.mjs). Messages
+// come only for the open conversation and the ones answering (the last 100); an opened one reads its newest 50 (`comMensagens`).
 // Only the open conversation pointer stays on the device: `vb:conversa-atual:<owner>`. The old browser list
 // (`vb:conversas:<owner>`) is erased without importing. A Telegram or WhatsApp conversation opens read only.
 const MAX_HIST = 20, MAX_MSGS = 100;
@@ -364,13 +365,16 @@ function lerAtiva() {
 // The same goes for a chat older than the list. `before` (a list's `end`) reads the page that comes after it, and `end` returns where the next starts.
 const chatDaConversa = new Map();
 const doChatVivo = id => { const chat = chatDaConversa.get(id); return chat && !ocultando.has(chat) ? chat : null; };
-async function lerHist(doAgente = agenteId, quieto = false, com = doAgente === agenteId ? conversa : null, before = null) {
+// The list comes without messages (`leve=1`): only the open conversation, `com` and `tambem` (the ones answering) bring their last ones,
+// the others read theirs when opened (`comMensagens`).
+async function lerHist(doAgente = agenteId, quieto = false, com = doAgente === agenteId ? conversa : null, before = null, tambem = []) {
   try {
-    const query = [doAgente && `agente=${encodeURIComponent(doAgente)}`, com && `com=${encodeURIComponent(com)}`, before && `before=${encodeURIComponent(`${before.quando},${before.id}`)}`].filter(Boolean).join('&');
-    const { conversas, espera } = await pedir(`/api/conversas${query && `?${query}`}`), last = conversas.find(e => e?.hasOlder);
+    const ids = [...new Set([conversa, com, ...emCurso.keys(), ...tambem].filter(x => typeof x === 'string' && x))];
+    const query = [doAgente && `agente=${encodeURIComponent(doAgente)}`, com && `com=${encodeURIComponent(com)}`, before && `before=${encodeURIComponent(`${before.quando},${before.id}`)}`, 'leve=1', ids.length && `mensagens=${ids.map(encodeURIComponent).join(',')}`].filter(Boolean).join('&');
+    const { conversas, espera } = await pedir(`/api/conversas?${query}`), last = conversas.find(e => e?.hasOlder);
     if (espera?.conversa && Number.isFinite(espera.retomarEm) && !esperaAtual) esperaAtual = { conversa: espera.conversa, retomarEm: espera.retomarEm, deNovo: false };
     for (const e of conversas) if (typeof e?.doChat === 'string') chatDaConversa.set(e.id, e.doChat); else chatDaConversa.delete(e?.id);
-    const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens) && !ocultando.has(e.id)).map(({ hasOlder: _, ...e }) => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined }));
+    const itens = conversas.filter(e => e && typeof e.id === 'string' && Array.isArray(e.mensagens) && !ocultando.has(e.id)).map(({ hasOlder: _, ...e }) => ({ ...e, projeto: typeof e.projeto === 'string' ? e.projeto : undefined, ...(!ids.includes(e.id) && { leve: true }) }));
     limparErroDoHist(); return { itens, end: last ? { quando: last.quando, id: last.id } : null };
   } catch (e) { if (!quieto) { erroDoHist = e.message; avisar(e.message); } return { itens: [], end: null, falhou: true }; }
 }
@@ -470,6 +474,8 @@ function salvarEntrada(entrada, { forcar = false } = {}) {
 function anexarFora(id, mensagem) {
   const e = hist.itens.find(x => x.id === id);
   if (!e) return;
+  // Its messages were never read here (light list): the reply is already in the database, and opening it reads them.
+  if (e.leve && !e.mensagens.length) { prontas.add(id); renderHist(); return; }
   const mensagens = [...e.mensagens, mensagem].slice(-MAX_MSGS);
   salvarEntrada({ ...e, titulo: e.tituloProprio ? e.titulo : tituloDe(mensagens), quando: new Date().toISOString(), mensagens });
   prontas.add(id); renderHist();
@@ -2578,6 +2584,8 @@ async function abrir() {
     // The one the address asks or the one open may not come in the list (an old chat, a task's own one): only then one extra read.
     const naLista = id => hist.itens.some(e => e.id === id), faltando = [q0.get('abrir'), hist.ativa].find(id => id && !naLista(id));
     if (faltando) { const { falhou, ...lista } = await lerHist(agenteId, true, faltando); if (lista.itens.length) Object.assign(hist, lista); if (falhou) linkSemLeitura = true; }
+    // The open conversation reads its messages before the running turn adds its question to them.
+    { const e = hist.ativa && hist.itens.find(x => x.id === hist.ativa); if (e) try { await comMensagens(e); } catch (err) { avisar(err.message); } }
     await adotarAndamento(andamentoP);
     const anterior = hist.ativa ? hist.itens.find(e => e.id === hist.ativa) : null;
     if (anterior) mostrar(anterior);
@@ -2607,7 +2615,7 @@ async function abrir() {
       // The notice of a task whose chat no longer exists: the board shows the same task.
       if (popup > 0 && !achou) { location.replace(`/quadro?agente=${encodeURIComponent(agenteId)}&tarefa=${popup}`); return; }
       if (popup > 0) popupPedido = popup;
-      if (achou) { retomar(abrirId); if (/^[1-9]\d{0,15}$/.test(q.get('mensagem') ?? '')) abrirNaMensagem(abrirId, q.get('mensagem')); } else { nova(); erroDoChat(linkSemLeitura ? tx('Não consegui abrir essa conversa agora. Tente de novo.') : tx('Não achei essa conversa. Ela foi apagada ou não é sua.')); }
+      if (achou) { await retomar(abrirId); if (/^[1-9]\d{0,15}$/.test(q.get('mensagem') ?? '')) abrirNaMensagem(abrirId, q.get('mensagem')); } else { nova(); erroDoChat(linkSemLeitura ? tx('Não consegui abrir essa conversa agora. Tente de novo.') : tx('Não achei essa conversa. Ela foi apagada ou não é sua.')); }
       inicio();
       if (aprov && (decisao === 'aceitar' || decisao === 'recusar') && usarClique(aprov, decisao)) decidirDeFora(abrirId, aprov, decisao);
     }
@@ -4283,7 +4291,7 @@ async function entrarNoTurnoEmCurso(id, { texto, skill, anexos, usuario, tarefa,
   try { lido = await pedir('/api/agente/andamento'); } catch { return false; }
   if (emCurso.has(id) || !lido.andamento?.some(isTurnOf(id))) return false;
   // The stored conversation may have speeches this screen did not see; without database, the screen's stays, without the just refused speech.
-  const salva = (await lerHist(agenteId, true)).itens.find(x => x.id === id);
+  const salva = (await lerHist(agenteId, true, undefined, null, [id])).itens.find(x => x.id === id);
   if (emCurso.has(id)) return false;
   hist.itens = hist.itens.map(x => (x.id !== id ? x : salva ?? (x.mensagens.at(-1)?.role === 'user' ? { ...x, mensagens: x.mensagens.slice(0, -1) } : x)));
   if (conversa === id) { atuais.pop(); usuario?.remove(); }
@@ -4572,7 +4580,7 @@ new MutationObserver((mudancas) => {
 // wrote the exchange in history. If the database has this question answered, the screen adopts its version; without it,
 // the next save would rewrite the conversation without the exchange. `local`: the screen's conversation, with `pergunta` in it.
 async function recuperar(id, local, pergunta) {
-  const { itens } = await lerHist(), texto = pergunta.texto;
+  const { itens } = await lerHist(undefined, false, undefined, null, [id]), texto = pergunta.texto;
   const salva = itens.find(e => e.id === id);
   if (!salva || !respostaDaVez(salva.mensagens, local, pergunta) || emCurso.has(id)) return;
   // Swaps only this one: others in the list may have a running question the database does not have yet.
@@ -4687,7 +4695,7 @@ async function terminarRemoto(id, t, falha) {
   const restoDoMeio = itensNoMeio(id);
   const local = hist.itens.find(x => x.id === id), pergunta = local?.mensagens.at(-1)?.role === 'user' ? local.mensagens.at(-1) : null;
   let salva = null;
-  try { await gravando; salva = (await lerHist()).itens.find(x => x.id === id) ?? null; } catch { /* without database: treats as no reply */ }
+  try { await gravando; salva = (await lerHist(undefined, false, undefined, null, [id])).itens.find(x => x.id === id) ?? null; } catch { /* without database: treats as no reply */ }
   // Those the server wrote as pending after the reply (`naoLida`) and this page has: return to the queue, not staying in the conversation.
   const pendentes = new Set();
   while (salva?.mensagens.at(-1)?.naoLida) {
@@ -5088,6 +5096,8 @@ function mostrar(entrada, { pagina = null } = {}) {
   if (mesma) atuais = emendar(atuais, mensagensDe(entrada));
   else {
     const j = pagina ? { mensagens: mensagensDe(pagina), maisAntigas: pagina.maisAntigas === true } : abrirJanela(mensagensDe(entrada));
+    // The page the item was read with had older ones even if the window is whole (a page is 50).
+    if (!pagina && entrada.maisAntigas === true && j.mensagens[0]?.mid != null) j.maisAntigas = true;
     atuais = j.mensagens; janela = { maisAntigas: j.maisAntigas, maisNovas: pagina?.maisNovas === true, antigas: null, novas: null };
   }
   let divs;
@@ -5135,10 +5145,26 @@ function marcarRotina(div, r) {
   div.querySelector('.cv-corpo')?.prepend(elemento('span', tx`Rotina · ${r.nome}`, 'cv-resumo-rotulo cv-rotina-rotulo'));
 }
 const custoValido = m => ({ ...(Number.isFinite(m.custo) && { custo: m.custo }), ...(typeof m.modelo === 'string' && /^[a-z0-9.:/-]{1,80}$/i.test(m.modelo) && { modelo: m.modelo }) });
+// An item that came from the light list has no messages yet: reads its newest page (what the screen draws) and keeps it in the item.
+// Without a page the item stays as it is (a conversation only on this screen has nothing to read).
+async function comMensagens(entrada) {
+  if (!entrada?.leve || entrada.mensagens.length) return entrada;
+  const pagina = await pedir(`/api/conversas/mensagens?id=${encodeURIComponent(entrada.id)}`);
+  if (!Array.isArray(pagina?.mensagens)) throw new Error('page');
+  const lida = { ...entrada, mensagens: pagina.mensagens, leve: false, maisAntigas: pagina.maisAntigas === true };
+  hist.itens = hist.itens.map(e => e.id === entrada.id ? lida : e);
+  return lida;
+}
+let retomando = null;
 function retomar(id) {
   if (id === conversa) return;
   const entrada = hist.itens.find(e => e.id === id);
   if (!entrada) return;
+  if (!entrada.leve || entrada.mensagens.length) { retomando = null; return abrirConversa(id, entrada); }
+  retomando = id;
+  return comMensagens(entrada).then(lida => { if (retomando === id && conversa !== id) abrirConversa(id, lida); }, e => { if (retomando === id) mostrarAviso(tx`Não deu para abrir a conversa: ${e.message}`, { ms: 6000 }); });
+}
+function abrirConversa(id, entrada) {
   persistir(); leaveDraft();
   mostrar(entrada);
   fecharCriacao(); limparAnexos(); escolher(null);

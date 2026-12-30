@@ -77,7 +77,7 @@ test('modules off: remaining pages use what they preloaded', sem, async (t) => {
 });
 test('each screen main read goes once on open', sem, async (t) => {
   const srv = await subir(t);
-  for (const [endereco, leitura] of [['/quadro?agente=dev', '/api/esteira/cards?agente=dev'], ['/', '/api/agentes'], ['/', '/api/aprovacoes/pendentes'], ['/', '/api/esteira/esperando'], ['/rotinas', '/api/rotinas'], ['/conversa?agente=fin', '/api/conversas?agente=fin'], ['/conversa?agente=fin', '/api/agente'], ['/perfil', '/api/perfil'], ['/agente?id=fin', '/api/agentes?id=fin']]) {
+  for (const [endereco, leitura] of [['/quadro?agente=dev', '/api/esteira/cards?agente=dev'], ['/', '/api/agentes'], ['/', '/api/aprovacoes/pendentes'], ['/', '/api/esteira/esperando'], ['/rotinas', '/api/rotinas'], ['/conversa?agente=fin', '/api/conversas?agente=fin&leve=1'], ['/conversa?agente=fin', '/api/agente'], ['/perfil', '/api/perfil'], ['/agente?id=fin', '/api/agentes?id=fin']]) {
     const ctx = await (await navegador()).newContext(); await ctx.addCookies(srv.cookies);
     const p = await ctx.newPage(); let n = 0;
     p.on('request', (r) => { const u = new URL(r.url()); if (u.pathname + u.search === leitura) n++; });

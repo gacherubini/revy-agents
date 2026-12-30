@@ -39,12 +39,14 @@ async function abrir(t, { banco, enviar = async () => ({ mensagem: 'feito', cust
   await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: { vendas: { nome: 'Vendas', personagem: 'vendas', faz: 'Acha clientes', instrucoes: '', contas: [], criadoEm: '2026-12-01T00:00:00Z' } } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  const salvos = [];
+  const salvos = [], listas = [];
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true, mensagemNoMeio: () => ({ entregue: false }), enviar: (a) => enviar(a, gravar) };
   const claudeCode = { estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [], escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [] };
   const conversas = { donaDe: async () => 'ana', daPessoa: async (id) => (id === ID ? { id, agente: 'vendas' } : null), registrar: async () => ({}), ocultar: async () => ({ ocultas: 0 }),
     salvar: async (q, c) => { validar(c); salvos.push(c); return { id: c.id, quando: new Date(T).toISOString() }; },
-    listar: async (q, o = {}) => (o.agente === 'vendas' ? [{ id: ID, titulo: 'Conversa longa', agente: 'vendas', quando: new Date(T).toISOString(), mensagens: db.slice(-MAX_MSGS).map((m) => ({ ...m })) }] : []) };
+    // The list honors `semMensagens` like the real one: without the ids in `comMensagens`, no message comes. `pagina` is the newest 50.
+    listar: async (q, o = {}) => { listas.push(o); return o.agente === 'vendas' ? [{ id: ID, titulo: 'Conversa longa', agente: 'vendas', quando: new Date(T).toISOString(), mensagens: o.semMensagens && !o.comMensagens?.includes(ID) ? [] : db.slice(-MAX_MSGS).map((m) => ({ ...m })) }] : []; },
+    pagina: async (q, id) => (id === ID ? { mensagens: db.slice(-50).map((m) => ({ ...m })), maisAntigas: db.length > 50, maisNovas: false } : null) };
   const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
@@ -64,7 +66,7 @@ async function abrir(t, { banco, enviar = async () => ({ mensagem: 'feito', cust
   await p.route('**/api/agente/andamento', (x) => x.fulfill({ json: { falhas: turno.falha ? [{ conversa: ID, motivo: turno.falha }] : [], andamento: turno.vivo ? [{ conversa: ID, texto: turno.texto, agente: 'vendas', desde: T }] : [] } }));
   await p.route('**/api/agente/passos**', (x) => x.fulfill({ json: { pos: 0, eventos: [] } }));
   const ir = async () => { await p.goto(url + '/conversa?agente=vendas'); await p.locator('#workspace:not(.carregando)').waitFor(); };
-  return { p, erros, salvos, db, gravar, turno, ir };
+  return { p, erros, salvos, listas, db, gravar, turno, ir };
 }
 const semFalsoFracasso = async (r) => {
   assert.equal(await r.p.getByText('Sem resposta').count(), 0, 'no "No response"');
@@ -200,5 +202,15 @@ test('150 messages: a message read in the middle of a resumed reply stays where 
   await semFalsoFracasso(r);
   assert.equal(await r.p.locator('.cv-msg.user', { hasText: 'inclui o cliente novo' }).count(), 1);
   salvosCabem(r);
+  assert.deepEqual(r.erros, []);
+});
+
+test('the list the screen asks for carries no messages; the open conversation reads its own newest ones', sem, async (t) => {
+  const r = await abrir(t, { banco: conversaDe(150) });
+  await r.ir();
+  await r.p.locator('.cv-msg.assistant', { hasText: 'Resposta 75' }).waitFor();
+  assert.ok(r.listas.length > 0 && r.listas.every((o) => o.semMensagens === true), 'every list read is the light one');
+  assert.equal(r.listas[0].comMensagens?.length ?? 0, 0, 'the first list read asks for no messages');
+  assert.equal(await r.p.locator('.cv-msg').count(), 50, 'the newest 50 are drawn');
   assert.deepEqual(r.erros, []);
 });

@@ -43,8 +43,8 @@ const SEM_TAREFAS = `select id, titulo, titulo_proprio, projeto, canal, modelo, 
 // Without `semTarefas`, `com` also comes when it is older than the `limite` newest (a link to an old chat): only this person's, of this
 // agent and not deleted, like the others.
 // `before` asks for the page that comes after that chat. The last chat of a page has `hasOlder` when there is another page.
-// `semMensagens`: the list only, each conversation's messages come by page (`pagina`). `mids`: with each message's `mid` (the dashboard).
-export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, semTarefas = false, com = null, before = null, semMensagens = false, mids = false } = {}) {
+// `semMensagens`: the list only (`comMensagens` the exceptions), each conversation's messages come by page (`pagina`). `mids`: with each message's `mid` (the dashboard).
+export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, semTarefas = false, com = null, before = null, semMensagens = false, comMensagens = [], mids = false } = {}) {
   const pedida = UUID.test(com ?? "") ? com.toLowerCase() : null;
   const start = readBefore(before);
   const { rows: conversas } = semTarefas ? await banco.consultar(SEM_TAREFAS, [pessoa, limite, agente, pedida, ...start]) : await banco.consultar(
@@ -54,13 +54,15 @@ export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, 
      ) x where n <= $2 or id = $4 order by ${NEWEST}`,
     [pessoa, limite, agente === "revy" ? null : agente, pedida, ...start],
   );
-  if (!conversas.length || semMensagens) return montar(conversas, []);
+  // `comMensagens`: with `semMensagens`, the conversations (ids) that still bring their last messages (the open one, the ones answering).
+  const quais = semMensagens ? conversas.filter((c) => comMensagens.includes(c.id)).map((c) => c.id) : conversas.map((c) => c.id);
+  if (!quais.length) return montar(conversas, []);
   const { rows: mensagens } = await banco.consultar(
     // The database keeps everything (Telegram only grows); the dashboard receives the last MAX_MSGS of each conversation.
     `select conversa, mid, papel, texto, dados from (
        select *, row_number() over (partition by conversa order by ordem desc) as n from mensagens where conversa = any($1::uuid[])
      ) x where n <= $2 order by conversa, ordem`,
-    [conversas.map((c) => c.id), MAX_MSGS],
+    [quais, MAX_MSGS],
   );
   return montar(conversas, mensagens, { mids });
 }

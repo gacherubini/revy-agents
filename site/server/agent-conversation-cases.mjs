@@ -132,7 +132,7 @@ test('agente: cabeçalho, seletor de modelo como o da Revy com o mesmo padrão, 
   assert.equal(await r.p.locator('#escolher-modelo').inputValue(), await revy.p.locator('#escolher-modelo').inputValue());
   assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'opencode-go/deepseek-v4.1-flash');
   assert.deepEqual((await titulos(r.p)).sort(), ['Fechar o mês', 'Trocou de motor']);
-  assert.ok(r.gets.includes('/api/conversas?agente=financas'));
+  assert.ok(r.gets.includes('/api/conversas?agente=financas&leve=1'));
   // Opening: the agent's face and name, without Revy's suggestions.
   assert.equal(await r.p.locator('#chat-inicio h2').innerText(), 'Finanças');
   assert.equal(await r.p.locator('#chat-inicio .ag-av').count(), 1);
@@ -178,7 +178,7 @@ test('sem agente: Revy como hoje, sem cabeçalho, com as conversas antigas e o s
   const r = await abrir(t, '/conversa');
   assert.equal(await r.p.locator('#cabeca-agente').isVisible(), false);
   assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
-  assert.ok(r.gets.includes('/api/conversas'));
+  assert.ok(r.gets.includes('/api/conversas?leve=1'));
   await r.p.locator('#pedido').fill('oi');
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
@@ -820,7 +820,7 @@ test('abertura: a lista do agente sai junto com /api/agente e /api/agentes, e ca
   const r = await abrir(t, '/conversa?agente=financas', { preparar: async (p) => {
     let soltar; const preso = new Promise((ok) => { soltar = ok; });
     for (const rota of ['/api/agente', '/api/agentes']) await p.route((u) => new URL(u).pathname === rota, async (x) => { await preso; await x.fallback(); });
-    p.waitForRequest((q) => { const u = new URL(q.url()); return u.pathname + u.search === '/api/conversas?agente=financas'; }, { timeout: 8000 })
+    p.waitForRequest((q) => { const u = new URL(q.url()); return u.pathname + u.search === '/api/conversas?agente=financas&leve=1'; }, { timeout: 8000 })
       .then(() => { listaComPreso = true; soltar(); }, () => soltar());
   } });
   assert.ok(listaComPreso, 'a lista do agente saiu com /api/agente e /api/agentes ainda sem resposta');

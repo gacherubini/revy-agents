@@ -151,6 +151,16 @@ test("list without messages: titles and dates only, the open conversation reads 
   assert.equal((await listar(banco, "gustavo"))[0].mensagens.length, MAX_MSGS);
 });
 
+test("list without messages can still bring the messages of the conversations asked for", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await longa(banco, 120);
+  const [c] = await listar(banco, "gustavo", { semMensagens: true, comMensagens: [id], mids: true });
+  assert.equal(c.mensagens.length, MAX_MSGS);
+  assert.ok(c.mensagens.every((m) => m.mid != null));
+  const [d] = await listar(banco, "gustavo", { semMensagens: true, comMensagens: ["00000000-0000-4000-8000-000000000000"] });
+  assert.deepEqual(d.mensagens, []);
+});
+
 test("list: the dashboard's read brings each message's mid, the same the page has; others' reads do not", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const id = await longa(banco, 120);

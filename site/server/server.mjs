@@ -1363,9 +1363,9 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
               return json(200,{conversa:{id:gravada.id ?? umaId.toLowerCase(),...(ehDono() && gravada.agente && {agente:gravada.agente}),...doChat,...(espera && {espera})}});
             }
             // ?com=<conversation>: the one the page has open or a link asks for comes too, even if older than the list.
-            // ?before=<date>,<conversation>: the next page of the list, after the oldest one the page has. ?leve=1: without messages.
+            // ?before=<date>,<conversation>: the next page of the list, after the oldest one the page has. ?leve=1: without messages, except those of the ids in ?mensagens=a,b.
             // Each message goes with its `mid`: the screen finds this turn's question by it (site/public/reply-arrived.mjs).
-            const com = busca.get('com'), before = busca.get('before'), qual = {mids:true,...(com && {com}),...(before !== null && {before}),...(busca.get('leve') === '1' && {semMensagens:true})};
+            const com = busca.get('com'), before = busca.get('before'), qual = {mids:true,...(com && {com}),...(before !== null && {before}),...(busca.get('leve') === '1' && {semMensagens:true,comMensagens:(busca.get('mensagens') ?? '').split(',').filter((x) => /^[0-9a-f-]{36}$/i.test(x)).map((x) => x.toLowerCase())})};
             // The chat waiting for the limit rides with the list (not the older pages), so its row can show the clock.
             const esperando = ehDono() && before === null ? await esperasDoChat.daPessoa(dono()).catch(() => null) : null;
             if (!agente) return json(200,{conversas:await conversas.listar(dono(),qual),...(esperando && {espera:esperando})});
