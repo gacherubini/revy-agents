@@ -35,6 +35,7 @@
   "ops/company/brain-mcp-autonomy.test.mjs": 5,
   "ops/company/brain-mcp-projects.test.mjs": 4,
   "ops/company/brain-mcp-team.test.mjs": 4,
+  "ops/company/conversation-pages.test.mjs": 2,
   "ops/company/conversations.test.mjs": 6,
   "ops/company/git-sync.test.mjs": 6,
   "ops/company/join-messages.test.mjs": 4,
