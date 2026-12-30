@@ -1364,10 +1364,11 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
             }
             // ?com=<conversation>: the one the page has open or a link asks for comes too, even if older than the list.
             // ?before=<date>,<conversation>: the next page of the list, after the oldest one the page has. ?leve=1: without messages.
-            const com = busca.get('com'), before = busca.get('before'), qual = {...(com && {com}),...(before !== null && {before}),...(busca.get('leve') === '1' && {semMensagens:true})};
+            // Each message goes with its `mid`: the screen finds this turn's question by it (site/public/reply-arrived.mjs).
+            const com = busca.get('com'), before = busca.get('before'), qual = {mids:true,...(com && {com}),...(before !== null && {before}),...(busca.get('leve') === '1' && {semMensagens:true})};
             // The chat waiting for the limit rides with the list (not the older pages), so its row can show the clock.
             const esperando = ehDono() && before === null ? await esperasDoChat.daPessoa(dono()).catch(() => null) : null;
-            if (!agente) return json(200,{conversas:Object.keys(qual).length ? await conversas.listar(dono(),qual) : await conversas.listar(dono()),...(esperando && {espera:esperando})});
+            if (!agente) return json(200,{conversas:await conversas.listar(dono(),qual),...(esperando && {espera:esperando})});
             const quem = dono(); if (!ehDono()) throw erro(403,'Só o dono.');
             // With the tasks chat, a task's own conversation born in it is not an item; `com` brings it anyway.
             return json(200,{conversas:await conversas.listar(quem,{agente,...qual,...(esteiraLigada() && chatLigado(raiz,agente) && {semTarefas:true})}),...(esperando && {espera:esperando})});

@@ -150,3 +150,12 @@ test("list without messages: titles and dates only, the open conversation reads 
   assert.deepEqual([c.id, c.titulo, c.mensagens], [id, "longa", []]);
   assert.equal((await listar(banco, "gustavo"))[0].mensagens.length, MAX_MSGS);
 });
+
+test("list: the dashboard's read brings each message's mid, the same the page has; others' reads do not", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await longa(banco, 120);
+  const [c] = await listar(banco, "gustavo", { mids: true });
+  assert.equal(c.mensagens.length, MAX_MSGS);
+  assert.deepEqual(c.mensagens.slice(-50).map((m) => m.mid), (await pagina(banco, "gustavo", id)).mensagens.map((m) => m.mid));
+  assert.equal((await listar(banco, "gustavo"))[0].mensagens[0].mid, undefined);
+});

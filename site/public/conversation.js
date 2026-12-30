@@ -11,6 +11,7 @@ import { chaveDosItens, distribuir, itensDoCard, linhaDeEtapa, seloDoBloco } fro
 import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './create.mjs';
 import { addOlder, arquivar, escolhasDoAndamento, escolhasGuardadas, keepOlder } from './history.mjs';
 import { caiuNoCaminho, semJson } from './reply.mjs';
+import { respondeu as respostaDaVez } from './reply-arrived.mjs';
 import { citarPergunta, estadoDasPerguntas, juntarEscolhas, lerCitada, lerPergunta } from './question.mjs';
 import { lerBlocos } from './blocks.mjs';
 import { semFormatoDoPainel } from './dashboard-format.mjs';
@@ -453,7 +454,8 @@ function salvarEntrada(entrada, { forcar = false } = {}) {
   hist.itens = r.itens;
   // The still unanswered question stays out of the database: the server writes it with the reply (conversas.registrar
   // appends at the end), and writing it earlier would duplicate it.
-  const mensagens = emCurso.has(entrada.id) && entrada.mensagens.at(-1)?.role === 'user' ? entrada.mensagens.slice(0, -1) : entrada.mensagens;
+  // One save holds at most MAX_MSGS (the database keeps the older ones: the join never deletes what it did not get).
+  const mensagens = (emCurso.has(entrada.id) && entrada.mensagens.at(-1)?.role === 'user' ? entrada.mensagens.slice(0, -1) : entrada.mensagens).slice(-MAX_MSGS);
   if (r.mudou && mensagens.length) enfileirar('/api/conversas/salvar', { id: entrada.id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens, ...levarTiradas(entrada.id) });
 }
 // Reply (or summary) of a conversation not on screen: goes into its copy in the list and goes to the database.
@@ -4258,8 +4260,8 @@ async function enviar(evento, daFila) {
     if (daFila && !doCartao) filas.parar(id);
     marcarSemResposta(id, pergunta, motivo, usuario, { encerrada: e?.codigo === 'conversa-encerrada', voltaEm: e?.voltaEm });
     if (conversa !== id) falhas.set(id, { texto: '', skill: null, guardados: [], motivo: '' });
-    const tinha = conversa === id ? atuais.length : hist.itens.find(x => x.id === id)?.mensagens.length ?? 0;
-    if (e.name !== 'AbortError') recuperar(id, tinha, texto);
+    const local = conversa === id ? atuais : hist.itens.find(x => x.id === id)?.mensagens ?? [];
+    if (e.name !== 'AbortError') recuperar(id, [...local], pergunta);
   } finally { segurarSeParou(id, turno); renderHist(); controles(); if (conversa === id) { focarSemTeclado(); pintarFila(); } setTimeout(() => seguirFila(id), 0); }
 }
 const isTurnOf = (id) => (t) => t.conversa === id && t.card === undefined && (t.agente ?? null) === agenteId;
@@ -4560,12 +4562,12 @@ new MutationObserver((mudancas) => {
   travarPerguntas(); // a speech leaving the conversation takes the answer it gave
 }).observe($('conversa'), { childList: true });
 // The reply may have been lost on the way (phone with screen off) after the server already
-// wrote the exchange in history. If the database has more than the screen, the screen adopts its version; without it,
-// the next save would rewrite the conversation without the exchange.
-async function recuperar(id, tinha, texto) {
-  const { itens } = await lerHist();
+// wrote the exchange in history. If the database has this question answered, the screen adopts its version; without it,
+// the next save would rewrite the conversation without the exchange. `local`: the screen's conversation, with `pergunta` in it.
+async function recuperar(id, local, pergunta) {
+  const { itens } = await lerHist(), texto = pergunta.texto;
   const salva = itens.find(e => e.id === id);
-  if (!salva || salva.mensagens.length <= tinha || emCurso.has(id)) return;
+  if (!salva || !respostaDaVez(salva.mensagens, local, pergunta) || emCurso.has(id)) return;
   // Swaps only this one: others in the list may have a running question the database does not have yet.
   hist.itens = hist.itens.some(e => e.id === id) ? hist.itens.map(e => e.id === id ? salva : e) : [salva, ...hist.itens];
   falhas.delete(id);
@@ -4643,7 +4645,7 @@ async function adotarAndamento(lido = null) {
     const escolhas = escolhasDoAndamento(t);
     if (!entrada) { entrada = { id, titulo: tituloDe([pergunta]), quando: new Date().toISOString(), mensagens: [], ...escolhas }; hist.itens = [entrada, ...hist.itens]; }
     else Object.assign(entrada, escolhas);
-    if (entrada.mensagens.at(-1)?.role !== 'user') entrada.mensagens = [...entrada.mensagens, pergunta];
+    if (entrada.mensagens.at(-1)?.role !== 'user') entrada.mensagens = [...entrada.mensagens, pergunta].slice(-MAX_MSGS);
     // This turn's midway messages: enter dashed and each one's read (the `lida` step, reread from the turn start)
     // puts them where it read. They are from another page (or this before F5): those it does not read stay with the server, do not return to the queue.
     if (Array.isArray(t.meio) && !itensNoMeio(id).length) noMeio.set(id, t.meio.filter(m => typeof m?.id === 'string' && typeof m.texto === 'string').map(m => ({ id: m.id, texto: m.texto, anexos: anexosValidos((m.anexos ?? []).map(nome => ({ nome }))) ?? [], quando: Number.isFinite(m.quando) ? m.quando : Date.now(), lida: false, adotada: true })));
@@ -4686,7 +4688,8 @@ async function terminarRemoto(id, t, falha) {
     if (!x) break;
     pendentes.add(x.id); salva = { ...salva, mensagens: salva.mensagens.slice(0, -1) };
   }
-  const respondeu = salva && salva.mensagens.at(-1)?.role === 'assistant' && salva.mensagens.length > (local?.mensagens.length ?? 1) - 1;
+  // Answered: this turn's question is in the database with the reply after it (reply-arrived.mjs), not "the database has more".
+  const daVez = salva && pergunta && salva.mensagens.at(-1)?.role === 'assistant' ? respostaDaVez(salva.mensagens, local.mensagens, pergunta) : null, respondeu = Boolean(daVez);
   if (restoDoMeio.length) { noMeio.set(id, restoDoMeio); fecharNoMeio(id, { falhou: !respondeu, ...(pendentes.size && { lidas: new Set(restoDoMeio.filter(x => x.lida && !pendentes.has(x.id)).map(x => x.id)) }) }); if (respondeu && pendentes.size) t.segurarFila = false; }
   if (respondeu) {
     // Steps seen live go with the speech, as in a normal send.
@@ -4698,7 +4701,7 @@ async function terminarRemoto(id, t, falha) {
     const fim = mensagens.at(-1), junto = comOQueDisse(t.passos.texto?.(), fim.texto);
     if (junto !== fim.texto) mensagens[mensagens.length - 1] = { ...fim, texto: junto, parado: true }; // stopped: what it had written stays
     // Turn cut by midway messages: the server already wrote the parts in order; each of their speeches gets its block's steps.
-    const k0 = (local?.mensagens.length ?? 1) - 1, cauda = gravadas.slice(k0 + 1);
+    const k0 = daVez.indice, cauda = gravadas.slice(k0 + 1);
     if (e.cortes?.length && cauda.filter(m => m.role === 'assistant').length > 1) {
       const minhas = trocaCortada(e, { ...gravadas.at(-1), ...extra }, []).filter(m => m.role === 'assistant');
       const delas = cauda.filter(m => m.role === 'assistant');
@@ -4707,7 +4710,7 @@ async function terminarRemoto(id, t, falha) {
     mensagens.push(...sobra);
     const entrada = { ...salva, mensagens };
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];
-    if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens, ...levarTiradas(id) });
+    if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens: mensagens.slice(-MAX_MSGS), ...levarTiradas(id) });
     // The reply enters the live block, in the same place (turnoFechando): the text being written does not vanish.
     if (conversa === id) await fecharNoLugar(id, t.pendente, () => { mostrar(entrada); inicio(); rolar(true); }); else { t.pendente.remove(); prontas.add(id); }
     const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
@@ -4854,6 +4857,8 @@ function atualizarSalva(el, m) {
     if (Number.isFinite(m.quando)) el.dataset.quando = String(m.quando);
     if (m.meio) el.dataset.meio = m.meio;
     if (m.naoLida) { el._m = m; el.classList.add('nao-lida'); }
+    // Marked unanswered here, and the database has it answered (recuperar): the warning outline leaves.
+    else if (el._m?.naoLida) { el._m = m; el.classList.remove('nao-lida'); }
     if (m.role === 'assistant') {
       el._m = m; marcarSoBloco(el, m); if (m.andamento) el.classList.add('andamento'); if (m.interrompido) el.classList.add('interrompido');
       if (!el.querySelector('.cv-cartao') && m.passos?.length) anexarPassos(el, m);

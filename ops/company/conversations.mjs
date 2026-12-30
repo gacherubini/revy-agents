@@ -12,9 +12,10 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/; // the same name as in ops/claude-code/accounts.mjs
 
 // Database rows -> the format the dashboard kept in the browser.
-function montar(conversas, mensagens) {
+// `mids`: each message carries its stable id, which the screen uses to find this turn's question in what the server saved.
+function montar(conversas, mensagens, { mids = false } = {}) {
   const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, contaClaude: c.conta_claude ?? undefined, agente: c.agente ?? undefined, ...(c.has_older && { hasOlder: true }), ...(c.do_chat && { doChat: c.do_chat }), ...(c.titulo_proprio && { tituloProprio: true }), mensagens: [] }]));
-  for (const m of mensagens) { const { daTela: _, ...dados } = m.dados; por.get(m.conversa)?.mensagens.push({ ...dados, role: m.papel, texto: m.texto }); }
+  for (const m of mensagens) { const { daTela: _, ...dados } = m.dados; por.get(m.conversa)?.mensagens.push({ ...dados, ...(mids && { mid: Number(m.mid) }), role: m.papel, texto: m.texto }); }
   return [...por.values()];
 }
 
@@ -42,8 +43,8 @@ const SEM_TAREFAS = `select id, titulo, titulo_proprio, projeto, canal, modelo, 
 // Without `semTarefas`, `com` also comes when it is older than the `limite` newest (a link to an old chat): only this person's, of this
 // agent and not deleted, like the others.
 // `before` asks for the page that comes after that chat. The last chat of a page has `hasOlder` when there is another page.
-// `semMensagens`: the list only, each conversation's messages come by page (`pagina`).
-export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, semTarefas = false, com = null, before = null, semMensagens = false } = {}) {
+// `semMensagens`: the list only, each conversation's messages come by page (`pagina`). `mids`: with each message's `mid` (the dashboard).
+export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, semTarefas = false, com = null, before = null, semMensagens = false, mids = false } = {}) {
   const pedida = UUID.test(com ?? "") ? com.toLowerCase() : null;
   const start = readBefore(before);
   const { rows: conversas } = semTarefas ? await banco.consultar(SEM_TAREFAS, [pessoa, limite, agente, pedida, ...start]) : await banco.consultar(
@@ -56,12 +57,12 @@ export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, 
   if (!conversas.length || semMensagens) return montar(conversas, []);
   const { rows: mensagens } = await banco.consultar(
     // The database keeps everything (Telegram only grows); the dashboard receives the last MAX_MSGS of each conversation.
-    `select conversa, papel, texto, dados from (
+    `select conversa, mid, papel, texto, dados from (
        select *, row_number() over (partition by conversa order by ordem desc) as n from mensagens where conversa = any($1::uuid[])
      ) x where n <= $2 order by conversa, ordem`,
     [conversas.map((c) => c.id), MAX_MSGS],
   );
-  return montar(conversas, mensagens);
+  return montar(conversas, mensagens, { mids });
 }
 
 // One page of one of the person's conversations, oldest to newest: the newest `limite`, or those `antes` or `depois` a message, or
