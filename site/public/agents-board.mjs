@@ -5,7 +5,7 @@ import { tx, txPergunta } from './language.mjs';
 import { esperaDaVez, ondeDoCard, respostasEmOrdem } from './pipeline-conversation.mjs';
 import { pegarRapido } from './quick-fetch.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { abrirContas, abrirMenu, chatDaTarefa, el, icone, itensDaTarefa, mandar, menuAbertoEm, numeroDaTarefa, rosto } from './task-actions.mjs';
+import { abrirContas, abrirMenu, chatDaTarefa, el, icone, itensDaTarefa, mandar, menuAbertoEm, numeroDaTarefa, ring, rosto } from './task-actions.mjs';
 import { COLUNAS, colunaDaTarefa, desdeQuando, faixaDeTempo, fraseDaTarefa, isPlanToApprove, lugarNaFila, nomeDoPapel, ownerOrder, papeisDaTarefa, perguntaCurta, prDaTarefa, waitsForOwner } from './task-shape.mjs';
 import { classeDoPapel } from './dev-team.mjs';
 import { abrirTarefa } from './task-popup.mjs';
@@ -21,14 +21,18 @@ let outros = null;
 const abertas = new Set(); // queue and done start collapsed on each visit
 let vistas = null; // number → column on the last drawing: who changed column stands out for an instant
 let puxada = null; // the number of the task being dragged
-const enviando = new Set();
+const enviando = new Map(); // task number → the tapped button, which spins until the reread brings the task as it became
+let tapped = null; // only during the tap: `agir`, called inside it, takes it
 const atual = (numero) => cards?.find((c) => c.numero === numero);
 const naFila = () => (cards ?? []).filter((c) => c.estado === 'na-fila' && colunaDaTarefa(c) === 'fila').sort((a, b) => a.lugar - b.lugar || a.numero - b.numero);
 
 // ---- Card ----
 function acoesDoCartao(c) {
   const parado = enviando.has(c.numero), n = c.numero;
-  const botao = (texto, fazer, cheio, k = texto) => el('button', { class: `qa-bt${cheio ? ' cheio' : ''}`, disabled: parado, 'data-k': `${k}-${n}`, on: { click: fazer } }, texto);
+  const botao = (texto, fazer, cheio, k = texto) => {
+    const key = `${k}-${n}`, sending = enviando.get(n) === key;
+    return el('button', { class: `qa-bt${cheio ? ' cheio' : ''}`, disabled: parado, 'data-k': key, ...(sending && { 'aria-busy': 'true' }), on: { click: () => { tapped = key; try { fazer(); } finally { tapped = null; } } } }, sending && ring(), texto);
+  };
   const abre = (texto, aba, cheio = false) => botao(texto, () => abrir(n, aba), cheio);
   const curta = perguntaCurta(c.acao), pr = prDaTarefa(c.pr);
   switch (c.acao?.tipo) {
@@ -183,11 +187,11 @@ $('qa-colunas').addEventListener('dragend', () => {
 // ---- Act and open ----
 async function agir(numero, rota, corpo = {}) {
   if (enviando.has(numero)) return;
-  enviando.add(numero); if (rota !== 'ordem') desenhar();
+  enviando.set(numero, tapped); if (rota !== 'ordem') desenhar();
   try { const r = await mandar(rota, { numero, ...corpo }); if (typeof r?.aviso === 'string') mostrarAviso(r.aviso, { ms: 6000 }); }
   catch (e) { mostrarAviso(e.message, { ms: 6000 }); }
-  enviando.delete(numero);
   await reler();
+  enviando.delete(numero); desenhar();
 }
 const noEndereco = (numero) => { const u = new URL(location.href); if (numero) u.searchParams.set('tarefa', numero); else u.searchParams.delete('tarefa'); history.replaceState(history.state, '', u); };
 function abrir(numero, aba = null) {

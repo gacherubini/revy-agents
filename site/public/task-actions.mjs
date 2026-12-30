@@ -1,5 +1,6 @@
 // What the per-agent board and task popup share: build element, icon, read and send to server, and the task "…" menu.
 // All text enters by textContent: what comes from card, file or model is never read as HTML.
+import { anelHtml } from './waiting.mjs';
 import { tx } from './language.mjs';
 import { semJson } from './reply.mjs';
 import { csrfDaRede } from './quick-fetch.mjs';
@@ -33,6 +34,8 @@ const TRACOS = {
 const GITHUB = '<path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>';
 const deHtml = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstElementChild; };
 // Only drawings from this file.
+// On a button that waits for the server; the button itself says `aria-busy`.
+export const ring = () => deHtml(anelHtml(18));
 export const icone = (nome) => (nome === 'github' ? deHtml(`<svg class="tf-gh" viewBox="0 0 16 16" aria-hidden="true" focusable="false">${GITHUB}</svg>`)
   : deHtml(`<svg class="tf-i" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${TRACOS[nome]}</svg>`));
 // The task number, `#48`, alone and read as "Tarefa 48": never mistaken for the PR's, which always says "PR". Style in dev-team.css.
