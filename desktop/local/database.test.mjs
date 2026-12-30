@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { argumentosDoInitdb, argumentosDeSubir, bancoEmbutido, pastaDosBinarios } from "./database.mjs";
+import { primeiraLivre } from "../../ops/common/ports.mjs";
 
 const BIN = pastaDosBinarios();
 const SEM_BINARIOS = !existsSync(join(BIN, process.platform === "darwin" ? "pg_ctl" : "pg_ctl.exe")) ? "só no Windows, com @embedded-postgres/windows-x64, e no Mac, com recursos/" : false;
@@ -32,16 +33,22 @@ async function consultar(porta, senha, sql) {
   try { return (await c.query(sql)).rows; } finally { await c.end(); }
 }
 
-const portaDeTeste = () => 55000 + Math.floor(Math.random() * 900);
+// Free now, and below 49152: from there up the system lends ports to whatever else runs at the same time.
+const portaDeTeste = () => primeiraLivre(42000 + Math.floor(Math.random() * 6000));
+
+// Starts it; a refusal says why, with the database's own log (GitHub throws the file away with the machine).
+async function start(banco) {
+  try { await banco.subir(); } catch (e) { throw new Error(`${e.message}\n${existsSync(banco.arquivoDeLog) ? readFileSync(banco.arquivoDeLog, "utf8") : "no log"}`); }
+}
 
 test("starts, serves, stop shuts down clean (shutdown checkpoint, no postmaster.pid)", { skip: SEM_BINARIOS, timeout: 120_000 }, async (t) => {
   const dados = join(mkdtempSync(join(tmpdir(), "banco-")), "pg");
-  const porta = portaDeTeste();
+  const porta = await portaDeTeste();
   const banco = bancoEmbutido({ bin: BIN, dados, porta, senha: "s3nha-de-teste" });
   t.after(() => banco.parar()); // test failing midway leaves no server up
   assert.equal(await banco.criarSeFalta(), true);
   assert.equal(await banco.criarSeFalta(), false);
-  await banco.subir();
+  await start(banco);
   assert.equal((await consultar(porta, "s3nha-de-teste", "select 1 as um"))[0].um, 1);
   // An open connection cannot hold shutdown.
   const pg = await comPg();
@@ -58,16 +65,16 @@ test("starts, serves, stop shuts down clean (shutdown checkpoint, no postmaster.
 
 test("app died with database up: next start stops old and starts again, without crash recovery", { skip: SEM_BINARIOS, timeout: 120_000 }, async (t) => {
   const dados = join(mkdtempSync(join(tmpdir(), "banco-")), "pg");
-  const porta = portaDeTeste();
+  const porta = await portaDeTeste();
   const primeiro = bancoEmbutido({ bin: BIN, dados, porta, senha: "outra-senha-1" });
   t.after(() => primeiro.parar());
   await primeiro.criarSeFalta();
-  await primeiro.subir();
+  await start(primeiro);
   // Another object (app opened again), another port: database left up stops first.
-  const outraPorta = porta + 1;
+  const outraPorta = await primeiraLivre(porta + 1);
   const segundo = bancoEmbutido({ bin: BIN, dados, porta: outraPorta, senha: "outra-senha-1" });
   assert.equal(await segundo.rodando(), true);
-  await segundo.subir();
+  await start(segundo);
   assert.equal((await consultar(outraPorta, "outra-senha-1", "select 2 as dois"))[0].dois, 2);
   const log = readFileSync(segundo.arquivoDeLog, "utf8");
   assert.doesNotMatch(log, /was interrupted|automatic recovery/);
