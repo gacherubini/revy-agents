@@ -224,9 +224,10 @@ templates, skills) can also come in a light package of about 11 MB (`update-engi
 #### The signing key
 
 - The secret key exists only as the `ENGINE_SIGNING_KEY` GitHub Actions secret of the code repository. Never in the repo.
-  The public key goes in `ENGINE_KEYS` in `engine-keys.mjs`, inside the base. With the list empty, the app takes no light
-  update and waits for full ones.
-- Generate: run this at the repository root, on your computer. It adds the public key to `ENGINE_KEYS` and sends the
+  The public key is already in `ENGINE_KEYS` in `engine-keys.mjs`, inside the base. An app takes light updates only after
+  a full update brings it that key; until then it keeps using full updates.
+- Generate (already done; only for a rotation or a leak, since running it again makes a key that doesn't match the
+  current secret): run this at the repository root, on your computer. It adds the public key to `ENGINE_KEYS` and sends the
   secret straight into the GitHub secret, without showing it or writing it to a file. Then commit `engine-keys.mjs` and
   publish a full update, which brings the key to the apps:
 
@@ -240,7 +241,6 @@ templates, skills) can also come in a light package of about 11 MB (`update-engi
 - If it leaks: generate a new key, publish a full update whose `ENGINE_KEYS` has only the new key, and swap the secret.
   Until a person gets that full update, the leaked key still works in their app. The full update itself stays protected by
   the release's hash and, on Mac, by the bundle check.
-- Until the key is generated and a full update brings it, `ENGINE_KEYS` is empty and the app keeps using full updates only.
 
 ## Release a version, step by step
 

@@ -223,9 +223,10 @@ skills) pode vir também num pacote leve de uns 11 MB (`update-engine.mjs`).
 #### A chave de assinatura
 
 - A chave secreta existe só como o segredo `ENGINE_SIGNING_KEY` do GitHub Actions no repositório do código. Nunca no
-  repo. A pública vai em `ENGINE_KEYS`, em `engine-keys.mjs`, dentro da base. Com a lista vazia, o app não aceita
-  atualização leve e espera as completas.
-- Gerar: rode isto na raiz do repositório, no seu computador. Ele põe a chave pública em `ENGINE_KEYS` e manda a secreta
+  repo. A pública já está em `ENGINE_KEYS`, em `engine-keys.mjs`, dentro da base. O app só aceita atualização leve depois
+  que uma completa leva essa chave; até lá, segue com as completas.
+- Gerar (já feito; só para girar ou se vazar, porque rodar de novo cria uma chave que não combina com o segredo atual):
+  rode isto na raiz do repositório, no seu computador. Ele põe a chave pública em `ENGINE_KEYS` e manda a secreta
   direto para o segredo do GitHub, sem mostrar nem gravar em arquivo. Depois faça o commit do `engine-keys.mjs` e publique
   uma atualização completa, que leva a chave aos apps:
 
@@ -239,7 +240,6 @@ skills) pode vir também num pacote leve de uns 11 MB (`update-engine.mjs`).
 - Se vazar: gere uma chave nova, publique uma completa cujo `ENGINE_KEYS` só tem a nova e troque o segredo. Até a pessoa
   receber essa completa, a chave vazada ainda vale no app dela. A completa continua protegida pelo hash do release e,
   no Mac, pela conferência do bundle.
-- Até a chave ser gerada e uma completa levá-la, `ENGINE_KEYS` fica vazio e o app segue só com a atualização completa.
 
 ## Lançar uma versão, passo a passo
 
