@@ -24,6 +24,7 @@
   "ops/claude-code/any-repo.test.mjs": 3,
   "ops/claude-code/approval-wait.test.mjs": 3,
   "ops/claude-code/cycle-security.test.mjs": 15,
+  "ops/claude-code/cycle-task-branch.test.mjs": 13,
   "ops/claude-code/cycle.test.mjs": 19,
   "ops/claude-code/execution.test.mjs": 15,
   "ops/claude-code/heavy-hook.test.mjs": 19,

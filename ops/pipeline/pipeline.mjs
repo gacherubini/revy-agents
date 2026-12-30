@@ -1487,7 +1487,7 @@ export function criarEsteira({
     // The short name Grill gave becomes the card title (and the conversation's, just below).
     // On a chat card, whoever picks quick mode, which skips plan approval, is the owner on screen: Grill's becomes normal.
     const doGrill = (c) => (c.exigePlano != null && m.nivel === "rapida" ? "normal" : m.nivel);
-    const decidido = (c) => ({ ...(m && { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: c.nivel ?? doGrill(c) }), ...(m?.titulo && { titulo: m.titulo }) });
+    const decidido = (c) => ({ ...(m && { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: c.nivel ?? doGrill(c) }), ...(m?.titulo && { titulo: m.titulo }), ...(m?.branch && { branch: m.branch }) });
     const depoisDe = (c) => seguinte({ ...c, ...decidido(c), etapa }, ligadasDe(c.agente));
     const gravado = await sobreONivel(dono, despacho, (c) => ({
       ...decidido(c), ...(depoisDe(c) === "dev" && { estado: "na-fila", etapa: "dev", motivo: null, retomar: false, despacho: randomUUID() }),

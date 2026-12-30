@@ -151,6 +151,7 @@ function falsos({ visivel = { isPrivate: true, owner: { login: 'gustavocardoso' 
     if (cmd === 'gh') return { status: 0, stdout: 'https://github.com/gustavocardoso/crm/pull/1', stderr: '' };
     if (cmd === 'git' && args.includes('push')) return { status: 0, stdout: '', stderr: '' };
     if (cmd === 'git' && args.includes('fetch')) return { status: 0, stdout: '', stderr: '' };
+    if (cmd === 'git' && args.includes('ls-remote')) return { status: 128, stdout: '', stderr: 'no network in the test' }; // never github.com
     return executar(cmd, args, o);
   };
   return { chamadas, opcoes, exe, empurrou: () => chamadas.some((a) => a[0] === 'git' && a.includes('push')) };

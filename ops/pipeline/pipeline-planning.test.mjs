@@ -1198,6 +1198,19 @@ test("card title: Grill short name becomes card and conversation title (only if 
   await m.esteira.ocioso();
 });
 
+test("card branch: Grill's English branch name is saved on the card", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, {
+    rodar: { grill: (o) => writeFileSync(join(o.extraDirs[0], "decisoes.md"), `# Decisões\n\n${MARCADOR({ titulo: "Conversas longas", branch: "long-chats-no-limit" })}\n`), produto: nunca },
+    conversas: { registrar: async (p, c) => ({ id: c.id }), renomear: async (...a) => ({ id: a[1], titulo: a[2] }) },
+  });
+  const card = await m.esteira.criarCard({ ...PEDIDO, pedido: PEDIDO_COM_REPO });
+  await ate(async () => (await lerCard(banco, card.numero)).titulo === "Conversas longas");
+  assert.equal((await lerCard(banco, card.numero)).branch, "long-chats-no-limit");
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+});
+
 test("card title: Grill without short name leaves title as born and does not rename conversation", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const nomes = [];

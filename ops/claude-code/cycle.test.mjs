@@ -1361,7 +1361,7 @@ test('entregarCard: worktree 7-day cleanup removed returns from branch, and PR o
   assert.deepEqual(await cl.limparParadas(), [p.cwd]);
   const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' });
   assert.equal(r.pr, URL_PR, r.erro);
-  assert.match(git(origem, 'ls-tree', '--name-only', p.branch), /m\.txt/);
+  assert.match(git(origem, 'ls-tree', '--name-only', 'task-7'), /m\.txt/); // the card branch takes task-<card> on its first push
   assert.match((await cl.entregarCard({ conversa: '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f', titulo: 'x', corpo: '' })).erro, /worktree/);
 });
 

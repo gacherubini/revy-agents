@@ -320,9 +320,10 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
         `Opções: de 2 a 4, rótulo de até 6 palavras e descrição de uma frase com o que muda para ele. A que você recomenda vem primeiro, com ${L.recomendado} no rótulo.`,
       "Na normal e na cuidadosa, antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
-      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>"} -->',
+      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>","branch":"<nome-em-ingles>"} -->',
       `Em "porque", por que esse nível, ${L.simples}, até 80 caracteres e sem termo interno (ex.: "${L.exemplos.porque}"). O dono lê essa linha.`,
       `Em "titulo", o nome do card ${L.simples}, até 50 caracteres, sem o nome do repo (ex.: "${L.exemplos.titulo}"). O dono vê esse nome na lista, nos avisos e na PR.`,
+      'Em "branch", sempre em inglês, o nome da branch: de 2 a 5 palavras minúsculas ligadas por hífen (ex.: "long-chats-no-limit").',
       `Se o card é de nível rapida, pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## ${L.criterios}" numerados e "${L.verificar}:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
       // Only without Product is there a card with Design whose spec Grill writes.
       ...(extras.ligadas && !ligada(extras.ligadas, "produto") && ligada(extras.ligadas, "design") ? [`Se esse card tem tela e é feature ou bug de tamanho médio ou grande, nível normal ou cuidadosa: ${APARENCIA(L)}`] : []),
@@ -739,6 +740,15 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
 const TIPOS = ["feature", "bug", "refactor"];
 const TAMANHOS = ["pequeno", "medio", "grande"];
 
+// The branch name Grill gives: lowercase a-z0-9 words joined by hyphens, at most 5 words and 30 characters, cut only between
+// words. Fewer than 2 words left gives "".
+export function nomeDaBranch(texto) {
+  if (typeof texto !== "string" || /[\u0000-\u001f\u007f]/.test(texto)) return "";
+  const palavras = texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).slice(0, 5);
+  while (palavras.join("-").length > 30) palavras.pop();
+  return palavras.length >= 2 ? palavras.join("-") : "";
+}
+
 export function lerMarcador(textoDecisoes) {
   if (typeof textoDecisoes !== "string") return null;
   const todos = [...textoDecisoes.matchAll(/<!--\s*esteira\s+(\{.*?\})\s*-->/gs)];
@@ -752,7 +762,8 @@ export function lerMarcador(textoDecisoes) {
   const titulo = typeof m.titulo === "string" && !/[\u0000-\u001f\u007f]/.test(m.titulo) ? cortarTitulo(semPrefixoDoRepo(m.titulo), 60) : "";
   // Why this level (optional): one line, which the owner reads on the card. Only counts with a valid level.
   const porque = typeof m.porque === "string" && NIVEIS.includes(m.nivel) ? cortarTitulo(m.porque.replace(/[\u0000-\u001f\u007f]+/g, " ").trim(), 120) : "";
-  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: NIVEIS.includes(m.nivel) ? m.nivel : "normal", ...(titulo && { titulo }), ...(porque && { porque }) };
+  const branch = nomeDaBranch(m.branch);
+  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: NIVEIS.includes(m.nivel) ? m.nivel : "normal", ...(titulo && { titulo }), ...(porque && { porque }), ...(branch && { branch }) };
 }
 
 // Numbered items of a "## <title>" section (`titulo` goes into a regex), each with its continuation lines.

@@ -52,8 +52,15 @@ const GH_SEM_LOGIN = "O GitHub CLI (gh) deste computador está sem login. Rode `
 const MAX_NOVOS = 20;
 // Never push to these (case-insensitive), nor to the repo default, nor to what GitHub marks as protected.
 const PROTEGIDAS = ["main", "master", "develop", "trunk"];
-// Local branch of a conversation: the old claude/<8 hex> or <client's prefixoBranch>/<subject>-<8 hex>.
-const LOCAL = /^(?:claude\/[0-9a-f]{8}|[a-z0-9][a-z0-9-]*\/[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+// Local branch of a conversation: the old claude/<8 hex>, <client's prefixoBranch>/<subject>-<8 hex>, or a card task's short name
+// without a slash (NOME_CURTO). A protected name is never a conversation branch.
+const NOME_CURTO = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const LOCAL = /^(?:claude\/[0-9a-f]{8}|[a-z0-9][a-z0-9-]*\/[a-z0-9]+(?:-[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const ehProtegida = (nome, padrao, protegidas = []) => {
+  const baixa = String(nome).toLowerCase();
+  return PROTEGIDAS.includes(baixa) || baixa === String(padrao ?? "").toLowerCase() || protegidas.some((p) => String(p).toLowerCase() === baixa);
+};
+const localValida = (local, padrao) => LOCAL.test(String(local)) && !ehProtegida(local, padrao);
 // Acceptable remote branch name: no ":" (refspec), no "..", no space, not starting with "-" or "refs/".
 const REMOTA = /^(?!-)(?!refs\/)(?!.*\.\.)(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]+$/;
 
@@ -101,15 +108,14 @@ export function destinoDoRemoto(urlFetch, urlPush, esperado = null, { qualquerDo
 // may have written). `remota` is the conversation branch itself or the head of an existing PR of the owner. Never --force.
 // `destino`: origin, or the read-only repo's explicit URL.
 export function argumentosDoPush({ local, remota, padrao, protegidas = [], destino = "origin" }) {
-  if (!LOCAL.test(String(local))) throw new Error(`branch local inválida: ${local}`);
+  if (!localValida(local, padrao)) throw new Error(`branch local inválida: ${local}`);
   if (!REMOTA.test(String(remota))) throw new Error(`branch remota inválida: ${remota}`);
-  const baixa = String(remota).toLowerCase();
-  if (PROTEGIDAS.includes(baixa) || baixa === String(padrao ?? "").toLowerCase() || protegidas.some((p) => String(p).toLowerCase() === baixa)) throw new Error(`branch protegida: ${remota}`);
+  if (ehProtegida(remota, padrao, protegidas)) throw new Error(`branch protegida: ${remota}`);
   return ["push", "--no-verify", "-u", destino, `refs/heads/${local}:refs/heads/${remota}`];
 }
 // Push of the conversation branch straight to the default branch of a personal repo: explicit refspec, never --force.
 export function argumentosDoPushNaPadrao({ local, padrao, destino = "origin" }) {
-  if (!LOCAL.test(String(local))) throw new Error(`branch local inválida: ${local}`);
+  if (!localValida(local, padrao)) throw new Error(`branch local inválida: ${local}`);
   if (!REMOTA.test(String(padrao))) throw new Error(`branch remota inválida: ${padrao}`);
   return ["push", "--no-verify", destino, `refs/heads/${local}:refs/heads/${padrao}`];
 }
@@ -379,7 +385,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // `terminal`: this turn is of the tasks chat with the free shell. `terminalMudou` tells the caller that the session already started in the other way.
   // `soPR` (the agent with the tasks chat): what changes in a repo goes to a draft PR, never straight to main. It stays in the conversation, so work
   // still pending does not go to main when the chat is turned off.
-  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null, slug = null, etapa = null, restrito = null, terminal = false, soPR = false }) {
+  // `nomeBranch` (card only): the short English name the Grill chose, already cleaned. The branch takes it before its first push (nomearTarefa).
+  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null, slug = null, etapa = null, restrito = null, terminal = false, soPR = false, nomeBranch = null }) {
     const id = idCurto(conversa);
     let e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora(), titulo: String(titulo).replace(/\s+/g, " ").trim().slice(0, 70) };
     if (e.nome !== undefined && repo && e.nome !== repo.nome) repo = { nome: e.nome, repoTravado: e.repoTravado }; // the repo stays fixed in the conversation
@@ -388,6 +395,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const esperado = repo?.slug ?? slug;
     if (esperado && !e.slug) e.slug = esperado;
     if (card != null) e.card = card;
+    if (card != null && NOME_CURTO.test(String(nomeBranch ?? ""))) e.nomeBranch = nomeBranch;
     if (etapa) e.etapa = etapa;
     if (!e.titulo) e.titulo = String(titulo).replace(/\s+/g, " ").trim().slice(0, 70);
     if (typeof e.pr === "string") { e.prAberta = e.pr; delete e.pr; } // old state: e.pr was the draft PR link
@@ -732,6 +740,30 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { ok: true, slug: d.slug };
   }
 
+  // Card task that GitHub has never seen (no PR, no remote branch, its branch not on origin): before the first push the local branch takes
+  // [<prefixoBranch>/]<Grill name>, or task-<card> without one, with -2, -3... while the name is taken or protected. The prefix only goes in
+  // when the client chose one other than the default "claude". Any doubt or failure keeps the name it has: never forces, never deletes a branch.
+  async function nomearTarefa(e, slug) {
+    if (e.card == null || e.branchRemota || e.pr || e.prAberta) return;
+    const nomes = (r, tirar) => (r.status === 0 ? r.stdout.split("\n").map((l) => l.trim().replace(tirar, "")).filter(Boolean) : []);
+    const lsr = await gitWt(e, ["ls-remote", "--heads", "origin"], {}, { rede: true });
+    if (lsr.status !== 0) { console.error(`Claude Code: a branch ${e.branch} fica com o nome que tem, não consegui ler o origin: ${fim(lsr.stderr, 200)}`); return; }
+    const noOrigin = nomes(lsr, /^\S+\s+refs\/heads\//);
+    if (noOrigin.includes(e.branch)) return;
+    const tomadas = new Set([...noOrigin, ...nomes(await gitWt(e, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"]), /^refs\/(?:heads\/|remotes\/[^/]+\/)/)]);
+    tomadas.delete(e.branch); // its own name: already renamed on an earlier push that did not reach GitHub
+    const protegidas = slug ? nomes(await gh(["api", `repos/${slug}/branches?protected=true&per_page=100`, "--jq", ".[].name"], { cwd: e.principal, ambiente: GH }), /^$/) : [];
+    const prefixo = lerCliente(raiz).prefixoBranch;
+    const base = `${prefixo && prefixo !== "claude" ? `${prefixo}/` : ""}${e.nomeBranch ?? `task-${e.card}`}`;
+    let nome = base;
+    for (let n = 2; tomadas.has(nome) || ehProtegida(nome, e.padrao, protegidas); n++) nome = `${base}-${n}`;
+    if (nome === e.branch) return;
+    if (!localValida(nome, e.padrao)) { console.error(`Claude Code: a branch ${e.branch} fica com o nome que tem, ${nome} não é um nome válido.`); return; }
+    const m = await gitWt(e, ["branch", "-m", e.branch, nome]);
+    if (m.status !== 0) { console.error(`Claude Code: a branch ${e.branch} fica com o nome que tem, não consegui renomear para ${nome}: ${fim(m.stderr, 200)}`); return; }
+    e.branch = nome; gravar(e);
+  }
+
   // `entrega` (pipeline cards): PR ready for review (without --draft), with the card title and body; a PR already open for the head is
   // reused and only has its body updated. With `entrega.draft` it opens as a draft, and one already open only gets the push. Without `entrega`, the usual draft PR.
   async function abrirOuAtualizarPR(wt, e, resumo, entrega = null) {
@@ -753,6 +785,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       const c = await conferir({ slug: repo, numero: e.pr.numero, executar });
       if (!c.ok) return { erro: `Não empurrei: ${c.motivo}.` };
     }
+    if (!ub) try { await nomearTarefa(e, repo); } catch (x) { console.error(`Claude Code: a branch ${e.branch} fica com o nome que tem: ${x?.message ?? x}`); }
     const remota = e.branchRemota ?? e.branch;
     let args;
     try { args = argumentosDoPush({ local: e.branch, remota, padrao: e.padrao, destino: ub ? (urlRepoTravado ?? urlSoLeitura(repo)) : "origin" }); } catch (x) { return { erro: `Não empurrei (${x.message}).` }; }

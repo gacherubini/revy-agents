@@ -63,7 +63,14 @@ test("pedidoDaEtapa grill: with detected commands, text does not mention check o
   assert.ok(!t.includes("Primeiro card deste repo"));
   assert.ok(!t.includes("checagem"));
   assert.ok(!t.includes("Configurar"));
-  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>"} -->'));
+  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>","branch":"<nome-em-ingles>"} -->'));
+});
+test("pedidoDaEtapa grill: asks for an English branch name in both languages", () => {
+  for (const idioma of ["pt", "en"]) {
+    const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [], idioma });
+    assert.ok(t.includes('"branch":"<nome-em-ingles>"'), idioma);
+    assert.ok(t.includes('Em "branch", sempre em inglês') && t.includes("long-chats-no-limit"), idioma);
+  }
 });
 test("pedidoDaEtapa grill: note starts with level choice, with examples, and spares rapid questions and skills", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [] });
@@ -709,6 +716,20 @@ test("lerMarcador: card short name comes in titulo, without prefix and up to 60 
   assert.equal(com("").titulo, undefined);
   assert.equal(com("linha\nquebrada").titulo, undefined);
   assert.equal(lerMarcador('<!-- esteira {"tipo":"feature","tamanho":"medio","tela":false} -->').titulo, undefined);
+});
+test("lerMarcador: branch is cleaned to 2-5 lowercase hyphenated words, up to 30 characters", () => {
+  const base = { tipo: "feature", tamanho: "pequeno", tela: false, nivel: "rapida", titulo: "Tela nova", porque: "Muda só um texto" };
+  const com = (branch) => lerMarcador(`<!-- esteira ${JSON.stringify({ ...base, branch })} -->`);
+  assert.equal(com("long-chats-no-limit").branch, "long-chats-no-limit");
+  assert.equal(com("Long Chats Load Fast, No Limit At All").branch, "long-chats-load-fast-no");
+  assert.equal(com("Ação rápida").branch, "acao-rapida");
+  const longa = com("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau").branch;
+  assert.ok(longa.length <= 30 && "alpha-beta-gamma-delta-epsilon-zeta".startsWith(longa) && !longa.endsWith("-"), longa);
+  assert.equal(com("supercalifragilisticexpialidocious-word").branch, undefined, "never cuts inside a word");
+  for (const x of ["Ação", "", "---", 3, null, "linha\nquebrada"]) assert.equal("branch" in com(x), false, String(x));
+  const { branch, ...resto } = com("long-chats-no-limit");
+  assert.deepEqual(com(undefined), resto);
+  assert.deepEqual(lerMarcador(`<!-- esteira ${JSON.stringify(base)} -->`), resto);
 });
 test("lerQa: [pending] criterion counts as passed, with pendente: true", () => {
   const c = lerQa("## Criteria\n- C2 [pending] Bot responde — evidence: conferir no Telegram\n- C3 [pass] t — evidence: e").criterios;
