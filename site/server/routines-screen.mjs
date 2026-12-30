@@ -130,7 +130,7 @@ function linhaDoDia(execucoes, grupos, ligada, agora) {
   });
 }
 
-const nomeDaRotina = (cron) => {
+export const nomeDaRotina = (cron) => {
   const nome = typeof cron.nome === 'string' ? cron.nome.trim() : '';
   return nome && nome.length <= MAX_NOME && !CONTROLE.test(nome) ? nome : cron.id;
 };

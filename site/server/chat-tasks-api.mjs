@@ -24,7 +24,7 @@ import { erro } from "../../ops/common/util.mjs";
 import { acharSegredos } from "../../ops/company/git-sync.mjs";
 import { MAX_LETRAS, quemAprende } from "../../ops/company/preferences.mjs";
 import { eventos, lerCard, listarCards } from "../../ops/pipeline/cards.mjs";
-import { codigoDe, duvidaLimpa, lerCodigo } from "../../ops/pipeline/confirmations.mjs";
+import { codigoDe, duvidaLimpa, lerCodigo, mandarEmOrdem, relatoDoEnvio } from "../../ops/pipeline/confirmations.mjs";
 import { linkDaTarefa } from "../../ops/pipeline/path.mjs";
 import { DESFAZER, PARADO_PELO_DONO, ehUmSim } from "../../ops/pipeline/pipeline.mjs";
 import { normalizar, ordemCurta } from "../../ops/pipeline/owner-speech.mjs";
@@ -32,6 +32,7 @@ import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
 import { relatoDoCard } from "../../ops/pipeline/status-report.mjs";
 import { opcaoDeCriar, pedeRepoNovo } from "../../ops/pipeline/new-repo.mjs";
 import { chatLigado, configMcpTarefas, ehDeTarefa } from "../../ops/pipeline/tasks-tools.mjs";
+import { commitDaPR } from "../../ops/pipeline/verification.mjs";
 import { lerBlocos } from "../public/blocks.mjs";
 import { semFormatoDoPainel } from "../public/dashboard-format.mjs";
 import { traduzirResposta } from "./language.mjs";
@@ -182,14 +183,14 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       return lista;
     } catch { return null; }
   }
-  // Did the owner really send this, and only this? In doubt, no: they confirm on screen.
-  async function ordenou(t, acao, card) {
-    const [fala, ...outras] = t.falas(), ordem = ordemCurta(fala);
-    if (ordem?.acao !== acao || ordem.numero !== card.numero || outras.length || t.anexos || t.refeito || t.rotina || t.jaOrdenou) return false;
+  // Did the owner really send this, and only this? In doubt, no: they confirm on screen. `cards`: one, or the list of a send to main, in the order said.
+  async function ordenou(t, acao, cards) {
+    const [fala, ...outras] = t.falas(), ordem = ordemCurta(fala), numeros = [].concat(cards).map((c) => c.numero);
+    if (ordem?.acao !== acao || JSON.stringify(ordem.numeros ?? [ordem.numero]) !== JSON.stringify(numeros) || outras.length || t.anexos || t.refeito || t.rotina || t.jaOrdenou) return false;
     // Tied the message to a task and wrote another's number: they confirm which.
-    if (t.sobre && t.sobre !== card.numero) return false;
+    if (t.sobre && numeros.some((n) => n !== t.sobre)) return false;
     // The task changed after what they saw on screen when writing.
-    if (new Date(card.atualizado).getTime() > t.viu) return false;
+    if ([].concat(cards).some((c) => new Date(c.atualizado).getTime() > t.viu)) return false;
     // Another question on screen: the answer may be to it.
     if ((await confirmacoes.abertas(dele(t))).length) return false;
     if (!t.telegram) {
@@ -348,6 +349,24 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       aoTocar(t, c.numero);
       await escrever(t, "cancelar", { numero: c.numero });
       return { texto: `Cancelei a tarefa #${c.numero}.` };
+    },
+    // The task button's route, with its checks, for the commit ready when the owner released it. Only their whole message releases now.
+    async tarefa_mandar_na_main(t, { numeros }) {
+      if (!Array.isArray(numeros) || !numeros.length || numeros.length > MAX_ACOES || new Set(numeros).size !== numeros.length) throw erro(400, `Mande de 1 a ${MAX_ACOES} números de tarefa, sem repetir, na ordem que o dono disse.`);
+      const cards = [], envios = [];
+      let novaDepois = false;
+      for (const n of numeros) {
+        const c = await doDono(t, n), lidos = await eventos(banco, c.numero), commit = c.estado === "pr-pronta" ? commitDaPR(lidos) : null;
+        if (!commit) throw erro(409, `A tarefa #${c.numero} não está com a PR pronta.`);
+        // A PR that got a new commit after what the owner saw: they did not see this one ready.
+        const pr = lidos.findLast((e) => e.tipo === "pr");
+        if (pr && new Date(pr.quando).getTime() > t.viu) novaDepois = true;
+        cards.push(c); envios.push({ numero: c.numero, commit });
+      }
+      if (novaDepois || !(await ordenou(t, "mandar", cards))) return pedirConfirmacao(t, { acao: "mandar-main", card: cards.length === 1 ? cards[0] : null, dados: { envios } });
+      contarAcao(t, `main:${numeros.join(",")}`);
+      const r = await mandarEmOrdem(envios, (x) => { aoTocar(t, x.numero); return escrever(t, "main", x); });
+      return { texto: `${relatoDoEnvio("pt", r)} Conte isso ao dono em uma linha, sem dizer que entrou o que não entrou.` };
     },
     // The preference goes into every stage's request, the Dev's too: only with the owner reading the text.
     async tarefa_lembrar(t, { texto: preferencia, vale }) {

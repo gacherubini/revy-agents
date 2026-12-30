@@ -168,8 +168,32 @@ async function skills(lugar) {
 
 // ---- Updates ----
 async function atualizacoes(lugar) {
-  const aqui = await window.revyApp?.esteComputador?.ler().catch(() => null);
-  lugar.innerHTML = cartao((aqui ? linha(selo('pc', 'verde'), tx('Versão do app'), esc(aqui.versao), aqui.busca ? botao('pc:atualizacao', tx('Procurar atualização')) : '') : '') + linha(selo('volta', 'amarelo'), tx('Versão do painel'), `${usingVersion(S.dados.build)} ${tx('O GitHub só é consultado quando você clica.')}`, botao('versao', tx('Procurar versão nova')), { id: 'aj-version-line', classe: 'larga' }) + '<div id="aj-version" class="aj-version" role="status"></div>');
+  const app = window.revyApp?.atualizacao;
+  const [aqui, main] = await Promise.all([window.revyApp?.esteComputador?.ler(), S.dados.dono && app?.seguirMain?.()].map((x) => Promise.resolve(x).catch(() => null)));
+  lugar.innerHTML = cartao((aqui ? linha(selo('pc', 'verde'), tx('Versão do app'), esc(aqui.versao), aqui.busca ? botao('pc:atualizacao', tx('Procurar atualização')) : '') : '') + linha(selo('volta', 'amarelo'), tx('Versão do painel'), `${usingVersion(S.dados.build)} ${tx('O GitHub só é consultado quando você clica.')}`, botao('versao', tx('Procurar versão nova')), { id: 'aj-version-line', classe: 'larga' }) + '<div id="aj-version" class="aj-version" role="status"></div>'
+    + (main?.pode ? `<div id="aj-main">${linhaDaMain(main)}</div>` : ''));
+}
+// "Follow main", owner only and in the app (desktop/main.mjs revy:seguir-main). On is a risk, so the switch is --warn, not --ok.
+// `agora`: what just happened on this screen ("desligou", "erro", "voltara").
+function linhaDaMain({ ligado, versao = {} }, agora = '') {
+  const nota = (tom, diz, mais = '') => `<p class="aj-estado ${tom}"><i></i><span>${diz}${mais ? `<small>${esc(mais)}</small>` : ''}</span></p>`;
+  const quando = versao.data ? new Date(versao.data).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const naMain = versao.canal === 'main' && versao.commit;
+  let dentro = '';
+  if (agora === 'erro') dentro = nota('problema', esc(tx('Não deu para salvar: o app não respondeu. A opção voltou ao que era; tente de novo.')));
+  else if (ligado) dentro = nota('atencao', naMain ? `${esc(tx('Você está numa versão ainda não liberada:'))} <code>main ${esc(versao.commit)}</code>${quando ? esc(tx`, de ${quando}`) : ''}.` : esc(tx('Versões ainda não liberadas: a próxima da main chega minutos depois de os testes passarem.')), tx('Pode ter defeito que o público não tem. O público continua só com o que você liberar.'));
+  else if (agora === 'voltara') dentro = nota('ok', esc(tx('Na próxima abertura o app usa a versão liberada.')));
+  else if (agora === 'desligou' && naMain) dentro = nota('', esc(tx('Você fica nesta versão até sair uma liberada mais nova.')), tx('Para voltar já à versão liberada, reinicie o app com ela.')) + `<div class="aj-acoes">${botao('main:voltar', tx('Voltar à liberada ao reiniciar'))}</div>`;
+  return linha(selo('ramo', 'rosa'), tx('Seguir a main'), esc(tx('Recebe cada versão minutos depois de os testes passarem, antes de você liberar para o público.')), chave('main', ligado, tx('Seguir a main'), ' data-aviso'), { classe: 'aj-main' })
+    + `<div class="aj-version" role="status">${dentro}</div>`;
+}
+async function mudarMain(ligar) {
+  const lugar = $('aj-main'), app = window.revyApp.atualizacao; if (!lugar) return;
+  lugar.querySelector('[data-a="main"]').disabled = true;
+  const r = await app.seguirMain(ligar).catch(() => null);
+  const antes = r ?? await app.seguirMain().catch(() => ({ ligado: !ligar }));
+  lugar.innerHTML = linhaDaMain(antes, r ? (ligar ? '' : 'desligou') : 'erro');
+  lugar.querySelector('[data-a="main"]').focus();
 }
 const versionDate = (iso) => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
 const usingVersion = (build) => (build ? tx`Você está usando a ${build.commit.slice(0, 7)}, de ${versionDate(build.date)}.` : tx`Você está usando a ${S.dados.versao}.`);
@@ -245,6 +269,13 @@ $('aj-painel').addEventListener('click', async (e) => {
     b.disabled = true;
     try { const r = await pedir('/api/perfil/preferencias', { tecnico: !ligada }); S.perfil.tecnico = r.tecnico; b.setAttribute('aria-checked', String(r.tecnico)); definirTecnico(r.tecnico); }
     catch (x) { dizer(x); } finally { b.disabled = false; }
+  }
+  else if (a === 'main') await mudarMain(!ligada);
+  else if (a === 'main:voltar') {
+    b.disabled = true;
+    const ok = await window.revyApp.atualizacao.voltarALiberada().catch(() => false);
+    if (ok) $('aj-main').innerHTML = linhaDaMain(await window.revyApp.atualizacao.seguirMain(), 'voltara');
+    else { b.disabled = false; mostrarAviso(tx('Não deu para salvar: o app não respondeu. A opção voltou ao que era; tente de novo.')); }
   }
   else if (a === 'login') { const r = await window.revyApp.abrirComOComputador(!ligada).catch(() => null); if (typeof r === 'boolean') b.setAttribute('aria-checked', String(r)); }
   else if (a.startsWith('pc:')) {
