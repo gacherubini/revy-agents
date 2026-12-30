@@ -71,6 +71,7 @@
   "ops/pipeline/link/router.test.mjs": 4,
   "ops/pipeline/link/two-processes.test.mjs": 8,
   "ops/pipeline/live.test.mjs": 5,
+  "ops/pipeline/main-undo.test.mjs": 4,
   "ops/pipeline/many-cards-turn.test.mjs": 9,
   "ops/pipeline/many-cards.test.mjs": 4,
   "ops/pipeline/open-app.test.mjs": 16,

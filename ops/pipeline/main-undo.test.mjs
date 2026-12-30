@@ -1,6 +1,7 @@
-// Desfazer and Corrigir after a main break (issue #101), with a fake gh and git: no network.
+// Desfazer and Corrigir after a main break (issue #101): a fake gh always, and a fake git except where the test says the real one. No network.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,7 +38,6 @@ test("Desfazer opens a PR to main from a revert branch, and never pushes to main
   const r = await openRevertPR({ slug: SLUG, commit: C, antes: P, titulo: "Botão novo", numero: 7, executar: f.executar });
   assert.deepEqual(r, { pr: 42, url: "https://github.com/gustavocardoso/x/pull/42" });
   const lines = f.calls.map(f.line);
-  assert.ok(lines.includes(`git revert --no-edit --no-commit ${P}..${C}`));
   const pushes = lines.filter((l) => l.startsWith("git push"));
   assert.deepEqual(pushes, [`git push -q --no-verify origin HEAD:refs/heads/${revertBranch(C)}`]);
   assert.ok(!pushes.some((l) => /:refs\/heads\/main\b|\bmain$/.test(l)));
@@ -70,14 +70,59 @@ test("Desfazer: a PR from a fork with the revert branch's name is ignored, and t
   assert.deepEqual(await openRevertPR({ slug: SLUG, commit: C, antes: P, titulo: "x", numero: 7, executar: g.executar }), { pr: 43, url: "https://github.com/gustavocardoso/x/pull/43" });
 });
 
-test("Desfazer: a revert that no longer applies is refused, aborted, and nothing is pushed", async () => {
-  const f = fake({ ...happy, "git revert --no-edit": { status: 1, stderr: "CONFLICT" } });
+test("Desfazer: a revert that no longer applies is refused, and nothing is pushed", async () => {
+  const f = fake({ ...happy, "git cherry-pick": { status: 1, stderr: "CONFLICT" } });
   assert.deepEqual(await openRevertPR({ slug: SLUG, commit: C, antes: P, titulo: "x", numero: 7, executar: f.executar }), { recusa: "nao-aplica" });
   const lines = f.calls.map(f.line);
-  assert.ok(lines.includes("git revert --abort"));
   assert.ok(!lines.some((l) => l.startsWith("git push") || l.startsWith("gh pr create")));
   const gone = fake({ ...happy, "git merge-base": { status: 1 } });
   assert.deepEqual(await openRevertPR({ slug: SLUG, commit: C, antes: P, titulo: "x", numero: 7, executar: gone.executar }), { recusa: "nao-aplica" });
+});
+
+// The real git, in a repository of its own: only `gh` is fake (the clone comes from a local folder).
+async function realUndo(t, { after = null, antes = true } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "revy-undo-")), origin = join(dir, "origin.git"), work = join(dir, "work");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" };
+  const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const save = (name, text) => { writeFileSync(join(work, name), text); git(work, "add", "-A"); git(work, "commit", "-qm", name); };
+  git(dir, "init", "-q", "--bare", "-b", "main", origin); git(dir, "init", "-q", "-b", "main", work);
+  save("shared.txt", "one\ntwo\nthree\n");
+  git(work, "checkout", "-qb", "task"); save("task.txt", "task\n");
+  git(work, "checkout", "-q", "main"); save("other.txt", "someone else's\n");
+  const before = git(work, "rev-parse", "HEAD");
+  // The task brings main into its branch before going to main, as the Developer does on a conflict.
+  git(work, "checkout", "-q", "task"); git(work, "merge", "-q", "--no-edit", "main"); save("shared.txt", "one\ntwo\nTASK\n");
+  git(work, "checkout", "-q", "main"); git(work, "merge", "-q", "--ff-only", "task");
+  const commit = git(work, "rev-parse", "HEAD");
+  if (after) save(...after);
+  git(work, "push", "-q", origin, "main");
+  const executar = async (cmd, args, o) => {
+    if (cmd === "gh" && args[1] === "create") return { status: 0, stdout: "https://github.com/gustavocardoso/x/pull/42\n", stderr: "" };
+    if (cmd === "gh" && args[1] !== "clone") return { status: 0, stdout: "[]", stderr: "" };
+    const r = spawnSync("git", cmd === "gh" ? ["clone", "-q", origin, args[3]] : args, { cwd: o.cwd, env, encoding: "utf8" });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  const r = await openRevertPR({ slug: SLUG, commit, antes: antes ? before : null, titulo: "Botão novo", numero: 7, executar });
+  const files = (ref) => Object.fromEntries(git(origin, "ls-tree", "--name-only", ref).split("\n").map((f) => [f, git(origin, "show", `${ref}:${f}`)]));
+  return { r, main: git(origin, "rev-parse", "main"), tip: git(work, "rev-parse", "HEAD"), before: files(before), undone: r.pr ? files(revertBranch(commit)) : null, branches: git(origin, "branch", "--format=%(refname:short)") };
+}
+
+test("Desfazer with the real git: a task that had merged main into its branch goes back whole, and only it", async (t) => {
+  const a = await realUndo(t);
+  assert.equal(a.r.pr, 42); assert.deepEqual(a.undone, a.before); assert.equal(a.main, a.tip, "main is not touched");
+});
+
+test("Desfazer with the real git: what came to main after stays; the same line changed since is refused", async (t) => {
+  const a = await realUndo(t, { after: ["later.txt", "later\n"] });
+  assert.deepEqual(a.undone, { ...a.before, "later.txt": "later" });
+  const b = await realUndo(t, { after: ["shared.txt", "one\ntwo\nLATER\n"] });
+  assert.deepEqual([b.r, b.branches], [{ recusa: "nao-aplica" }, "main"]);
+});
+
+test("Desfazer with the real git: without the point before, only the commit itself goes back", async (t) => {
+  const a = await realUndo(t, { antes: false });
+  assert.deepEqual([a.undone["shared.txt"], a.undone["task.txt"]], ["one\ntwo\nthree", "task"]);
 });
 
 test("undoBreak: opens the PR once; a second confirm shows the same PR", async () => {

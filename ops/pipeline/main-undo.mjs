@@ -55,8 +55,13 @@ export async function openRevertPR({ slug, commit, antes = null, titulo, numero,
     // The merge must still be on main for its revert to mean anything.
     if ((await git("merge-base", "--is-ancestor", commit, "HEAD")).status !== 0) return { recusa: "nao-aplica" };
     if ((await git("checkout", "-q", "-b", branch)).status !== 0) return { erro: NAO_ABRI };
-    const desfaz = await git("revert", "--no-edit", "--no-commit", antes ? `${antes}..${commit}` : commit);
-    if (desfaz.status !== 0) { await git("revert", "--abort"); return { recusa: "nao-aplica" }; }
+    // A commit on top of the merge with the files as they were before it, brought to main as one change: what others did since stays, and the same
+    // lines touched by both are a conflict. `git revert` of the range refuses when the task had merged main into its branch.
+    const before = antes ?? `${commit}^`;
+    if ((await git("merge-base", "--is-ancestor", before, commit)).status !== 0) return { recusa: "nao-aplica" };
+    const undone = await git("commit-tree", `${before}^{tree}`, "-p", commit, "-m", "undo");
+    if (undone.status !== 0) return { erro: NAO_ABRI };
+    if ((await git("cherry-pick", "--no-commit", undone.stdout.trim())).status !== 0) return { recusa: "nao-aplica" };
     const curto = commit.slice(0, 7), nome = uma(titulo);
     if ((await git("commit", "-q", "--no-verify", "-m", `Revert "${nome}"`, "-m", `Undoes ${curto} (task #${numero}), which broke the checks on ${base}.`)).status !== 0) return { recusa: "nao-aplica" };
     // Only the revert branch: the refspec names it on both sides.
