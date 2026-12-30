@@ -13,7 +13,7 @@ import { criarTemporaria } from "../common/temporary.mjs";
 export const CSP_DA_TELA = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 
 export const PASTA_DAS_FONTES = join(raizDoMotor(), "vendor", "pipeline", "fonts");
-export const FONTES = Object.freeze(["inter", "geist", "figtree", "instrument-sans", "source-serif-4"]);
+export const FONTES = Object.freeze(["inter", "geist", "figtree", "instrument-sans", "source-serif-4", "manrope", "sora", "jetbrains-mono"]);
 // Each swap adds tens of KB: without a cap, a file with thousands of `url(fonte:...)` would take down the dashboard.
 const MAX_TROCAS = 8;
 const USO = /(url\(\s*["']?)fonte:([a-z0-9-]+)(?=["']?\s*\))/gi;

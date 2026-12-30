@@ -20,7 +20,7 @@ Ficam fora daqui:
 ## Fontes da tela (`fonts/`)
 
 As que o Design pode usar (`url(fonte:<nome>)`, `ops/pipeline/view-screen.mjs`). Só o woff2 latino variável e a licença de cada
-pacote npm, baixados com `npm pack` em 24 dez 2026. Licença SIL OFL 1.1 (`<nome>.LICENSE`).
+pacote npm, baixados com `npm pack` em 24 dez 2026 (as três últimas, em 29 dez 2026). Licença SIL OFL 1.1 (`<nome>.LICENSE`).
 
 | Fonte | Pacote | Versão |
 |---|---|---|
@@ -29,6 +29,9 @@ pacote npm, baixados com `npm pack` em 24 dez 2026. Licença SIL OFL 1.1 (`<nome
 | figtree | `@fontsource-variable/figtree` | 5.3.1 |
 | instrument-sans | `@fontsource-variable/instrument-sans` | 5.3.1 |
 | source-serif-4 | `@fontsource-variable/source-serif-4` | 5.3.2 |
+| manrope | `@fontsource-variable/manrope` | 6.0.0 |
+| sora | `@fontsource-variable/sora` | 6.0.1 |
+| jetbrains-mono | `@fontsource-variable/jetbrains-mono` | 6.0.1 |
 
 ## O que entrou
 

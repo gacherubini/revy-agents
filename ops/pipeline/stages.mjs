@@ -113,7 +113,7 @@ export const DIRECAO_DA_TELA = [
   "- Espaçamento em múltiplos de 4; botão e campo lado a lado com a mesma altura; o mesmo raio para o mesmo tipo de coisa.",
   "O que o dono pediu de cor, estilo ou referência vence tudo isto. Se o repo já tem arquivo de design ou uma cara, siga a dele.",
 ].join("\n");
-const FONTE_DA_TELA = `Fonte: não conte com fonte instalada no computador. Use uma do motor (${FONTES.join(", ")}), assim: \`@font-face{font-family:'Inter';src:url(fonte:inter) format('woff2');font-weight:100 900}\`. O painel troca \`fonte:inter\` pela fonte ao mostrar; deixe o arquivo como está escrito.`;
+const FONTE_DA_TELA = `Fonte: a do projeto. Descubra qual é no arquivo de design ou no CSS do repo antes de desenhar. O design.html só mostra as do motor (${FONTES.join(", ")}): se a do projeto está na lista, use ela; se não está, use a mais parecida e escreva no \`spec.md\` que o Dev fica com a do projeto. Só escolha você mesmo se o projeto não tem fonte. Não conte com fonte instalada no computador; carregue assim: \`@font-face{font-family:'Inter';src:url(fonte:inter) format('woff2');font-weight:100 900}\`. O painel troca \`fonte:inter\` pela fonte ao mostrar; deixe o arquivo como está escrito.`;
 const TELAS_PARA_FOTO = "Ponha no `<head>` `<meta name=\"telas\" content=\"funil,clientes\">` com os nomes (só letras minúsculas, números e hífen) das até 6 telas principais, e faça cada uma abrir direto por `#nome` no endereço: o painel fotografa essas telas e devolve para você conferir.";
 // After Design closes, the engine photographs the screen and asks for a check, once (`pipeline.mjs`, verATela).
 export function pedidoDeRevisarTela({ design, fotos, ajuste = false }) {
@@ -377,7 +377,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
         ? `Leia ${spec} e ${decisoes}. Trabalhe nos tickets ${n ?? 1} a ${extras.ate} do "## ${L.entregas}" do spec (em spec antigo, "## Tickets"); os outros ficam para as próximas voltas. Quando a checagem passa, o servidor commita e marca cada um como feito no quadro de entregas do dono, com o commit.\n${comoFazerOLote(n ?? 1, extras.ate)}`
         : `Leia ${spec} e ${decisoes}. Se o spec tiver "## ${L.entregas}" (em spec antigo, "## Tickets"), trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas. Quando a checagem passa, o servidor commita e marca o ticket como feito no quadro de entregas do dono, com o commit.`;
     const tela = `Se existir \`${design}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`
-      + (card.tela ? ` Use a mesma fonte dele: onde ele diz \`fonte:<nome>\`, copie o arquivo e a licença de \`${join(pasta, "fontes")}\` para o repo e sirva a fonte de lá; nunca dependa de fonte instalada no computador.` : "");
+      + (card.tela ? ` A fonte é a que o repo já usa, mesmo que o design.html mostre outra: não acrescente uma fonte nova por causa dele. Só se o repo não tem fonte, use a do design.html: onde ele diz \`fonte:<nome>\`, copie o arquivo e a licença de \`${join(pasta, "fontes")}\` para o repo e sirva a fonte de lá; nunca dependa de fonte instalada no computador.` : "");
     if (nivelDo(card) === "rapida") {
       return [
         "Você está na etapa Dev do painel, num worktree do repo do card. É uma tarefa rápida: faça a menor mudança que resolve o pedido e nada além dela.",
@@ -424,7 +424,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       ...(extras.anterior ? soOQueMudouNoQa(extras.anterior, spec) : [`Verifique cada critério de ${spec} como ele diz.`]),
       ...(card.tela !== true ? [`Este card não tem tela: não abra o navegador e não tire prints. Execute os "${L.verificar}" do spec e registre a saída.`] : []),
       ...(card.tela ? [`Com tela, use o navegador e tire prints com browser_take_screenshot sem \`filename\`: eles caem em ${join(pasta, "prints")}; renomeie com mv para c<N>-<curto>.png.`] : []),
-      ...(card.tela ? [`No critério de aparência (telas iguais ao design.html), compare cada tela principal da app com a foto de mesmo tamanho em ${join(pasta, "telas")} (abra com Read; sem fotos, abra o design.html) e marque [fail] com a diferença concreta (fonte de reserva, cartão mais alto, texto cortado, cor diferente, desalinhamento), nunca por gosto.`] : []),
+      ...(card.tela ? [`No critério de aparência (telas iguais ao design.html), compare cada tela principal da app com a foto de mesmo tamanho em ${join(pasta, "telas")} (abra com Read; sem fotos, abra o design.html) e marque [fail] com a diferença concreta (fonte de reserva, cartão mais alto, texto cortado, cor diferente, desalinhamento), nunca por gosto. A fonte certa é a que o projeto já usa: o design.html mostrar outra não é falha.`] : []),
       `Grave ${join(pasta, "qa.md")} em inglês, neste formato (um item por critério do spec, com o número dele):`,
       "## Summary",
       "<2 a 3 linhas do que mudou>",
