@@ -1,5 +1,5 @@
 # Publishes landing/ at a given commit to the public site (production branch main of the revyapp Pages project).
-# The "Liberar" workflow (issue #45) calls this with the released commit. This workflow must not move any tag.
+# release.yml calls this with the released commit, once `estavel` points at it. This workflow must not move any tag.
 name: Public site
 
 on:

@@ -15,7 +15,12 @@
 #   2. tags that commit desktop-v<version> and starts desktop-release on that tag (a tag pushed by GITHUB_TOKEN wouldn't);
 #   3. moves `estavel` to it only after desktop-release published the app. If anything fails, `estavel` stays where it was.
 #
-# Secret: RELEASES_TOKEN, the same one desktop-release uses, to see which app version is published.
+# Once `estavel` points at the commit (moved now, or already there), the `site` job publishes landing/ from that exact commit
+# through site-publico.yml. A refusal or a failure before the tag moved leaves the site alone. A failed site doesn't undo the
+# release: the summary says so, and pressing Release again on the same commit publishes only the site.
+#
+# Secrets: RELEASES_TOKEN, the same one desktop-release uses, to see which app version is published; CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID, passed only to the site.
 name: release
 
 on:
@@ -45,6 +50,9 @@ jobs:
     runs-on: ubuntu-latest
     # Tests on the bump (up to 45 min) plus desktop-release (up to 90 min).
     timeout-minutes: 150
+    outputs:
+      sha: ${{ steps.app.outputs.sha || steps.decide.outputs.sha }}
+      action: ${{ steps.decide.outputs.action }}
     steps:
       - uses: actions/checkout@v4
         with: { ref: main, fetch-depth: 0, fetch-tags: true }
@@ -125,3 +133,33 @@ jobs:
         run: |
           git push -f origin "${SHA}:refs/tags/estavel"
           echo "Done: \`estavel\` now points at ${SHA}." >> "$GITHUB_STEP_SUMMARY"
+
+  # Its own queue (site-publico), not this one's (release), so neither waits on the other.
+  site:
+    needs: release
+    if: contains(fromJSON('["move-tag", "release-app-then-move-tag", "already-released"]'), needs.release.outputs.action)
+    permissions:
+      contents: read
+    uses: ./.github/workflows/site-publico.yml
+    with:
+      ref: ${{ needs.release.outputs.sha }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  summary:
+    needs: [release, site]
+    if: always() && needs.release.result == 'success'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - env:
+          SHA: ${{ needs.release.outputs.sha }}
+          SITE: ${{ needs.site.result }}
+        run: |
+          if [ "${SITE}" = success ]; then
+            echo "Public site published from ${SHA}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            msg="The public site was not published (${SITE}) and stayed on the previous version. The app and the engine are released. To publish it: Actions > Public site > Run workflow, with commit ${SHA}, or press Release again on the same commit."
+            echo "${msg}" >> "$GITHUB_STEP_SUMMARY"; echo "::warning::${msg}"
+          fi
