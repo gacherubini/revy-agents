@@ -12,6 +12,9 @@ const STEP = 600; // ms on each piece while playing it again
 const roleOf = (papel) => (papel === 'seguranca' ? 'reviewer' : papel);
 const roleName = (role) => (role === 'you' ? tx('Você') : nomeDoPapel(role));
 const colour = (role) => (role === 'you' || role === 'idle' ? `ts-${role}` : classeDoPapel(role));
+// The owner in the strip: the photo they chose on My profile, which the sidebar already shows, or `none` without one.
+const photo = () => document.querySelector('.eu-av img')?.getAttribute('src') ?? '';
+const me = (none) => { const src = photo(); if (!src) return none(); const img = el('img', { class: 'ts-me', alt: '', src }); img.addEventListener('error', () => img.replaceWith(none())); return img; };
 const WHAT = {
   grill: tx('Entendeu o pedido'), plan: tx('Escreveu o plano'), design: tx('Desenhou a tela'), code: tx('Escreveu o código'),
   'fix-review': tx('Corrigiu o que a revisão achou'), 'fix-qa': tx('Corrigiu o que o teste achou'), 'fix-tests': tx('Corrigiu os testes'), fix: tx('Fez o que você pediu'),
@@ -66,9 +69,10 @@ export function createTimeStrip() {
     if (text !== shown) { shown = text; say.replaceChildren(el('b', {}, head), ...lines.map((l) => el('span', {}, l))); }
     track.setAttribute('aria-valuenow', String(i + 1));
     track.setAttribute('aria-valuetext', [p.role === 'you' ? roleName('you') : '', head, ...lines].filter(Boolean).join(', '));
-    if (who.dataset.role !== p.role) {
-      who.dataset.role = p.role;
-      who.replaceChildren(...(working ? [el('img', { alt: '', src: `/characters/${TIME[p.role].personagem}.png` })] : p.role === 'you' ? [el('i', {}, roleName('you'))] : []));
+    const face = p.role === 'you' ? `you ${photo()}` : p.role;
+    if (who.dataset.face !== face) {
+      who.dataset.face = face;
+      who.replaceChildren(...(working ? [el('img', { alt: '', src: `/characters/${TIME[p.role].personagem}.png` })] : p.role === 'you' ? [me(() => el('i', {}, roleName('you')))] : []));
     }
     if (hop && !matchMedia('(prefers-reduced-motion:reduce)').matches) { who.classList.remove('hop'); void who.offsetWidth; who.classList.add('hop'); }
     [...track.children].forEach((b, k) => { b.classList.toggle('chosen', k === i); b.classList.toggle('ahead', Boolean(timer) && k > i); });
@@ -125,11 +129,11 @@ export function createTimeStrip() {
       const started = time > 0 || now || steps.some((e) => e.estado !== 'falta');
       return { role, now, started, time: time ? tempoEmPalavras(time) : '' };
     }).filter(Boolean);
-    const key = JSON.stringify(items);
+    const key = JSON.stringify([items, photo()]);
     if (key === drawn) return;
     drawn = key;
     roles.replaceChildren(...items.map((x) => el('li', { class: [x.role === 'you' ? 'ts-you' : classeDoPapel(x.role), x.now && 'now', !x.started && 'todo'].filter(Boolean).join(' '), 'aria-current': x.now ? 'step' : null },
-      el('span', { class: 'ts-face', 'aria-hidden': 'true' }, x.role === 'you' ? el('i') : rosto(x.role, 34)), el('span', {}, el('b', {}, roleName(x.role)), x.time && el('small', {}, x.time)))));
+      el('span', { class: 'ts-face', 'aria-hidden': 'true' }, x.role === 'you' ? me(() => el('i')) : rosto(x.role, 34)), el('span', {}, el('b', {}, roleName(x.role)), x.time && el('small', {}, x.time)))));
   }
 
   return {

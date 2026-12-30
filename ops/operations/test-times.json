@@ -217,7 +217,7 @@
   "site/server/sounds-layout.test.mjs": 20,
   "site/server/stop-layout.test.mjs": 53,
   "site/server/task-buttons-layout.test.mjs": 14,
-  "site/server/task-time-strip-layout.test.mjs": 31,
+  "site/server/task-time-strip-layout.test.mjs": 35,
   "site/server/team-layout.test.mjs": 64,
   "site/server/telegram-dashboard.test.mjs": 4,
   "site/server/trace-layout.test.mjs": 101,

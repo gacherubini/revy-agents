@@ -96,12 +96,32 @@ test("a wait still open is the running piece; one closed by a crash, Stop, cance
   assert.deepEqual(timeStrip(C, [...DEV, wait("13:05:00"), over("13:05:20"), ev("13:08:00", "andamento")], at("13:12:00")), without);
 });
 
-test("the last check is testing time, between the review and QA; red, it went back", () => {
+test("the last check is the reviewer's time, where the board shows it, between the review and QA; red, it went back", () => {
   const base = [ev("14:00:00", "etapa", { etapa: "dev" }), ev("14:05:00", "gasto", { etapa: "dev" }), ev("14:05:01", "checagem", { ok: true, deferred: true }),
     ev("14:05:01", "etapa", { etapa: "review" }), ev("14:08:00", "gasto", { etapa: "review" }), ev("14:08:01", "last-check-start")];
   const card = { numero: 1, criado: new Date(at("14:00:00")).toISOString() };
   const pieces = (more, estado = "pr-pronta") => timeStrip({ ...card, estado }, [...base, ...more], at("14:20:00")).pieces.map((p) => [p.role, p.what, Math.round((p.to - p.from) / 60_000)]);
-  assert.deepEqual(pieces([ev("14:18:00", "last-check", { ok: true }), ev("14:18:00", "etapa", { etapa: "qa" }), ev("14:20:00", "gasto", { etapa: "qa" }), ev("14:20:00", "pr")]), [["dev", "code", 5], ["reviewer", "review-ok", 3], ["qa", "tests", 10], ["qa", "qa-ok", 2]]);
-  assert.deepEqual(pieces([], "fazendo").at(-1), ["qa", "tests", 12]);
-  assert.deepEqual(pieces([ev("14:18:00", "last-check", { ok: false }), ev("14:18:00", "volta", { origem: "checagem" }), ev("14:18:00", "etapa", { etapa: "dev" })], "fazendo").slice(2), [["qa", "tests-back", 10], ["dev", "fix-tests", 2]]);
+  assert.deepEqual(pieces([ev("14:18:00", "last-check", { ok: true }), ev("14:18:00", "etapa", { etapa: "qa" }), ev("14:20:00", "gasto", { etapa: "qa" }), ev("14:20:00", "pr")]), [["dev", "code", 5], ["reviewer", "review-ok", 3], ["reviewer", "tests", 10], ["qa", "qa-ok", 2]]);
+  assert.deepEqual(pieces([], "fazendo").at(-1), ["reviewer", "tests", 12]);
+  assert.deepEqual(pieces([ev("14:18:00", "last-check", { ok: false }), ev("14:18:00", "volta", { origem: "checagem" }), ev("14:18:00", "etapa", { etapa: "dev" })], "fazendo").slice(2), [["reviewer", "tests-back", 10], ["dev", "fix-tests", 2]]);
+});
+
+test("stopped by the brakes is stuck, not queued; a review that starts over the tests is a piece of its own", () => {
+  const review = [...DEV, ev("13:05:00", "checagem", { ok: true }), ev("13:05:00", "etapa", { etapa: "review" }), ev("13:08:00", "gasto", { etapa: "review" })];
+  const stopped = [...review, ev("13:08:00", "volta", { origem: "review" }), ev("13:08:00", "freio", { motivo: "x" })];
+  const s = timeStrip(C, [...stopped, ev("13:48:00", "retomado", { etapa: "dev" }), ev("13:48:00", "etapa", { etapa: "dev" })], at("13:50:00"));
+  covers(s);
+  assert.deepEqual(says(s), ["dev:code:5", "reviewer:review-back:3", "idle:stuck:40", "dev:fix-review:2"]);
+  assert.equal(timeStrip({ ...C, estado: "travou" }, stopped, at("19:00:00")).pieces.at(-1).role, "reviewer", "still stopped: it does not grow");
+  const again = timeStrip(C, [...review, ev("13:08:00", "last-check-start"), ev("13:10:00", "etapa", { etapa: "review" })], at("13:12:00"));
+  assert.deepEqual(says(again), ["dev:code:5", "reviewer:review-ok:3", "reviewer:tests:2", "reviewer:review:2"]);
+});
+
+test("tests that ran out of time are the Dev's; a plan cancelled while it waited for a yes is the owner's", () => {
+  const late = [...DEV, ev("13:05:00", "gasto", { etapa: "dev" }), ev("13:05:01", "dev-fechou"), ev("13:25:01", "travou", { motivo: "x" }), ev("13:30:01", "retomado", { etapa: "dev" }), ev("13:30:01", "etapa", { etapa: "dev" })];
+  const s = timeStrip(C, late, at("13:32:01"));
+  covers(s);
+  assert.deepEqual(s.pieces.map((p) => [p.role, p.what, Math.round((p.to - p.from) / MIN), p.writing == null ? null : p.writing / MIN]), [["dev", "code", 25, 5], ["idle", "stuck", 5, null], ["dev", "code", 2, null]]);
+  const no = timeStrip({ ...C, estado: "cancelado" }, [ev("13:00:00", "etapa", { etapa: "produto" }), ev("13:02:00", "concluida", { etapa: "produto" }), ev("13:21:00", "cancelado")], at("15:00:00"));
+  assert.deepEqual(says(no), ["pm:plan:2", "you:approval:19"]);
 });

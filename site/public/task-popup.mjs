@@ -111,7 +111,7 @@ async function reler() {
   }
   pintar();
   // With findings to read, a small screen opens at them; the numbers stay one scroll above.
-  if (abrindo && !esta.aba && (temSobras(esta.c) || esta.c.travando || esta.c.sozinho)) partes.meio.scrollTop = partes.abas.offsetTop - partes.meio.offsetTop;
+  if (abrindo && !esta.aba && (temSobras(esta.c) || esta.c.travando || esta.c.sozinho)) partes.meio.scrollTop = tabsAt();
   if (!esta.falha?.sumiu && !esta.enviando) esta.relogio = setTimeout(() => reread(esta), PERIODO);
 }
 const reread = (esta) => { if (t === esta && !document.hidden && !esta.enviando) reler(); };
@@ -197,6 +197,13 @@ function pintar() {
 const ossos = () => el('div', { class: 'ta-osso', 'aria-hidden': 'true' }, el('i'), el('i'), el('i'));
 const fechar = () => el('button', { class: 'ta-ico', 'data-k': 'fecha', 'aria-label': tx('Fechar'), title: tx('Fechar'), on: { click: fecharTarefa } }, icone('fecha'));
 
+// "See larger": the popup takes the window and goes straight to the tab; the strip and the numbers stay one scroll above. On a phone it already fills it.
+const larger = () => dialogo.classList.contains('grande');
+const sizeButton = () => el('button', { class: 'ta-ico ta-maior', 'data-k': 'maior', 'aria-label': larger() ? tx('Ver menor') : tx('Ver maior'), title: larger() ? tx('Ver menor') : tx('Ver maior'),
+  on: { click: () => { partes.meio.scrollTop = dialogo.classList.toggle('grande') ? tabsAt() : 0; pintarTopo(t.c); } } }, icone(larger() ? 'menor' : 'maior'));
+// Where the tabs begin in the scroll: not their own offsetTop, which moves while they stick.
+const tabsAt = () => partes.cabeca.offsetTop + partes.cabeca.offsetHeight - partes.meio.offsetTop + parseFloat(getComputedStyle(partes.abas).marginTop);
+
 function pintarTopo(c) {
   const papeis = temSobras(c) || c.travando ? ['reviewer'] : papeisDaTarefa(c), curta = perguntaCurta(c.acao), onde = ondeDoCard(c), frase = c.travando ? (c.travando.discorda ? tx('Falta a sua decisão') : tx('Travou num problema da revisão')) : fraseDaTarefa(c), vez = esperaDaVez(c);
   const travou = c.estado === 'travou' && !c.parado && c.motivo; // with `travando`, the Review tab says it whole
@@ -204,7 +211,7 @@ function pintarTopo(c) {
   const quem = el('span', { class: `ta-quem${vez ? ' na-vez' : ''}` }, papeis[0] && rosto(papeis[0], 28), papeis.length > 0 && el('b', {}, nomesDosPapeis(papeis)), vez ? motivoNaTela(vez.frase) : el('span', {}, (travou && !c.travando) || esperaDaConta ? c.progresso?.frase ?? '' : frase));
   const mais = t.completa && el('button', { class: 'ta-ico', 'data-k': 'mais', 'aria-label': tx('Opções'), title: tx('Opções'), 'aria-haspopup': 'menu', 'aria-expanded': 'false', on: { click: (e) => abrirMenu(e.currentTarget, itensDaTarefa(t.c, { agir, falar: falar(t.c) })) } }, icone('pontos'));
   const pede = travou ? !c.travando && c.motivo : curta?.pergunta;
-  trocar(partes.topo, [el('div', { class: 'ta-l1' }, quem, mais, fechar()), el('div', { class: 'ta-tit' }, el('h2', { id: 'tarefa-titulo' }, c.titulo ?? ''), numeroDaTarefa(c.numero)),
+  trocar(partes.topo, [el('div', { class: 'ta-l1' }, quem, mais, sizeButton(), fechar()), el('div', { class: 'ta-tit' }, el('h2', { id: 'tarefa-titulo' }, c.titulo ?? ''), numeroDaTarefa(c.numero)),
     el('p', { class: 'ta-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher'))),
     // The owner handed it to the chat agent (ops/pipeline/grant.mjs); gone when the grant ends.
     c.cuidada && el('p', { class: 'ta-cuidada' }, el('span', { class: 'ta-vivo', 'aria-hidden': 'true' }), tx`Cuidada pelo agente desde ${new Date(c.cuidada.desde).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`),
@@ -279,7 +286,8 @@ function pintarAbas(c) {
   partes.aba.dataset.aba = aba; partes.aba.setAttribute('aria-labelledby', `tarefa-aba-${aba}`);
   trocar(partes.aba, { duvida: abaDuvida, plano: abaPlano, tela: abaTela, fotos: abaFotos, videos: abaVideos, revisao: abaRevisao, arquivos: abaArquivos }[aba](c));
   if (aba === 'plano') mostrou(c);
-  if (mudou) partes.aba.scrollTop = 0;
+  // Another tab starts at its beginning, with the tabs where they were.
+  if (mudou) { partes.aba.scrollTop = 0; partes.meio.scrollTop = Math.min(partes.meio.scrollTop, tabsAt()); }
 }
 
 // The agent's questions, with its options and a field for another answer. What goes is the label as it wrote.

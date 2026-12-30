@@ -59,7 +59,7 @@ test('the strip fits from 360 to 1440, in both themes, and the tab keeps its roo
     // Starts on the longest wait for the owner.
     assert.deepEqual(await said(p), ['43 min', 'O plano esperou o seu sim']);
     await measure(p, width, where);
-    if (height === 900 && width === 1440) assert.ok((await box(p, '.ta-aba')).h >= 240, `tab area ${(await box(p, '.ta-aba')).h}`);
+    if (height === 900 && width === 1440) { const room = (await box(p, '.ta-pe')).y - (await box(p, '.ta-abas')).b; assert.ok(room >= 240, `room for the tab ${room}`); }
     await foto(p, `faixa-${width}-${theme}-voce`);
     // Both ends of the strip: the character and the text stay inside.
     for (const key of ['Home', 'End']) { await p.locator('.ts-track').press(key); await p.waitForTimeout(450); await measure(p, width, `${where} ${key}`); }
@@ -121,4 +121,33 @@ test('with too little to draw the old row stays; English; the chat opens the sam
   const chat = await open(t, { caminho: '/conversa?agente=dev', esperar: false, largura: 1440, altura: 900 });
   assert.equal(await chat.p.locator('.ts-sum').innerText(), '2 h 20 min'); await measure(chat.p, 1440, 'chat');
   assert.deepEqual(en.estado.erros, []);
+});
+
+test('the owner has their photo in the strip; the plan gets the whole popup, scrolling or larger', sem, async (t) => {
+  const { p, estado } = await open(t, { largura: 1440, altura: 900 });
+  assert.equal(await p.locator('.ts-me').count(), 0, 'without a photo, the amber circle');
+  // As the sidebar draws it for a person with a photo.
+  await p.evaluate(() => { for (const a of document.querySelectorAll('.eu-av')) { const i = document.createElement('img'); i.src = '/characters/revy-face.png'; a.replaceChildren(i); } document.dispatchEvent(new Event('visibilitychange')); });
+  await p.waitForFunction(() => document.querySelectorAll('.ts-me').length === 2);
+  assert.deepEqual(await p.locator('.ts-me').evaluateAll((l) => l.map((i) => [i.getAttribute('src'), i.closest('.ts-who,.ts-you') !== null])), [['/characters/revy-face.png', true], ['/characters/revy-face.png', true]]);
+  await measure(p, 1440, 'photo'); await foto(p, 'faixa-foto');
+  await p.evaluate(() => { document.querySelector('.ta-aba').style.minHeight = '1500px'; });
+  const popup = () => box(p, 'dialog.tarefa'), room = async () => { const tabs = await box(p, '.ta-abas'), foot = await box(p, '.ta-pe'); return { top: tabs.y - (await box(p, '.ta-meio')).y, h: foot.y - tabs.b }; };
+  const before = await room(), small = await popup();
+  await p.locator('.ta-meio').evaluate((e) => { e.scrollTop = 900; });
+  const after = await room();
+  assert.ok(Math.abs(after.top) < 2 && after.h > before.h + 180, `tabs stick and the tab grows: ${JSON.stringify([before, after])}`);
+  await p.getByRole('tab', { name: /Revisão/ }).click(); assert.ok(Math.abs((await room()).top) < 2, 'the other tab begins under the tabs');
+  await p.locator('.ta-meio').evaluate((e) => { e.scrollTop = 0; });
+  await p.getByRole('button', { name: 'Ver maior' }).click(); await p.getByRole('tab', { name: /Plano/ }).click();
+  const big = await popup(), wide = await room();
+  assert.ok(big.w > small.w + 200 && big.h > small.h + 80 && wide.h > after.h + 80 && Math.abs(wide.top) < 2, `larger: ${JSON.stringify([small, big, wide])}`);
+  assert.equal(await p.evaluate(() => document.activeElement?.closest('dialog.tarefa') !== null), true); await foto(p, 'faixa-grande');
+  await p.getByRole('button', { name: 'Ver menor' }).click(); assert.deepEqual(await popup(), small);
+  assert.deepEqual(estado.erros, []);
+  // A short plan goes to the top too, instead of leaving half of the strip above it.
+  await p.evaluate(() => { document.querySelector('.ta-aba').style.minHeight = ''; });
+  await p.getByRole('button', { name: 'Ver maior' }).click(); assert.ok(Math.abs((await room()).top) < 2, `short plan: ${JSON.stringify(await room())}`);
+  const phone = await open(t, { largura: 390, altura: 844 });
+  assert.equal(await phone.p.locator('.ta-maior').isVisible(), false); assert.deepEqual(phone.estado.erros, []);
 });

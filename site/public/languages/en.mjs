@@ -2984,6 +2984,8 @@ export default {
 
   // Task popup time strip (task-time-strip.mjs).
   "Passar de novo": "Play it again",
+  "Ver maior": "See larger",
+  "Ver menor": "See smaller",
   "Para onde foi o tempo": "Where the time went",
   "Entendeu o pedido": "Understood the request",
   "Escreveu o plano": "Wrote the plan",

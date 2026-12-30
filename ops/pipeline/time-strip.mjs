@@ -1,6 +1,6 @@
 // Where the time of a task went, from its creation to the first PR (or the end, or now while it runs): pieces in time order
 // that cover the whole span, one role each. Pure function over the card and its event log; the popup draws it (time-strip.mjs in
-// site/public). Roles: pm, designer, dev, reviewer (review and security run together), qa, you (the plan or a question waiting
+// site/public). Roles: pm, designer, dev, reviewer (review and security run together, and then the last tests), qa, you (the plan or a question waiting
 // for the owner) and idle (queue, pause, limit, stop, crash, and `turn`: the wait for the heavy turn to test).
 import { esperasDaVez } from "./time.mjs";
 const ROLE = { grill: "pm", produto: "pm", design: "designer", dev: "dev", review: "reviewer", seguranca: "reviewer", qa: "qa" };
@@ -47,7 +47,7 @@ export function timeStrip(card, events = [], now = Date.now()) {
       // A plan or screen stage again after one closed: the owner had it and asked for a change.
       if (concluded !== null && RANK[d.etapa] <= concluded) ownerWaited();
       concluded = null;
-      if (role === "reviewer" && cur.role === "reviewer") continue;
+      if (role === "reviewer" && cur.role === "reviewer" && cur.what !== "tests") continue;
       leave();
       if (role === "qa") approveLast();
       const what = role === "dev" ? fix ?? "code" : { grill: "grill", produto: "plan", design: "design", review: "review", seguranca: "review", qa: "qa" }[d.etapa];
@@ -55,15 +55,16 @@ export function timeStrip(card, events = [], now = Date.now()) {
       if (role === "reviewer" || role === "qa") fix = null;
       questions.clear();
     } else if (e.tipo === "gasto" && cur.role === role) cur.spentAt = t;
+    else if (e.tipo === "dev-fechou" && cur.role === "dev") cur.closed = true;
     else if (e.tipo === "checagem" && cur.role === "dev") {
       if (cur.spentAt != null) cur.writing = cur.spentAt - cur.from;
       cur.spentAt = null;
       go(t, idle());
     } else if (e.tipo === "last-check-start") {
-      // The tests of the whole card, on GitHub or here, after the review.
+      // The tests of the whole card, on GitHub or here, after the review: the card is still at the reviewer (the board's column), and QA has not begun.
       leave();
       approveLast();
-      go(t, { role: "qa", what: "tests" });
+      go(t, { role: "reviewer", what: "tests" });
     } else if (e.tipo === "last-check") {
       if (cur.what === "tests") { if (d.ok !== true) cur.what = "tests-back"; go(t, idle()); }
     } else if (e.tipo === "concluida" && (role === "pm" || role === "designer")) {
@@ -94,14 +95,17 @@ export function timeStrip(card, events = [], now = Date.now()) {
       if (questions.delete(d.id) && !questions.size && cur.role === "you" && cur.what === "answer") {
         go(t, e.tipo === "resposta" && before ? { role: before.role, what: before.what, ...(before.parts && { parts: before.parts }) } : idle(e.tipo === "resposta" ? "queue" : "stuck"));
       }
-    } else if (e.tipo === "travou" || e.tipo === "parado" || e.tipo === "limite") {
+    // `freio`: stopped by the brakes, which write no `travou`.
+    } else if (["travou", "freio", "parado", "limite"].includes(e.tipo)) {
+      // Stopped in the middle of the check after Dev closed (tests that ran out of time): that was testing, not a queue.
+      if (cur.closed && cur.spentAt != null) { cur.writing = cur.spentAt - cur.from; cur.spentAt = null; }
       leave();
-      go(t, idle(e.tipo === "travou" ? "stuck" : e.tipo === "parado" ? "paused" : "limit"));
+      go(t, idle(e.tipo === "parado" ? "paused" : e.tipo === "limite" ? "limit" : "stuck"));
       questions.clear();
     } else if (e.tipo === "recuperado" && isWork(cur)) go(cur.spentAt ?? seen, idle("crash"));
     else if (e.tipo === "retomado" && cur.role === "idle") go(t, idle());
     else if (e.tipo === "pr" || e.tipo === "feito") { leave(); approveLast(); go(t, idle()); }
-    else if (e.tipo === "cancelado") { leave(); go(t, idle()); }
+    else if (e.tipo === "cancelado") { leave(); if (concluded !== null) ownerWaited(); go(t, idle()); } // cancelled over a plan waiting for a yes
     seen = t;
   }
 
