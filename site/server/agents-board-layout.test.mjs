@@ -59,6 +59,38 @@ test('With you: what blocks the team first, then the PR, then checking; the plan
   }
 });
 
+test('With you grows to show every card and the page scrolls; other columns keep their height and say when more is below', sem, async (t) => {
+  const voce = Array.from({ length: 5 }, (_, i) => tarefa(60 + i, 'pr-pronta', { titulo: `${LONGO} ${i}`, etapa: 'pr', esperandoVoce: true, acao: { tipo: 'pr' }, pr: `https://github.com/loja/loja-web/pull/${i + 1}`, papeis: [{ id: 'dev' }], tempo: null }));
+  const dev = Array.from({ length: 12 }, (_, i) => tarefa(80 + i, 'fazendo', { titulo: `Dev ${i}`, papeis: [{ id: 'dev' }] }));
+  const cards = [...voce, ...dev, tarefa(1, 'grill', { titulo: 'Só uma', etapa: 'grill', papeis: [{ id: 'pm' }] })];
+  const caixa = (p, sel) => p.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top + scrollY), bottom: Math.round(r.bottom + scrollY), h: Math.round(r.height), rola: e.scrollHeight - e.clientHeight }; });
+  const fim = (p) => p.evaluate(() => { const ate = document.querySelector('[data-coluna=voce]').getBoundingClientRect().bottom + scrollY - innerHeight; scrollTo(0, ate); if (Math.abs(scrollY - ate) > 1) return false; const l = [...document.querySelectorAll('[data-coluna=voce] .qa-tc')].map((x) => x.getBoundingClientRect()); return l.length === 5 && l.at(-1).top >= 0 && l.at(-1).bottom <= innerHeight && document.querySelector('[data-coluna=voce]').getBoundingClientRect().bottom <= innerHeight + 1; });
+  const mais = (p, id) => p.locator(`[data-coluna=${id}] .qa-mais`).isVisible();
+  for (const [largura, altura, vizinha] of [[1635, 860, 'pm'], [1280, 800, 'reviewer'], [1100, 800, 'reviewer'], [390, 844, null]]) {
+    const { p, estado } = await abrir(t, { cards, largura, altura }), onde = `${largura}`;
+    const col = await caixa(p, '[data-coluna=voce]'), lista = await caixa(p, '[data-coluna=voce] .qa-lista');
+    assert.equal(col.rola, 0, onde); assert.equal(lista.rola, 0, onde); assert.ok(col.bottom > altura, `${onde}: With you passes the screen`);
+    assert.equal(await p.locator('[data-coluna=voce] h2 em').textContent(), '5');
+    if (vizinha) {
+      // Another column on the same line stays at its own height, at the top.
+      const outra = await caixa(p, `[data-coluna=${vizinha}]`);
+      assert.equal(outra.top, col.top, onde); assert.ok(outra.h < col.h - 100, `${onde}: ${outra.h} x ${col.h}`);
+    } else assert.equal(await p.locator('.qa-col').evaluateAll((l) => l.filter((x) => x.checkVisibility()).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0].dataset.coluna), 'voce');
+    if (largura >= 1280) {
+      assert.equal((await caixa(p, '[data-coluna=dev]')).h, (await caixa(p, '[data-coluna=pm]')).h, 'the team columns keep the same height');
+      assert.ok((await caixa(p, '[data-coluna=dev] .qa-lista')).rola > 0);
+      assert.deepEqual([await mais(p, 'dev'), await mais(p, 'pm'), await p.locator('[data-coluna=voce] .qa-mais').count()], [true, false, 0]);
+      assert.equal(await p.locator('[data-coluna=dev] .qa-mais').innerText(), 'Mais embaixo');
+      await foto(p, `mais-embaixo-${largura}`);
+      await p.locator('[data-coluna=dev] .qa-lista').evaluate((l) => { l.scrollTop = l.scrollHeight; });
+      await p.waitForFunction(() => document.querySelector('[data-coluna=dev] .qa-mais').hidden);
+    } else assert.equal(await mais(p, 'dev'), false, `${onde}: nothing scrolls inside`);
+    await foto(p, `with-you-${largura}`);
+    assert.equal(await fim(p), true, `${onde}: the page scrolls to the last card`);
+    assert.deepEqual(estado.erros, []);
+  }
+});
+
 test('card, popup top and track say same role in every state, with what server sends', sem, async (t) => {
   const abre = (...etapas) => etapas.map((etapa) => ({ tipo: 'etapa', dados: { etapa, despacho: 'd' } })), fechou = (tipo) => ({ tipo, dados: { passou: true, bloqueantes: 0, despacho: 'd' } });
   const pergunta = { id: 'q', perguntas: [{ question: 'Q?', options: [{ label: 'Sim' }] }] }, pr = 'https://github.com/loja/loja-web/pull/1';
@@ -116,8 +148,8 @@ test('nothing leaves screen from 320 to 2560, light and dark, pt and en, long na
     for (const w of [320, 390, 768, 1024, 1366, 1635, 1909, 2560]) { await p.setViewportSize({ width: w, height: 820 }); assert.deepEqual(await fora(), [], `${cards.length} em ${w}`); }
   }
   estado.cards = trinta; await p.reload(); await p.locator('[data-coluna=dev] .qa-tc').first().waitFor();
-  // Many in a column: it scrolls inside, page does not.
-  assert.equal(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
+  // Many in a column: it scrolls inside; the page only scrolls as far as With you, which shows every card.
+  assert.equal(await p.evaluate(() => document.documentElement.scrollHeight <= Math.max(innerHeight, document.querySelector('[data-coluna=voce]').getBoundingClientRect().bottom + scrollY + 40)), true);
   await abrirCartao(p, 8);
   for (const w of [320, 390, 768, 1024, 1635, 2560]) { await p.setViewportSize({ width: w, height: 820 }); assert.deepEqual(await fora(), [], `popup em ${w}`); assert.ok(await p.locator('.ta-pe .ta-bt').first().isVisible()); }
   assert.deepEqual(estado.erros, []);

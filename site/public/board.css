@@ -54,9 +54,12 @@
 .rodando[hidden]{display:none}
 
 @media(prefers-reduced-motion:reduce){.rec::before{animation:none;opacity:0}.card{transition:none}}
+/* The board fills the screen; With you grows with its cards and the page scrolls. The other lanes take no height of their own
+   (contain), so they follow With you's and scroll inside. */
 @media(min-width:761px){
-  .quadro-page{height:100dvh;overflow:hidden}
-  .quadro{height:calc(100dvh - 56px)}
+  .quadro{min-height:calc(100dvh - 56px);margin-bottom:4px} /* the bottom gap it showed when the page was cut at the screen */
+  .coluna:not([data-coluna=voce]){contain:size}
+  .coluna[data-coluna=voce]{overflow:visible}
 }
 @media(max-width:760px){
   .quadro{padding:12px 14px 18px;margin:12px auto}

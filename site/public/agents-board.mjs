@@ -81,13 +81,15 @@ function cartao(c, coluna, chegou) {
 }
 
 // ---- Columns ----
-const partes = new Map(); // id → { sec, lista, n, botao }
+const partes = new Map(); // id → { sec, lista, n, botao, mais }
 function montar() {
   $('qa-colunas').append(...COLUNAS.map(({ id, nome, papel, dobra }) => {
     const n = el('em'), lista = el('div', { class: 'qa-lista', id: `qa-l-${id}` }), titulo = [papel && rosto(papel, 28), el('span', {}, nome), n];
     const botao = dobra && el('button', { class: 'qa-dobra', 'data-k': `col-${id}`, 'aria-controls': `qa-l-${id}`, on: { click: () => dobrar(id) } }, titulo, icone('lado'));
-    const sec = el('section', { class: 'qa-col', 'data-coluna': id, 'aria-label': nome }, el('h2', {}, botao || titulo), lista);
-    partes.set(id, { sec, lista, n, botao });
+    // With you grows and never hides a card; the others say when cards are hidden below.
+    const mais = id !== 'voce' && el('p', { class: 'qa-mais', 'aria-hidden': 'true', hidden: true }, el('span', {}, icone('baixo'), tx('Mais embaixo')));
+    const sec = el('section', { class: 'qa-col', 'data-coluna': id, 'aria-label': nome }, el('h2', {}, botao || titulo), lista, mais);
+    partes.set(id, { sec, lista, n, botao, mais });
     return sec;
   }));
   for (const [id] of partes) mostrarDobra(id);
@@ -97,8 +99,21 @@ function mostrarDobra(id) {
   const { sec, lista, botao } = partes.get(id); if (!botao) return;
   const aberta = abertas.has(id);
   sec.classList.toggle('fechada', !aberta); lista.hidden = !aberta; $('qa-colunas').toggleAttribute(`data-${id}`, aberta);
-  botao.setAttribute('aria-expanded', String(aberta)); botao.title = aberta ? tx('Recolher') : tx('Abrir');
+  botao.setAttribute('aria-expanded', String(aberta)); botao.title = aberta ? tx('Recolher') : tx('Abrir'); marcarMais();
 }
+// The room below the top and above "Also running": the team columns keep it, With you grows past it (agents-board.css).
+function medir() {
+  const cols = $('qa-colunas'); if (cols.hidden) return;
+  const s = getComputedStyle(cols), rodando = $('qa-rodando');
+  const cima = cols.getBoundingClientRect().top + scrollY + parseFloat(s.paddingTop), baixo = parseFloat(s.paddingBottom) + (rodando.hidden ? 0 : rodando.offsetHeight);
+  cols.style.setProperty('--qa-livre', `${Math.max(240, Math.floor(innerHeight - cima - baixo))}px`);
+  marcarMais();
+}
+function marcarMais() {
+  for (const { lista, mais } of partes.values()) if (mais) mais.hidden = lista.hidden || lista.scrollHeight - lista.scrollTop - lista.clientHeight < 2;
+}
+$('qa-colunas').addEventListener('scroll', marcarMais, { capture: true, passive: true });
+addEventListener('resize', medir);
 function dobrar(id) {
   const abre = !abertas.has(id);
   if (abre && $('qa-colunas').clientWidth < DUAS_ABERTAS) abertas.clear();
@@ -128,6 +143,7 @@ function desenhar() {
   const andando = cards.filter((c) => !['fila', 'voce', 'pronto'].includes(onde.get(c.numero)) && !waitsForOwner(c)).length, esperam = cards.filter(waitsForOwner).length;
   const resumo = [esperam > 0 && el('b', {}, tx`${esperam} esperando você`), andando > 0 && el('span', {}, tx`${andando} andando`), prontas > 0 && el('span', {}, prontas > 1 ? tx`${prontas} prontas` : tx`${prontas} pronta`)].filter(Boolean);
   $('qa-resumo').replaceChildren(...resumo);
+  medir();
 }
 const focar = (k) => $('qa-colunas').querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
 $('qa-colunas').addEventListener('animationend', (e) => e.target.classList.remove('chega'));
@@ -192,6 +208,7 @@ function desenharOutros() {
   const p = $('qa-rodando'); if (!cards) return;
   p.hidden = Array.isArray(outros) && !outros.length;
   p.textContent = outros === null ? tx('Não deu para ler o que está rodando.') : tx`Também rodando: ${outros.map((i) => `${i.titulo}${i.desde ? ` (${i.desde})` : ''}`).join(', ')}`;
+  medir();
 }
 async function resposta(r) {
   if (r.status === 401) { location.assign('/entrar'); throw new Error(tx('Sessão encerrada.')); }
@@ -211,7 +228,7 @@ async function ler(guardado = false) {
   try { comCards(await pegar(`/api/esteira/cards${agente ? `?agente=${encodeURIComponent(agente)}` : ''}`, guardado && comCards)); } catch (e) {
     if (minha !== vez) return;
     $('qa-erro-texto').textContent = e.message; $('qa-erro').hidden = false; $('qa').removeAttribute('aria-busy');
-    $('qa-status').textContent = tx('Não deu para ler o quadro.'); $('qa-colunas').hidden = !cards?.length;
+    $('qa-status').textContent = tx('Não deu para ler o quadro.'); $('qa-colunas').hidden = !cards?.length; medir();
     return;
   }
   await lendoOutros;

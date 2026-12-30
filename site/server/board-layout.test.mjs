@@ -178,6 +178,19 @@ test('symmetric lanes: same width and height, near window end, page does not scr
   assert.equal(await p.locator('[data-coluna="voce"] .card').first().evaluate((n) => getComputedStyle(n).backgroundColor !== getComputedStyle(n.parentElement).backgroundColor), true, 'card destaca da raia');
 });
 
+test('With you grows with its cards: no scroll inside, the page reaches the last; other lanes keep pace and scroll inside', sem, async (t) => {
+  const espera = Array.from({ length: 6 }, (_, i) => card(40 + i, 'pr-pronta', { etapa: 'pr', titulo: `Pronto ${i}` }));
+  const { p } = await abrir(t, { cards: [...espera, ...Array.from({ length: 14 }, (_, i) => card(60 + i, 'na-fila', { titulo: `Fila ${i}` }))] });
+  await p.setViewportSize({ width: 1280, height: 800 });
+  const voce = p.locator('[data-coluna="voce"]'), fila = p.locator('[data-coluna="fila"]');
+  assert.equal(await voce.evaluate((n) => n.scrollHeight - n.clientHeight), 0);
+  assert.equal(await voce.locator('h2 .n').textContent().then((x) => x.replace(/\D/g, '')), '6');
+  const [hv, hf] = await Promise.all([voce, fila].map((l) => l.evaluate((n) => Math.round(n.getBoundingClientRect().height))));
+  assert.ok(hv > 800 - 56, `With you ${hv}`); assert.equal(hf, hv); assert.ok(await fila.evaluate((n) => n.scrollHeight > n.clientHeight));
+  const ultimo = await voce.locator('.card').last().evaluate((n) => { scrollTo(0, document.scrollingElement.scrollHeight); const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+  assert.equal(ultimo, true);
+});
+
 test('many cards: scrolls inside lane, fixed title, reread keeps scroll', sem, async (t) => {
   const muitos = Array.from({ length: 14 }, (_, i) => card(20 + i, 'na-fila', { titulo: `Fila ${i}` }));
   const { p, estado } = await abrir(t, { cards: muitos, relogio: true });

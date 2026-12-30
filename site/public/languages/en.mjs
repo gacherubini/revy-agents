@@ -3098,6 +3098,7 @@ export default {
   "Depois de \"{0}\"": "After \"{0}\"",
   "Opções de {0}": "Options for {0}",
   "{0} esperando você": "{0} waiting for you",
+  "Mais embaixo": "More below",
   "{0} andando": "{0} running",
   "{0} prontas": "{0} done",
   "{0} pronta": "{0} done",
