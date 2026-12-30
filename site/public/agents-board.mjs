@@ -6,7 +6,7 @@ import { esperaDaVez, ondeDoCard, respostasEmOrdem } from './pipeline-conversati
 import { pegarRapido } from './quick-fetch.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { abrirContas, abrirMenu, chatDaTarefa, el, icone, itensDaTarefa, mandar, menuAbertoEm, rosto } from './task-actions.mjs';
-import { COLUNAS, colunaDaTarefa, desdeQuando, faixaDeTempo, fraseDaTarefa, lugarNaFila, nomeDoPapel, papeisDaTarefa, perguntaCurta, prDaTarefa } from './task-shape.mjs';
+import { COLUNAS, colunaDaTarefa, desdeQuando, faixaDeTempo, fraseDaTarefa, isPlanToApprove, lugarNaFila, nomeDoPapel, ownerOrder, papeisDaTarefa, perguntaCurta, prDaTarefa, waitsForOwner } from './task-shape.mjs';
 import { classeDoPapel } from './dev-team.mjs';
 import { abrirTarefa } from './task-popup.mjs';
 import { avisarEspera, motivoNaTela } from './turn-wait.mjs';
@@ -63,17 +63,20 @@ function barra(pct) {
     Array.from({ length: 10 }, (_, i) => el('i', { class: i + 1 <= cheios ? 'feita' : i < cheios ? 'agora' : null })));
 }
 function cartao(c, coluna, chegou) {
-  const papeis = papeisDaTarefa(c), quieta = coluna === 'fila' || coluna === 'pronto', onde = ondeDoCard(c), tempo = quieta || coluna === 'voce' ? '' : faixaDeTempo(c.tempo), frase = dizer(c, coluna), n = c.numero;
+  // The plan to approve, in the PM column, is the owner's like With you: the warning, the same buttons, no bar nor time.
+  const plano = isPlanToApprove(c), doDono = coluna === 'voce' || plano;
+  const papeis = papeisDaTarefa(c), quieta = coluna === 'fila' || coluna === 'pronto', onde = ondeDoCard(c), tempo = quieta || doDono ? '' : faixaDeTempo(c.tempo), frase = dizer(c, coluna), n = c.numero;
   // Review and Security go together on one card, in the Reviewer column, and the server sentence says both. Alone, Security says its name.
   const nome = papeis.length === 1 && papeis[0] === 'seguranca' ? nomeDoPapel('seguranca') : '';
   const pct = c.progresso?.pct, vez = esperaDaVez(c);
   return el('article', { class: ['qa-tc', classeDoPapel(papeis[0]), vez && 'na-vez', chegou && 'chega'].filter(Boolean).join(' '), 'data-n': n, 'data-estado': c.estado, draggable: coluna === 'fila' && c.estado === 'na-fila' ? 'true' : null },
+    plano && el('p', { class: 'qa-espera' }, tx('Esperando você')),
     el('h3', {}, el('button', { 'data-k': `abre-${n}`, title: c.titulo ?? '', 'aria-haspopup': 'dialog', on: { click: () => abrir(n) } }, c.titulo ?? '')),
     el('button', { class: 'qa-pts', 'data-k': `menu-${n}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': tx`Opções de ${c.titulo ?? ''}`, on: { click: (e) => { const t = atual(n); if (t) abrirMenu(e.currentTarget, itensDaTarefa(t, { agir: (rota, corpo) => agir(n, rota, corpo), fila: naFila().map((x) => x.numero), falar: chatDaTarefa(t) && { href: chatDaTarefa(t) } })); } } }, icone('pontos')),
     el('p', { class: 'qa-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher'))),
     frase && el('p', { class: `qa-fr${quieta ? ' fraca' : ''}` }, papeis[0] && rosto(papeis[0], 28), vez ? motivoNaTela(vez.frase) : el('span', {}, nome && el('b', {}, `${nome}: `), frase)),
-    (coluna === 'voce' || trocaNoCartao(c)) && el('div', { class: 'qa-acoes' }, coluna === 'voce' && acoesDoCartao(c), trocaNoCartao(c)),
-    !quieta && coluna !== 'voce' && Number.isFinite(pct) && barra(pct),
+    (doDono || trocaNoCartao(c)) && el('div', { class: 'qa-acoes' }, doDono && acoesDoCartao(c), trocaNoCartao(c)),
+    !quieta && !doDono && Number.isFinite(pct) && barra(pct),
     tempo && el('span', { class: 'qa-meta' }, tempo));
 }
 
@@ -109,6 +112,7 @@ function desenhar() {
   const por = Object.fromEntries(COLUNAS.map((c) => [c.id, []])), onde = new Map();
   for (const c of cards) { const k = colunaDaTarefa(c); por[k].push(c); onde.set(c.numero, k); }
   por.fila.sort((a, b) => a.lugar - b.lugar || a.numero - b.numero);
+  por.voce.sort(ownerOrder); por.pm.sort(ownerOrder);
   const cancelada = (c) => c.estado === 'cancelado', prontas = por.pronto.filter((c) => !cancelada(c)).length;
   por.pronto.sort((a, b) => cancelada(a) - cancelada(b) || new Date(b.atualizado) - new Date(a.atualizado) || b.numero - a.numero);
   const foco = $('qa-colunas').contains(document.activeElement) ? document.activeElement : null, k = foco?.dataset.k;
@@ -121,8 +125,8 @@ function desenhar() {
   }
   vistas = onde;
   if (foco && k && document.activeElement !== foco) focar(k); // swapped or only moved, it loses focus
-  const andando = cards.filter((c) => !['fila', 'voce', 'pronto'].includes(onde.get(c.numero))).length;
-  const resumo = [por.voce.length > 0 && el('b', {}, tx`${por.voce.length} esperando você`), andando > 0 && el('span', {}, tx`${andando} andando`), prontas > 0 && el('span', {}, prontas > 1 ? tx`${prontas} prontas` : tx`${prontas} pronta`)].filter(Boolean);
+  const andando = cards.filter((c) => !['fila', 'voce', 'pronto'].includes(onde.get(c.numero)) && !waitsForOwner(c)).length, esperam = cards.filter(waitsForOwner).length;
+  const resumo = [esperam > 0 && el('b', {}, tx`${esperam} esperando você`), andando > 0 && el('span', {}, tx`${andando} andando`), prontas > 0 && el('span', {}, prontas > 1 ? tx`${prontas} prontas` : tx`${prontas} pronta`)].filter(Boolean);
   $('qa-resumo').replaceChildren(...resumo);
 }
 const focar = (k) => $('qa-colunas').querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });

@@ -23,7 +23,7 @@ const LONGO = 'Trocar o checkout inteiro por um fluxo de uma página com cupom, 
 test('columns in order, each task in its own; Review and Security one card; Queue and Ready closed', sem, async (t) => {
   const { p, estado } = await abrir(t);
   assert.deepEqual(await p.locator('.qa-col').evaluateAll((l) => l.map((x) => x.getAttribute('aria-label'))), ['Fila', 'PM', 'Designer', 'Dev', 'Reviewer', 'QA', 'Com você', 'Pronto']);
-  assert.deepEqual([await titulos(p, 'pm'), await titulos(p, 'dev'), await titulos(p, 'reviewer'), await titulos(p, 'voce')], [['Entrar com o Google'], ['Frete por faixa de CEP'], ['Limitar tentativas de senha'], ['Filtro por tamanho na busca', 'Guardar o carrinho de quem não entrou']]);
+  assert.deepEqual([await titulos(p, 'pm'), await titulos(p, 'dev'), await titulos(p, 'reviewer'), await titulos(p, 'voce')], [['Guardar o carrinho de quem não entrou', 'Entrar com o Google'], ['Frete por faixa de CEP'], ['Limitar tentativas de senha'], ['Filtro por tamanho na busca']]);
   assert.match(await p.locator('[data-coluna=reviewer] .qa-fr').innerText(), /código e a segurança/);
   const larguras = await p.locator('.qa-col').evaluateAll((l) => l.map((x) => Math.round(x.getBoundingClientRect().width)));
   assert.equal(larguras[0], 48); assert.equal(larguras[7], 48); assert.ok(Math.max(...larguras.slice(1, 7)) - Math.min(...larguras.slice(1, 7)) <= 1, larguras.join());
@@ -37,6 +37,26 @@ test('columns in order, each task in its own; Review and Security one card; Queu
   const acesos = () => p.locator('.sb [aria-current]').evaluateAll((l) => l.map((x) => x.textContent.trim()));
   await p.waitForFunction(() => document.querySelector('.sb-ag-link[aria-current]')); assert.deepEqual(await acesos(), ['Desenvolvedor']);
   assert.deepEqual(estado.erros, []);
+});
+
+test('With you: what blocks the team first, then the PR, then checking; the plan waits for the owner on top of the PM column', sem, async (t) => {
+  const dias = (d) => new Date(AGORA - d * 864e5).toISOString(), espera = (n, estado, tipo, d, x = {}) => tarefa(n, estado, { titulo: `T${n}`, esperandoVoce: true, acao: { tipo }, atualizado: dias(d), papeis: [{ id: 'dev' }], ...x });
+  const cards = [espera(31, 'conferir', 'conferir', 9), espera(32, 'pr-pronta', 'pr', 1, { pr: 'https://github.com/loja/loja-web/pull/3' }), espera(33, 'grill', 'responder', 0), espera(34, 'pr-pronta', 'pr', 3, { pr: 'https://github.com/loja/loja-web/pull/4' }),
+    espera(35, 'pr-pronta', 'pr', 3, { pr: 'https://github.com/loja/loja-web/pull/5' }), espera(36, 'travou', 'decidir', 2, { motivo: 'O Dev discorda' }),
+    tarefa(37, 'grill', { titulo: 'T37', etapa: 'grill', papeis: [{ id: 'pm' }], atualizado: dias(8) }), espera(38, 'spec-para-aprovar', 'aprovar', 1, { etapa: 'aprovacao', papeis: [{ id: 'pm' }] })];
+  for (const [idioma, largura, altura] of [['pt', 1280, 800], ['en', 390, 844]]) {
+    const { p, estado } = await abrir(t, { cards, idioma, largura, altura });
+    assert.deepEqual(await titulos(p, 'voce'), ['T33', 'T34', 'T35', 'T36', 'T32', 'T31'], `${largura}`);
+    assert.deepEqual(await titulos(p, 'pm'), ['T38', 'T37'], `${largura}`);
+    const plano = p.locator('[data-coluna=pm] .qa-tc[data-n="38"]');
+    assert.equal(await plano.locator('.qa-espera').innerText(), idioma === 'en' ? 'Waiting for you' : 'Esperando você');
+    assert.deepEqual(await plano.locator('.qa-bt').allTextContents(), [idioma === 'en' ? 'See the plan' : 'Ver o plano']);
+    assert.equal(await plano.locator('[role=progressbar], .qa-meta').count(), 0);
+    assert.equal(await p.locator('[data-coluna=pm] .qa-tc[data-n="37"] .qa-espera').count(), 0);
+    assert.equal(await p.locator('[data-coluna=voce] h2 em').textContent(), '6');
+    assert.match(await p.locator('#qa-resumo').innerText(), idioma === 'en' ? /^7 waiting for you\s+1 running$/ : /^7 esperando você\s+1 andando$/);
+    assert.deepEqual(estado.erros, []);
+  }
 });
 
 test('card, popup top and track say same role in every state, with what server sends', sem, async (t) => {
@@ -102,7 +122,7 @@ test('nothing leaves screen from 320 to 2560, light and dark, pt and en, long na
   for (const w of [320, 390, 768, 1024, 1635, 2560]) { await p.setViewportSize({ width: w, height: 820 }); assert.deepEqual(await fora(), [], `popup em ${w}`); assert.ok(await p.locator('.ta-pe .ta-bt').first().isVisible()); }
   assert.deepEqual(estado.erros, []);
   const en = await abrir(t, { idioma: 'en', tema: 'light', largura: 390, altura: 844 });
-  assert.equal(await en.p.locator('[data-coluna=voce] h2').innerText().then((x) => x.replace(/\s+/g, ' ')), 'With you 2'); await abrirCartao(en.p, 2);
+  assert.equal(await en.p.locator('[data-coluna=voce] h2').innerText().then((x) => x.replace(/\s+/g, ' ')), 'With you 1'); await abrirCartao(en.p, 2);
   assert.doesNotMatch(await popup(en.p).innerText(), /Falta|Modo|Plano|Arquivos|há /); assert.match(await popup(en.p).innerText(), /15 to 30 min/);
   assert.equal(await en.p.evaluate(() => getComputedStyle(document.querySelector('.qa-col')).backgroundColor), 'rgb(255, 255, 255)');
 });

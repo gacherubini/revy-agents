@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUNAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fotosDaTarefa, fraseDaTarefa, lugarNaFila, papeisDaTarefa, perguntaCurta, prDaTarefa, quemEntregou, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './task-shape.mjs';
+import { COLUNAS, agoraNaTrilha, colunaDaTarefa, ownerOrder, waitsForOwner, decisoesEmLista, desdeQuando, faixaDeTempo, fotosDaTarefa, fraseDaTarefa, lugarNaFila, papeisDaTarefa, perguntaCurta, prDaTarefa, quemEntregou, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './task-shape.mjs';
 
 const p = (...ids) => ids.map((id) => ({ id }));
 
@@ -10,9 +10,27 @@ test('each task falls in one column only', () => {
     [{ estado: 'na-fila' }, 'fila'], [{ estado: 'estado-novo' }, 'fila'], [{ estado: 'grill', papeis: p('pm') }, 'pm'], [{ estado: 'produto', papeis: p('designer') }, 'designer'], [{ estado: 'fazendo', papeis: p('dev') }, 'dev'],
     [{ estado: 'fazendo', papeis: p('reviewer', 'seguranca') }, 'reviewer'], [{ estado: 'fazendo', papeis: p('seguranca') }, 'reviewer'], [{ estado: 'fazendo', papeis: p('qa') }, 'qa'], [{ estado: 'fazendo', papeis: p('papel-novo') }, 'dev'], [{ estado: 'fazendo' }, 'dev'],
     [{ estado: 'grill', papeis: p('pm'), esperandoVoce: true }, 'voce'], [{ estado: 'fazendo', papeis: p('dev'), acao: { tipo: 'responder' } }, 'voce'], [{ estado: 'na-fila', acao: { tipo: 'responder' } }, 'voce'],
-    ...['spec-para-aprovar', 'travou', 'pr-pronta', 'conferir'].map((estado) => [{ estado }, 'voce']), [{ estado: 'feito', acao: { tipo: 'pr' } }, 'pronto'], [{ estado: 'cancelado' }, 'pronto'],
+    ...['travou', 'pr-pronta', 'conferir'].map((estado) => [{ estado }, 'voce']),
+    // The plan to approve is the PM's work: it stays in the PM column, even when the server marks it as waiting for the owner.
+    [{ estado: 'spec-para-aprovar' }, 'pm'], [{ estado: 'spec-para-aprovar', papeis: p('pm'), esperandoVoce: true, acao: { tipo: 'aprovar' } }, 'pm'], [{ estado: 'grill', papeis: p('designer'), acao: { tipo: 'aprovar' } }, 'pm'], [{ estado: 'feito', acao: { tipo: 'pr' } }, 'pronto'], [{ estado: 'cancelado' }, 'pronto'],
   ];
   for (const [c, coluna] of casos) assert.equal(colunaDaTarefa(c), coluna, JSON.stringify(c));
+});
+
+test('waiting for the owner: everything With you and the plan to approve in the PM column', () => {
+  const sim = [{ estado: 'spec-para-aprovar' }, { estado: 'grill', acao: { tipo: 'aprovar' } }, { estado: 'pr-pronta' }, { estado: 'fazendo', acao: { tipo: 'responder' } }, { estado: 'grill', esperandoVoce: true }];
+  const nao = [{ estado: 'fazendo', papeis: p('dev') }, { estado: 'na-fila' }, { estado: 'feito', acao: { tipo: 'pr' } }];
+  assert.deepEqual([...sim, ...nao].map(waitsForOwner), [...sim.map(() => true), ...nao.map(() => false)]);
+  assert.deepEqual(papeisDaTarefa({ estado: 'spec-para-aprovar', papeis: [] }), ['pm'], 'the plan has the PM face, even without roles');
+});
+
+test('With you order: what blocks the team, then the PR, then what only needs checking; oldest first, then lower number', () => {
+  const t = (numero, tipo, dias, estado = 'fazendo') => ({ numero, estado, acao: tipo && { tipo }, atualizado: new Date(Date.UTC(2026, 11, 29) - dias * 864e5).toISOString() });
+  const cards = [t(1, 'conferir', 9), t(2, 'pr', 1), t(3, 'responder', 0), t(4, 'pr', 3), t(5, 'decidir', 2), t(6, null, 1, 'travou'), t(7, 'comentario', 3), t(8, 'tipo-novo', 5), t(9, 'retomar', 4), t(10, 'responder', 2)];
+  assert.deepEqual(cards.sort(ownerOrder).map((c) => c.numero), [10, 6, 3, 8, 9, 4, 7, 5, 2, 1]);
+  // Plans to approve, in the PM column, come before the PM's work in progress, oldest first.
+  const pm = [{ numero: 1, estado: 'grill', atualizado: t(0, null, 9).atualizado }, t(2, 'aprovar', 1, 'spec-para-aprovar'), t(3, 'aprovar', 4, 'spec-para-aprovar')];
+  assert.deepEqual(pm.sort(ownerOrder).map((c) => c.numero), [3, 2, 1]);
 });
 
 test('with owner, task shows who handed it; queued and ready, none', () => {

@@ -50,6 +50,9 @@
 [data-theme=light] .qa-tc{background:var(--bg);border-color:var(--line)}[data-theme=light] .qa-tc:hover{border-color:var(--line-forte)}
 .qa-tc[class*=" td-"]{padding-left:16px}
 .qa-tc[class*=" td-"]::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--td)}
+/* The plan in the PM column waits for the owner: a line on top, the yellow dot and the words. */
+.qa-espera{display:flex;align-items:center;gap:8px;margin-bottom:-3px;padding-right:24px;font-size:13px;font-weight:600}
+.qa-espera::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--qa-espera)}
 .qa-tc[draggable=true]{cursor:grab}.qa-tc.puxada{opacity:.4}
 .qa-tc h3{padding-right:24px;font-size:15px;font-weight:650;line-height:1.35;letter-spacing:-.01em;overflow-wrap:anywhere}
 .qa-tc h3 button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;width:100%;border-radius:4px}
