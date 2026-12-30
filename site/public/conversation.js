@@ -12,6 +12,7 @@ import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './create.mjs';
 import { addOlder, arquivar, escolhasDoAndamento, escolhasGuardadas, keepOlder } from './history.mjs';
 import { caiuNoCaminho, semJson } from './reply.mjs';
 import { respondeu as respostaDaVez } from './reply-arrived.mjs';
+import { abrirJanela, emendar, semRepetir as soAsNovas } from './chat-window.mjs';
 import { citarPergunta, estadoDasPerguntas, juntarEscolhas, lerCitada, lerPergunta } from './question.mjs';
 import { lerBlocos } from './blocks.mjs';
 import { semFormatoDoPainel } from './dashboard-format.mjs';
@@ -119,6 +120,9 @@ const MAX_GRAVACAO_S = 120;
 // (`vb:conversas:<owner>`) is erased without importing. A Telegram or WhatsApp conversation opens read only.
 const MAX_HIST = 20, MAX_MSGS = 100;
 let atuais = [], somenteLeitura = false, canalAtual = null;
+// The part of the open conversation on screen (chat-window.mjs): `maisAntigas` / `maisNovas` say there is more in the database above or
+// below it; `antigas` / `novas` is that side's page read ('carregando', 'erro' or null).
+let janela = { maisAntigas: false, maisNovas: false, antigas: null, novas: null };
 // Messengers where the agent talks outside the dashboard: the conversation opens read only.
 const NOME_CANAL = { telegram: tx('Telegram'), whatsapp: 'WhatsApp' };
 const canalDeZap = canal => Object.hasOwn(NOME_CANAL, canal);
@@ -435,8 +439,12 @@ function persistir({ escolha = false } = {}) {
   if (cardAtual || cartoes.has(conversa)) { gravarHist(); renderHist(); return; }
   if (atuais.some(m => m.role === 'user' || m.resumo)) {
     const antes = hist.itens.find(e => e.id === conversa);
+    // Opened at an old message: the window is the conversation's middle, and nothing of it changes (sending goes to the end first).
+    if (janela.maisNovas) { gravarHist(); renderHist(); return; }
+    // The list's copy keeps the older ones it has; without the conversation start on screen, the title stays.
+    const todas = emendar(antes?.mensagens ?? [], atuais), titulo = antes?.titulo && janela.maisAntigas ? antes.titulo : tituloDe(todas);
     // The name the owner gave (Rename) stays; without it, the title is the start of the first question.
-    const entrada = { id: conversa, titulo: antes?.tituloProprio ? antes.titulo : tituloDe(atuais), ...(antes?.tituloProprio && { tituloProprio: true }), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, contaClaude: contaFixa ?? undefined, agente: agenteId ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
+    const entrada = { id: conversa, titulo: antes?.tituloProprio ? antes.titulo : titulo, ...(antes?.tituloProprio && { tituloProprio: true }), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, contaClaude: contaFixa ?? undefined, agente: agenteId ?? undefined, mensagens: todas.slice(-MAX_MSGS) };
     const i = hist.itens.findIndex(e => e.id === conversa);
     if (i >= 0 && canalDeZap(hist.itens[i].canal)) { gravarHist(); renderHist(); return; }
     salvarEntrada(entrada, { forcar: escolha });
@@ -2599,7 +2607,7 @@ async function abrir() {
       // The notice of a task whose chat no longer exists: the board shows the same task.
       if (popup > 0 && !achou) { location.replace(`/quadro?agente=${encodeURIComponent(agenteId)}&tarefa=${popup}`); return; }
       if (popup > 0) popupPedido = popup;
-      if (achou) retomar(abrirId); else { nova(); erroDoChat(linkSemLeitura ? tx('Não consegui abrir essa conversa agora. Tente de novo.') : tx('Não achei essa conversa. Ela foi apagada ou não é sua.')); }
+      if (achou) { retomar(abrirId); if (/^[1-9]\d{0,15}$/.test(q.get('mensagem') ?? '')) abrirNaMensagem(abrirId, q.get('mensagem')); } else { nova(); erroDoChat(linkSemLeitura ? tx('Não consegui abrir essa conversa agora. Tente de novo.') : tx('Não achei essa conversa. Ela foi apagada ou não é sua.')); }
       inicio();
       if (aprov && (decisao === 'aceitar' || decisao === 'recusar') && usarClique(aprov, decisao)) decidirDeFora(abrirId, aprov, decisao);
     }
@@ -3499,8 +3507,9 @@ function aplicarMensagens(id, novo, { aoVivo = false } = {}) {
   const lista = keepOlder(hist, novo), resumo = l => JSON.stringify([l.end, l.itens.map(e => [e.id, e.titulo, e.quando, e.doChat])]), mudou = resumo(lista) !== resumo(hist);
   Object.assign(hist, lista);
   const daqui = novo.itens.find(e => e.id === id);
-  if (daqui) {
-    const novas = mensagensDe(daqui), ambas = Math.min(novas.length, atuais.length);
+  // Opened at an old message: the end that changed is not on screen; "Go to latest" brings it.
+  if (daqui && !janela.maisNovas) {
+    const novas = emendar(atuais, mensagensDe(daqui)), ambas = Math.min(novas.length, atuais.length);
     const ditas = lista => lista.filter(m => m.role === 'assistant' && !m.andamento && !m.voz);
     // Only when the conversation ends on a speech: the answered question brings its speech before the owner's answer.
     const fim = novas.findLast(m => !m.andamento);
@@ -3575,7 +3584,7 @@ async function conferirConversa() {
 const tarefas = criarChatDeTarefas({
   $, pedir, lendoNoLugar, tocar, jaVisto, avisar: mostrarAviso,
   agente: () => agenteFixo, conversa: () => conversa, turno: () => emCurso.get(conversa) ?? null, vivo: () => emCurso.get(conversa)?.pendente ?? null,
-  cortada: () => atuais.length >= MAX_MSGS, focar: focarSemTeclado, aoLigar: () => controles(),
+  cortada: () => janela.maisAntigas, focar: focarSemTeclado, aoLigar: () => controles(),
   // What they are typing in the field stays: the button message goes to the queue, like any other.
   mandar(texto, tarefa) { const id = conversa; soltarFila(id); filas.por(id, { texto, skill: null, tarefa, anexos: [] }); somDeEnvio(); pintarFila(); controles(); rolar(true); seguirFila(id); },
   // The list and Board number change at once, and the bell rereads (it rings): without waiting for the 10 s clock.
@@ -4053,7 +4062,7 @@ async function fecharEtapaAcabada(id, novo) {
   if (etapasFechando.has(id)) return true;
   const t = emCurso.get(id), daqui = novo.itens.find(e => e.id === id);
   if (t?.card === undefined || !t.passos || !daqui) return false;
-  if (!mensagensDe(daqui).slice(atuais.length).some(m => m.role === 'assistant' && !m.andamento)) return false;
+  if (!emendar(atuais, mensagensDe(daqui)).slice(atuais.length).some(m => m.role === 'assistant' && !m.andamento)) return false;
   if (!await t.passos.acabou()) return false;
   await terminarEtapa(id, t);
   return true;
@@ -4128,6 +4137,7 @@ async function enviar(evento, daFila) {
   if (!daFila) falaComPerguntas = null;
   // With the voice screen open the conversation is its: no text turn underneath.
   if (voz?.ocupada?.()) return;
+  if (janela.maisNovas) irParaOFim(); // opened at an old message: what is sent goes at the end, in view
   if (aberturaFalhou && !daFila) return erroDoChat(tx('A conversa não abriu direito, então a mensagem não foi enviada. Ela ficou no campo: recarregue a página e mande de novo.'));
   if (!daFila && (cardAtual || modoNovoPedido())) {
     const escrito = $('pedido').value.trim();
@@ -4174,7 +4184,6 @@ async function enviar(evento, daFila) {
   try {
     atuais.push(pergunta); inicio();
     if (!daFila) { $('pedido').value = ''; escolher(null); tarefas.soltar(); }
-    if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
     $('conversa').querySelectorAll('.cv-continuar').forEach(n => n.remove());
     usuario = desenhar('user', texto, false, skill, anexos); tarefas.marcarFala(usuario, tarefa); pendente = digitando(); passos = acompanhar(pendente, id);
     turno = { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual), ouve: !ehClaudeCode(modeloAtual) };
@@ -4345,7 +4354,6 @@ async function concluir(id, r, { passos, pendente, guardados }) {
     // The screen is redrawn from the stored conversation: what stays is what returns on reload.
     if (r.aviso) { usarModelo(r.escolha?.modelo, r.escolha?.esforco); erroDoChat(r.aviso); }
     atuais.push(...troca);
-    if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
     emCurso.delete(id); persistir();
     const entrada = hist.itens.find(h => h.id === id);
     await fecharNoLugar(id, pendente, () => { if (entrada) mostrar(entrada); });
@@ -4363,7 +4371,6 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   // Claude cap hit (or database down): the server answered with the default; the selector follows and warns.
   if (r.aviso) { usarModelo(r.escolha?.modelo, r.escolha?.esforco); erroDoChat(r.aviso); }
   atuais.push(...troca);
-  if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
   emCurso.delete(id); persistir(); pintarContexto();
   anexarAprovacoes(fala, extra.aprovacoes); rolar(); agendarSkills(); pintarPropostas();
 }
@@ -4712,7 +4719,8 @@ async function terminarRemoto(id, t, falha) {
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];
     if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens: mensagens.slice(-MAX_MSGS), ...levarTiradas(id) });
     // The reply enters the live block, in the same place (turnoFechando): the text being written does not vanish.
-    if (conversa === id) await fecharNoLugar(id, t.pendente, () => { mostrar(entrada); inicio(); rolar(true); }); else { t.pendente.remove(); prontas.add(id); }
+    // Who scrolled up to read stays where they are.
+    if (conversa === id) await fecharNoLugar(id, t.pendente, () => { mostrar(entrada); inicio(); rolar(); }); else { t.pendente.remove(); prontas.add(id); }
     const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
     if (pedindo) chamarAtencao(pedindo, id); else if (!t.cancelado && !mensagens.at(-1).parado) somDeResposta(id, mensagens.at(-1).texto);
   } else {
@@ -4795,7 +4803,7 @@ const refsDe = lista => lista.map(a => ({ salvo: a.salvo ?? a.nome, formato: a.f
 function nova() {
   persistir(); leaveDraft(); escritas.terminarTudo();
   conversa = crypto.randomUUID(); marcarVendo(); pintarEspera(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null, { nova: true }); navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
-  atuais = []; fecharTroca(); pintarContexto(); pintarFila();
+  atuais = []; janela = { maisAntigas: false, maisNovas: false, antigas: null, novas: null }; pintarCarga(); fecharTroca(); pintarContexto(); pintarFila();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando, .cv-continuar').forEach(n => n.remove()); limparAnexos(); escolher(null);
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharBarra();
   hist.ativa = conversa; gravarHist(); renderHist();
@@ -4813,7 +4821,7 @@ const rotinaValida = (r) => (r && typeof r === 'object' && typeof r.nome === 'st
 // Draws a history conversation on screen, replacing the current one.
 const mensagensDe = (entrada) => entrada.mensagens
   .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
-  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'user' && Number.isSafeInteger(m.tarefa) && { tarefa: m.tarefa }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }), ...(m.role === 'user' && typeof m.meio === 'string' && /^[\w-]{1,64}$/.test(m.meio) && { meio: m.meio }), ...(m.role === 'user' && m.naoLida === true && { naoLida: true, ...(typeof m.motivo === 'string' && m.motivo.trim() && { motivo: m.motivo.trim().slice(0, 300) }), ...(m.encerrada === true && { encerrada: true }) }) }));
+  .map(m => ({ ...(Number.isSafeInteger(m.mid) && { mid: m.mid }), role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'user' && Number.isSafeInteger(m.tarefa) && { tarefa: m.tarefa }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }), ...(m.role === 'user' && typeof m.meio === 'string' && /^[\w-]{1,64}$/.test(m.meio) && { meio: m.meio }), ...(m.role === 'user' && m.naoLida === true && { naoLida: true, ...(typeof m.motivo === 'string' && m.motivo.trim() && { motivo: m.motivo.trim().slice(0, 300) }), ...(m.encerrada === true && { encerrada: true }) }) }));
 function desenharSalva(m, antes = $('esteira-ponta')) {
   const d = montarSalva(m);
   $('conversa').insertBefore(d, antes);
@@ -4828,6 +4836,7 @@ function montarSalva(m) {
   separarDepois();
   d.dataset.quando = Number.isFinite(m.quando) ? m.quando : 0; d.dataset.hora = d.dataset.quando;
   d._salva = true; d._sig = JSON.stringify(m);
+  if (m.mid != null) d.dataset.mid = String(m.mid);
   if (m.resumo) marcarResumo(d);
   if (m.rotina) marcarRotina(d, m.rotina);
   if (m.tarefa) tarefas.marcarFala(d, m.tarefa);
@@ -5069,12 +5078,18 @@ function largarEspera(id, { avisar = false } = {}) {
   if (avisar) pedir('/api/conversas/cancelar-espera', { agente: agenteId || undefined, conversa: id }).catch(() => {});
   if (conversa === id) pintarEspera();
 }
-function mostrar(entrada) {
-  // The same conversation again (reread, turn end): appends or updates in place. Another conversation: draws from zero.
-  const mesma = Boolean(conversa) && entrada.id === conversa && $('conversa').querySelector(':scope > .cv-msg') !== null;
+// `pagina`: a page read around a message (?mensagem=), drawn from zero in place of the end.
+function mostrar(entrada, { pagina = null } = {}) {
+  // The same conversation again (reread, turn end): appends or updates in place. Another conversation: draws from zero, with only the newest
+  // (chat-window.mjs); older ones come as the owner scrolls up. Opened at an old message, a reread also draws the end from zero.
+  const mesma = !pagina && !janela.maisNovas && Boolean(conversa) && entrada.id === conversa && $('conversa').querySelector(':scope > .cv-msg') !== null;
   if (telaAtual) { telaAtual = null; pintarTela(); }
   conversa = entrada.id; marcarVendo(); contaFixa = typeof entrada.contaClaude === 'string' ? entrada.contaClaude : null; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); navegadoresDisp = []; navegadorAtual = 'nenhum';
-  atuais = mensagensDe(entrada);
+  if (mesma) atuais = emendar(atuais, mensagensDe(entrada));
+  else {
+    const j = pagina ? { mensagens: mensagensDe(pagina), maisAntigas: pagina.maisAntigas === true } : abrirJanela(mensagensDe(entrada));
+    atuais = j.mensagens; janela = { maisAntigas: j.maisAntigas, maisNovas: pagina?.maisNovas === true, antigas: null, novas: null };
+  }
   let divs;
   if (mesma) divs = lendoNoLugar(() => pintarFalas(atuais));
   else { escritas.terminarTudo(); $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove()); abrindoConversa = true; try { divs = atuais.map(m => desenharSalva(m)); } finally { abrindoConversa = false; } travarPerguntas(); }
@@ -5106,7 +5121,8 @@ function mostrar(entrada) {
   if (modelos.length || comEsteira()) usarModelo(entrada.modelo, entrada.esforco);
   // Only after the conversation model counts: before, modeloAtual was still the previous screen's and the browser list was zeroed.
   atualizarEscrita();
-  pintarContexto();
+  pintarContexto(); pintarCarga();
+  if (!mesma) requestAnimationFrame(vigiarPontas); // a short window that does not fill the screen loads the next page at once
 }
 // The summary opening a continued conversation: label above the text, so it does not look like a reply.
 function marcarResumo(div) {
@@ -5360,6 +5376,104 @@ $('gravar').addEventListener('click', gravar);
 // collapses, or the area shrinks, and the browser brings it back. So it only counts with a gesture, or without anything changing size.
 // With the speech being written, or anything growing, the conversation returns to the end on each frame and cancels the scroll the gesture
 // started: the upward gesture releases at once, even near the end.
+// ---- a long conversation, by pages (chat-window.mjs) ----
+// Near the top of the window the older page comes by itself; opened at an old message, near the end the newer one. One read per side at a time.
+const PERTO_DA_PONTA = 600;
+function vigiarPontas() {
+  const c = $('conversa');
+  if (janela.maisAntigas && !janela.antigas && c.scrollTop < PERTO_DA_PONTA) carregarPagina('antigas');
+  if (janela.maisNovas && !janela.novas && c.scrollHeight - c.scrollTop - c.clientHeight < PERTO_DA_PONTA) carregarPagina('novas');
+}
+async function carregarPagina(lado) {
+  const j = janela, id = conversa, antigas = lado === 'antigas';
+  const ponta = antigas ? atuais.find(m => m.mid != null) : atuais.findLast(m => m.mid != null);
+  if (!ponta) { j[antigas ? 'maisAntigas' : 'maisNovas'] = false; pintarCarga(); pintarRolarFim(); return; }
+  j[lado] = 'carregando'; pintarCarga();
+  let p;
+  try { p = await pedir(`/api/conversas/mensagens?id=${encodeURIComponent(id)}&${antigas ? 'antes' : 'depois'}=${ponta.mid}`); }
+  catch (e) {
+    if (janela !== j) return;
+    // The message the page starts from left the conversation (409): it reopens at the end.
+    if (e.status === 409) { j[lado] = null; irParaOFim(); return; }
+    j[lado] = 'erro'; pintarCarga(); return;
+  }
+  if (janela !== j || conversa !== id) return;
+  if (!Array.isArray(p?.mensagens)) { j[lado] = 'erro'; pintarCarga(); return; }
+  j[lado] = null;
+  const novas = soAsNovas(mensagensDe(p), atuais);
+  if (antigas) { j.maisAntigas = p.maisAntigas === true; porCima(novas); } else { j.maisNovas = p.maisNovas === true; porBaixo(novas); }
+  pintarCarga(); pintarRolarFim();
+  requestAnimationFrame(vigiarPontas);
+}
+// The older page enters on top without redrawing anything: the message in view stays at the same height, by the height that came in
+// (segurarAncora), not only by the browser's own anchoring, which Safari before 27 lacks.
+function porCima(novas) {
+  if (!novas.length) return;
+  const c = $('conversa'), { top: topo, bottom: fundo } = c.getBoundingClientRect();
+  const ancora = [...c.querySelectorAll(':scope > .cv-msg')].find(m => { const r = m.getBoundingClientRect(); return r.bottom > topo + 1 && r.top < fundo; });
+  if (ancora) segurarAncora(ancora);
+  const primeira = c.querySelector(':scope > .cv-msg'), antes = primeira?.previousElementSibling?.matches('.cv-quando') ? primeira.previousElementSibling : primeira;
+  entrarNaJanela(novas, antes ?? $('esteira-ponta'));
+  atuais = [...novas, ...atuais];
+  arrumarJanela();
+}
+function porBaixo(novas) {
+  if (!novas.length) return;
+  entrarNaJanela(novas, $('cv-carga-novas')?.isConnected ? $('cv-carga-novas') : $('esteira-ponta'));
+  atuais = [...atuais, ...novas];
+  arrumarJanela();
+}
+function entrarNaJanela(novas, antes) {
+  abrindoConversa = true;
+  try { for (const m of novas) { const d = montarSalva(m); $('conversa').insertBefore(d, antes); if (m.role === 'assistant') anexarAprovacoes(d, m.aprovacoes); } }
+  finally { abrindoConversa = false; }
+}
+function arrumarJanela() { pintarSeparadores(); travarPerguntas(); pintarCarga(); manterAncora(); completarTraces(conversa); }
+// The sign at a window edge: loading, or the failure with "Try again". On top for older ones; at the end for newer ones.
+const FRASES_DA_CARGA = {
+  antigas: { carregando: () => tx('Carregando mensagens antigas'), erro: () => tx('Não deu para carregar as mensagens antigas.') },
+  novas: { carregando: () => tx('Carregando mensagens novas'), erro: () => tx('Não deu para carregar as mensagens novas.') },
+};
+function pintarCarga() {
+  const c = $('conversa');
+  for (const lado of ['antigas', 'novas']) {
+    // The top one keeps its place while there are older messages: the sign showing does not push the conversation down.
+    const estado = janela[lado] ?? '', ha = lado === 'antigas' ? janela.maisAntigas : janela.maisNovas;
+    let el = $(`cv-carga-${lado}`);
+    if (!el) { if (!ha) continue; el = elemento('div', undefined, 'cv-carga'); el.id = `cv-carga-${lado}`; el.setAttribute('role', 'status'); }
+    const lugar = lado === 'antigas' ? c.querySelector(':scope > .cv-msg, :scope > .cv-quando, :scope > .cv-aprov') ?? $('esteira-ponta') : $('esteira-ponta');
+    if (el.nextElementSibling !== lugar || !el.isConnected) c.insertBefore(el, lugar);
+    el.hidden = !ha;
+    if (el.dataset.estado === estado) continue;
+    el.dataset.estado = estado; el.replaceChildren();
+    if (estado === 'carregando') { const anel = elemento('span', undefined, 'cv-carga-anel'); anel.setAttribute('aria-hidden', 'true'); el.append(anel, FRASES_DA_CARGA[lado].carregando()); }
+    if (estado === 'erro') { const b = elemento('button', tx('Tentar de novo'), 'cv-carga-tentar'); b.type = 'button'; b.addEventListener('click', () => carregarPagina(lado)); el.append(elemento('span', FRASES_DA_CARGA[lado].erro()), b); }
+  }
+}
+// Opened at an old message, the end button says so and opens the end; otherwise it is the usual "New message".
+function pintarRolarFim() {
+  const b = $('rolar-fim'), txt = b.querySelector('.cv-rolar-txt'), frase = janela.maisNovas ? tx('Ir para o fim') : tx('Mensagem nova');
+  if (txt && txt.textContent !== frase) txt.textContent = frase;
+  if (janela.maisNovas) { b.hidden = false; b.classList.add('novo'); }
+}
+function irParaOFim() {
+  const e = hist.itens.find(x => x.id === conversa);
+  if (e) mostrar(e);
+  rolar(true); pintarRolarFim();
+}
+// ?abrir=<conversation>&mensagem=<mid>: the conversation opens around that message, marked, and more loads up and down as the owner scrolls.
+async function abrirNaMensagem(id, mid) {
+  let p;
+  try { p = await pedir(`/api/conversas/mensagens?id=${encodeURIComponent(id)}&perto=${encodeURIComponent(mid)}`); } catch { return; } // stays at the end
+  const e = hist.itens.find(x => x.id === id);
+  if (conversa !== id || !e) return;
+  mostrar(e, { pagina: p });
+  const alvo = $('conversa').querySelector(`:scope > .cv-msg[data-mid="${Number(mid)}"]`);
+  if (!alvo) return;
+  alvo.classList.add('cv-alvo'); grudado = false;
+  alvo.scrollIntoView({ block: 'center', behavior: 'instant' });
+  pintarRolarFim();
+}
 let ultimoTopo = 0, ultimoTamanho = '';
 const subindo = vigiarSubida($('conversa'), { aoSubir: () => { if (crescendo()) grudado = false; } });
 $('conversa').addEventListener('scroll', () => {
@@ -5368,9 +5482,10 @@ $('conversa').addEventListener('scroll', () => {
   ultimoTopo = topo; ultimoTamanho = tamanho;
   if (perto && faltaPergunta() && perguntasQueFaltam().at(-1).getBoundingClientRect().bottom <= c.getBoundingClientRect().top) falaComPerguntas = null;
   $('rolar-fim').hidden = grudado && (perto || !faltaPergunta()); if (grudado) $('rolar-fim').classList.remove('novo');
+  vigiarPontas(); pintarRolarFim();
 }, { passive: true });
 vigiarAltura($('conversa')); vigiarRecolhiveis($('conversa'));
-$('rolar-fim').addEventListener('click', () => { falaComPerguntas = null; escritas.terminarTudo(); rolar(true); $('rolar-fim').hidden = true; $('rolar-fim').classList.remove('novo'); });
+$('rolar-fim').addEventListener('click', () => { if (janela.maisNovas) { irParaOFim(); return; } falaComPerguntas = null; escritas.terminarTudo(); rolar(true); $('rolar-fim').hidden = true; $('rolar-fim').classList.remove('novo'); });
 document.querySelector('.cv-sugestoes').addEventListener('click', e => {
   const b = e.target.closest('button[data-texto]');
   if (!b || b.disabled) return;
@@ -5435,8 +5550,7 @@ function ligarVoz(dados) {
       aoFalar: (role, texto, id) => {
         if (id !== conversa) return;
         atuais.push({ role, texto, voz: true });
-        if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
-        desenhar(role, texto);
+            desenhar(role, texto);
       },
       aoFechar: aoFecharDaVoz,
     });
