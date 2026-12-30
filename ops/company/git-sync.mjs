@@ -31,12 +31,15 @@ const SEGREDOS = [
   ["endereço secreto de agenda", /calendar\.google\.com\/calendar\/ical\/\S+\/private-[0-9a-f]+/i],
 ];
 const ATRIBUICAO = /\b(?:senha|password|passwd|secret|segredo|token|api[_-]?key|chave)\b["']?\s*[:=]\s*["']?([^\s"'`<>]{12,})/i;
+// `.chave:disabled{opacity:.6}` is a page's style, not a key: the state of a class or id leaves the line before looking for a password.
+// Only the states of CSS, whole: `.token:Abc123…` and `.senha:hover-Abc123…` are still found, and so is a password later on the same line.
+const CSS_STATE = /([.#][\w-]+)::?(?:active|after|before|checked|disabled|empty|enabled|first-child|focus|focus-visible|focus-within|has|hover|invalid|is|last-child|not|nth-child|placeholder|root|target|valid|visited|where)(?=[\s{,.:()[>+~]|$)/g;
 
 export function acharSegredos(texto, primeiraLinha = 1) {
   const achados = [];
   texto.split(/\r?\n/).forEach((linha, i) => {
     let tipo = SEGREDOS.find(([, re]) => re.test(linha))?.[0];
-    const valor = linha.match(ATRIBUICAO)?.[1];
+    const valor = linha.replace(CSS_STATE, "$1").match(ATRIBUICAO)?.[1];
     // A value with letters and numbers together: separates a credential from an ordinary sentence.
     if (!tipo && valor && /[A-Za-z]/.test(valor) && /\d/.test(valor)) tipo = "senha ou token";
     if (tipo) achados.push({ linha: primeiraLinha + i, tipo });
