@@ -37,7 +37,7 @@ async function subir(t, extra = {}) {
   return { url, entrar, tirarDono, raiz };
 }
 
-const LEITURAS = ['/api/configuracoes', '/api/configuracoes/github', '/api/agente/turnos?conversa=00000000-0000-4000-8000-000000000001', '/api/whatsapp-pessoal', '/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/rotinas', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/push', '/api/limites', '/api/monitor', '/api/monitor/erros', '/api/monitor/turno?id=1'];
+const LEITURAS = ['/api/configuracoes', '/api/configuracoes/github', '/api/agente/turnos?conversa=00000000-0000-4000-8000-000000000001', '/api/whatsapp-pessoal', '/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/rotinas', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/push', '/api/limites', '/api/monitor', '/api/monitor/erros', '/api/monitor/turno?id=1', '/api/em-andamento'];
 const ESCRITAS = ['/api/version/check', '/api/whatsapp-pessoal/conectar', '/api/whatsapp-pessoal/agentes', '/api/whatsapp-pessoal/desconectar', '/api/whatsapp-pessoal/apagar-mensagens', '/api/composio/ligar', '/api/configuracoes/chave', '/api/configuracoes/github/entrar', '/api/configuracoes/github/esperar', '/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/pessoas/edit', '/api/pessoas/remove', '/api/pessoas/telegram', '/api/skills/remover', '/api/skills/salvar', '/api/consumo/liberar', '/api/rotinas/liberar', '/api/rotinas/remover', '/api/rotinas/ligar', '/api/rotinas/horario', '/api/fila/aprovar', '/api/agente/mensagem', '/api/conversas/salvar', '/api/fontes/buscar', '/api/composio/atualizar', '/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona', '/api/fontes/remover', '/api/fontes/entrar', '/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar', '/api/projetos/remover', '/api/projetos/restore'];
 
 // Not owner-only ones: before answered who had lost role.
@@ -179,4 +179,13 @@ test('POST /api/limites/menu writes menu account outside git and /api/limites st
   assert.deepEqual(JSON.parse(await readFile(join(raiz, 'estado', 'claude-code', 'limites-menu.json'), 'utf8')), { conta: 'pessoal' });
   await tirarDono('ana');
   assert.equal((await post({ conta: 'pessoal' })).status, 401, 'não-dono');
+});
+
+test('GET /api/em-andamento: the owner reads what a restart would cut; without a session, 401', async (t) => {
+  const { url, entrar } = await subir(t);
+  assert.equal((await fetch(url + '/api/em-andamento')).status, 401);
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const r = await fetch(url + '/api/em-andamento', { headers: { cookie: ana.cookie } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { itens: [] });
 });

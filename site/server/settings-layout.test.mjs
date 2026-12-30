@@ -47,6 +47,14 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', hash = '
     let ligado = false; window.feitas = [];
     window.revyApp = { abrirComOComputador: async (v) => { if (typeof v === 'boolean') ligado = v; return ligado; } };
     if (!d.antigo) window.revyApp.esteComputador = { ler: async () => d.aqui, fazer: async (x) => { window.feitas.push(x); return d.respostas?.[x] ?? true; } };
+    // `main`: the "Follow main" bridge; `falha` makes the next save reject.
+    if (d.main) {
+      const m = { ...d.main };
+      window.revyApp.atualizacao = {
+        seguirMain: async (v) => { if (typeof v === 'boolean') { if (window.falha) { window.falha = false; throw new Error('no'); } m.ligado = v; } return { ...m }; },
+        voltarALiberada: async () => { window.feitas.push('voltar'); return true; },
+      };
+    }
   }, app);
   const p = await ctx.newPage(); p.erros = [];
   p.on('pageerror', (x) => p.erros.push(x.message));
@@ -247,6 +255,29 @@ test('app Updates shows its version, and checking says what it found', sem, asyn
   if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, 'computador-versao.png') });
   await p.getByRole('button', { name: 'Procurar atualização' }).click();
   await p.getByText('já está na versão mais nova (0.4.1)').waitFor();
+});
+
+test('Follow main: off by default, on warns of unreleased versions, off offers going back, a failed save returns the switch', sem, async (t) => {
+  const main = { pode: true, ligado: false, versao: { canal: 'main', commit: 'a41e9d2', data: '2026-12-29T22:12:00Z' } };
+  const p = await subir(t, { hash: '#atualizacoes', app: { aqui: LOCAL, main } });
+  const chave = p.getByRole('switch', { name: 'Seguir a main' });
+  assert.equal(await chave.getAttribute('aria-checked'), 'false');
+  await chave.click();
+  await p.getByText('Você está numa versão ainda não liberada:').waitFor();
+  assert.equal(await p.getByRole('switch', { name: 'Seguir a main' }).getAttribute('aria-checked'), 'true');
+  assert.match(await p.locator('#aj-main code').textContent(), /main a41e9d2/);
+  if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, 'seguir-main.png') });
+  await p.getByRole('switch', { name: 'Seguir a main' }).click();
+  await p.getByRole('button', { name: 'Voltar à liberada ao reiniciar' }).click();
+  await p.getByText('Na próxima abertura o app usa a versão liberada.').waitFor();
+  assert.deepEqual(await p.evaluate(() => window.feitas), ['voltar']);
+  await p.evaluate(() => { window.falha = true; });
+  await p.getByRole('switch', { name: 'Seguir a main' }).click();
+  await p.getByText('Não deu para salvar: o app não respondeu.').waitFor();
+  assert.equal(await p.getByRole('switch', { name: 'Seguir a main' }).getAttribute('aria-checked'), 'false');
+  assert.deepEqual(p.erros, []);
+  const fora = await subir(t, { hash: '#atualizacoes', app: { aqui: LOCAL, main: { ...main, pode: false } } });
+  assert.equal(await fora.getByRole('switch', { name: 'Seguir a main' }).count(), 0, 'without the light updater, the line is not there');
 });
 
 // What the check (version-check.mjs) answers for each state, and what the screen says about it.

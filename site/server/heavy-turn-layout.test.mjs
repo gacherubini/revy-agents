@@ -146,7 +146,7 @@ test('chat: the task card dims and the running line says the reason, still; the 
     for (const tipo of ['vez', 'folga']) {
       await reler(comEspera(base, tipo, desde)); await reler(comEspera(base, tipo, desde));
       for (const x of ['.ch-anda', '.ch-ct']) { const c = await cor(p, `${x} .ag-av`); assert.match(c.filtro, /grayscale\(1\)/); assert.equal(c.opaco, 0.5); }
-      assert.equal((await p.locator('.ch-anda-um > span:last-child').innerText()).split('\n')[0], `Dev ${FRASE_DA_ESPERA[tipo][0].toLowerCase()}${FRASE_DA_ESPERA[tipo].slice(1)}`);
+      assert.equal((await p.locator('.ch-anda-um > span:has(> b)').innerText()).split('\n')[0], `Dev ${FRASE_DA_ESPERA[tipo][0].toLowerCase()}${FRASE_DA_ESPERA[tipo].slice(1)}`);
       assert.equal(await p.locator('.ch-anda .bt-pontos').count(), 0); assert.equal(await semSobra(p), 0); await shot(p, `${nome}-${tipo}`);
     }
     await reler(base); await vivo(p, '.ch-anda'); assert.equal((await cor(p, '.ch-ct .ag-av')).filtro, 'none'); assert.equal(await p.locator('.ch-anda .bt-av.vivo .bt-pontos').count(), 1); await shot(p, `${nome}-after`);

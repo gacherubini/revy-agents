@@ -17,6 +17,7 @@ import { ABRA_O_PLANO, planoDoDono } from "./owner-plan.mjs";
 import { opcaoDeCriar } from "./new-repo.mjs";
 import { PARADO_PELO_DONO } from "./pipeline.mjs";
 import { chatLigado } from "./tasks-tools.mjs";
+import { commitDaPR } from "./verification.mjs";
 
 const VALE_MS = 24 * 60 * 60_000;
 const NAO_VALE = "Esta confirmação não vale mais. Peça de novo no chat.";
@@ -37,12 +38,42 @@ const FRASES = {
   // After the main watch warned (main-watch.mjs). `feito` also gets what cumprir returned.
   "reverter-main": { pergunta: (c) => `Abrir uma PR que desfaz a tarefa #${c.card} na main? Ela passa pelos testes como qualquer mudança. Nada vai direto para a main.`, sim: "Abrir a PR", feito: (_, r) => `Abri a PR #${r.pr}, que desfaz o merge.` },
   "corrigir-main": { pergunta: (c) => `Criar uma tarefa nova para corrigir ${c.dados.check}, com o fim do log dele?`, sim: "Criar a tarefa", feito: (_, r) => `Criei a tarefa #${r.numero} para corrigir.` },
+  // `envios`: [{ numero, commit }], in the order the owner said; the commit is the one ready when they released it.
+  "mandar-main": { pergunta: (c) => (c.dados.envios.length === 1 ? `Mandar na main a tarefa #${c.dados.envios[0].numero}?` : `Mandar na main as tarefas ${listaDe(c.dados.envios.map((x) => x.numero))}, nesta ordem?`),
+    sim: "Mandar na main", feito: (_, r) => `Entraram na main: ${listaDe(r.entraram)}.` },
   lembrar: { pergunta: (_, v) => (v.vale === "geral" ? "Guardar esta preferência para todos os agentes?" : "Guardar esta preferência para este agente?"), sim: "Guardar a preferência", feito: () => "Guardei a preferência." },
 };
 const NAO = "Agora não";
 const DA_DUVIDA = ["responder", "criar-repo", "desfazer"];
 export const DA_MAIN = Object.freeze(["reverter-main", "corrigir-main"]);
 const repoDe = (c) => Object.values(c.dados.respostas ?? {}).find((r) => r.startsWith(opcaoDeCriar("")))?.slice(opcaoDeCriar("").length) ?? "";
+
+const listaDe = (numeros) => numeros.map((n) => `#${n}`).join(", ");
+
+/**
+ * Sends tasks to main one at a time, in order, through `mandar({ numero, commit })`: the task button's route, with all its checks. Stops at the
+ * first that does not go in: a refusal, or a conflict (the task already went back to the team). { entraram, parou: { numero, motivo | conflito } | null, faltam }.
+ */
+export async function mandarEmOrdem(envios, mandar) {
+  const entraram = [];
+  for (const [i, x] of envios.entries()) {
+    const faltam = envios.slice(i + 1).map((y) => y.numero);
+    let card;
+    try { ({ card } = await mandar(x)); } catch (e) { return { entraram, parou: { numero: x.numero, motivo: e?.message || "Não consegui mandar na main." }, faltam }; }
+    if (card?.estado === "na-fila") return { entraram, parou: { numero: x.numero, conflito: true }, faltam };
+    entraram.push(x.numero);
+  }
+  return { entraram, parou: null, faltam: [] };
+}
+/** What went in, where it stopped and why, and what was not tried, in the reader's language. */
+export function relatoDoEnvio(idioma, r) {
+  const diz = (t) => fraseEm(idioma, t), parou = r.parou;
+  return [
+    r.entraram.length ? diz(`Entraram na main: ${listaDe(r.entraram)}.`) : null,
+    parou?.conflito ? diz(`A tarefa #${parou.numero} não entrou: deu conflito com a main e voltou para a equipe arrumar.`) : parou ? `${diz(`A tarefa #${parou.numero} não entrou:`)} ${diz(parou.motivo)}` : null,
+    r.faltam.length ? diz(`Não tentei: ${listaDe(r.faltam)}.`) : null,
+  ].filter(Boolean).join(" ");
+}
 
 /** The code the Telegram button carries: a piece of the id, which is random. */
 export const codigoDe = (id) => id.replaceAll("-", "").slice(0, 12);
@@ -78,7 +109,13 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
   const idioma = (pessoa) => idiomaDaPessoa(raiz, pessoa);
 
   // How the task is, in what matters for this action. Another mark: the confirmation fell.
-  async function marcaDe(acao, numero) {
+  async function marcaDe(acao, numero, dados) {
+    // All the tasks of the list, with the commit each had when proposed and the one the PR has now.
+    if (acao === "mandar-main") {
+      const partes = [];
+      for (const x of dados.envios) { const c = await lerCard(banco, x.numero); partes.push(c ? [x.numero, x.commit, c.estado, c.repo, c.pr, commitDaPR(await eventos(banco, x.numero))] : "sumiu"); }
+      return createHash("sha256").update(JSON.stringify(partes)).digest("hex");
+    }
     if (numero == null) return null;
     const c = await lerCard(banco, numero);
     if (!c) return "sumiu";
@@ -97,7 +134,7 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
       `select * from esteira_confirmacoes where decidida is null and pessoa = $1 and ($2::text is null or agente = $2) and conversa is not distinct from $3::uuid and criada > $4 order by criada, id`,
       [pessoa, agente, conversa, new Date(agora() - VALE_MS)]);
     const lista = [];
-    for (const c of rows.map(linha)) if (chatLigado(raiz, c.agente) && c.marca === await marcaDe(c.acao, c.card)) lista.push(c);
+    for (const c of rows.map(linha)) if (chatLigado(raiz, c.agente) && c.marca === await marcaDe(c.acao, c.card, c.dados)) lista.push(c);
     return lista;
   }
 
@@ -123,7 +160,7 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
    * card for a new one, with another id: what the owner has on screen never changes under their finger.
    */
   async function propor({ pessoa, agente, conversa, acao, card = null, dados: crus = {} }) {
-    const dados = limpar(crus), marca = await marcaDe(acao, card);
+    const dados = limpar(crus), marca = await marcaDe(acao, card, dados);
     const { rows } = await banco.consultar("select * from esteira_confirmacoes where decidida is null and pessoa = $1 and agente = $2 and conversa is not distinct from $3::uuid and acao = $4 and card is not distinct from $5::bigint",
       [pessoa, agente, conversa, acao, card]);
     // A preference belongs to no task: each text is a card.
@@ -156,6 +193,14 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
     if (c.acao === "corrigir-main") {
       return fixBreak({ lidos: await eventos(banco, numero), entrou: d.entrou, card: await lerCard(banco, numero), nascer: (t) => nascer(c, t), anotar: (tipo, dados) => evento(banco, numero, tipo, dados) });
     }
+    // Several: the ones that went in leave the card, and a new tap does not repeat them.
+    if (c.acao === "mandar-main") {
+      const r = await mandarEmOrdem(d.envios, (x) => rota("main", x));
+      if (!r.parou) return r;
+      const faltam = { ...d, envios: d.envios.filter((x) => !r.entraram.includes(x.numero)) };
+      await banco.consultar("update esteira_confirmacoes set dados = $2, marca = $3 where id = $1", [c.id, JSON.stringify(faltam), await marcaDe(c.acao, c.card, faltam)]);
+      throw erro(409, relatoDoEnvio(idioma(c.pessoa), r));
+    }
     if (c.acao === "lembrar") return aprender({ raiz, pessoa: c.pessoa, entrada: idDaEntrada(c.pessoa, c.agente), texto: d.texto, vale: d.vale, agora: agora() });
     // Several: the one not born stays on the card, so the owner can try again without repeating the others.
     const faltam = [...d.tarefas];
@@ -170,7 +215,7 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
     if (!c || c.conversa !== (conversa?.toLowerCase() ?? null) || !chatLigado(raiz, c.agente)) throw erro(409, NAO_VALE);
     if (!sim) { await fechar(c.id, "nao"); return { sim: false, acao: c.acao, numero: c.card, agente: c.agente, texto: fraseEm(idioma(pessoa), "Certo, não fiz.") }; }
     if (agora() - new Date(c.criada).getTime() >= VALE_MS) { await fechar(c.id, "caiu"); throw erro(409, NAO_VALE); }
-    if (c.marca !== await marcaDe(c.acao, c.card)) { await fechar(c.id, "caiu"); throw erro(409, MUDOU); }
+    if (c.marca !== await marcaDe(c.acao, c.card, c.dados)) { await fechar(c.id, "caiu"); throw erro(409, MUDOU); }
     if (c.acao === "aprovar") throw erro(409, ABRA_O_PLANO(c.card));
     // Two taps: only the first gets past here.
     if (!(await fechar(c.id, "sim")).rows.length) throw erro(409, NAO_VALE);

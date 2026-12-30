@@ -1,0 +1,4 @@
+// The public keys an engine package may be signed with (Ed25519, the `x` of the key's JWK, base64url). The secret one lives only
+// as a GitHub Actions secret of the code repository. Empty: the app takes no light update and waits for full ones.
+// Rotating: add the new key beside the old one in a full update, sign with the new one, drop the old one in a later full update.
+export const ENGINE_KEYS = [];

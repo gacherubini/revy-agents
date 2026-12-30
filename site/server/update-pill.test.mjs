@@ -153,3 +153,41 @@ test('phone: pill lives in drawer and opening button gains dot', { skip: !CHROME
   await p.click('#sb-abrir');
   await p.locator('#sb-atualizar').waitFor({ state: 'visible' });
 });
+
+// The app answers what Restart would cut; with `mesmoAssim` it restarts (and the page never hears back).
+const APP_OCUPADO = () => {
+  window.pedidos = [];
+  window.revyApp = { atualizacao: {
+    aoPronto: (fn) => setTimeout(() => fn('0.3.3'), 50),
+    reiniciar: async (o) => {
+      window.pedidos.push(o ?? null);
+      if (!o?.mesmoAssim) return { ok: false, emAndamento: [{ tipo: 'tarefa', quem: 'Desenvolvedor', o: 'Light app updates' }, { tipo: 'rotina', quem: '<b>Resumo</b>', o: 'rodando' }] };
+      return new Promise(() => {});
+    },
+    aoVoltar: (fn) => setTimeout(() => fn({ version: 'a41e9d2', previous: '8f3c21a' }), 50),
+  } };
+};
+
+test('Restart with work in progress asks in the page: Wait keeps it, Restart anyway restarts; a version that did not open is told', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, url } = await subir(t, { antes: (p) => p.addInitScript(APP_OCUPADO) });
+  await p.goto(url + '/');
+  await p.getByText('A versão nova não abriu; voltei para a anterior.').waitFor();
+  const botao = p.locator('#sb-atualizar button');
+  await botao.waitFor({ state: 'visible' });
+  await botao.click();
+  const certeza = p.getByRole('dialog', { name: 'Reiniciar agora?' });
+  await certeza.waitFor();
+  assert.deepEqual(await certeza.locator('li').allInnerTexts(), ['Desenvolvedor Light app updates', '<b>Resumo</b> rodando'], 'text, never markup');
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Esperar', 'waiting is the default');
+  if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, 'reiniciar.png') });
+  await certeza.getByRole('button', { name: 'Esperar' }).click();
+  await certeza.waitFor({ state: 'hidden' });
+  await p.waitForFunction(() => !document.querySelector('#sb-atualizar button').disabled, null, { timeout: 5000 });
+  assert.equal(await botao.textContent(), 'Reiniciar', 'Wait: nothing restarts');
+  await botao.click();
+  await certeza.getByRole('button', { name: 'Reiniciar mesmo assim' }).click();
+  await p.waitForFunction(() => window.pedidos.length === 3);
+  assert.deepEqual(await p.evaluate(() => window.pedidos), [null, null, { mesmoAssim: true }]);
+  assert.equal(await botao.textContent(), 'Reiniciando…');
+  assert.equal(await botao.isDisabled(), true);
+});

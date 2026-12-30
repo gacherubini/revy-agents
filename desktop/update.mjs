@@ -41,7 +41,8 @@ export function criarAtualizacao({ atualizador, env = process.env, log = () => {
     finally { conferindo = false; aoMudar(); }
     return achou ?? "ultima";
   }
-  const proxima = () => (achou === "erro" ? AFTER_FAILURE_MS[failures++] : null) ?? A_CADA_MS;
+  // The light updater (update-engine.mjs) has its own pace: every hour, or every 10 min following main.
+  const proxima = () => (achou === "erro" ? AFTER_FAILURE_MS[failures++] : null) ?? atualizador.everyMs?.() ?? A_CADA_MS;
   const agendar = (ms) => {
     relogio.clearTimeout(relogioDaProxima);
     relogioDaProxima = relogio.setTimeout(async () => { await conferir(); if (ligada) agendar(proxima()); }, ms);

@@ -71,6 +71,21 @@ test('Claude Code (DeepSeek) card says model and no account; Claude Code one kee
   assert.equal(estado.erros, undefined);
 });
 
+test('task number: every card shows #N read as "Tarefa N", outside the title, never cut by a long title', sem, async (t) => {
+  const longo = 'Trocar o checkout inteiro por um fluxo de uma página com cupom, frete e entrada pelo Google '.repeat(3);
+  const cards = [card(48, 'fazendo', { titulo: longo, repo: 'gustavocardoso/um-repositorio-de-nome-muito-comprido-mesmo', conta: 'uma-conta-de-nome-comprido' }), card(49, 'na-fila')];
+  const { p, estado } = await abrir(t, { cards });
+  for (const largura of [1440, 390]) {
+    await p.setViewportSize({ width: largura, height: 844 });
+    const vistos = await p.locator('#colunas a.card').evaluateAll((l) => l.map((c) => {
+      const num = c.querySelector('.num'), r = num?.getBoundingClientRect(), card = c.getBoundingClientRect();
+      return { n: c.dataset.numero, texto: num?.textContent, lido: num?.getAttribute('aria-label'), noTitulo: Boolean(c.querySelector('.titulo .num')), inteiro: Boolean(r) && r.width > 0 && num.scrollWidth <= Math.ceil(r.width) && r.right <= card.right };
+    }));
+    assert.deepEqual(vistos.sort((a, b) => a.n - b.n), [{ n: '48', texto: '#48', lido: 'Tarefa 48', noTitulo: false, inteiro: true }, { n: '49', texto: '#49', lido: 'Tarefa 49', noTitulo: false, inteiro: true }], `${largura}`);
+  }
+  assert.equal(estado.erros, undefined);
+});
+
 const naColuna = (p, id) => p.locator(`[data-coluna="${id}"] .card .titulo`).allTextContents();
 
 test('three columns in order; each card in own, state in words and stuck reason', sem, async (t) => {

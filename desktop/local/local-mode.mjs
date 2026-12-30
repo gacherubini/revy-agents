@@ -13,6 +13,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bancoEmbutido } from "./database.mjs";
 import { pastasDeDados, recursos as recursosPadrao } from "./paths.mjs";
+import { backupDatabase } from "../update-engine.mjs";
 import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, donoDaPorta, portasParaSubir, processosDoApp } from "./local-logic.mjs";
 import { criarSupervisor } from "./supervisor.mjs";
 import { baixarGh, baixarNavegador, claudeEntrou, entrarNoClaude, entrarNoGithub, estadoDoGithub, ghDaPasta, gitAsksGh, githubHere, navegadorPronto } from "./developer.mjs";
@@ -325,6 +326,11 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
 
     // An entry ticket (site/server/ticket.mjs): opens dashboard once, for 60 s. Dashboard only gets the hash.
     bilhete: () => novoBilhete(supervisor),
+    // The database backup before a light update applies (update-engine.mjs), with the database still up.
+    async copiarBanco(pasta) {
+      const { lerVariaveis } = await doMotor(motor, "ops/common/env-file.mjs");
+      return backupDatabase({ pgDump: join(recursos.postgres, MAC ? "pg_dump" : "pg_dump.exe"), url: lerVariaveis(workspace).BRAIN_DB_URL, folder: pasta });
+    },
 
     // First opening: workspace with owner and git identity, without password. May run again (completes what is missing).
     // `acessoCompleto`: the screen choice (terminal in cliente.json); may change later in menu (access).

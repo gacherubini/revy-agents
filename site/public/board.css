@@ -47,7 +47,7 @@
 .rodape .esq{display:flex;gap:4px 10px;min-width:0;overflow:hidden;white-space:nowrap}
 .rodape .repo{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .rodape .quando{flex:none;white-space:nowrap}
-.rodape .volta,.rodape .conta{flex:none}
+.rodape .volta,.rodape .conta,.rodape .num{flex:none}.rodape .num{font-variant-numeric:tabular-nums}
 .card[data-estado=travou]{background:color-mix(in srgb,var(--error) 7%,var(--raised))}
 
 .rodando{margin:14px 0 0;flex:none;font-size:12px;color:var(--muted);overflow-wrap:anywhere}

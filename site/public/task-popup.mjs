@@ -20,7 +20,7 @@ import { tempoEmPalavras } from './steps-rail.mjs';
 import { abrirVideo } from './video-player.mjs';
 import { tecnicoLigado } from './preferences.mjs';
 import { createTimeStrip } from './task-time-strip.mjs';
-import { abrirContas, abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, rosto, cssDaTarefa } from './task-actions.mjs';
+import { abrirContas, abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, numeroDaTarefa, rosto, cssDaTarefa } from './task-actions.mjs';
 import { FECHADAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fotosDaTarefa, fraseDaTarefa, nomeDoModo, nomeDoPapel, nomesDosPapeis, papeisDaTarefa, perguntaCurta, prDaTarefa, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './task-shape.mjs';
 import { classeDoPapel } from './dev-team.mjs';
 import { linhaDaRecomendacao, linhasDoEnvio, listaDeAchados, oQueTrava, recomendacao } from './review-findings.mjs';
@@ -197,7 +197,7 @@ function pintarTopo(c) {
   const quem = el('span', { class: `ta-quem${vez ? ' na-vez' : ''}` }, papeis[0] && rosto(papeis[0], 28), papeis.length > 0 && el('b', {}, nomesDosPapeis(papeis)), vez ? motivoNaTela(vez.frase) : el('span', {}, (travou && !c.travando) || esperaDaConta ? c.progresso?.frase ?? '' : frase));
   const mais = t.completa && el('button', { class: 'ta-ico', 'data-k': 'mais', 'aria-label': tx('Opções'), title: tx('Opções'), 'aria-haspopup': 'menu', 'aria-expanded': 'false', on: { click: (e) => abrirMenu(e.currentTarget, itensDaTarefa(t.c, { agir, falar: falar(t.c) })) } }, icone('pontos'));
   const pede = travou ? !c.travando && c.motivo : curta?.pergunta;
-  trocar(partes.topo, [el('div', { class: 'ta-l1' }, quem, mais, fechar()), el('h2', { id: 'tarefa-titulo' }, c.titulo ?? ''),
+  trocar(partes.topo, [el('div', { class: 'ta-l1' }, quem, mais, fechar()), el('div', { class: 'ta-tit' }, el('h2', { id: 'tarefa-titulo' }, c.titulo ?? ''), numeroDaTarefa(c.numero)),
     el('p', { class: 'ta-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher'))),
     pede && el('p', { class: 'ta-pede', tabindex: pede.length > 240 ? '0' : null }, pede),
     avisoDaConta(c),

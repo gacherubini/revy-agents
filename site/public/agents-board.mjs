@@ -5,7 +5,7 @@ import { tx, txPergunta } from './language.mjs';
 import { esperaDaVez, ondeDoCard, respostasEmOrdem } from './pipeline-conversation.mjs';
 import { pegarRapido } from './quick-fetch.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { abrirContas, abrirMenu, chatDaTarefa, el, icone, itensDaTarefa, mandar, menuAbertoEm, rosto } from './task-actions.mjs';
+import { abrirContas, abrirMenu, chatDaTarefa, el, icone, itensDaTarefa, mandar, menuAbertoEm, numeroDaTarefa, rosto } from './task-actions.mjs';
 import { COLUNAS, colunaDaTarefa, desdeQuando, faixaDeTempo, fraseDaTarefa, isPlanToApprove, lugarNaFila, nomeDoPapel, ownerOrder, papeisDaTarefa, perguntaCurta, prDaTarefa, waitsForOwner } from './task-shape.mjs';
 import { classeDoPapel } from './dev-team.mjs';
 import { abrirTarefa } from './task-popup.mjs';
@@ -73,7 +73,7 @@ function cartao(c, coluna, chegou) {
     plano && el('p', { class: 'qa-espera' }, tx('Esperando você')),
     el('h3', {}, el('button', { 'data-k': `abre-${n}`, title: c.titulo ?? '', 'aria-haspopup': 'dialog', on: { click: () => abrir(n) } }, c.titulo ?? '')),
     el('button', { class: 'qa-pts', 'data-k': `menu-${n}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': tx`Opções de ${c.titulo ?? ''}`, on: { click: (e) => { const t = atual(n); if (t) abrirMenu(e.currentTarget, itensDaTarefa(t, { agir: (rota, corpo) => agir(n, rota, corpo), fila: naFila().map((x) => x.numero), falar: chatDaTarefa(t) && { href: chatDaTarefa(t) } })); } } }, icone('pontos')),
-    el('p', { class: 'qa-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher'))),
+    el('p', { class: 'qa-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher')), numeroDaTarefa(n)),
     frase && el('p', { class: `qa-fr${quieta ? ' fraca' : ''}` }, papeis[0] && rosto(papeis[0], 28), vez ? motivoNaTela(vez.frase) : el('span', {}, nome && el('b', {}, `${nome}: `), frase)),
     (doDono || trocaNoCartao(c)) && el('div', { class: 'qa-acoes' }, doDono && acoesDoCartao(c), trocaNoCartao(c)),
     !quieta && !doDono && Number.isFinite(pct) && barra(pct),

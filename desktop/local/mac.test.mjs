@@ -23,6 +23,13 @@ test("resources: folder is git on Mac and mingit on Windows", () => {
   assert.equal(gitDoMinGit("G", "win32"), join("G", "cmd", "git.exe"));
 });
 
+test("resources: a downloaded engine version runs instead of the app's own, which stays the factory one", () => {
+  const de = (motor) => recursos({ resourcesPath: "R", existe: () => true, plataforma: "darwin", motor });
+  assert.equal(de(null).motor, join("R", "motor"));
+  assert.equal(de("/dados/motor/versions/120-x").motor, "/dados/motor/versions/120-x");
+  assert.equal(de("/dados/motor/versions/120-x").fabrica, join("R", "motor"));
+});
+
 test("services environment: Mac PATH with app bundle first and Homebrew last, nothing of Git Bash", () => {
   const opcoes = { node: NODE, motor: MOTOR, workspace: WS, mingit: `${APP}/Resources/git`, runtime: `${DADOS}/openclaw`, claude: `${DADOS}/claude`, bin: `${DADOS}/bin`, gh: `${DADOS}/gh/bin`, pgDump: "/p/pg_dump" };
   const e = ambienteDosServicos({ PATH: "/usr/bin:/bin", HOME: "/Users/ana", BRAIN_PERFIL: "outro" }, opcoes, "darwin");

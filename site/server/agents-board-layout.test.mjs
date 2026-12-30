@@ -186,6 +186,39 @@ test('cancelled does not count as ready', sem, async (t) => {
   assert.deepEqual([await p.locator('#qa-resumo').innerText(), await p.locator('[data-coluna=pronto] em').textContent()], ['', '']);
 });
 
+test('task number: every card shows #N on its own, outside the title; PR keeps its prefix; long title never cuts it', sem, async (t) => {
+  const longo = `${LONGO} ${LONGO} ${LONGO}`, cards = [...TAREFAS(), tarefa(9, 'na-fila', { titulo: longo, lugar: 9 }), tarefa(10, 'fazendo', { titulo: longo, papeis: [{ id: 'dev' }] })];
+  for (const [largura, altura, idioma, rotulo] of [[1280, 800, 'pt', 'Tarefa'], [390, 844, 'en', 'Task']]) {
+    const { p, estado } = await abrir(t, { cards, largura, altura, idioma });
+    // Without width for both, opening one strip collapses the other: read each open.
+    const ler = () => p.locator('.qa-tc').filter({ visible: true }).evaluateAll((l) => l.map((c) => {
+      const num = c.querySelector('.tf-num'), r = num?.getBoundingClientRect(), card = c.getBoundingClientRect(), h3 = c.querySelector('h3'), cs = num && getComputedStyle(num);
+      return { n: Number(c.dataset.n), texto: num?.querySelector('[aria-hidden]')?.textContent, dica: num?.title, lido: num?.querySelector('.so-leitor')?.textContent, noTitulo: Boolean(h3.querySelector('.tf-num')),
+        inteiro: Boolean(r) && r.width > 0 && num.scrollWidth <= Math.ceil(r.width) && r.left >= card.left && r.right <= card.right + 0.5, menor: cs && parseFloat(cs.fontSize) < parseFloat(getComputedStyle(h3).fontSize), fraco: cs && cs.color !== getComputedStyle(h3).color };
+    }));
+    await p.locator('[data-k=col-fila]').click(); const comFila = await ler();
+    await p.locator('[data-k=col-pronto]').click(); const vistos = [...new Map([...comFila, ...await ler()].map((v) => [v.n, v])).values()];
+    assert.deepEqual(vistos.map((v) => v.n).sort((a, b) => a - b), cards.map((c) => c.numero).sort((a, b) => a - b), `${largura}: um cartão por tarefa, em todas as colunas`);
+    for (const v of vistos) assert.deepEqual(v, { n: v.n, texto: `#${v.n}`, dica: `${rotulo} ${v.n}`, lido: `${rotulo} ${v.n}`, noTitulo: false, inteiro: true, menor: true, fraco: true }, `${largura}`);
+    // The PR keeps its prefix; the task number stays alone.
+    assert.match(await p.locator('.qa-tc[data-n="8"] .qa-fr').innerText(), /PR #41/);
+    assert.equal(await p.locator('.qa-tc[data-n="8"] [aria-hidden]').filter({ hasText: /^#8$/ }).count(), 1);
+    assert.deepEqual(estado.erros, []);
+  }
+});
+
+test('task number: the open task shows #N beside the title after loading, the heading stays the title', sem, async (t) => {
+  const { p } = await abrir(t, { cards: [...TAREFAS(), tarefa(10, 'fazendo', { titulo: `${LONGO} ${LONGO}`, papeis: [{ id: 'dev' }] })], largura: 390, altura: 844 });
+  await abrirCartao(p, 10);
+  const topo = popup(p).locator('.ta-topo');
+  assert.equal(await topo.locator('h2').innerText(), `${LONGO} ${LONGO}`, 'number outside the heading');
+  assert.equal(await topo.locator('.tf-num [aria-hidden]').textContent(), '#10');
+  assert.equal(await topo.locator('.tf-num').getAttribute('title'), 'Tarefa 10');
+  assert.ok(await topo.locator('.tf-num').evaluate((n) => { const r = n.getBoundingClientRect(), d = n.closest('dialog').getBoundingClientRect(); return r.width > 0 && r.right <= d.right && n.scrollWidth <= Math.ceil(r.width); }));
+  // Drag keeps carrying only the title.
+  assert.equal(await p.locator('.qa-tc[data-n="10"] h3').textContent(), `${LONGO} ${LONGO}`);
+});
+
 test('current part says "agora" only with someone in it: not in queue or paused', sem, async (t) => {
   const itens = [{ titulo: 'Botão novo', estado: 'fazendo' }, { titulo: 'Texto novo', estado: 'falta' }], entregas = { total: 2, feitas: 0, itens };
   const cards = [tarefa(1, 'fazendo', { papeis: [{ id: 'dev' }] }), tarefa(2, 'na-fila', { papeis: [] }), tarefa(3, 'travou', { papeis: [{ id: 'dev' }], parado: true, acao: { tipo: 'retomar', parado: true }, esperandoVoce: true })];

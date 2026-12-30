@@ -105,6 +105,8 @@ const semSobra = (p) => p.evaluate(() => {
   for (const e of document.querySelectorAll('.ch-ct,.ch-pede,.ch-pede *,.ch-anda *,.ch-outro,.ch-nota,.ch-main,.ch-main *,.ch-liga,.cv-topo > *,.cv-sugestoes button')) { const r = e.getBoundingClientRect(); if (r.width && (r.right > largo + 1 || r.left < -1)) fora.push(`${e.className || e.tagName} ${Math.round(r.left)}-${Math.round(r.right)}`); }
   return { pagina: document.documentElement.scrollWidth - largo, conversa: c.scrollWidth - c.clientWidth, fora: fora.slice(0, 5) };
 });
+// The text a person reads around a task name, without its `#N` (that one has its own test, 'task number').
+const lido = async (l) => (await l.innerText()).replace(/\n?#\d+\n(?:Tarefa|Task) \d+\n?/g, '');
 const reler = async (p) => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(250); };
 const ordem = (p) => p.evaluate(() => [...document.querySelectorAll('#conversa > :is(.cv-msg,.ch-criadas,.ch-nota)')].map((n) => (n.matches('.cv-msg') ? (n.classList.contains('user') ? 'eu' : 'dele') : n.matches('.ch-nota') ? 'nota' : `cartoes ${n.children.length}`)));
 
@@ -116,7 +118,7 @@ test('conversation: cards where born, one open request, line of what runs and to
   assert.equal(await p.locator('.ch-pede h4').textContent(), 'Plano para aprovar');
   assert.deepEqual(await p.locator('.ch-pede ol li').allTextContents(), PLANO.partes);
   assert.equal(await p.locator('.ch-outro').innerText(), 'Mais 1 esperando você');
-  assert.match(await p.locator('.ch-anda summary').innerText(), /^Dev escrevendo o código, parte 3 de 4\s*(·\s*)?mais 1$/);
+  assert.match(await lido(p.locator('.ch-anda summary')), /^Dev escrevendo o código, parte 3 de 4\s*(·\s*)?mais 1$/);
   assert.equal(await p.locator('.ch-de').innerText(), 'Entrar com o Google', 'a fala ligada traz a tarefa em cima');
   assert.equal(await p.locator('#tarefas-quadro').getAttribute('href'), '/quadro?agente=dev');
   await p.waitForSelector('#tarefas-quadro em'); assert.equal(await p.locator('#tarefas-quadro em').textContent(), '2');
@@ -438,7 +440,7 @@ test('send to main by card: two taps, one send, and note it went', sem, async (t
   assert.deepEqual(await botoes(p), ['Abrir a PR', 'Ver detalhes'], 'enviando, não há o que tocar de novo');
   await foto(p, 'main-enviando-1440');
   soltar(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
-  assert.equal(await p.locator('.ch-main p').innerText(), 'Pronto, Aviso de estoque no fim entrou na main.');
+  assert.equal(await lido(p.locator('.ch-main p')), 'Pronto, Aviso de estoque no fim entrou na main.');
   assert.deepEqual(naMain(m), [{ numero: 5, commit: 'c1' }]); assert.equal(await p.locator('.ch-recado').count(), 0);
   await foto(p, 'main-foi-1440'); assert.deepEqual(m.erros, []);
 });
@@ -557,7 +559,7 @@ for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`s
   assert.equal(await b.textContent(), idioma === 'en' ? 'Confirm: send to main?' : 'Confirmar: mandar na main?'); assert.ok(await contraste(b) >= 4.5); await foto(p, `main-confirmar-${idioma}-${tema}-360`);
   for (const largura of [320, 360, 1440]) { await p.setViewportSize({ width: largura, height: 780 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, String(largura)); }
   await foto(p, `main-confirmar-${idioma}-${tema}-1440`);
-  if (idioma === 'en') { m.dados.tarefas[0].indoParaMain = true; await reler(p); assert.equal(await p.locator('.ch-pede h4').textContent(), 'Sending to main'); m.dados.tarefas[0] = { ...m.dados.tarefas[0], estado: 'feito', acao: null }; m.dados.avisos.push({ id: 'main-9', numero: 5, titulo: 'x', tipo: 'na-main', quando: em(0) }); await reler(p); assert.equal(await p.locator('.ch-main p').innerText(), 'Done, Aviso de estoque baixo is on main.'); }
+  if (idioma === 'en') { m.dados.tarefas[0].indoParaMain = true; await reler(p); assert.equal(await p.locator('.ch-pede h4').textContent(), 'Sending to main'); m.dados.tarefas[0] = { ...m.dados.tarefas[0], estado: 'feito', acao: null }; m.dados.avisos.push({ id: 'main-9', numero: 5, titulo: 'x', tipo: 'na-main', quando: em(0) }); await reler(p); assert.equal(await lido(p.locator('.ch-main p')), 'Done, Aviso de estoque baixo is on main.'); }
   assert.deepEqual(m.erros, []);
 });
 
@@ -831,13 +833,13 @@ test('faces: finished task and what was decided in it bring who did; on main, on
   assert.deepEqual(await rostos('.ch-ct'), ['vendas-face.png', 'trabalho-face.png'], 'o QA que entregou e o Dev que está andando');
   assert.deepEqual(await rostos('.ch-nota'), ['carreira-face.png', 'carreira-face.png']); assert.deepEqual(await rostos('.ch-main'), ['trabalho-face.png']);
   // Green card says it is done; where it was born keeps only name.
-  assert.equal(await p.locator('.ch-ct').first().innerText(), 'Frete por faixa de CEP'); assert.match(await p.locator('.ch-ct').nth(1).innerText(), /^Dev\s+Cupom/);
-  assert.equal(await p.locator('.ch-main').innerText(), 'Desenvolvedor\n\nPronto, Frete por faixa de CEP entrou na main.\n\nAbrir a PR 2');
+  assert.equal(await lido(p.locator('.ch-ct').first()), 'Frete por faixa de CEP'); assert.match(await lido(p.locator('.ch-ct').nth(1)), /^Dev\s+Cupom/);
+  assert.equal(await lido(p.locator('.ch-main')), 'Desenvolvedor\n\nPronto, Frete por faixa de CEP entrou na main.\n\nAbrir a PR 2');
   assert.equal(await p.locator('.ch-main a').getAttribute('href'), PR_2);
   const ordemDele = ['eu', 'dele', 'criadas 2', 'nota', 'nota', 'anda', 'eu', 'dele', 'eu', 'dele', 'na main'];
   assert.deepEqual(await linhaDoTempo(p), ordemDele);
   // Live, it says right there; reload does not remove nor repeat.
-  m.dados.avisos.at(-1).noAr = true; await reler(p); assert.equal(await p.locator('.ch-main p').innerText(), 'Pronto, Frete por faixa de CEP entrou na main. Já está no ar.');
+  m.dados.avisos.at(-1).noAr = true; await reler(p); assert.equal(await lido(p.locator('.ch-main p')), 'Pronto, Frete por faixa de CEP entrou na main. Já está no ar.');
   await m.ir(); await p.waitForSelector('.ch-main'); assert.deepEqual(await linhaDoTempo(p), ordemDele);
   // Without PR, and one ended without merge: situation returns to its card, with face.
   m.dados.avisos.pop(); m.dados.tarefas[1] = { ...m.dados.tarefas[1], estado: 'cancelado', papeis: [], entregou: null, etapa: 'design' }; await reler(p);
@@ -848,7 +850,7 @@ test('faces: finished task and what was decided in it bring who did; on main, on
 for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`main card reads and fits (${idioma}, ${tema})`, sem, async (t) => {
   const casa = await subir(t), m = { dados: conversaDoDono() }; m.dados.avisos.at(-1).noAr = true;
   const p = await pagina(t, casa, m, { idioma, tema }); await p.waitForSelector('.ch-main');
-  assert.equal(await p.locator('.ch-main p').innerText(), idioma === 'en' ? "Done, Frete por faixa de CEP is on main. It's live." : 'Pronto, Frete por faixa de CEP entrou na main. Já está no ar.');
+  assert.equal(await lido(p.locator('.ch-main p')), idioma === 'en' ? "Done, Frete por faixa de CEP is on main. It's live." : 'Pronto, Frete por faixa de CEP entrou na main. Já está no ar.');
   assert.ok(await contraste(p.locator('.ch-main')) >= 7); await foto(p, `na-main-${idioma}-${tema}-1440`);
   for (const largura of [320, 390, 1440]) { await p.setViewportSize({ width: largura, height: 844 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, String(largura)); }
   await p.setViewportSize({ width: 390, height: 844 }); await p.locator('.ch-main').scrollIntoViewIfNeeded(); await p.waitForTimeout(100); await foto(p, `na-main-${idioma}-${tema}-390`);
@@ -1003,6 +1005,27 @@ test('owner photos: 1440 and 390, dark and light', { skip: !CHROME || !FOTOS, ti
   }
 });
 
+// The agent names tasks by number ("#48"): every task name in the chat carries its own `#N`, never cut by a long title.
+test('task number: cards, strip, notes, main and break show #N beside the name, whole on desktop and phone', sem, async (t) => {
+  const casa = await subir(t), dados = conversaDoDono(), quebra = comQuebra({ outra: { numero: 4, titulo: 'Mostrar o tempo da etapa', min: 9 } }), longo = 'Uma tarefa com um título muito comprido que não cabe na linha do cartão nem no celular nem no computador largo';
+  dados.tarefas[1].titulo = longo; dados.avisos[1].titulo = longo;
+  Object.assign(quebra.avisos[2], { correcao: { numero: 6, titulo: 'Corrigir Testes / node 22 na main' } });
+  dados.tarefas.push(...quebra.tarefas, T(6, 'Corrigir Testes / node 22 na main', { estado: 'na-fila', papeis: [] })); dados.avisos.push(...quebra.avisos);
+  for (const [largura, altura, idioma, rotulo] of [[1280, 800, 'pt', 'Tarefa'], [390, 844, 'en', 'Task']]) {
+    const p = await pagina(t, casa, { dados: structuredClone(dados) }, { largura, altura, idioma }); await p.waitForSelector('.ch-quebra .ch-qtarefa');
+    const vistos = await p.evaluate(() => [...document.querySelectorAll('.ch-ct, .ch-anda-um, .ch-nota .ch-alvo, .ch-main .ch-alvo, .ch-quebra > p .ch-alvo, .ch-pode .ch-alvo, .ch-qtarefa')].map((n) => {
+      const num = n.querySelectorAll('.tf-num'), r = num[0]?.getBoundingClientRect(), nome = n.querySelector('.ch-nome');
+      return { onde: n.className.split(' ')[0], quantos: num.length, texto: num[0]?.querySelector('[aria-hidden]')?.textContent, dica: num[0]?.title, lido: num[0]?.querySelector('.so-leitor')?.textContent,
+        inteiro: Boolean(r) && r.width > 0 && num[0].scrollWidth <= Math.ceil(r.width) && r.left >= 0 && r.right <= document.documentElement.clientWidth, cortado: nome?.textContent.length > 80 ? nome.scrollWidth > nome.clientWidth : null };
+    }));
+    // Created cards, the two notes, the strip, the green card, the red one with the other suspect and the fix task. Only the long title is cut.
+    const esperado = [['ch-ct', 2, null], ['ch-ct', 5, null], ['ch-ct', 1, true], ['ch-alvo', 2, null], ['ch-alvo', 2, null], ['ch-anda-um', 1, null], ['ch-alvo', 2, null], ['ch-alvo', 5, null], ['ch-alvo', 5, null], ['ch-alvo', 4, null], ['ch-qtarefa', 6, null]];
+    assert.deepEqual(vistos, esperado.map(([onde, n, cortado]) => ({ onde, quantos: 1, texto: `#${n}`, dica: `${rotulo} ${n}`, lido: `${rotulo} ${n}`, inteiro: true, cortado })), String(largura));
+    assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, String(largura));
+    await foto(p, `numero-${largura}`); await p.locator('.ch-ct').first().evaluate((n) => n.scrollIntoView({ block: 'start' })); await foto(p, `numero-cartoes-${largura}`); await p.close();
+  }
+});
+
 // Main broke after the Developer's merge (issue #101): the red card of the approved drawing, with Undo and Fix asked and answered inside it.
 const QUEBRA_ID = 'quebrou-30', LOG_FIM = '✖ splits the wait into blocks\nError: Process completed with exit code 1.';
 function comQuebra({ outra = null } = {}) {
@@ -1034,8 +1057,8 @@ test('main broke: red card with each check, the log end, and Undo opens a PR onl
   const casa = await subir(t), m = { dados: comQuebra({ outra: { numero: 4, titulo: 'Mostrar o tempo da etapa', min: 9 } }) }, p = await pagina(t, casa, m, { largura: 1280, altura: 800 });
   m.responder = servidorDaQuebra(m);
   const card = p.locator('.ch-quebra'); await card.waitFor();
-  assert.equal(await card.locator(':scope > p').first().innerText(), 'A main quebrou depois que Mostrar quanto falta no cartão entrou.');
-  assert.equal(await card.locator('.ch-pode').innerText(), 'Pode ser esta tarefa ou Mostrar o tempo da etapa, que entrou 9 min antes.');
+  assert.equal(await lido(card.locator(':scope > p').first()), 'A main quebrou depois que Mostrar quanto falta no cartão entrou.');
+  assert.equal(await lido(card.locator('.ch-pode')), 'Pode ser esta tarefa ou Mostrar o tempo da etapa, que entrou 9 min antes.');
   assert.deepEqual(await card.locator('.ch-checks li').evaluateAll((l) => l.map((li) => [li.querySelector('.ch-check').textContent, li.querySelector('.ch-antes').textContent])),
     [['Testes / node 22', 'passava antes do merge · falhou de novo'], ['Layout / board-layout', 'passava antes do merge · não deu para repetir']]);
   assert.equal(await card.locator('.ch-log').isVisible(), false); await card.locator('summary').click(); assert.equal(await card.locator('.ch-log').innerText(), LOG_FIM);
@@ -1071,15 +1094,15 @@ test('main broke: Fix creates the task, a refused Undo says why, and the card fi
   assert.deepEqual(await botoesDaQuebra(p), ['Criar a tarefa', 'Agora não']);
   assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }); await foto(p, 'confirmar-390');
   await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-sim]').click(); await p.locator('.ch-qtarefa').waitFor();
-  assert.match(await p.locator('.ch-qtarefa').innerText(), /Fila\s+Corrigir Testes \/ node 22 na main/);
-  assert.deepEqual(await botoesDaQuebra(p), ['FilaCorrigir Testes / node 22 na main', 'Desfazer']);
+  assert.match(await lido(p.locator('.ch-qtarefa')), /Fila\s+Corrigir Testes \/ node 22 na main/);
+  assert.deepEqual(await botoesDaQuebra(p), ['FilaCorrigir Testes / node 22 na main#6Tarefa 6', 'Desfazer']);
   m.semAcesso = true; await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-desfazer]').click(); await p.locator('.ch-qpergunta').waitFor();
   await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-sim]').click(); await p.locator('.ch-ponto.er').waitFor();
   assert.match(await p.locator('.ch-qnota:has(.ch-ponto.er)').innerText(), /^Não deu para desfazer: Desenvolvedor não tem acesso de escrita/);
   assert.equal(await p.locator('.ch-quebra [data-k=q-desfazer]').count(), 0); await foto(p, 'recusado-390');
   // English: the same card, from the same record.
   const en = await pagina(t, casa, { dados: m.dados }, { largura: 390, altura: 844, idioma: 'en' }); await en.locator('.ch-quebra').waitFor();
-  assert.equal(await en.locator('.ch-quebra > p').first().innerText(), 'Main broke after Mostrar quanto falta no cartão went in.');
+  assert.equal(await lido(en.locator('.ch-quebra > p').first()), 'Main broke after Mostrar quanto falta no cartão went in.');
   assert.equal(await en.locator('.ch-antes').innerText(), 'passed before the merge · failed again');
   assert.equal(await en.locator('.ch-quebra summary').innerText(), 'See the end of the log');
   assert.match(await en.locator('.ch-qnota:has(.ch-ponto.er)').innerText(), /^Couldn't undo: Desenvolvedor has no write access/);

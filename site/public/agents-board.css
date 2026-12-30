@@ -66,7 +66,7 @@
 .qa .qa-pts{position:absolute;top:9px;right:7px;display:grid;place-items:center;width:28px;height:28px;color:var(--muted)}
 .qa .qa-pts:hover,.qa .qa-pts[aria-expanded=true]{background:var(--hover);color:var(--ink)}
 .qa-repo{display:flex;align-items:center;gap:6px;min-width:0;margin-top:-4px;color:var(--muted);font-size:13px}
-.qa-repo span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qa-repo>span:not(.tf-num){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qa-fr{display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .qa-fr .ag-av{margin:-2px 0 0 -2px}.qa-fr>span:last-child{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;line-clamp:6;overflow:hidden;text-wrap:pretty}
 .qa-fr>.tf-motivo:last-child{display:block}.qa-fr b{font-weight:650}.qa-fr.fraca{color:var(--muted);font-size:13px}
