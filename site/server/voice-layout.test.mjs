@@ -158,7 +158,8 @@ async function abrir(t, { modulos = { voz: true }, pessoa = 'ana', voz = vozFals
     if (estado.falhaDecidir) return r.fulfill({ status: 409, json: { erro: estado.falhaDecidir } });
     r.fulfill({ json: { aprovacao: { id: corpo.id, estado: corpo.decisao === 'aceitar' ? 'aceito' : 'recusado' } } });
   });
-  if (conversasDoBanco) await p.route(/\/api\/conversas(\?com=.*)?$/, (rota) => rota.fulfill({ json: { conversas: conversasDoBanco } }));
+  // The list read (`?leve=1&...`), not the one-conversation read (`?id=`).
+  if (conversasDoBanco) await p.route(/\/api\/conversas(\?(?!id=).*)?$/, (rota) => rota.fulfill({ json: { conversas: conversasDoBanco } }));
   // Fake Google: answers setup and lets test push messages.
   await p.routeWebSocket(/generativelanguage\.googleapis\.com/, (ws) => {
     estado.sockGoogle.push(ws); estado.fechados.push(false);
