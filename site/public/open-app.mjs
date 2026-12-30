@@ -1,6 +1,6 @@
-// The "Open the app" on the "merged into main" card and on the one of a ready PR (chat-tasks.mjs): the button, progress, the open app and what went wrong. State comes from the
-// server (`apps` in /api/esteira/conversa; /api/esteira/app while opening) and survives reloading the page. The app opens in another tab, by
-// a single-use address the server gives on the spot (apps-port.mjs). The app of a task that ran on the person's computer (`computador`) opens there, and
+// The "Open the app" on the "merged into main" card and on the one of a ready PR (chat-tasks.mjs): the button, progress, the open app and
+// what went wrong. State comes from the server (`apps` in /api/esteira/conversa; /api/esteira/app while opening) and survives reloading the page.
+// The app opens in another tab, by a single-use address the server gives on the spot (apps-port.mjs). The app of a task that ran on the person's computer (`computador`) opens there, and
 // that computer opens its own browser. App and recipe text goes in by textContent.
 import { tx } from './language.mjs';
 

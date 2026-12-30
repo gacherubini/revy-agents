@@ -1,5 +1,6 @@
 // The "Open the app" of a card, as the dashboard sees it: where each card's one stands and what the owner can do with it. It opens main's version, on the card
-// that went in last, or the version of a ready PR, for the owner to try before accepting (`tarefa`). The one who runs the app is ops/pipeline/open-app.mjs; the one that shows it to the browser, apps-port.mjs. The routes belong to pipeline.mjs (/api/esteira/app*), with
+// that went in last, or the version of a ready PR, for the owner to try before accepting (`tarefa`). The one who runs the app is
+// ops/pipeline/open-app.mjs; the one that shows it to the browser, apps-port.mjs. The routes belong to pipeline.mjs (/api/esteira/app*), with
 // the owner, CSRF and origin gate of server.mjs.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,7 +35,8 @@ export function guiaDosApps(idioma) {
  */
 export function criarAppsDaEsteira({ raiz, banco, abridor, remoto = null, porta, escutar = async () => true, estadoDe = () => null, idioma = () => "pt", env = process.env, agora = Date.now }) {
   const procurado = new Map(); // repo without recipe -> when I looked at its code
-  const semReceitaLa = new Set(); // cards whose computer said it does not know how to open them either
+  const semReceitaLa = new Map(); // card -> when its computer said it does not know how to open it
+  const naoSabeLa = (card) => Boolean(card.computer) && agora() - (semReceitaLa.get(card.numero) ?? -Infinity) < PROCURAR_DE_NOVO_MS;
   const daqui = { situacao: (card, tarefa) => abridor.situacao(card.repo, card.numero, tarefa), erroDe: (card, tarefa) => abridor.erroDe(card.repo, card.numero, tarefa) };
   const ondeRoda = (card) => (card.computer ? remoto : daqui);
 
@@ -58,11 +60,9 @@ export function criarAppsDaEsteira({ raiz, banco, abridor, remoto = null, porta,
     if (!card.repo || ehOBrain(card.repo) || !onde) return null;
     const receita = tarefa ? receitaDaTarefa(raiz, card) : receitaDe(card), pedido = pedidoDoRepo(raiz, card.repo), pediu = (tipo) => (pedido?.tipo === tipo && pedido.numero === card.numero ? { pedido: true } : {});
     const app = { numero: card.numero, ...(tarefa && { tarefa: true }), ...(card.computer && { computador: remoto.nome(card) ?? "" }) };
-    if (!receita) {
-      if (tarefa || card.tela === false) return null;
-      // The computer where it ran may know what this server does not: it says so on the first try.
-      if (!card.computer || semReceitaLa.has(card.numero)) return { ...app, estado: "descobrir", ...pediu("descobrir") };
-    } else if (receita.abre === false) return null;
+    if (receita?.abre === false || (!receita && (tarefa || card.tela === false))) return null;
+    // It opens with what the computer where it ran knows, which may be more or less than this server does: it says so on the first try.
+    if (card.computer ? naoSabeLa(card) : !receita) return { ...app, estado: "descobrir", ...pediu("descobrir") };
     const { prCommit, ...s } = onde.situacao(card, tarefa);
     const antiga = s.estado === "aberto" && prCommit && prCommit !== await commitDe(card);
     return { ...app, ...s, ...(antiga && { antiga: true }), ...(s.estado === "erro" && pediu("arrumar")) };
@@ -88,7 +88,7 @@ export function criarAppsDaEsteira({ raiz, banco, abridor, remoto = null, porta,
   async function abrirLa({ card, tarefa }, commit) {
     await abridor.parar(); // one app at a time, wherever it is
     try { await remoto.abrir(card, { tarefa, commit }); semReceitaLa.delete(card.numero); }
-    catch (e) { if (e?.code !== SEM_RECEITA) throw e; semReceitaLa.add(card.numero); }
+    catch (e) { if (e?.code !== SEM_RECEITA) throw e; semReceitaLa.set(card.numero, agora()); }
   }
 
   return {

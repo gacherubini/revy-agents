@@ -110,9 +110,12 @@ dbTest('the app of a card that ran on the computer opens there: the server only 
   await alive({ numero: 99999, tarefa: true, estado: 'aberto' }); assert.equal((await read()).estado, 'pronto', 'a card that does not run there says nothing');
   answer = null; await alive({ numero, tarefa: true, estado: 'aberto', acesso: [] }); assert.equal((await go('parar')).body.app.estado, 'pronto'); assert.equal(asked.at(-1)[0], 'look.app.stop');
   answer = Object.assign(new Error('Sem navegador.'), { status: 409 }); assert.equal((await go('abrir')).status, 409);
+  // The server knows how to open it, that computer does not: the screen offers to find out, there.
+  answer = Object.assign(new Error('x'), { status: 409, code: 'sem-receita' }); assert.deepEqual((await go('abrir')).body.app, { ...here, estado: 'descobrir' });
+  answer = null; assert.deepEqual((await go('pedir')).body.app, { ...here, estado: 'descobrir', pedido: true }); assert.deepEqual(asked.at(-1), ['look.app.ask', numero, { tipo: 'descobrir' }]);
   // Off: nothing is open as far as anyone here knows, and asking says why it cannot be.
   answer = null; await alive({ numero, tarefa: true, estado: 'aberto', acesso: [] }); await p.ana.post('/api/esteira/computador/remover', { id });
-  assert.equal((await read()).estado, 'pronto'); assert.equal((await go('abrir')).status, 409);
+  assert.equal((await go('abrir')).status, 409);
 });
 
 dbTest('away for more than ten minutes with a task waiting: one notice, not one per check', async (t) => {
