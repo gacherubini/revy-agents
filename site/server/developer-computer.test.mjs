@@ -14,14 +14,14 @@ import { connectHome } from '../../ops/pipeline/link/home.mjs';
 import { LINK_VERSION } from '../../ops/pipeline/link/operations.mjs';
 
 const DEV = { nome: 'Dev', personagem: 'trabalho', faz: 'programa', instrucoes: 'x', modelo: 'claude', contas: [] };
-async function open(t, { place = 'computer', terminal = false } = {}) {
+async function open(t, { place = 'computer', terminal = false, claudeCode } = {}) {
   const banco = await bancoDeTeste(t, { migrado: true }), raiz = mkdtempSync(join(tmpdir(), 'home-dash-')); t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   for (const d of ['config', 'estado']) mkdirSync(join(raiz, d)); writeFileSync(join(raiz, '.env'), '');
   const put = (n, v) => writeFileSync(join(raiz, 'config', n), JSON.stringify(v));
   put('cliente.json', { modulos: { desenvolvedor: true }, terminal, esteira: { donosMain: [], orgsBarradas: [] } }); const people = (bia) => put('pessoas.json', { ana: { dono: true }, bia }); people({ dono: true });
   put('agentes.json', { agentes: { dev: { ...DEV, esteira: { place } } } });
   definirSenha(raiz, 'ana', 'senha-da-ana-123'); definirSenha(raiz, 'bia', 'senha-da-bia-123');
-  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {}, banco: async () => banco, agora: () => Date.now() });
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {}, banco: async () => banco, agora: () => Date.now(), ...(claudeCode && { claudeCode }) });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => { s.closeAllConnections(); s.close(r); }));
   const url = `http://127.0.0.1:${s.address().port}`;
   const enter = async (usuario, senha) => {
@@ -126,4 +126,27 @@ dbTest('with the setting on the server nothing changes: no computer is needed', 
   const p = await open(t, { place: null });
   const r = await p.ana.post('/api/esteira/criar', { agente: 'dev', repo: 'acme/x', pedido: 'x' });
   assert.equal(r.status, 409); assert.match(r.body.erro, /Acesso completo|terminal/);
+});
+
+dbTest('which Claude account is on the computer: kept from what it says, asked now with fresh, and named as the account here', async (t) => {
+  const { criarClaudeCode } = await import('./claude-code.mjs'), folder = mkdtempSync(join(tmpdir(), 'home-claude-')); t.after(() => rmSync(folder, { recursive: true, force: true }));
+  mkdirSync(join(folder, 'config')); writeFileSync(join(folder, 'config', 'cliente.json'), JSON.stringify({ modulos: { contasClaude: true } }));
+  writeFileSync(join(folder, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: ['pessoal', 'casa', 'sem-leitura'].map((nome) => ({ nome })) }));
+  // The accounts of the server: "casa" is the one of the computer; the last could not be read.
+  const identity = async ({ env }) => { const d = env?.CLAUDE_CONFIG_DIR ?? ''; return /sem-leitura$/.test(d) ? null : { state: 'signed', email: /casa$/.test(d) ? 'ana@example.com' : 'outra@example.com', plan: 'pro', org: null }; };
+  const p = await open(t, { claudeCode: criarClaudeCode({ raiz: folder, env: {}, identity, login: async () => ({ estado: 'logado', dica: '' }) }) });
+  const look = async (q = '') => (await p.ana.get(`/api/esteira/computador?agente=dev${q}`)).body, { key } = (await p.connect({ ticket: (await p.ana.post('/api/esteira/computador/pedir', {})).body.ticket })).body;
+  let r = await look(); assert.deepEqual([r.works, r.computador.claude], [true, null], 'an app from before this says nothing');
+  assert.equal((await p.ana.get('/api/esteira/computador')).body.works, false);
+  const ANA = { state: 'signed', email: 'ana@example.com', plan: 'max', org: 'o1' }; let there = ANA; const asked = [];
+  const home = connectHome({ url: p.url, key, onAction: async (name) => { asked.push(name); if (there === null) throw Object.assign(new Error('not on the list'), { status: 400 }); return there; } }); t.after(() => home.close());
+  await home.ask('alive', [{ cards: {}, talks: [], claude: { ...ANA, token: 'secret' } }]);
+  r = await look(); assert.deepEqual(r.computador.claude, { state: 'signed', email: 'ana@example.com', plan: 'max', account: 'casa', others: ['pessoal'] });
+  await home.ask('alive', [{ cards: {}, talks: [] }]); assert.equal((await look()).computador.claude.account, 'casa', 'a beat without it changes nothing');
+  await ate(async () => (await look()).computador.connected);
+  there = { state: 'out' }; assert.equal((await look()).computador.claude.state, 'signed'); assert.equal(asked.length, 0);
+  assert.deepEqual((await look('&fresh=1')).computador.claude, { state: 'out' }); assert.deepEqual(asked, ['look.claude']);
+  assert.deepEqual((await look()).computador.claude, { state: 'out' }, 'and it is kept');
+  there = null; assert.deepEqual((await look('&fresh=1')).computador.claude, { state: 'out' }, 'an app that cannot answer: the last known stays');
+  assert.equal((await p.banco.consultar('select claude from developer_computers')).rows.some((x) => JSON.stringify(x).includes('secret')), false);
 });

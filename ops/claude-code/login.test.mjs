@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BINARIO, DICA_LOGIN_APP, estadoDoClaude, executarSimples, versaoDoClaude } from './login.mjs';
+import { BINARIO, DICA_LOGIN_APP, claudeIdentity, sameClaude, estadoDoClaude, executarSimples, versaoDoClaude } from './login.mjs';
 
 test('BINARIO: CLAUDE_BIN rules; else official installer in ~/.local/bin; else PATH one', () => {
   const home = '/home/g';
@@ -106,4 +106,20 @@ test('never: logged out without login file is "not yet signed in"; with file, or
   assert.deepEqual(procurados, ['/casa/.claude/.credentials.json', '/contas/trabalho/.credentials.json']);
   assert.equal((await estadoDoClaude({ executar: fora, agora: AGORA, ambiente: {}, existe: () => true })).nunca, undefined);
   assert.equal((await estadoDoClaude({ executar: com({ status: 1, stdout: 'x' }), agora: AGORA, ambiente: {}, existe: () => false })).nunca, undefined);
+});
+
+test('claudeIdentity: who is signed in; out when signed out, expired or without the program; null when it could not tell', async () => {
+  const who = (stdout) => claudeIdentity({ executar: com({ status: 0, stdout: typeof stdout === 'string' ? stdout : JSON.stringify(stdout) }), agora: AGORA });
+  assert.deepEqual(await who({ loggedIn: true, email: 'ana@example.com', subscriptionType: 'max', orgId: 'o1', orgName: 'Ana', loginExpiresAt: '2026-12-28T06:45:32.883Z' }), { state: 'signed', email: 'ana@example.com', plan: 'max', org: 'o1' });
+  assert.deepEqual(await who({ loggedIn: true }), { state: 'signed', email: null, plan: null, org: null });
+  for (const x of [{ loggedIn: false }, { loggedIn: true, email: 'a@b.c', loginExpiresAt: '2026-11-01T00:00:00Z' }]) assert.deepEqual(await who(x), { state: 'out' });
+  for (const x of ['', 'lixo', '{}', 'null']) assert.equal(await who(x), null, x);
+  const fails = (code) => claudeIdentity({ executar: async () => { throw Object.assign(new Error('x'), { code }); } });
+  assert.deepEqual(await fails('ENOENT'), { state: 'out' }); assert.equal(await fails('EAGAIN'), null);
+});
+
+test('sameClaude: same email in another organization is another account; without the organization the email decides', () => {
+  const a = { email: 'Ana@example.com', org: 'o1' };
+  assert.deepEqual([{ email: 'ana@example.com', org: 'o1' }, { email: 'ana@example.com' }, { email: 'ana@example.com', org: 'o2' }, { email: 'bia@example.com', org: 'o1' }, {}, null].map((b) => sameClaude(a, b)), [true, true, false, false, false, false]);
+  assert.equal(sameClaude({}, {}), false);
 });

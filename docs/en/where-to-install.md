@@ -30,6 +30,9 @@ your Windows PC or your Mac. The chat, the tasks and Telegram stay on the server
    signs in to your Revy account on that server will be able to run commands on that computer.
 3. The app shows what is missing there: your GitHub and Claude accounts and the test browser.
 
+The tasks spend the Claude account signed in on that computer, not the one chosen in the chat. The model menu of the Developer's chat shows which one it is, and
+warns when it isn't the chosen one. For that, the app tells your server the email, the plan and the organization of that sign-in, and never the sign-in itself.
+
 With the computer off, its tasks wait and say so; they never go to the server by themselves. What you answer or approve meanwhile is kept and done when it comes back.
 The server's keys and connected accounts don't go to your computer. Every project of yours runs there, Revy's own code included. Only changes to the server's private folder (notes, settings and skills) stay on the server. The tray icon pauses or disconnects it.
 

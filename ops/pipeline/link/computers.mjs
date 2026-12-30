@@ -7,7 +7,7 @@ import { LINK_VERSION } from "./operations.mjs";
 export const hashOf = (key) => createHash("sha256").update(String(key)).digest("hex");
 const TICKET_MS = 5 * 60_000, MAX_NAME = 60;
 const clean = (name) => String(name ?? "").replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
-const shown = (r) => ({ id: r.id, name: r.name, platform: r.platform, version: r.link_version, created: r.created, lastSeen: r.last_seen, paused: r.paused === true });
+const shown = (r) => ({ id: r.id, name: r.name, platform: r.platform, version: r.link_version, created: r.created, lastSeen: r.last_seen, paused: r.paused === true, claude: r.claude ?? null });
 
 export function createComputers({ banco, now = () => Date.now() }) {
   const tickets = new Map();
@@ -48,6 +48,7 @@ export function createComputers({ banco, now = () => Date.now() }) {
       return r ? shown(r) : null;
     },
     remove: async (id) => (await banco.consultar("update developer_computers set removed = now() where id = $1 and removed is null returning id", [id])).rows.length === 1,
+    signedIn: (id, claude) => banco.consultar("update developer_computers set claude = $2 where id = $1", [id, JSON.stringify(claude)]),
     pause: (id, on) => banco.consultar("update developer_computers set paused = $2 where id = $1", [id, on]),
     touch: (id, version) => banco.consultar("update developer_computers set last_seen = now(), link_version = $2 where id = $1", [id, version]),
   };

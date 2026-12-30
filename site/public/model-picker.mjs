@@ -20,7 +20,7 @@ const CERTO = '<svg viewBox="0 0 24 24" class="cv-menu-certo" aria-hidden="true"
 
 // The HTML nodes (conversation.html). Only chat has Claude versions (`selVersao`, `listaVersoes`, `blocoVersoes`) and accounts
 // (`selConta`, `listaContas`, `blocoConta`, `idadeConta`). `aoAbrir`: the menu just opened.
-export function ligarSeletor({ caixa, botao, menu, selModelo, selVersao, selEsforco, selConta, listaModelos, listaVersoes, blocoVersoes, listaEsforcos, blocoEsforco, listaContas, blocoConta, idadeConta, nota, aoAbrir = () => {} }) {
+export function ligarSeletor({ caixa, botao, menu, selModelo, selVersao, selEsforco, selConta, listaModelos, listaVersoes, blocoVersoes, listaEsforcos, blocoEsforco, listaContas, blocoConta, idadeConta, computador, nota, aoAbrir = () => {} }) {
   const aberto = () => !menu.hidden;
   function fechar(focar = false) {
     if (!aberto()) return;
@@ -162,11 +162,23 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selVersao, selEsfo
       return linha;
     }));
   }
+  // The account signed in on the person's computer (computer-account.mjs): text and not a choice, because it changes there. null hides it.
+  function paintComputer(c) {
+    computador.block.hidden = !c;
+    if (!c) return;
+    computador.title.textContent = c.title; computador.where.textContent = c.where;
+    const line = no('div', 'cv-conta');
+    line.append(no('span', 'cv-conta-nome', c.name), no('span'), ...(c.use ? [...linhaDoUso(tx('5 horas'), c.use.cincoHoras), ...linhaDoUso(tx('semana'), c.use.semana)] : []));
+    computador.line.replaceChildren(...(c.name ? [line] : []));
+    // Written again only when it changes: a screen reader would repeat it.
+    if (computador.warning.textContent !== c.warning) computador.warning.textContent = c.warning;
+    computador.warning.hidden = !c.warning;
+  }
   // `e`: { raiz, listaModelos, listaVersoes, blocoVersoes, listaEsforcos, blocoEsforco, nota? }. Returns how to remove.
   function espelhar(e) { espelhos.push(e); for (const grupo of [e.listaModelos, e.listaVersoes, e.listaEsforcos]) comSetas(grupo); pintar(); return () => espelhos.splice(espelhos.indexOf(e), 1); }
   // The select may change from outside (switch with notice goes back, pipeline chooses): mirrors follow.
   for (const sel of [selModelo, selVersao, selEsforco]) sel?.addEventListener('change', () => { if (espelhos.length) queueMicrotask(() => pintar()); });
-  return { pintar, pintarContas, fechar, aberto, espelhar };
+  return { pintar, pintarContas, paintComputer, fechar, aberto, espelhar };
 }
 const no = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto !== undefined) e.textContent = texto; return e; };
 // An account window: name, bar and used percentage, on the same ruler as the limits card (amber with 20% or less

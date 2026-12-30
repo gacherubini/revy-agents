@@ -3594,4 +3594,13 @@ export default {
   "A conversa {0} já está esperando o limite voltar. Só uma conversa espera por vez: se esta esperar, aquela para de esperar.": "The chat {0} is already waiting for the limit to reset. Only one chat waits at a time: if this one waits, that one stops waiting.",
   "Outra conversa já está esperando o limite voltar. Só uma conversa espera por vez: se esta esperar, aquela para de esperar.": "Another chat is already waiting for the limit to reset. Only one chat waits at a time: if this one waits, that one stops waiting.",
   "Esperando o limite voltar": "Waiting for the limit to reset",
+  // The Claude account of the person's computer (computer-account.mjs)
+  "Conta das tarefas": "Account for tasks",
+  "Conta desta conversa": "Account for this chat",
+  "no seu computador": "on your computer",
+  "conta sem e-mail": "account without an email",
+  "Atualize o aplicativo do Revy no seu computador para ver a conta dele.": "Update the Revy app on your computer to see its account.",
+  "Ligue o seu computador para ver a conta dele.": "Turn on your computer to see its account.",
+  "O Claude não está logado no seu computador. Entre nele para as tarefas rodarem.": "Claude isn't signed in on your computer. Sign in there so tasks can run.",
+  "A conta {0} não está logada no seu computador. As tarefas vão usar a conta {1}.": "The {0} account isn't signed in on your computer. Tasks will use the {1} account.",
 };

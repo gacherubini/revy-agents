@@ -75,3 +75,19 @@ export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO
   }
   return { estado: "logado", dica: "" };
 }
+
+// Which account is signed in here, for the screen that says where the tasks spend: { state: "signed", email, plan, org } or { state: "out" }.
+// null: it could not tell now (too slow, odd answer), and whoever asked keeps what it knew. Apart from estadoDoClaude, whose answer
+// goes to more screens and never carries the email.
+const short = (v) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null);
+export async function claudeIdentity({ executar = executarSimples, bin = BINARIO(), agora = Date.now(), env } = {}) {
+  let info;
+  try { info = JSON.parse((await executar(bin, ["auth", "status", "--json"], { env })).stdout); }
+  catch (e) { return e?.code === "ENOENT" ? { state: "out" } : null; }
+  if (typeof info?.loggedIn !== "boolean") return null;
+  const until = info.loginExpiresAt === undefined ? Infinity : Date.parse(info.loginExpiresAt);
+  if (!info.loggedIn || !(until > agora)) return { state: "out" };
+  return { state: "signed", email: short(info.email), plan: short(info.subscriptionType), org: short(info.orgId) };
+}
+// The same email may be in two organizations (a personal plan and a team one), and each has its own limits.
+export const sameClaude = (a, b) => Boolean(a?.email && b?.email) && a.email.toLowerCase() === b.email.toLowerCase() && (!a.org || !b.org || a.org === b.org);

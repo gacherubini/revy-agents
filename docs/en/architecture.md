@@ -32,7 +32,8 @@ Timer (routines)        ─► ops/operations/timer.mjs ──► gateway      �
 - **The Developer on the person's own computer** (`ops/pipeline/link/`). The desktop app runs the same pipeline there (`computer.mjs`), without dashboard or database: its
   database is the link. Each operation of `ops/pipeline/cards.mjs` goes by name to `POST /link/do`, which only answers for cards of that computer; what the person
   does on a card is written down in the server's database and picked up by `GET /link/next`. `router.mjs` gives the dashboard one pipeline, wherever each card runs
-  (`esteira_cards.computer`; null is the server). `version.mjs` has the link's version: raise it when what crosses the link changes.
+  (`esteira_cards.computer`; null is the server). `version.mjs` has the link's version: raise it when what crosses the link changes, except for something
+  an older side can ignore, like the Claude account the computer says is signed in on it (`claude` in `alive`, `look.claude`).
 - **Timer.** `ops/operations/timer.mjs` has a fast part (every minute: routines on time, resuming after a "yes") and a slow one
   (every 15 minutes: sync, expiry, git).
 

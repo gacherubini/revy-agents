@@ -11,7 +11,7 @@ import { registrarPasso } from '../../ops/agent/steps.mjs';
 import { createClaudeTurn, usageCost, priceRef } from '../../ops/observability/claude-turns.mjs';
 import { mascarar, segredosPadrao } from '../../ops/common/mask.mjs';
 import { lerCliente, moduloLigado } from '../../ops/common/client.mjs';
-import { estadoDoClaude, executarSimples, BINARIO, DICA_LOGIN_APP } from '../../ops/claude-code/login.mjs';
+import { claudeIdentity, estadoDoClaude, executarSimples, BINARIO, DICA_LOGIN_APP } from '../../ops/claude-code/login.mjs';
 import { lerContas, pastaDaConta, prepararPasta, prepararPastaDoOpencode } from '../../ops/claude-code/accounts.mjs';
 import { COMANDO_MAX_MS, atenderVez, pastaDaVez } from '../../ops/claude-code/heavy-folder.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
@@ -236,7 +236,7 @@ const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
 // session that restarts without the previous one (conversation-history.mjs). Without it, the restart goes on without history, as before.
 // `vez`: the queue of the heavy turn, one per installation (criarVezPesada, ops/pipeline/heavy-turn.mjs). Without it, no stage waits.
 // `aoPasso(id, evento, t)`: also hears each step (the Developer at home sends them to the server).
-export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar: rodarDeFora = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), sandbox: temCaixa = temSandbox, binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null, openSource = () => null, vez = null }) {
+export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, identity = claudeIdentity, rodar: rodarDeFora = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), sandbox: temCaixa = temSandbox, binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null, openSource = () => null, vez = null }) {
   const bin = binario ?? BINARIO(env);
   // Every `claude` from here (chat, summary, card stage, routine) counts as account use; the limits reading does not (usage-reading.mjs).
   const usoRecente = criarUsoRecente({ agora }), rodar = (pedido) => usoRecente.durante(() => rodarDeFora(pedido));
@@ -294,6 +294,17 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
     const guardados = limites.ler(raiz);
     return Promise.all(contas(raiz).contas.map(async ({ nome }) => ({ nome, ...(await estado({ rapido: true, conta: nome })), limites: guardados[nome] ?? null })));
   }
+  // Who is signed in on each account of this server, to tell which of them the person's computer uses: [{ name, state, email, org }]; `state`
+  // is missing while it could not tell.
+  const signedIn = new Map();
+  const accountIdentities = () => Promise.all(contas(raiz).contas.map(async ({ nome }) => {
+    const kept = signedIn.get(nome);
+    if (!kept || agora() - kept.at >= CACHE_LOGIN_MS) {
+      const envConta = ambienteDaConta(nome), who = identity({ bin, ...(envConta && { env: envConta }) }).then((v) => v ?? kept?.who, () => kept?.who);
+      signedIn.set(nome, { at: agora(), who });
+    }
+    return { name: nome, ...(await signedIn.get(nome).who) };
+  }));
   // Claude Code (DeepSeek): the OpenCode key, and the provider `rodar` uses in place of the account.
   const chaveDoOpencode = () => env[PROVEDORES_CLAUDE_CODE[CLAUDE_CODE_DEEPSEEK.ref].chave]?.trim() || null;
   const provedorDoOpencode = (chave, ref) => ({ ...PROVEDORES_CLAUDE_CODE[ref], chave });
@@ -1344,5 +1355,5 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
     return promessa;
   }
 
-  return { ciclo, vagas, contarGasto, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, pararQuemPerdeu, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, usoRecente, limpar: () => ciclo.limparParadas() };
+  return { ciclo, vagas, contarGasto, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, pararQuemPerdeu, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, accountIdentities, atualizarLimites, emUso, usoRecente, limpar: () => ciclo.limparParadas() };
 }

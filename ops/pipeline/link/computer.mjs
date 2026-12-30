@@ -8,6 +8,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { criarClaudeCode } from "../../../site/server/claude-code.mjs";
 import { criarCiclo } from "../../claude-code/cycle.mjs";
+import { BINARIO, claudeIdentity } from "../../claude-code/login.mjs";
 import { matarClaudeOrfao } from "../../../site/server/resume-chat.mjs";
 import { pastaDeRepos } from "../../claude-code/repos.mjs";
 import { linhaJson, linhas } from "../../common/lines.mjs";
@@ -52,7 +53,12 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
   const ABOUT = new Set(["mudar", "mudarComAntes", "evento"]);
   const banco = { call: async (name, args) => { if (ABOUT.has(name)) await files.up(args[0]); return link.banco.call(name, args); } };
 
+  // Which Claude account the cards spend here. The server asks when the person looks; it also goes with what is alive.
+  let claude = null, asking = null;
+  const whoIsHere = () => (asking ??= claudeIdentity({ bin: BINARIO(env) }).then((v) => (claude = v ?? claude)).finally(() => { asking = null; }));
+
   async function act(name, args) {
+    if (name === "look.claude") return whoIsHere();
     if (name.startsWith("look.")) {
       const look = name.slice(5);
       if (!LOOKS.includes(look)) throw Object.assign(new Error("not on the list"), { status: 400 });
@@ -107,15 +113,16 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
 
     let last = "", told = 0, telling = false, working = "";
     const look = async () => {
-      const cards = esteira.retrato(), numbers = Object.keys(cards), talks = [...pessoas].flatMap((p) => claudeCode.andamento(p)), now = JSON.stringify([cards, talks]);
-      if (String(numbers) !== working) { working = String(numbers); say("working", { cards: numbers.length }); }
+      const cards = esteira.retrato(), numbers = Object.keys(cards), talks = [...pessoas].flatMap((p) => claudeCode.andamento(p)), now = JSON.stringify([cards, talks, claude]);
+      if (String(numbers) !== working) { working = String(numbers); say("working", { cards: numbers.length }); whoIsHere().catch(fail); }
       // One look at each folder at a time: with the server away they would pile up in front of what the card says next.
       for (const n of numbers) if (!sending.has(n)) { sending.add(n); files.up(Number(n)).then(() => files.up(Number(n), { large: true })).catch(() => {}).finally(() => sending.delete(n)); }
       if (telling || (now === last && Date.now() - told < SAY_MS)) return;
       telling = true;
-      try { await link.ask("alive", [{ cards, talks, now: Date.now() }]); last = now; told = Date.now(); } catch { /* next time */ } finally { telling = false; }
+      try { await link.ask("alive", [{ cards, talks, now: Date.now(), ...(claude && { claude }) }]); last = now; told = Date.now(); } catch { /* next time */ } finally { telling = false; }
     };
     const tick = async () => {
+      whoIsHere().catch(fail);
       for (const c of await listarCards(banco)) pessoas.add(c.pessoa);
       await refresh(); await esteira.tique();
     };

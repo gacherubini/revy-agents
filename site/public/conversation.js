@@ -37,6 +37,7 @@ import { letraDaFonte, manchete, resumoDosPassos, separadorDeHora, tabelaEmCsv, 
 import { ligarSeletor, NOMES_DO_ESFORCO } from './model-picker.mjs';
 import { ligarMenuMais } from './more-menu.mjs';
 import { lidoHa } from './limits-format.mjs';
+import { computerAccount } from './computer-account.mjs';
 import { anelHtml } from './waiting.mjs';
 import { avisoDaOutra, horaCurta, horaDaVolta, podeEsperarAte, textoDaEspera } from './chat-wait.mjs';
 import { ligarGaveta } from './settings-drawer.mjs';
@@ -63,7 +64,8 @@ const $ = id => document.getElementById(id);
 // finds it even when it leaves the page for a moment (getElementById would give null and break opening and sending).
 const caixaHist = $('cv-hist'), listaHist = $('historico'), maisHist = $('hist-mais'), olderHist = $('hist-older'), contaHist = $('hist-conta');
 // The single model and effort selector and the field's "+" (model-picker.mjs, more-menu.mjs; spec of 19 Dec 2026).
-const seletor = ligarSeletor({ caixa: $('modelo-escolha'), botao: $('seletor'), menu: $('menu-modelo'), selModelo: $('escolher-modelo'), selVersao: $('escolher-versao'), selEsforco: $('escolher-esforco'), selConta: $('escolher-conta'), listaModelos: $('lista-modelos'), listaVersoes: $('lista-versoes'), blocoVersoes: $('bloco-versoes'), listaEsforcos: $('lista-esforcos'), blocoEsforco: $('bloco-esforco'), listaContas: $('lista-contas'), blocoConta: $('cc-conta'), idadeConta: $('idade-contas'), nota: $('nota-modelo'), aoAbrir: () => relerUso() });
+const seletor = ligarSeletor({ caixa: $('modelo-escolha'), botao: $('seletor'), menu: $('menu-modelo'), selModelo: $('escolher-modelo'), selVersao: $('escolher-versao'), selEsforco: $('escolher-esforco'), selConta: $('escolher-conta'), listaModelos: $('lista-modelos'), listaVersoes: $('lista-versoes'), blocoVersoes: $('bloco-versoes'), listaEsforcos: $('lista-esforcos'), blocoEsforco: $('bloco-esforco'), listaContas: $('lista-contas'), blocoConta: $('cc-conta'), idadeConta: $('idade-contas'), nota: $('nota-modelo'),
+  computador: { block: $('computer-account'), title: $('computer-account-title'), where: $('computer-account-where'), line: $('computer-account-line'), warning: $('computer-account-warning') }, aoAbrir: () => { relerUso(); readComputer(true); } });
 const menuMais = ligarMenuMais({ caixa: document.querySelector('.cv-mais'), botao: $('mais'), menu: $('menu-mais'), fechaCom: [() => fecharMenuProjetos()] });
 let conversa = null, csrf, agente, estadoClaudeCode = null;
 // The conversation on screen, for push presence (push.js): with it open and visible, its notice does not become push on any device.
@@ -645,9 +647,29 @@ function recalcularConta() {
 }
 // The login that counts is the chosen account's; without accounts, the usual single state.
 function estadoDaConta() { return (contasLigadas() && estadoClaudeCode.contas.find(c => c.nome === contaAtual)) || estadoClaudeCode; }
+// The person's computer, where this Developer's tasks may run (/api/esteira/computador): { agent, computador, works }, or null before the first answer.
+let homeComputer = null;
+// `now`: asks the computer which account is signed in on it at this moment, not only what it last said. The old answer stays on screen meanwhile.
+async function readComputer(now = false) {
+  if (!agenteFixo?.esteira) return;
+  const agent = agenteId;
+  // Asking the computer takes longer: the first time, what it last said comes before.
+  if (now && homeComputer?.agent !== agent) await readComputer();
+  try { const r = await pedir(`/api/esteira/computador?agente=${encodeURIComponent(agent)}${now ? '&fresh=1' : ''}`); if (agent === agenteId) homeComputer = { ...r, agent }; } catch { return; }
+  pintarConta();
+}
+const cardAtHome = () => Boolean(cardAtual?.card?.computador);
+function paintComputer(uses) {
+  const card = cardAtHome(), h = homeComputer?.agent === agenteId ? homeComputer : null, shows = uses && h && (card || (h.works && !cardAtual));
+  seletor.paintComputer(shows ? computerAccount({ computer: h.computador, card, chosen: contaAtual, accounts: contasLigadas() ? estadoClaudeCode.contas : null }) : null);
+  $('titulo-contas').textContent = shows && h.computador && !card ? tx('Conta desta conversa') : tx('Conta');
+}
 function pintarConta() {
   const aviso = $('cc-conta-aviso'), usa = usaConta(modeloAtual), visivel = usa && contasLigadas();
   aviso.hidden = !visivel || !avisoConta;
+  paintComputer(usa);
+  // A task on the person's computer spends the account of there: none of these.
+  if (usa && cardAtHome()) { aviso.hidden = true; seletor.pintarContas(null); return; }
   if (!visivel) { seletor.pintarContas(usa && estadoClaudeCode?.contasLigadas ? 'carregando' : null); return; }
   // On a card, the account switches when the server lets (more than one, live task): the switch goes to the card, not the conversation.
   const sel = $('escolher-conta'), fixa = Boolean(cardAtual) && !cardAtual.card?.podeTrocarConta, contas = estadoClaudeCode.contas;
@@ -689,7 +711,7 @@ function pintarEstadoClaudeCode() {
   recalcularConta(); pintarConta();
   pintarNavegador();
   // Signed in does not show (spec of 19 Dec 2026): only the problem, inside the selector menu, with the tip of what to do.
-  const b = usaConta(modeloAtual) ? bolinha(estadoDaConta()) : null;
+  const b = usaConta(modeloAtual) && !cardAtHome() ? bolinha(estadoDaConta()) : null;
   el.hidden = !b || b.chave === 'logado';
   $('seletor').classList.toggle('com-aviso', !el.hidden);
   if (el.hidden) return;
@@ -5323,7 +5345,7 @@ $('chip-projeto').querySelector('button').addEventListener('click', () => { esco
 $('usar-skill').addEventListener('click', () => { menuMais.fechar(); if (!$('pedido').value.startsWith('/')) $('pedido').value = `/${$('pedido').value}`; $('pedido').focus(); controles(); atualizarSlash(); });
 $('anexar').addEventListener('click', () => menuMais.fechar());
 // Choosing the account by hand fixes it on the conversation: skill and project no longer change the selector.
-$('escolher-conta').addEventListener('change', e => { if (cardAtual?.card) { agirNoCard('/api/esteira/conta', { conta: e.target.value }); return; } contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); });
+$('escolher-conta').addEventListener('change', e => { if (cardAtual?.card) { agirNoCard('/api/esteira/conta', { conta: e.target.value }); return; } contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); readComputer(true); });
 $('escolher-versao').addEventListener('change', e => {
   if (!comEsteira()) { pedirTroca(e.target.value); return; }
   escolhaDoPedido = { modelo: e.target.value, esforco: esforcoAtual }; pintarModeloDaEsteira(); lembrarEscolha();
