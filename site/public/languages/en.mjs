@@ -1149,7 +1149,7 @@ export default {
   "Renomear a conversa {0}": "Rename the chat {0}",
   "Exportar conversa": "Export chat",
   "Exportar a conversa {0}": "Export the chat {0}",
-  "Só as últimas {0} mensagens estão aqui. Se a conversa é mais longa, o começo ficou de fora.": "Only the last {0} messages are here. If the chat is longer, its beginning was left out.",
+  "Não deu para exportar a conversa. Tente de novo.": "Couldn't export the chat. Try again.",
   "Nenhuma conversa ainda. Escreva no chat para começar.": "No chats yet. Write a message to start.",
   "Fixo neste card": "Fixed on this card",
   "Modelo do novo pedido": "Model for the new request",

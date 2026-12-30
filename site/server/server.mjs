@@ -1345,7 +1345,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
           // a message. Telegram and WhatsApp ones too; deleted or not theirs, 404.
           if (caminho === '/api/conversas/mensagens') {
             const busca = new URL(pedido.url,'http://localhost').searchParams, de = (k) => busca.get(k) ?? undefined;
-            const p = await conversas.pagina(dono(),busca.get('id') ?? '',{antes:de('antes'),depois:de('depois'),perto:de('perto')});
+            const p = await conversas.pagina(dono(),busca.get('id') ?? '',{antes:de('antes'),depois:de('depois'),perto:de('perto'),limite:de('limite')});
             return p ? json(200,p) : json(404,{erro:'Conversa não encontrada.'});
           }
           if (caminho === '/api/conversas') {

@@ -5198,11 +5198,21 @@ function apagarConversa(id) {
   gravarHist(); renderHist();
   apagarComDesfazer(tx('Conversa apagada'), [id], antes, pos);
 }
-// Export: the chat as a Markdown file, made here from what the list already has; nothing goes to the server.
-function exportChat(id) {
+// Export: the whole chat as a Markdown file. The list only holds the newest messages, so every page comes from the server, newest to oldest.
+async function exportChat(id) {
   const e = hist.itens.find(x => x.id === id);
   if (!e) return;
-  const text = chatToMarkdown({ title: e.titulo, messages: e.mensagens, agent: agenteApagado ? tx('Agente') : agenteFixo?.nome ?? tx('Revy'), max: MAX_MSGS });
+  let todas = [], antes = null;
+  try {
+    for (;;) {
+      const p = await pedir(`/api/conversas/mensagens?id=${encodeURIComponent(id)}&limite=${MAX_MSGS}${antes != null ? `&antes=${antes}` : ''}`);
+      if (!Array.isArray(p?.mensagens)) throw new Error('page');
+      todas = [...p.mensagens, ...todas];
+      antes = p.mensagens[0]?.mid;
+      if (!p.maisAntigas || antes == null) break;
+    }
+  } catch { avisar(tx('Não deu para exportar a conversa. Tente de novo.')); return; }
+  const text = chatToMarkdown({ title: e.titulo, messages: todas, agent: agenteApagado ? tx('Agente') : agenteFixo?.nome ?? tx('Revy') });
   const link = elemento('a'), url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
   link.href = url; link.download = chatFileName(e.titulo); link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000); // the browser may still be reading it
@@ -5552,7 +5562,7 @@ function ligarVoz(dados) {
       aoFalar: (role, texto, id) => {
         if (id !== conversa) return;
         atuais.push({ role, texto, voz: true });
-            desenhar(role, texto);
+        desenhar(role, texto);
       },
       aoFechar: aoFecharDaVoz,
     });

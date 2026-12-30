@@ -5,7 +5,7 @@ import { MARCA_DO_DONO, MARCA_DO_PAINEL } from './dashboard-format.mjs';
 
 const user = (texto, more = {}) => ({ role: 'user', texto, ...more });
 const agent = (texto, more = {}) => ({ role: 'assistant', texto, ...more });
-const md = (messages, more = {}) => chatToMarkdown({ title: 'Fechar o mês', messages, agent: 'Finanças', max: 100, ...more });
+const md = (messages, more = {}) => chatToMarkdown({ title: 'Fechar o mês', messages, agent: 'Finanças', ...more });
 
 test('export: title, then each message under who wrote it, in order', () => {
   assert.equal(md([user('Quanto entrou?'), agent('Entrou **R$ 10**.\n\n- a\n- b'), user('E saiu?')]),
@@ -46,10 +46,11 @@ test('export: a code block left open does not take the next messages', () => {
   assert.match(md([agent('```js\nconst a = 1;\n```'), user('ok')]), /const a = 1;\n```\n\n## Você/);
 });
 
-test('export: with as many messages as the dashboard loads, the file says older ones may be missing', () => {
-  const messages = Array.from({ length: 100 }, (_, i) => user(`m${i}`));
-  assert.match(md(messages), /^# Fechar o mês\n\n> Só as últimas 100 mensagens estão aqui\. .+\n\n## Você\n\nm0\n/);
-  assert.doesNotMatch(md(messages.slice(1)), /últimas/);
+test('export: a long chat has every message and no notice about a missing start', () => {
+  const out = md(Array.from({ length: 5000 }, (_, i) => user(`m${i}`)));
+  assert.match(out, /^# Fechar o mês\n\n## Você\n\nm0\n/);
+  assert.equal(out.split('## Você').length - 1, 5000);
+  assert.doesNotMatch(out, /últimas/);
 });
 
 test('export: the file name is the title without what a file name refuses', () => {

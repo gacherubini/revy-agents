@@ -192,6 +192,19 @@ test('opening at an old message shows the messages around it, and more load up a
   assert.deepEqual(r.erros, []);
 });
 
+test('export downloads every message of a long conversation, with no notice about a missing start', sem, async (t) => {
+  const r = await abrir(t, { n: 600 });
+  await r.ir();
+  await r.p.getByText('Resposta 300', { exact: true }).waitFor();
+  const baixa = r.p.waitForEvent('download');
+  await r.p.locator(`.hist-item[data-id="${ID}"] .hist-export`).evaluate((b) => b.click());
+  const arquivo = await (await baixa).createReadStream();
+  let texto = ''; for await (const parte of arquivo) texto += parte;
+  assert.equal(texto.split('\n## ').length - 1, 600);
+  assert.ok(texto.indexOf('Pergunta 1\n') < texto.indexOf('Resposta 1\n') && texto.indexOf('Resposta 299\n') < texto.indexOf('Resposta 300\n'));
+  assert.doesNotMatch(texto, /últimas|Only the last/);
+  assert.deepEqual(r.erros, []);
+});
 test('a Telegram conversation opens with the 50 newest and loads older ones, still read-only', sem, async (t) => {
   const r = await abrir(t, { n: 4, zap: 300 });
   await r.ir('/conversa');
