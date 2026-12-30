@@ -65,7 +65,7 @@ export function release({ git, gh, published, ref, commit, slug }) {
 }
 
 const SUMMARY = {
-  "already-released": (d) => `Commit ${d.sha} is already the public version. Nothing changed.`,
+  "already-released": (d) => `Commit ${d.sha} is already the public version. The app and the engine stay as they are; only the public site is published again.`,
   "move-tag": (d) => `Releasing commit ${d.sha} to the public${d.previous ? `, after ${d.previous}` : " for the first time"}. No new app: the desktop app ${d.appVersion} didn't change.`,
   "release-app-then-move-tag": (d) => d.bump
     ? `Commit ${d.sha} changes the desktop app since version ${d.appVersion}: publishing app ${d.version}, then releasing.`

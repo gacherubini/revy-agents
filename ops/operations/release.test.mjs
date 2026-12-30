@@ -195,3 +195,30 @@ test("the Release workflow starts only by hand and presses queue", () => {
   assert.deepEqual(triggers.match(/^  \w+/gm), ["  workflow_dispatch"]);
   assert.match(text, /^concurrency:\n  group: release\n  cancel-in-progress: false$/m);
 });
+
+test("after estavel moves, Release publishes the public site from the released commit, with only its two secrets", () => {
+  const dir = join(raizDoMotor(), ".github", "workflows");
+  const text = readFileSync(join(dir, "release.yml"), "utf8");
+  const job = (name) => text.split(new RegExp(`^  ${name}:\\n`, "m"))[1]?.split(/^  \S/m)[0] ?? "";
+  const release = job("release");
+  assert.match(release, /^      sha: \$\{\{ steps\.app\.outputs\.sha \|\| steps\.decide\.outputs\.sha \}\}$/m);
+  assert.match(release, /^      action: \$\{\{ steps\.decide\.outputs\.action \}\}$/m);
+  const site = job("site");
+  assert.match(site, /^    needs: release$/m);
+  assert.match(site, /^    uses: \.\/\.github\/workflows\/site-publico\.yml$/m);
+  assert.match(site, /^      ref: \$\{\{ needs\.release\.outputs\.sha \}\}$/m);
+  // Only after the tag moved or the commit is already public; never on a refusal or a failure (no always()).
+  assert.match(site, /^    if: contains\(fromJSON\('\["move-tag", "release-app-then-move-tag", "already-released"\]'\), needs\.release\.outputs\.action\)$/m);
+  assert.doesNotMatch(site, /always\(\)|inherit/);
+  const secrets = site.split(/^    secrets:\n/m)[1].match(/^      (\w+):/gm).map((s) => s.trim());
+  assert.deepEqual(secrets, ["CLOUDFLARE_API_TOKEN:", "CLOUDFLARE_ACCOUNT_ID:"]);
+  assert.match(site, /^    permissions:\n      contents: read$/m);
+  const summary = job("summary");
+  assert.match(summary, /^    needs: \[release, site\]$/m);
+  assert.match(summary, /^    if: always\(\) && needs\.release\.result == 'success'$/m);
+  assert.match(summary, /Public site.*Run workflow/);
+  // Different queues, so neither waits on the other.
+  const called = readFileSync(join(dir, "site-publico.yml"), "utf8");
+  assert.match(called, /^concurrency:\n  group: site-publico\n  cancel-in-progress: false$/m);
+  assert.match(called, /^  workflow_call:$/m);
+});

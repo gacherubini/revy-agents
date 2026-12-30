@@ -265,8 +265,9 @@ Don't push a `desktop-v*` tag by hand: it publishes the app without moving `esta
 "Check now" in the app compares it with `estavel`. The engine inside the app only changes with a new app, so after a
 release with no new app it can say the app is behind. That is expected.
 
-After the version is live, change the download buttons on the website (`landing/public/index.html` and `landing/public/en/index.html`)
-and publish the website. They point to a fixed version, not the latest one.
+The same **Release** press publishes the public website from the released commit, and its download buttons always lead to the latest
+version: nothing to change by hand. The run summary says whether the site went out. If only the site failed, pressing **Release**
+again on the same commit publishes only the site.
 
 Before pressing Release, prove that people with the app already installed receive the new version without losing anything: run `desktop-release`
 manually (build only) and, with that run's number, `gh workflow run windows-update-test.yml -f rodada=<id>`. It installs the published version

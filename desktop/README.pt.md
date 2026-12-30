@@ -264,8 +264,8 @@ Não empurre uma tag `desktop-v*` à mão: ela publica o app sem andar a `estave
 O "Procurar versão nova" do app compara com a `estavel`. O motor dentro do app só muda com um app novo, então depois de
 uma liberação sem app novo ele pode dizer que o app está atrás. É esperado.
 
-Com a versão no ar, trocar os botões de baixar do site (`landing/public/index.html` e `landing/public/en/index.html`) e publicar
-o site. Eles apontam para uma versão fixa, não para a mais nova.
+O mesmo **Liberar** publica o site público do commit liberado, e os botões de baixar sempre levam à versão mais nova: nada a trocar
+à mão. O resumo da rodada diz se o site saiu. Se só o site falhou, apertar **Liberar** de novo no mesmo commit publica só o site.
 
 Antes de apertar Liberar, provar que quem já tem o app recebe a versão nova sem perder nada: rodar `desktop-release` à mão (só monta) e,
 com o número dessa rodada, `gh workflow run windows-update-test.yml -f rodada=<id>`. Ele instala a versão publicada num
