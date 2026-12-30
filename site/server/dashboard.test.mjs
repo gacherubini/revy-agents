@@ -705,7 +705,9 @@ test('conversations: a page of messages only of the person\'s own conversation, 
  assert.deepEqual(await r.json(),{mensagens:longa.slice(-50),maisAntigas:true,maisNovas:false});
  assert.equal((await ler(bia,`id=${id}`)).status,404);
  assert.equal((await ler(ana,`id=${id}&antes=7`)).status,200);
- assert.deepEqual(conversas.pedidos.filter(x=>x.pagina).at(-1),{pagina:id,antes:'7',depois:undefined,perto:undefined});
+ assert.deepEqual(conversas.pedidos.filter(x=>x.pagina).at(-1),{pagina:id,antes:'7',depois:undefined,perto:undefined,limite:undefined});
+ assert.equal((await ler(ana,`id=${id}&antes=7&limite=100`)).status,200);
+ assert.equal(conversas.pedidos.filter(x=>x.pagina).at(-1).limite,'100');
  conversas.linhas.get(id).oculta=true; assert.equal((await ler(ana,`id=${id}`)).status,404);
  await fetch(`${url}/api/conversas?leve=1`,{headers:ana.headers});
  assert.equal(conversas.pedidos.filter(x=>x.listar).at(-1).semMensagens,true);
