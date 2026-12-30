@@ -117,10 +117,10 @@ export function createGrants({ raiz, banco, agora = () => Date.now() }) {
 
   return {
     propose, grant, active,
-    /** What the screen reads: { id, tarefas: [{ numero, titulo, estado }], concedidaEm, estado } | null. */
+    /** What the screen reads: { id, tarefas: [{ numero, titulo, estado }], concedidaEm, estado, retidas, pausa } | null. */
     async ofChat(conversa) {
       const g = await active(conversa);
-      return g && { id: g.id, estado: g.estado, concedidaEm: g.concedidaEm, tarefas: g.cards.filter(Boolean).map((c) => ({ numero: c.numero, titulo: c.titulo, estado: c.estado })) };
+      return g && { id: g.id, estado: g.estado, concedidaEm: g.concedidaEm, retidas: g.retidas, pausa: g.pausa, tarefas: g.cards.filter(Boolean).map((c) => ({ numero: c.numero, titulo: c.titulo, estado: c.estado })) };
     },
     /** { grant } when this action on this task is the agent's to take now; null: the owner's, as without a grant. */
     async canAct(conversa, numero, acao) {

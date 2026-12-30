@@ -199,6 +199,8 @@ function pintarTopo(c) {
   const pede = travou ? !c.travando && c.motivo : curta?.pergunta;
   trocar(partes.topo, [el('div', { class: 'ta-l1' }, quem, mais, fechar()), el('h2', { id: 'tarefa-titulo' }, c.titulo ?? ''),
     el('p', { class: 'ta-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher'))),
+    // The owner handed it to the chat agent (ops/pipeline/grant.mjs); gone when the grant ends.
+    c.cuidada && el('p', { class: 'ta-cuidada' }, el('span', { class: 'ta-vivo', 'aria-hidden': 'true' }), tx`Cuidada pelo agente desde ${new Date(c.cuidada.desde).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`),
     pede && el('p', { class: 'ta-pede', tabindex: pede.length > 240 ? '0' : null }, pede),
     avisoDaConta(c),
     ...(c.avisos ?? []).filter((a) => !a.interno).slice(0, 3).map((a) => el('p', { class: 'ta-aviso' }, a.texto)),

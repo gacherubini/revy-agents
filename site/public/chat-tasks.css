@@ -224,6 +224,54 @@
 .ch-qtarefa .ch-quem{color:var(--muted);font-size:calc(13*var(--p))}
 .ch-qtarefa:hover{background:var(--raised)}
 
+/* the agent looks after tasks the owner handed it (chat-grant-strip.mjs): a strip under the top bar, Stop always there */
+.cg-faixa{flex:none;border-block:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:calc(16*var(--p));line-height:1.55}
+.cg-faixa[hidden]{display:none}
+.cg-in,.cg-lista,.cg-falha{box-sizing:border-box;width:100%;max-width:var(--cv-teto);margin:0 auto;padding-inline:var(--cv-margem)}
+.cg-in{display:flex;align-items:center;gap:12px;min-height:52px;padding-block:4px}
+.editor-page .cg-abre{display:flex;align-items:center;gap:12px;flex:1;min-width:0;min-height:44px;padding:0;border:0;background:none;color:var(--ink);font-size:calc(16*var(--p));font-weight:400;text-align:left}
+.editor-page .cg-abre:hover{background:none}
+.cg-vivo{position:relative;flex:none;width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.cg-vivo::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1px solid var(--ok);opacity:0;animation:cg-respira 2.4s ease-out infinite}
+.cg-vivo.espera{background:var(--warn)}.cg-vivo.espera::after{border-color:var(--warn)}
+@keyframes cg-respira{0%{opacity:.7;transform:scale(.6)}100%{opacity:0;transform:scale(1.6)}}
+.cg-txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cg-txt b{font-weight:600}
+.cg-curto{display:none}
+.cg-sub{margin-left:.6em;color:var(--muted);font-size:calc(14*var(--p))}
+.cg-sub.warn{color:var(--warn)}
+.cg-seta{flex:none;width:16px;height:16px;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.cg-faixa.aberta .cg-seta{transform:rotate(180deg)}
+.editor-page .cg-parar{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 18px;border:1px solid var(--line-forte);border-radius:99px;background:none;color:var(--ink);font-size:calc(15*var(--p));font-weight:600;white-space:nowrap}
+.editor-page .cg-parar:hover{border-color:var(--ink);background:var(--raised)}
+.editor-page .cg-parar:focus-visible{border-radius:99px}
+.editor-page .cg-parar:disabled{cursor:default;opacity:.5}
+.cg-parar svg{width:12px;height:12px;fill:currentColor}
+.cg-lista{padding-bottom:12px}
+.cg-lista ol{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.cg-lista li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:12px;min-height:52px;border-bottom:1px solid var(--line)}
+.cg-num{color:var(--muted);font-variant-numeric:tabular-nums}
+.cg-tt{min-width:0}
+.cg-tt b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cg-tt span{display:block;color:var(--muted);font-size:calc(14*var(--p));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cg-estado{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:calc(14*var(--p));white-space:nowrap}
+.cg-estado.warn{color:var(--ink)}
+.cg-ponto{flex:none;width:8px;height:8px;border-radius:50%;background:var(--line-forte)}
+.cg-ponto.ok{background:var(--ok)}.cg-ponto.warn{background:var(--warn)}.cg-ponto.er{background:var(--error)}
+.cg-ponto.vai{background:var(--ink);animation:cg-pisca 1.4s ease-in-out infinite}
+@keyframes cg-pisca{50%{opacity:.3}}
+.cg-rodape{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding-top:12px;color:var(--muted);font-size:calc(14*var(--p))}
+.cg-falha{display:flex;align-items:center;gap:8px;margin-top:0;margin-bottom:0;padding-bottom:12px;color:var(--ink);font-size:calc(14*var(--p))}
+@media (max-width:760px){
+  .cg-in{gap:8px}
+  .cg-sub,.cg-longo{display:none}
+  .cg-curto{display:inline}
+  .editor-page .cg-parar{min-height:44px}
+  .cg-lista li{grid-template-columns:36px minmax(0,1fr);gap:2px 12px;padding:8px 0}
+  .cg-lista li .cg-estado{grid-column:2}
+}
+@media (prefers-reduced-motion:reduce){.cg-vivo::after,.cg-ponto.vai{animation:none}.cg-seta{transition:none}}
+
 @media (max-width:760px){
   .ch-quadro{height:44px;padding:0 13px}
   #tarefas-rosto{display:none}

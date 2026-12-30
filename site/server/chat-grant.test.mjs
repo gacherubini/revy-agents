@@ -47,7 +47,7 @@ function chat(t, banco) {
     return mudar(banco, c.numero, { estado, etapa: "dev", despacho: randomUUID(), tipo: "feature", tamanho: "medio", tela: false });
   };
   const grants = async () => (await banco.consultar("select * from chat_grants order by created")).rows;
-  const ver = async (conversa = CHAT, pessoa = DONO) => (await rotas.ler("/api/esteira/chat/cuidando", new URLSearchParams({ conversa }), { dono: pessoa })).cuidando;
+  const ver = async (conversa = CHAT, pessoa = DONO) => (await rotas.ler("/api/esteira/chat/cuidando", new URLSearchParams({ conversa }), { dono: pessoa })).cuidando ?? null;
   const abertas = async () => (await rotas.ler("/api/esteira/conversa", new URLSearchParams({ conversa: CHAT }), { dono: DONO })).confirmacoes;
   const clicar = (id) => rotas.escrever("/api/esteira/confirmacao", { id, sim: true, conversa: CHAT }, { dono: DONO });
   // Ready to act on: a plan to approve (with its text, so it has a version), an open question, work going on, a PR ready.
@@ -95,6 +95,24 @@ comBanco("owner names the tasks: grant now for exactly those, with who, when and
   assert.deepEqual((await m.ver()).tarefas.map((x) => x.numero), [a.numero, b.numero, c.numero]);
   assert.deepEqual(await m.abertas(), [], "no button for a clear order");
   // The model leaving numbers out narrows it: "look after #a and #b", model passes only a.
+});
+
+comBanco("the screen reads it: the chat's read carries the grant, the popup says since when, and both lose it on Stop", async (t, banco) => {
+  const m = chat(t, banco), a = await m.tarefa(), fora = await m.tarefa();
+  const conversa = async (pessoa = DONO) => (await m.rotas.ler("/api/esteira/conversa", new URLSearchParams({ conversa: CHAT }), { dono: pessoa })).cuidando ?? null;
+  const popup = async (c) => (await m.rotas.ler("/api/esteira/card", new URLSearchParams({ numero: String(c.numero) }), { dono: DONO })).cuidada;
+  assert.equal(await conversa(), null);
+  assert.equal(await popup(a), null);
+  await m.disse(`cuida da #${a.numero} até o fim`, [a.numero]);
+  const [g] = await m.grants(), lida = await conversa();
+  assert.deepEqual(lida.tarefas, [{ numero: a.numero, titulo: "Arruma o login", estado: "fazendo" }]);
+  assert.equal(lida.id, g.id); assert.deepEqual(lida.retidas, {}); assert.ok(Date.parse(lida.concedidaEm));
+  assert.equal(await conversa(EQUIPE), null, "only its owner sees it");
+  assert.deepEqual(await popup(a), { desde: lida.concedidaEm });
+  assert.equal(await popup(fora), null);
+  await m.rotas.escrever("/api/esteira/chat/cuidando/parar", { conversa: CHAT }, { dono: DONO });
+  assert.equal(await conversa(), null);
+  assert.equal(await popup(a), null);
 });
 
 comBanco("refused, and nothing written: a number not in the owner's message, a closed task, another chat's or person's task", async (t, banco) => {

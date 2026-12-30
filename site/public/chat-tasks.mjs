@@ -10,6 +10,7 @@ import { FECHADAS, nomesDosPapeis, papeisDaTarefa, quemEntregou } from './task-s
 import { classeDoPapel, rostoDoPapel } from './dev-team.mjs';
 import { criarAppsNoChat } from './open-app.mjs';
 import { avisarEspera } from './turn-wait.mjs';
+import { criarFaixaDoCuidado } from './chat-grant-strip.mjs';
 import { esperaDoEnvio, linhaDaRecomendacao, linhasDoEnvio, listaDeAchados, oQueTrava, recomendacao } from './review-findings.mjs';
 
 const ANDANDO = ['grill', 'produto', 'fazendo'];
@@ -103,13 +104,15 @@ export const EXEMPLOS = [['conserta', tx('Conserta um erro que eu achei')], ['qu
  * mandar(texto, tarefa) (the message to the agent a card button writes for the owner).
  */
 export function criarChatDeTarefas(d) {
-  const $ = d.$, vazio = () => ({ id: null, tarefas: [], avisos: [], confirmacoes: [] });
+  const $ = d.$, vazio = () => ({ id: null, tarefas: [], avisos: [], confirmacoes: [], cuidando: null });
   let dados = vazio(), ligado = null, vez = 0, lidoEm = 0, noTurno = false, relogio = null;
   let mostrado = null, escolhido = null, trocouEm = -Infinity, recado = '', assPedido = '', assAnda = '', vistas = null;
   let armado = null, desarma = null; // the two-tap button they already tapped once: `main-5`, `aprovar-3-<version>`
   const enviando = new Set(), resolvidas = new Set(), respostas = new Map(), ligadas = new Map(), marcos = new Map(), lugares = new Map();
   const tarefa = (n) => dados.tarefas.find((t) => t.numero === n) ?? null;
   const apps = criarAppsNoChat({ pedir: d.pedir, mandar: d.mandar, rosto, reler: () => ler() });
+  // The tasks the owner handed to the agent, under the top bar, with Stop.
+  const cuidado = criarFaixaDoCuidado({ pedir: d.pedir, conversa: d.conversa, aoParar: () => ler() });
 
   // The request and the running line stay in the conversation, at the time they happened: what is written after comes below. `m.quando` never
   // goes back: answering one request does not pull the other up, and a task changing stage does not move.
@@ -489,7 +492,7 @@ export function criarChatDeTarefas(d) {
   function receber(id, r, desde) {
     if (id !== d.conversa()) return;
     const primeira = dados.id !== id, naTela = dados.confirmacoes.find((c) => `conf-${c.id}` === mostrado);
-    dados = { id, tarefas: r.tarefas ?? [], avisos: r.avisos ?? [], confirmacoes: r.confirmacoes ?? [] }; lidoEm = performance.now(); apps.receber(r.apps, desde);
+    dados = { id, tarefas: r.tarefas ?? [], avisos: r.avisos ?? [], confirmacoes: r.confirmacoes ?? [], cuidando: r.cuidando ?? null }; lidoEm = performance.now(); apps.receber(r.apps, desde);
     if (Number.isFinite(Date.parse(r.agora))) desvio = Date.parse(r.agora) - Date.now();
     if (!ligado) return;
     const chaves = dados.confirmacoes.filter((c) => !resolvidas.has(`conf-${c.id}`) && !DA_QUEBRA.includes(c.tipo)).map((c) => `conf-${c.id}`);
@@ -504,7 +507,7 @@ export function criarChatDeTarefas(d) {
     }
     // The confirmation id does not return. The task may ask the same again: the new read says.
     for (const k of resolvidas) if (!k.startsWith('conf-')) resolvidas.delete(k);
-    d.lendoNoLugar(() => { pintarMarcos(); pintarPedido(); pintarAnda(); encaixar(); pintarLigada(); marcarFalas(); });
+    d.lendoNoLugar(() => { cuidado.pintar(dados.cuidando, dados.tarefas); pintarMarcos(); pintarPedido(); pintarAnda(); encaixar(); pintarLigada(); marcarFalas(); });
     avisarEspera(dados.tarefas, { quieto: primeira }); d.aoLer(dados.tarefas, primeira); ligarDoEndereco();
   }
   async function ler() {
@@ -562,12 +565,13 @@ export function criarChatDeTarefas(d) {
     if (sim === ligado) return;
     ligado = sim; $('painel-chat').classList.toggle('com-tarefas', sim);
     clearInterval(relogio); relogio = null;
-    if (!sim) { limpar(); for (const id of ['tarefas-rosto', 'tarefas-quadro']) $(id)?.remove(); $('chat-titulo').textContent = tx('Conversa'); return pintarLigada(); }
+    if (!sim) { limpar(); cuidado.no.remove(); for (const id of ['tarefas-rosto', 'tarefas-quadro']) $(id)?.remove(); $('chat-titulo').textContent = tx('Conversa'); return pintarLigada(); }
     const ficha = d.agente(), h1 = $('chat-titulo');
     // Both may already be on the page, from the stored copy (conversation-early.js).
     const r = deHtml(avatarHtml(ficha, 36, 'deco')), a = el('a', 'ch-quadro', tx('Quadro')); a.id = 'tarefas-quadro'; a.href = `/quadro?agente=${encodeURIComponent(ficha.id)}`;
     r.id = 'tarefas-rosto'; $('tarefas-rosto')?.remove(); h1.before(r); ajustarAvatares(r.parentNode);
     $('tarefas-quadro')?.remove(); $('tamanho').before(a);
+    $('painel-chat').querySelector('.cv-topo').after(cuidado.no);
     h1.textContent = ficha.nome; pintarExemplos();
     relogio = setInterval(tique, 1000);
   }
@@ -577,7 +581,7 @@ export function criarChatDeTarefas(d) {
   function limpar() {
     for (const x of marcos.values()) x.no.remove();
     for (const g of document.querySelectorAll('#conversa > .ch-criadas')) g.remove();
-    desarmar(); marcos.clear(); apps.limpar(); dados = vazio(); mostrado = escolhido = vistas = null; recado = assPedido = assAnda = ''; vez++; noTurno = false;
+    desarmar(); marcos.clear(); apps.limpar(); cuidado.limpar(); dados = vazio(); mostrado = escolhido = vistas = null; recado = assPedido = assAnda = ''; vez++; noTurno = false;
     for (const x of pontas) { x.no.replaceChildren(); acertarHora(x); }
   }
   document.addEventListener('tarefa-falar', (e) => { if (ligado) ligar(e.detail.numero, e.detail.titulo); });

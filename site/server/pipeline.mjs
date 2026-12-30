@@ -396,8 +396,10 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
       x.tipo !== "aprovar" || lista.some((c) => c.numero === x.numero) ? x : { ...x, plano: planoNoChat(await lerCard(banco, x.numero), await eventos(banco, x.numero)) })));
     // `agora`: the screen puts the speech that just came from it in time order, and the device clock may be wrong.
     const agora = new Date().toISOString();
+    // The tasks the owner handed to the agent here, for the strip with Stop (chat-grant-strip.mjs); absent without a grant.
+    const cuidando = await cuidandoDe(id.toLowerCase(), dono);
     // `deCard`: the conversation is a card's, with its screen.
-    if (!lista.length) return { agora, tarefas: [], avisos: [], confirmacoes: esperando, ...((await cardDaConversa(banco, id.toLowerCase())) && { deCard: true }) };
+    if (!lista.length) return { agora, tarefas: [], avisos: [], confirmacoes: esperando, ...(cuidando && { cuidando }), ...((await cardDaConversa(banco, id.toLowerCase())) && { deCard: true }) };
     const [lidos, perfis] = await Promise.all([eventosDosCards(banco, lista.map((c) => c.numero), [...DA_LISTA, "fato", "main", "entrou", "no-ar", "leitura-pr"], { manter: ["perguntas", "respostas", "achados", "daSeguranca"] }), historico()]);
     const agentes = lerAgentes(raiz), regras = lerCliente(raiz).esteira, segredos = segredosPadrao(), limpar = (t) => mascarar(String(t), segredos);
     const tarefas = [], avisos = [];
@@ -410,7 +412,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
         sobras: sobrasNaTela(c, doCard, agentes[c.agente]?.esteira), travando: c.estado === "travou" && !r.parado ? travandoNaTela(c, await eventos(banco, c.numero)) : null });
       avisos.push(...dela);
     }
-    return { agora, tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)), confirmacoes: esperando, ...(apps && { apps: await apps.dosCards(lista, dono) }) };
+    return { agora, tarefas, avisos: avisos.sort((a, b) => new Date(a.quando) - new Date(b.quando)), confirmacoes: esperando, ...(cuidando && { cuidando }), ...(apps && { apps: await apps.dosCards(lista, dono) }) };
   }
   // The ready PR for the screen: { prCommit, lida, testes, conflito } and whether "Send to main" shows, the same rule in every place that has the button.
   // `aceitaMain`: does this repo take a direct push. The commit goes back in the tap; the pipeline reads GitHub again there.
@@ -506,7 +508,10 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
     const spec = pasta ? lerArquivo(pasta, "spec.md") : "";
     const respondendo = respondendoAoDono(c, todos);
     const comentarios = await pendentesDe(c.numero);
+    const g = c.origem && !["feito", "cancelado"].includes(c.estado) ? await grants.active(c.origem) : null;
     return {
+      // Looked after by the agent, at the owner's request: since when (grant.mjs). Gone when the grant ends.
+      cuidada: g?.pessoa === c.pessoa && g.tarefas.includes(c.numero) ? { desde: g.concedidaEm } : null,
       // `respondendo`: the ready card is only answering the owner; the screen says "Answering" at the end of the trail, not "Do".
       card: { ...resumo(c, todos, { bloco, perfis: await historico(), spec, comentarios: c.estado === "pr-pronta" ? comentarios : [] }), respondendo },
       etapas: etapasDoCard(c, bloco, gastos, respondendo, todos),
@@ -601,8 +606,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
   async function cuidando(consulta, dono) {
     const conversa = consulta.get("conversa") ?? "";
     if (!UUID.test(conversa)) throw erro(400, "Conversa inválida.");
-    const g = await grants.active(conversa.toLowerCase());
-    return { cuidando: g && g.pessoa === dono ? await grants.ofChat(conversa.toLowerCase()) : null };
+    return { cuidando: await cuidandoDe(conversa.toLowerCase(), dono) };
+  }
+  async function cuidandoDe(conversa, dono) {
+    const g = await grants.active(conversa);
+    return g && g.pessoa === dono ? grants.ofChat(conversa) : null;
   }
 
   const rotas = {
