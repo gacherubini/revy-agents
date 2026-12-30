@@ -28,6 +28,8 @@ export const LINHAS = Object.freeze({
   qaDevolveu: (n, volta = true) => eVoltei(`O teste achou ${problemas(n)}.`, volta),
   reviewDevolveu: (n, volta = true) => eVoltei(`A revisão achou ${problemas(n)}.`, volta),
   segurancaDevolveu: (n, volta = true) => eVoltei(`A conferência de segurança achou ${problemas(n)}.`, volta),
+  // Dev came back with nothing to change and the second look did not confirm the finding (ids: "R1" or "R1, R2").
+  naoConfirmou: (etapa, ids) => `${etapa === "seguranca" ? "A conferência de segurança" : "A revisão"} não confirmou ${ids.length > 1 ? `os achados ${ids.join(", ")}` : `o achado ${ids[0]}`}. Segui como aprovado.`,
   prPronta: "Pronto para você ver.",
   semPR: (pasta) => `Pronto. Não mudou nada no repo, então não abri PR: a entrega está na pasta do card (${pasta}).`,
   semResposta: (minutos, opcoes) => `Não tive resposta em ${minutos} minutos. Segui com: ${opcoes.join(", ")}.`,

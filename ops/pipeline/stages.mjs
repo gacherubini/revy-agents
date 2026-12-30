@@ -476,6 +476,14 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
 }
 
 const texto = (m) => (typeof m === "string" ? m : m?.texto ?? m?.text ?? "");
+// Dev came back from this side's return without changing the code (verification.mjs, reconferencia): the same code, once more.
+const RECONFERIR = ({ itens, fala }) => [
+  "[Painel: você bloqueou este código e o Dev voltou sem mudar nada. Confira de novo, neste mesmo código, cada achado bloqueante abaixo, lendo o que o Dev disse.",
+  "Repita no relatório, no formato e com o mesmo número, só os que continuam valendo, com o local e o caso concreto em que a pessoa é prejudicada (se você também confere a segurança, os S vão em ## Security findings). O que você conferiu e não se confirma vai em ## Checked. Se nenhum continua valendo e não há outro achado, escreva None. em ## Findings.]",
+  "Achados que voltaram ao Dev:",
+  ...itens.map((a) => `- ${a.id}${a.local ? ` ${a.local}` : ""} — ${a.texto}`),
+  fala ? `O que o Dev disse ao voltar:\n${fala}` : "O Dev voltou sem dizer nada.",
+].join("\n");
 
 // An item of the return or of the discarded list: ready text or a finding/criterion object.
 function textoDoItem(i) {
@@ -690,7 +698,7 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito
 // `abrirApp` (QA): the owner asked for the app to open from the button; the recipe applies even on a card without a screen (app-recipe.mjs).
 // `idioma`: the owner's (idiomaDaPessoa), for what they read.
 // `falasDoDono` (Dev, QA, review): what the owner said after the plan closed (falasDoDono); beats the spec's old criterion.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, diff, segurancaAParte = false, codigoAParte = false, alone = false, securityHere = false, openSecurity = [], testes = null, estado = "", ate = null, falasDoDono: falas = [], naoRodou = [], passaram = null, abrirApp = false, idioma, ligadas }) {
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, diff, segurancaAParte = false, codigoAParte = false, alone = false, securityHere = false, openSecurity = [], testes = null, estado = "", ate = null, falasDoDono: falas = [], naoRodou = [], passaram = null, abrirApp = false, idioma, ligadas, reconferir = null }) {
   if (soResponde({ etapa, retorno, conflitos })) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao, estado, idioma });
   const partes = [];
   const { abertura } = skillsDaEtapa(etapa, card);
@@ -709,6 +717,7 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
     else partes.push(`Abra a skill ${skill} e siga o corpo dela.`);
   }
   if (nota) partes.push(nota);
+  if (reconferir && DA_REVISAO.includes(etapa)) partes.push(RECONFERIR(reconferir));
   if (nasceuNoChat(card) && ["dev", ...CONFERENCIAS].includes(etapa)) partes.push(TELA_NAO_MANDA(pasta));
   if (typeof instrucoes === "string" && instrucoes) partes.push(`Instruções do projeto no brain: ${instrucoes}. Leia antes de começar.`);
   if (situacao) partes.push(situacao);

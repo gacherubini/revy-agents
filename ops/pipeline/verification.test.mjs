@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alcanca, faltaAlgo, marcaDoSpec, oQueFalta } from "./verification.mjs";
+import { alcanca, faltaAlgo, marcaDoSpec, oQueFalta, reconferencia } from "./verification.mjs";
 import { sobrasDaPR } from "./pipeline.mjs";
 
 const TODAS = { qa: true, review: true, seguranca: true };
@@ -120,4 +120,17 @@ test("PR leftovers: only small ones of its commit, from review and security, wit
   assert.equal(conta([...lidos.slice(0, 2), verde("b"), ev("pr", { pr: "x" })]), 3, "PR de antes de o commit ser gravado: o da checagem verde");
   for (const estado of ["na-fila", "fazendo", "travou", "feito", "conferir"]) assert.equal(conta(lidos, { ...pronta, estado }), 0, estado);
   assert.equal(conta([ev("pr", { pr: "x" })]), 0);
+});
+
+test("reconferencia: the side's blocking findings of the return Dev answered without changing this commit, until that side closes again", () => {
+  const itens = [{ id: "R1", local: "a.mjs:1", texto: "x" }, { id: "S1", local: "b.mjs:2", texto: "y" }];
+  const lidos = [reprovou("review", "c1"), ev("volta", { origem: "review", itens }), ev("reconferir", { commit: "c1", itens, fala: "nada a mudar" })];
+  assert.deepEqual(reconferencia(lidos, "review", "c1"), { itens: [itens[0]], fala: "nada a mudar" });
+  assert.deepEqual(reconferencia(lidos, "review", "c1", { securityHere: true }).itens, itens);
+  assert.deepEqual(reconferencia(lidos, "seguranca", "c1").itens, [itens[1]]);
+  assert.equal(reconferencia(lidos, "review", "c2"), null, "another commit");
+  assert.equal(reconferencia(lidos, "review", null), null);
+  assert.equal(reconferencia([...lidos, passou("review", "c1")], "review", "c1"), null, "it already looked again");
+  assert.equal(reconferencia([...lidos, reprovou("review", "c1")], "review", "c1"), null);
+  assert.equal(reconferencia(lidos.slice(0, 2), "review", "c1"), null, "no second look asked");
 });

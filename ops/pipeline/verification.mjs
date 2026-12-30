@@ -83,3 +83,14 @@ export function commitDaPR(lidos) {
   return lidos.findLast((e) => e.tipo === "pr")?.dados?.commit ?? lidos.findLast((e) => e.tipo === "checagem" && e.dados?.ok === true)?.dados.cabeca ?? null;
 }
 export const faltaAlgo = (f) => f.revisao.length > 0 || f.reprovados.length > 0 || f.qa;
+
+// Dev came back from the review's return without changing commit `cabeca` (event `reconferir`): side `etapa` checks that same code once
+// more, with what Dev said. { itens, fala }: the blocking findings that went back and are this side's (R for Review, and S too when it reads
+// for Security; S for Security). null: no such return on this commit, or this side already closed after it.
+export function reconferencia(lidos, etapa, cabeca, { securityHere = false } = {}) {
+  const i = cabeca ? lidos.findLastIndex((e) => e.tipo === "reconferir" && e.dados?.commit === cabeca) : -1;
+  if (i < 0 || lidos.slice(i + 1).some((e) => ehFecho(e, etapa))) return null;
+  const letras = etapa === "seguranca" ? ["S"] : securityHere ? ["R", "S"] : ["R"];
+  const itens = (lidos[i].dados.itens ?? []).filter((a) => letras.includes(String(a?.id ?? "")[0]));
+  return itens.length ? { itens, fala: lidos[i].dados.fala ?? "" } : null;
+}

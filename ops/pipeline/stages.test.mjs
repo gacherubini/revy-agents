@@ -1014,3 +1014,17 @@ test("dev (normal and rapida) and qa say where the final video goes", () => {
     assert.match(linha, /nome simples/);
   }
 });
+
+test("pedidoDaEtapa: the second look lists the findings that went back and what Dev said; without it, nothing", () => {
+  const card = { titulo: "T", pedido: "x", repo: "a/b" };
+  const reconferir = { itens: [{ id: "R1", local: "src/a.mjs:1", texto: "falta tratar o vazio" }], fala: "O vazio já é tratado em a.mjs:3." };
+  for (const etapa of ["review", "seguranca"]) {
+    const t = pedidoDaEtapa({ card, etapa, pasta: "/p", mensagens: [], reconferir });
+    assert.match(t, /o Dev voltou sem mudar nada/, etapa);
+    assert.match(t, /Achados que voltaram ao Dev:\n- R1 src\/a\.mjs:1 — falta tratar o vazio\n/, etapa);
+    assert.match(t, /O que o Dev disse ao voltar:\nO vazio já é tratado em a\.mjs:3\./, etapa);
+    assert.match(t, /## Checked/, etapa);
+    assert.doesNotMatch(pedidoDaEtapa({ card, etapa, pasta: "/p", mensagens: [] }), /voltou sem mudar nada/, etapa);
+  }
+  assert.doesNotMatch(pedidoDaEtapa({ card, etapa: "qa", pasta: "/p", mensagens: [], reconferir }), /voltou sem mudar nada/);
+});

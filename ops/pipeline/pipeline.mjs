@@ -33,7 +33,7 @@ import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase
 import { outOfMemory } from "../claude-code/scopes.mjs";
 import { bancoDaChecagem, checagemDoBrain, rodarChecagem } from "./check.mjs";
 import { comandosDoCard, detectarComandos } from "./commands.mjs";
-import { marcaDoSpec, oQueFalta, faltaAlgo, achadosDaSeguranca, relidosDaSeguranca, levesDoCommit, relevantesDoCommit, commitDaPR, ultimoFecho } from "./verification.mjs";
+import { marcaDoSpec, oQueFalta, faltaAlgo, achadosDaSeguranca, relidosDaSeguranca, levesDoCommit, relevantesDoCommit, commitDaPR, ultimoFecho, reconferencia } from "./verification.mjs";
 import { soVisivel } from "../common/invisible.mjs";
 import { modelForDev, onlyCorrections } from "./small-fix.mjs";
 import { fraseDoAviso, linhasDosTestes, naoServeAqui } from "./toolchains.mjs";
@@ -199,6 +199,8 @@ export function contaParada(card, lidos = []) {
 const NIVEL_SENSIVEL = (assunto) => `Este card mexe em ${assunto}. Ele precisa da conferência completa.`;
 const NIVEL_SEM_LISTA = "Não consegui ver tudo o que este card mudou. Ele precisa pelo menos da conferência normal.";
 const MAX_SENSIVEIS = 20;
+// What Dev said when it came back without changing the code, as the reviewer reads it in the second look.
+const MAX_FALA_DO_DEV = 4000;
 // Repo without detectable tests (comandosDoCard): the card goes on as green, with this notice on the card and the note in the PR.
 export const SEM_TESTES = "Não achei testes automáticos neste repo: a checagem não rodou nada.";
 // A ticket that is not the last and the loop touched nothing a test covers: the check stays green without running anything.
@@ -1799,6 +1801,12 @@ export function criarEsteira({
     // check, and the owner's decision may ask for no change at all (contarProgresso false).
     const contarProgresso = retorno != null && retorno.origem !== "checagem" && retorno.contarProgresso !== false;
     const v = avaliarVolta(card, { ok: r.ok, mudou, assinatura: r.assinatura, contarProgresso }, freiosDe(card.agente));
+    // Dev came back from the review's return without changing the code: nothing was confirmed yet, so it does not lock here. The sides that
+    // blocked look at this same code once more (reconferencia), with what Dev said; only after they confirm can the brake lock.
+    if (r.ok && !mudou && cabeca && retorno?.origem === "review" && !retorno.soLeves && !(await eventos(banco, numero)).some((e) => e.tipo === "reconferir" && e.dados?.commit === cabeca)) {
+      await anotar(numero, "reconferir", { commit: cabeca, itens: (retorno.itens ?? []).filter((a) => a?.bloqueante !== false && a?.id), fala: String(fechou.final ?? "").slice(0, MAX_FALA_DO_DEV) });
+      if (v.estado === "travou") Object.assign(v, { estado: "passou", motivo: undefined });
+    }
     if (v.estado === "travou") {
       if (ran.hung) v.motivo = ran.hung;
       else if (!r.ok) await dizer(numero, "testes-falharam", LINHAS.testesFalharam(false));
@@ -2370,10 +2378,11 @@ export function criarEsteira({
     // Security does not come back this round: the review answers for its open findings too.
     const securityHere = etapa === "review" && !comSeguranca && precisa(card, "seguranca", ligadas);
     const openSecurity = securityHere ? semDescartados(achadosDaSeguranca(lidos), descartadosDe(lidos)) : [];
+    const reconferir = reconferencia(lidos, etapa, cabeca, { securityHere });
     const pedido = [pedidoDaEtapa({
       card, etapa, pasta, alone: lado.alone, mensagens: daCabeca ? doDono.mensagens : [], descartados: descartadosDe(lidos), padrao: ciclo.estadoDe?.(card.conversa)?.padrao,
       anterior, diff: { completo, novo }, segurancaAParte: comSeguranca, securityHere, openSecurity, codigoAParte: precisa(card, "review", ligadas),
-      instrucoes: instrucoesDaEtapa({ raiz, card, lidos, etapa }), anexos: anexosDoCard(raiz, numero), situacao: bloco, estado: estadoDa(lado), idioma: idiomaDe(card), falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos),
+      instrucoes: instrucoesDaEtapa({ raiz, card, lidos, etapa }), anexos: anexosDoCard(raiz, numero), situacao: bloco, estado: estadoDa(lado), idioma: idiomaDe(card), falasDoDono: falasDoDono(lidos), naoRodou: oQueNaoRodouNaChecagem(lidos), reconferir,
     }), daCabeca && doDono.respondidas].filter(Boolean).join("\n\n");
     const trocarSessao = async (nova) => {
       if (!(daCabeca ? await mudar(banco, numero, { sessao: nova }, { despacho }) : await aindaDono(numero, despacho))) return false;
@@ -2410,6 +2419,12 @@ export function criarEsteira({
     if (!(await aindaDono(numero, despacho))) return { perdeu: true };
     await anotar(numero, "barrou", { etapa, barrou: itens.length > 0, achados: todos.length });
     await evento(banco, numero, itens.length ? "reprovou" : etapa, { ...(itens.length && { etapa, itens }), achados, ...(daSeguranca && { daSeguranca }), commit: cabeca, spec });
+    // The second look did not confirm what went back to Dev: the card goes on, and the owner is told.
+    if (reconferir && !itens.length) {
+      const linha = LINHAS.naoConfirmou(etapa, reconferir.itens.map((a) => a.id));
+      await anotar(numero, "aviso", { texto: linha });
+      await dizer(numero, "nao-confirmou", linha);
+    }
     return {};
   }
 

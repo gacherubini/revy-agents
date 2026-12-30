@@ -10,6 +10,8 @@ test("server lines: singular, plural and no promise of return when card blocked"
   assert.equal(LINHAS.qaDevolveu(1), "O teste achou 1 problema. Voltei para arrumar.");
   assert.equal(LINHAS.qaDevolveu(2), "O teste achou 2 problemas. Voltei para arrumar.");
   assert.equal(LINHAS.reviewDevolveu(3, false), "A revisão achou 3 problemas.");
+  assert.equal(LINHAS.naoConfirmou("review", ["R1"]), "A revisão não confirmou o achado R1. Segui como aprovado.");
+  assert.equal(fraseEm("en", LINHAS.naoConfirmou("seguranca", ["S1", "S2"])), "The security check did not confirm findings S1, S2. I went on as approved.");
 });
 
 test("rapid start uses title without trailing punctuation", () => {

@@ -148,6 +148,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Relevante é o `blocking` do relatório: o que atrapalha no uso ou é grave, com ou sem critério de aceite (`RELEVANTE`, `stages.mjs`); na Segurança,
   só a falha com caminho concreto. Só conta o que `lerReview` tira de `## Findings` ou `## Security findings`: o relato de `## Checked`, e
   a frase que nega bloqueio, não contam, não ganham botão e não voltam ao Dev. Ele volta ao Dev sem perguntar, com os pequenos abertos junto, até passar ou bater nos freios. Só com pequenos, não há volta.
+  Se o Dev volta dessa devolução sem mudar o código e a checagem passa, o freio não trava por essa volta: o lado que bloqueou
+  confere de novo o mesmo código, uma vez por commit (evento `reconferir`, `reconferencia` em `verification.mjs`), com os achados e a última fala do Dev.
+  Sem bloqueante, o card segue e o dono vê que o achado não foi confirmado; com bloqueante, volta ao Dev e os freios valem.
 - Achado pequeno que sobra na PR pronta (`sobrasDaPR`: os não bloqueantes do commit da PR, gravado no evento `pr`, menos os descartados)
   pergunta ao dono, com a lista e uma recomendação (`sobras.itens`): "Mandar na main" (a ida de sempre) ou "Resolver" (`arrumarSobras`, `POST /api/esteira/arrumar { numero, commit }`).
   Resolver é a volta das sobras (`soLeves`): só sai de `pr-pronta` no commit que ele viu (409 se não), uma vez, não conta nos freios e atualiza a
