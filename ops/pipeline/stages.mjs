@@ -976,7 +976,10 @@ const NUMERO_OU_PESO = /^(?:[RS]\d+\b|[[(]?\s*(?:non[-\s]?)?blocking\b)/i;
 const ABRE_O_CONFERIDO = /^#|:\s*(?:\*\*|__)?$/;
 // That line denying a block ("Checked against the spec, no blocking finding:"), or after `None.` any line without a marker denying one
 // ("I checked the code and found nothing blocking."): its list is what was checked, even where it talks about blocking.
-const abreConferidoSemBloqueio = (l, conferido) => (conferido || ABRE_O_CONFERIDO.test(l)) && NEGA_UM_BLOQUEIO.test(l) && !dizBloqueante(l);
+// After `None.`, a line denying a finding opens it too ("The earlier report had no open findings.", "não abre caminho de exploração").
+const NEGA_ACHADO = /(?:\b(?:no|not|nothing|none|without|never|n[aã]o|sem|nada|nenhum|nenhuma)|n['’]t)(?:\s+\S+){0,3}?\s+(?:achados?|findings?|issues?|problemas?|falhas?|caminhos?)\b/iu;
+const abreConferidoSemBloqueio = (l, conferido) =>
+  (conferido || ABRE_O_CONFERIDO.test(l)) && (NEGA_UM_BLOQUEIO.test(l) || (conferido && NEGA_ACHADO.test(l))) && !dizBloqueante(l);
 const numeroOuPeso = (l) => NUMERO_OU_PESO.test(l.replace(MARCADOR_DE_ITEM, "").replace(/^(?:\*\*|__)/, ""));
 // A path, with or without line: has a slash, extension dot or `:<line>`.
 const LOCAL = /^(?=\S*[\p{L}\p{N}])\S*(?:\/|\.[\p{L}\p{N}]|:\d)\S*$/u;
@@ -1003,7 +1006,7 @@ function lerLinhaDoDono(linha) {
 // Outside the format, a line with `-`, `*` or a list number is a small finding only if it starts with a finding number or a weight;
 // otherwise it is a note and is dropped. A line without a marker continues the previous finding. In a report without ## Checked,
 // after `None.` or a line opening what was checked (ABRE_O_CONFERIDO), the rest is a note: only a finding in the format or a line
-// saying something blocks counts; under a line that opens it denying a block (after `None.`, any line denying one), a bulleted line counts only if it starts with a finding
+// saying something blocks counts; under a line that opens it denying a block (after `None.`, any line denying a block or a finding), a bulleted line counts only if it starts with a finding
 // number or a weight. A line for the owner with no finding before it becomes a finding: never a clean report.
 // `ilegiveis`: [] with the section, null without it (pronta only reopens for that or for an empty section).
 // `etapa`: whose report it is; the finding number gets its letter (R for Review, S for Security), whatever it wrote.

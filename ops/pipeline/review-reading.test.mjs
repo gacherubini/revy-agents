@@ -91,6 +91,17 @@ test("real reports: task 57, a sentence about a line that denies blocking (negue
   assert.equal(bloqueia("None.", "Uma linha que negue bloqueio abre o conferido.", "- R3 blocking: the route skips the owner check"), 1);
   assert.equal(bloqueia("Não negue: isto bloqueia o merge."), 1);
 });
+test("real reports: task 57, after None. a paragraph saying there is no finding opens what was checked", () => {
+  assert.deepEqual(lerReview(real("57-seguranca-volta-5.md"), "seguranca").achados, []);
+  const bloqueia = (...linhas) => lerReview(secao(...linhas)).achados.filter((a) => a.bloqueante).length;
+  assert.equal(bloqueia("None.", "O relatório anterior não tinha achado aberto.", "- **Bloqueio de verdade continua bloqueando.** Os testes cobrem."), 0);
+  assert.equal(bloqueia("None.", "The earlier report had no open findings.", "- a line that blocks is still read as blocking"), 0);
+  assert.equal(bloqueia("None.", "O diff não abre caminho de exploração.", "- isto continua bloqueante"), 0);
+  assert.equal(bloqueia("None.", "O relatório anterior não tinha achado aberto.", "- R3 blocking: the route skips the owner check"), 1);
+  assert.equal(bloqueia("None.", "The earlier report had no open findings.", "- tests pass", "But this one is blocking the merge"), 1);
+  assert.equal(bloqueia("O relatório anterior não tinha achado aberto.", "- this one is blocking the merge"), 1, "without None. the paragraph opens nothing");
+  assert.equal(bloqueia("None.", "Checked against the spec:", "- this one is blocking the merge"), 1);
+});
 test("under a line denying a block, an item with a number or weight that says it blocks still blocks, and so does a line after the list", () => {
   const bloqueia = (...linhas) => lerReview(secao(...linhas)).achados.filter((a) => a.bloqueante).length;
   assert.equal(bloqueia("None.", "Checked, nothing blocking:", "- a line that denies is read as blocking"), 0);
