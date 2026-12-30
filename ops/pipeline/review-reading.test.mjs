@@ -70,6 +70,15 @@ test("a line that really says something blocks still blocks, out of format, in a
     assert.equal(lerSegurancaDoReview(`## Findings\nNone.\n\n## Security findings\nNone.\n${linha}\n`).filter((a) => a.bloqueante).length, 1, `segurança pelo review: ${linha}`);
   }
 });
+test("a closing sentence denying a block, with no marker, stays out of the finding text and of its owner line", () => {
+  const txt = secao("- R1 [non-blocking] a.mjs:1 — naming", "  For the owner [skip]: The name is odd. | Only code readers see it.", "No blocking findings. Good to merge.");
+  const [r1, ...resto] = lerReview(txt).achados;
+  assert.equal(resto.length, 0);
+  assert.equal(r1.texto, "naming");
+  assert.deepEqual(r1.dono, { texto: "The name is odd.", vale: false, motivo: "Only code readers see it." });
+  const semDono = lerReview(secao("- R1 [non-blocking] a.mjs:1 — naming", "Nada bloqueante. Pode mesclar.")).achados;
+  assert.equal(semDono[0].texto, "naming");
+});
 test("a bulleted line outside the format with no number, weight or block is a note, not a finding; with a number or weight it stays small", () => {
   assert.deepEqual(lerReview(secao("- Tests: new cases cover the empty list", "- Resolved: the old cap is gone")).achados, []);
   assert.deepEqual(lerReview(secao("None.", "- **R1:** resolvido", "- **R2:** também")).achados, []);

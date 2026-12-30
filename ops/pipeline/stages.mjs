@@ -960,10 +960,13 @@ const MARCADOR_DE_ITEM = /^(?:[-*]\s*|\d+[.)]\s+)/;
 // blocking", "non-blocking", "sem achados bloqueantes", "não bloqueia"), "blocking", "blocker", "bloqueante" or "bloqueia" is left.
 // Denying in one part and stating in another ("No blocking findings in the UI, but R3 is blocking") still blocks.
 const PALAVRA_DE_BLOQUEIO = String.raw`(?:blocking|blockers?|bloqueantes?|bloqueia[mr]?|bloqueio)`;
-const NEGA_BLOQUEIO = new RegExp(
+const NEGACAO =
   String.raw`(?:\b(?:no|not|nothing|none|without|never|non|nem|n[aã]o|sem|nada|nenhum|nenhuma)|n['’]t)` +
     String.raw`(?:[-\s]+(?:a|an|any|other|more|else|longer|really|yet|is|are|was|were|still|há|ha|é|e|um|uma|são|sao|outros?|mais|ainda|achados?|problemas?|itens|item|findings?|issues?))*` +
-    String.raw`[-\s]+${PALAVRA_DE_BLOQUEIO}\b`, "giu");
+    String.raw`[-\s]+${PALAVRA_DE_BLOQUEIO}\b`;
+const NEGA_BLOQUEIO = new RegExp(NEGACAO, "giu");
+// A line that opens by denying a block ("No blocking findings. Good to merge."): the reviewer's closing sentence.
+const ABRE_NEGANDO = new RegExp(`^(?:\\*\\*|__)?${NEGACAO}`, "iu");
 const AFIRMA_BLOQUEIO = new RegExp(String.raw`\b${PALAVRA_DE_BLOQUEIO}\b`, "i");
 const dizBloqueante = (linha) => AFIRMA_BLOQUEIO.test(linha.replace(NEGA_BLOQUEIO, " "));
 // A finding number or a weight at the start of an out-of-format line ("R3 non-blocking — x", "[non-blocking] a.mjs — x").
@@ -1008,8 +1011,10 @@ export function lerReview(txt, etapa = "review", secao = "Findings") {
   for (const l of linhas ?? []) {
     const marcado = MARCADOR_DE_ITEM.test(l);
     if (COMECA_PARA_O_DONO.test(l)) { fecharLinha(); if (atual) doDono = l; else if (!conferido) novo(achadoSolto(l)); continue; }
-    if (doDono && !marcado && !ABRE_O_CONFERIDO.test(l)) { doDono += ` ${l}`; continue; }
+    const fecha = !marcado && ABRE_NEGANDO.test(l) && !dizBloqueante(l);
+    if (doDono && !marcado && !fecha && !ABRE_O_CONFERIDO.test(l)) { doDono += ` ${l}`; continue; }
     fecharLinha();
+    if (fecha) { atual = null; continue; }
     const m = l.match(ACHADO);
     if (m) { novo({ id: m[1].toUpperCase(), bloqueante: m[2].toLowerCase() === "blocking", local: m[3], texto: m[4].trim() }); continue; }
     if (dizBloqueante(l)) { if (atual && !marcado) atual.texto = `${atual.texto} ${l}`.trim(); else novo(achadoSolto(l)); continue; }
