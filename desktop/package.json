@@ -88,7 +88,7 @@
     ]
   },
   "revy": {
-    "claudeCode": "2.1.353"
+    "claudeCode": "2.1.354"
   },
   "dependencies": {
     "electron-updater": "6.8.12",
