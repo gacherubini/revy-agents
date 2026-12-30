@@ -75,6 +75,10 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `confirmations.mjs`: o que o chat propõe e só o dono confirma (tabela `esteira_confirmacoes`): grava, mostra (`abertas`), confere se ainda vale
   e cumpre pelas rotas da tela (`decidir`). A tela confirma em `POST /api/esteira/confirmacao { id, sim, conversa }`
   (a conversa aberta tem de ser a da confirmação); o Telegram, no botão (`lerCodigo`).
+- `grant.mjs`: the owner hands named tasks of a chat to the agent until they end (table `chat_grants`, tool `tarefa_cuidar`). The numbers
+  come only from the owner's message of the turn; a vague request becomes the `cuidar-tarefas` confirmation. `canAct` says whether an action
+  on a task is the agent's; cancel, remember and the public release never are. Ends when its tasks end, on `POST /api/esteira/chat/cuidando/parar`
+  or when the owner's whole message is "para"/"stop". The screen reads `GET /api/esteira/chat/cuidando?conversa=`.
 - `plan.mjs`: a lista única do que é o plano na pasta do card (`ARQUIVOS_DO_PLANO` e `anexos/`). O pedido da etapa tira dela os caminhos, e a
   confirmação marca os mesmos arquivos.
 - `owner-plan.mjs`: o que o dono aprova, inteiro (`planoDoDono`): título, pedido com a origem, arquivos, anexos, instruções do projeto, o que ele

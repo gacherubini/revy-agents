@@ -25,6 +25,7 @@ import { FRASE_DA_ESPERA } from "../../ops/pipeline/heavy-turn.mjs";
 import { caminhosDasTarefas } from "../../ops/pipeline/path.mjs";
 import { acaoDe, avisosDoCard, desdeQuando, papeisDe } from "../../ops/pipeline/chat-conversation.mjs";
 import { criarConfirmacoes, DA_MAIN } from "../../ops/pipeline/confirmations.mjs";
+import { createGrants } from "../../ops/pipeline/grant.mjs";
 import { breakOf, NAO_ACHEI } from "../../ops/pipeline/main-undo.mjs";
 import { relidosDaSeguranca } from "../../ops/pipeline/verification.mjs";
 import { comentariosDoHtml, versaoDoPlano } from "../../ops/pipeline/plan.mjs";
@@ -45,7 +46,7 @@ import { teamKey, teamVersion } from '../public/team-dismiss.mjs';
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/arrumar", "/api/esteira/decidir", "/api/esteira/retomar",
-  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/conta", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto", "/api/esteira/main-quebrou",
+  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/conta", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto", "/api/esteira/main-quebrou", "/api/esteira/chat/cuidando/parar",
   "/api/esteira/computador/pedir", "/api/esteira/computador/remover",
   ...ROTAS_POST_DO_APP,
 ]);
@@ -450,8 +451,10 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
     const p = planoDoDono({ raiz, card: c, lidos }), { spec, decisoes } = p.arquivos;
     return { partes: lerTickets(spec ?? "").map(tituloDaEntrega), ...((spec || decisoes) && { versao: versaoDoPlano(p) }) };
   }
+  // The tasks the owner handed to the chat agent (ops/pipeline/grant.mjs).
+  const grants = createGrants({ raiz, banco });
   // What the chat proposed and waits for the owner to confirm. Fulfilling uses the same routes below.
-  const confirmacoes = criarConfirmacoes({ raiz, banco, duvidaDe: async (c) => perguntaDo(c, await eventos(banco, c.numero)), escrever: (...a) => rotas.escrever(...a),
+  const confirmacoes = criarConfirmacoes({ raiz, banco, grants, duvidaDe: async (c) => perguntaDo(c, await eventos(banco, c.numero)), escrever: (...a) => rotas.escrever(...a),
     // Desfazer has no screen route: only a confirmed `reverter-main` reaches it.
     reverterMain: (x) => esteira.reverterMain(x) });
 
@@ -594,8 +597,16 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
   // An error without status (cycle, gh) becomes 409 with its sentence; those with status (403 of a repo without direct push) pass as they are.
   const como409 = (e) => { throw e?.status ? e : erro(409, mascarar(e?.message ?? "Não consegui concluir.", segredosPadrao())); };
 
+  // The chat's grant, only for the person it belongs to: { cuidando: { id, tarefas, concedidaEm, estado } | null }.
+  async function cuidando(consulta, dono) {
+    const conversa = consulta.get("conversa") ?? "";
+    if (!UUID.test(conversa)) throw erro(400, "Conversa inválida.");
+    const g = await grants.active(conversa.toLowerCase());
+    return { cuidando: g && g.pessoa === dono ? await grants.ofChat(conversa.toLowerCase()) : null };
+  }
+
   const rotas = {
-    confirmacoes,
+    confirmacoes, grants,
     /** What the apps the owner requested have to say to the Developer (pipeline-apps.mjs, paraANota). */
     notaDosApps: (cards) => apps?.paraANota(cards) ?? [],
     /** The last plan version the popup showed this person, if it is the current one; otherwise null. */
@@ -669,6 +680,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
         return { arquivos: await esteira.arquivosMudados(Number(n)) };
       }
       if (caminho === "/api/esteira/conversa") return conversa(consulta, dono);
+      if (caminho === "/api/esteira/chat/cuidando") return algumChatLigado(raiz) ? cuidando(consulta, dono) : undefined;
       if (caminho === "/api/esteira/contas") return contasDoCard(consulta.get("numero") ?? "", dono);
       if (caminho === "/api/esteira/esperando") return esperando(pessoa);
       if (caminho === "/api/esteira/computador") return { computador: await atHome?.status() ?? null, noProprio: !atHome || env.BRAIN_SUPERVISOR === "desktop" };
@@ -688,7 +700,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
       if (caminho === "/api/esteira/computador/pedir") { if (!atHome) return undefined; return { ticket: atHome.computers.newTicket() }; }
       if (caminho === "/api/esteira/computador/remover") { if (!atHome) return undefined; return { removido: await atHome.remove(String(d.id ?? "")) }; }
       const longe = Number.isSafeInteger(d.numero) ? Boolean((await lerCard(banco, d.numero))?.computer) : emCasa(d.agente);
-      if (!comAcesso(raiz) && !longe && caminho !== "/api/esteira/app/parar") throw erro(409, semAcesso(raiz, env));
+      if (!comAcesso(raiz) && !longe && caminho !== "/api/esteira/app/parar" && caminho !== "/api/esteira/chat/cuidando/parar") throw erro(409, semAcesso(raiz, env));
       // The code is on the other computer, and so is the app.
       if (caminho === "/api/esteira/app/abrir" && longe) throw erro(409, "O código desta tarefa está no seu computador, não no servidor. Abra o projeto por lá.");
       if (ROTAS_POST_DO_APP.includes(caminho)) return pedinte ? apps?.escrever(caminho, d, { dono, pedinte }) : undefined;
@@ -782,6 +794,13 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
         case "/api/esteira/confirmacao": {
           if (!algumChatLigado(raiz)) return undefined;
           return confirmacoes.decidir({ pessoa: dono, id: d.id, sim: d.sim, conversa: d.conversa ?? "" });
+        }
+        // The owner's Stop on the chat strip: the grant ends now, and what it covered is the owner's again.
+        case "/api/esteira/chat/cuidando/parar": {
+          if (!algumChatLigado(raiz)) return undefined;
+          if (typeof d.conversa !== "string" || !UUID.test(d.conversa)) throw erro(400, "Conversa inválida.");
+          const g = await grants.stop({ conversa: d.conversa.toLowerCase(), pessoa: dono, por: "botao" });
+          return { parou: Boolean(g), cuidando: null };
         }
         // The place in the queue: "primeira", "ultima" or { antesDe: <number> }.
         case "/api/esteira/ordem": {

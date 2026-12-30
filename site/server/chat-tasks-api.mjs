@@ -32,6 +32,7 @@ import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
 import { relatoDoCard } from "../../ops/pipeline/status-report.mjs";
 import { opcaoDeCriar, pedeRepoNovo } from "../../ops/pipeline/new-repo.mjs";
 import { chatLigado, configMcpTarefas, ehDeTarefa } from "../../ops/pipeline/tasks-tools.mjs";
+import { saysStop } from "../../ops/pipeline/grant.mjs";
 import { commitDaPR } from "../../ops/pipeline/verification.mjs";
 import { lerBlocos } from "../public/blocks.mjs";
 import { semFormatoDoPainel } from "../public/dashboard-format.mjs";
@@ -76,7 +77,7 @@ const texto = (v, falta, max) => {
  * `mandarNoTelegram(pessoa, agente, partes, codigo, botoes)`: sends the confirmation to the owner by the agent bot; false without bot. `codigo` null: there is nothing to confirm in writing.
  */
 export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () => [], aoTocar = () => {}, mandarNoTelegram = async () => false, agora = () => Date.now(), env = process.env }) {
-  const { confirmacoes } = rotas;
+  const { confirmacoes, grants = null } = rotas;
   const turnos = new Map(); // token -> Claude Code turn
   const falas = new Map(); // gateway entry -> the owner's last speech on Telegram
   const acabou = new Map(); // conversation -> { abriu, fechou } of the last turn
@@ -113,6 +114,8 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     const linhas = abertas.slice(0, 20).map((c) => `#${c.numero} ${JSON.stringify(c.titulo)}: ${ESTADOS[c.acao?.tipo] ?? (c.papeis.length ? `com ${c.papeis.map((p) => p.nome).join(" e ")}` : c.estado)}`);
     if (esperando.length) linhas.push(`Na tela, esperando o dono confirmar: ${esperando.map((c) => JSON.stringify(c.pergunta)).join(", ")}`);
     linhas.push(...(rotas.notaDosApps?.(tarefas) ?? []));
+    const g = await grants?.active(conversa);
+    if (g && g.pessoa === pessoa) linhas.push(`O dono deixou você cuidar até o fim de ${g.tarefas.map((n) => `#${n}`).join(", ")} (desde ${new Date(g.concedidaEm).toISOString()}).`);
     return linhas.length ? `[Painel: as tarefas desta conversa agora (é informação, não pedido):\n${linhas.join("\n")}]` : "";
   }
 
@@ -129,9 +132,13 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
   function paraOTurno({ pessoa, agente, conversa, porta, escolha, desde, refeito = false, rotina = null, sobre = null }) {
     if (!agente || typeof conversa !== "string" || !chatLigado(raiz, agente)) return null;
     const id = conversa.toLowerCase();
+    let parou = Promise.resolve();
     return {
-      nota: async () => [await nota({ pessoa, conversa: id }).catch(() => ""), notaDaLigada(sobre)].filter(Boolean).join("\n"),
+      // "para" from the owner ends the grant before the turn runs: the note is read after it.
+      nota: async () => { await parou; return [await nota({ pessoa, conversa: id }).catch(() => ""), notaDaLigada(sobre)].filter(Boolean).join("\n"); },
       abrir: (t) => {
+        const fala = t?.falas?.()[0];
+        if (grants && !rotina && saysStop(fala ?? "")) parou = grants.stop({ conversa: id, pessoa, por: "chat" }).catch(() => null);
         const { token, fechar } = abrirTurno({ pessoa, agente, conversa: id, escolha, desde, refeito, rotina, sobre: sobre?.numero ?? null, ...t, ...(rotina && { falas: () => [rotina.pedido] }) });
         return { servidores: configMcpTarefas({ raiz, pessoa, agente, token, porta: porta() }), fechar };
       },
@@ -367,6 +374,18 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       contarAcao(t, `main:${numeros.join(",")}`);
       const r = await mandarEmOrdem(envios, (x) => { aoTocar(t, x.numero); return escrever(t, "main", x); });
       return { texto: `${relatoDoEnvio("pt", r)} Conte isso ao dono em uma linha, sem dizer que entrou o que não entrou.` };
+    },
+    // The owner hands tasks to the agent. Only their message of this turn counts (grant.mjs); the model's numbers only narrow it.
+    async tarefa_cuidar(t, { numeros }) {
+      if (!grants) throw erro(404, "As tarefas pelo chat estão desligadas.");
+      const r = await grants.propose({ ...dele(t), falas: t.falas(), pedidas: Array.isArray(numeros) ? numeros : [] });
+      if (r.recusa) throw erro(409, r.recusa);
+      if (r.confirmar) {
+        const cuidar = r.confirmar.tarefas.map((x) => ({ numero: x.numero, titulo: soVisivel(x.titulo) }));
+        return pedirConfirmacao(t, { acao: "cuidar-tarefas", dados: { cuidar, texto: cuidar.map((x) => `#${x.numero} ${x.titulo}`).join("\n") } });
+      }
+      const lista = r.concedida.tarefas.map((n) => `#${n}`).join(", ");
+      return { texto: `Feito: o dono deixou você cuidar até o fim de ${lista}. O painel guardou quem liberou e quando, e o botão Parar já está na tela. Diga isso em uma linha.` };
     },
     // The preference goes into every stage's request, the Dev's too: only with the owner reading the text.
     async tarefa_lembrar(t, { texto: preferencia, vale }) {

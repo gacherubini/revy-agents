@@ -41,6 +41,9 @@ const FRASES = {
   // `envios`: [{ numero, commit }], in the order the owner said; the commit is the one ready when they released it.
   "mandar-main": { pergunta: (c) => (c.dados.envios.length === 1 ? `Mandar na main a tarefa #${c.dados.envios[0].numero}?` : `Mandar na main as tarefas ${listaDe(c.dados.envios.map((x) => x.numero))}, nesta ordem?`),
     sim: "Mandar na main", feito: (_, r) => `Entraram na main: ${listaDe(r.entraram)}.` },
+  // `cuidar`: [{ numero, titulo }], the open tasks of this chat the owner hands to the agent (grant.mjs).
+  "cuidar-tarefas": { pergunta: (c) => (c.dados.cuidar.length === 1 ? `Deixar o agente cuidar da tarefa #${c.dados.cuidar[0].numero} até o fim?` : `Deixar o agente cuidar das tarefas ${listaDe(c.dados.cuidar.map((x) => x.numero))} até o fim?`),
+    sim: "Deixar o agente cuidar", feito: (c) => `Agora o agente cuida de ${listaDe(c.dados.cuidar.map((x) => x.numero))} até o fim.` },
   lembrar: { pergunta: (_, v) => (v.vale === "geral" ? "Guardar esta preferência para todos os agentes?" : "Guardar esta preferência para este agente?"), sim: "Guardar a preferência", feito: () => "Guardei a preferência." },
 };
 const NAO = "Agora não";
@@ -104,8 +107,8 @@ const linha = (r) => r && ({ id: r.id, pessoa: r.pessoa, agente: r.agente, conve
 /**
  * `duvidaDe(card)`: the task's open question, or null. `escrever(route, data, options)`: the screen routes (site/server/pipeline.mjs).
  */
-// `reverterMain({ numero, entrou })`: the pipeline's Desfazer, which has no screen route.
-export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMain = null, agora = () => Date.now() }) {
+// `reverterMain({ numero, entrou })`: the pipeline's Desfazer, which has no screen route. `grants`: grant.mjs, for `cuidar-tarefas`.
+export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMain = null, grants = null, agora = () => Date.now() }) {
   const idioma = (pessoa) => idiomaDaPessoa(raiz, pessoa);
 
   // How the task is, in what matters for this action. Another mark: the confirmation fell.
@@ -114,6 +117,12 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
     if (acao === "mandar-main") {
       const partes = [];
       for (const x of dados.envios) { const c = await lerCard(banco, x.numero); partes.push(c ? [x.numero, x.commit, c.estado, c.repo, c.pr, commitDaPR(await eventos(banco, x.numero))] : "sumiu"); }
+      return createHash("sha256").update(JSON.stringify(partes)).digest("hex");
+    }
+    // Falls when a listed task ends or leaves: the owner would hand over what is no longer there.
+    if (acao === "cuidar-tarefas") {
+      const partes = [];
+      for (const x of dados.cuidar) { const c = await lerCard(banco, x.numero); partes.push([x.numero, c ? ["feito", "cancelado"].includes(c.estado) : "sumiu"]); }
       return createHash("sha256").update(JSON.stringify(partes)).digest("hex");
     }
     if (numero == null) return null;
@@ -200,6 +209,10 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
       const faltam = { ...d, envios: d.envios.filter((x) => !r.entraram.includes(x.numero)) };
       await banco.consultar("update esteira_confirmacoes set dados = $2, marca = $3 where id = $1", [c.id, JSON.stringify(faltam), await marcaDe(c.acao, c.card, faltam)]);
       throw erro(409, relatoDoEnvio(idioma(c.pessoa), r));
+    }
+    if (c.acao === "cuidar-tarefas") {
+      if (!grants) throw erro(409, NAO_VALE);
+      return grants.grant({ pessoa: c.pessoa, agente: c.agente, conversa: c.conversa, tarefas: d.cuidar.map((x) => x.numero), mensagem: { confirmacao: c.id } });
     }
     if (c.acao === "lembrar") return aprender({ raiz, pessoa: c.pessoa, entrada: idDaEntrada(c.pessoa, c.agente), texto: d.texto, vale: d.vale, agora: agora() });
     // Several: the one not born stays on the card, so the owner can try again without repeating the others.
