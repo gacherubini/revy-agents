@@ -81,7 +81,7 @@
   "ops/pipeline/pipeline-pr.test.mjs": 12,
   "ops/pipeline/pipeline-screen.test.mjs": 4,
   "ops/pipeline/pipeline-verify.test.mjs": 22,
-  "ops/pipeline/revision.test.mjs": 9,
+  "ops/pipeline/revision.test.mjs": 11,
   "ops/pipeline/robustness.test.mjs": 16,
   "ops/pipeline/stop.test.mjs": 6,
   "ops/pipeline/view-screen.test.mjs": 9,
