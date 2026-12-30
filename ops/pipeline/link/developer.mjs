@@ -19,7 +19,7 @@ const refuse = () => Object.assign(new Error("this card does not run here"), { s
 const brief = (v, max = 400) => (typeof v === "string" ? v.slice(0, max) : v === null || typeof v === "boolean" || Number.isFinite(v) ? v : undefined);
 
 // The account that computer says is signed in on it, only with what the screen uses; null: not an answer.
-const claudeSaid = (v) => (v?.state === "out" ? { state: "out" } : v?.state === "signed" ? { state: "signed", ...Object.fromEntries(["email", "plan", "org"].map((k) => [k, typeof v[k] === "string" ? v[k].slice(0, 200) : null])) } : null);
+const claudeSaid = (v) => (["out", "unknown"].includes(v?.state) ? { state: v.state } : v?.state === "signed" ? { state: "signed", ...Object.fromEntries(["email", "plan", "org"].map((k) => [k, typeof v[k] === "string" ? v[k].slice(0, 200) : null])) } : null);
 
 // `avisos`: the dashboard's (notices.mjs). `writeStep(conversa, evento, t)`: the file the live screen reads. `placeOf(agente)`: its cards go to the person's computer.
 export function developerAtHome({ raiz, banco, local, conversas, avisos = null, writeStep = () => {}, sincronizar, placeOf, waitMs }) {
@@ -49,7 +49,8 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
   };
   async function heard(c, said) {
     const claude = claudeSaid(said);
-    if (!claude || JSON.stringify(claude) === JSON.stringify(claudeSaid(c.claude))) return;
+    // Not being able to tell now does not erase what it said before.
+    if (!claude || (claude.state === "unknown" && c.claude) || JSON.stringify(claude) === JSON.stringify(claudeSaid(c.claude))) return;
     await computers.signedIn(c.id, claude); await look();
   }
   const services = {

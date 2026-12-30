@@ -3600,6 +3600,7 @@ export default {
   "no seu computador": "on your computer",
   "conta sem e-mail": "account without an email",
   "Atualize o aplicativo do Revy no seu computador para ver a conta dele.": "Update the Revy app on your computer to see its account.",
+  "Ainda não consegui ver qual conta do Claude está no seu computador.": "I couldn't see which Claude account is on your computer yet.",
   "Ligue o seu computador para ver a conta dele.": "Turn on your computer to see its account.",
   "O Claude não está logado no seu computador. Entre nele para as tarefas rodarem.": "Claude isn't signed in on your computer. Sign in there so tasks can run.",
   "A conta {0} não está logada no seu computador. As tarefas vão usar a conta {1}.": "The {0} account isn't signed in on your computer. Tasks will use the {1} account.",

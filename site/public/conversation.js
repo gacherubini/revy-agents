@@ -647,21 +647,23 @@ function recalcularConta() {
 }
 // The login that counts is the chosen account's; without accounts, the usual single state.
 function estadoDaConta() { return (contasLigadas() && estadoClaudeCode.contas.find(c => c.nome === contaAtual)) || estadoClaudeCode; }
-// The person's computer, where this Developer's tasks may run (/api/esteira/computador): { agent, computador, works }, or null before the first answer.
+// The person's computer, where this Developer's tasks may run (/api/esteira/computador): { agent, asked, computador, works }, or null before the first answer.
 let homeComputer = null;
 // `now`: asks the computer which account is signed in on it at this moment, not only what it last said. The old answer stays on screen meanwhile.
 async function readComputer(now = false) {
   if (!agenteFixo?.esteira) return;
   const agent = agenteId;
   // Asking the computer takes longer: the first time, what it last said comes before.
-  if (now && homeComputer?.agent !== agent) await readComputer();
-  try { const r = await pedir(`/api/esteira/computador?agente=${encodeURIComponent(agent)}${now ? '&fresh=1' : ''}`); if (agent === agenteId) homeComputer = { ...r, agent }; } catch { return; }
+  if (now && homeComputer?.agent !== agent) { await readComputer(); relerUso(); }
+  try { const r = await pedir(`/api/esteira/computador?agente=${encodeURIComponent(agent)}${now ? '&fresh=1' : ''}`); if (agent === agenteId) homeComputer = { ...r, agent, asked: now || homeComputer?.asked === true }; } catch { return; }
   pintarConta();
 }
-const cardAtHome = () => Boolean(cardAtual?.card?.computador);
+const cardAtHome = () => cardAtual?.card?.atHome === true;
 function paintComputer(uses) {
-  const card = cardAtHome(), h = homeComputer?.agent === agenteId ? homeComputer : null, shows = uses && h && (card || (h.works && !cardAtual));
-  seletor.paintComputer(shows ? computerAccount({ computer: h.computador, card, chosen: contaAtual, accounts: contasLigadas() ? estadoClaudeCode.contas : null }) : null);
+  // A task of a computer that is no longer the connected one, or already closed, may have spent another account: nothing is said.
+  const card = cardAtHome(), h = homeComputer?.agent === agenteId ? homeComputer : null, c = cardAtual?.card;
+  const shows = uses && h && (card ? Boolean(c.computador) && !['feito', 'cancelado'].includes(c.estado) : h.works && !conversaDeCard());
+  seletor.paintComputer(shows ? computerAccount({ computer: h.computador, asked: h.asked, card, chosen: contaAtual, accounts: contasLigadas() ? estadoClaudeCode.contas : null }) : null);
   $('titulo-contas').textContent = shows && h.computador && !card ? tx('Conta desta conversa') : tx('Conta');
 }
 function pintarConta() {
@@ -697,7 +699,7 @@ document.addEventListener('limites', ({ detail }) => {
 });
 function relerUso() {
   if (!seletor.aberto() || !usaConta(modeloAtual) || !contasLigadas()) return;
-  const contas = estadoClaudeCode.contas.filter(c => c.estado === 'logado' && (!cardAtual || cardAtual.card?.podeTrocarConta || c.nome === contaAtual)).map(c => c.nome);
+  const contas = estadoClaudeCode.contas.filter(c => c.estado === 'logado' && (!cardAtual || cardAtual.card?.podeTrocarConta || c.nome === (cardAtHome() ? homeComputer?.computador?.claude?.account : contaAtual))).map(c => c.nome);
   document.dispatchEvent(new CustomEvent('limites-reler', { detail: { contas } }));
 }
 // Claude Code dot (signed in / login expired / binary absent): only shows with it chosen.

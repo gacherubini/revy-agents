@@ -70,10 +70,17 @@ for (const [english, width, height] of [[false, 1440, 900], [true, 390, 844]]) t
 });
 
 test('a task that runs on the computer shows only the account of there', options, async (t) => {
-  const { p, seen, block, warning } = await open(t, { card: { ...tarefa(8, 'fazendo', { titulo: 'Exportar', computador: 'Mac', conta: null, podeTrocarConta: false }), conversa: ID(8) } });
-  await block.waitFor(); assert.match(await block.innerText(), /^Conta\s+no seu computador\s+casa/);
+  const { p, seen, block, warning } = await open(t, { card: { ...tarefa(8, 'fazendo', { titulo: 'Exportar', computador: 'Mac', atHome: true, conta: null, podeTrocarConta: false }), conversa: ID(8) } });
+  await block.waitFor(); assert.match(await block.innerText(), /^Conta\s+no seu computador · Uso lido agora\s+casa/);
   assert.equal(await p.locator('#cc-conta').isVisible(), false, 'not the personal one'); assert.equal(await warning.isVisible(), false);
   await photo(p, 'task'); assert.deepEqual(seen.errors, []);
+});
+
+for (const [why, fields] of [['its computer was removed', { computador: null }], ['it is closed', { computador: 'Mac', estado: 'feito' }]]) test(`a task whose account is not known (${why}) shows none, and never the personal one`, options, async (t) => {
+  const { p, seen, block } = await open(t, { card: { ...tarefa(8, 'fazendo', { titulo: 'Exportar', atHome: true, conta: null, podeTrocarConta: false, ...fields }), conversa: ID(8) } });
+  for (let i = 0; i < 100 && !seen.fresh; i++) await p.waitForTimeout(50);
+  assert.ok(seen.fresh); await p.waitForTimeout(200);
+  assert.deepEqual([await block.isVisible(), await p.locator('#cc-conta').isVisible()], [false, false]); assert.deepEqual(seen.errors, []);
 });
 
 test('a Developer that works on the server says nothing of the computer', options, async (t) => {

@@ -300,7 +300,7 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
   const accountIdentities = () => Promise.all(contas(raiz).contas.map(async ({ nome }) => {
     const kept = signedIn.get(nome);
     if (!kept || agora() - kept.at >= CACHE_LOGIN_MS) {
-      const envConta = ambienteDaConta(nome), who = identity({ bin, ...(envConta && { env: envConta }) }).then((v) => v ?? kept?.who, () => kept?.who);
+      const envConta = ambienteDaConta(nome), who = identity({ bin, env, configDir: envConta?.CLAUDE_CONFIG_DIR ?? null }).then((v) => v ?? kept?.who, () => kept?.who);
       signedIn.set(nome, { at: agora(), who });
     }
     return { name: nome, ...(await signedIn.get(nome).who) };

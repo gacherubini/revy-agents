@@ -29,7 +29,7 @@ export function createComputers({ banco, now = () => Date.now() }) {
       if (version !== LINK_VERSION) throw Object.assign(erro(426, "O aplicativo e o servidor estão em versões diferentes."), { update: version < LINK_VERSION ? "computer" : "server" });
       const key = randomBytes(32).toString("base64url");
       const id = await banco.transacao(async (q) => {
-        await q("update developer_computers set removed = now() where removed is null");
+        await q("update developer_computers set removed = now(), claude = null where removed is null");
         const label = clean(name) || (platform === "darwin" ? "Mac" : "Windows");
         const { rows: [again] } = typeof previous === "string" && previous ? await q("update developer_computers set removed = null, paused = false, name = $2, platform = $3, key_hash = $4, link_version = $5 where key_hash = $1 returning id", [hashOf(previous), label, platform, hashOf(key), version]) : { rows: [] };
         if (again) return again.id;
@@ -47,7 +47,7 @@ export function createComputers({ banco, now = () => Date.now() }) {
       const { rows: [r] } = await banco.consultar("select * from developer_computers where removed is null order by created desc limit 1");
       return r ? shown(r) : null;
     },
-    remove: async (id) => (await banco.consultar("update developer_computers set removed = now() where id = $1 and removed is null returning id", [id])).rows.length === 1,
+    remove: async (id) => (await banco.consultar("update developer_computers set removed = now(), claude = null where id = $1 and removed is null returning id", [id])).rows.length === 1,
     signedIn: (id, claude) => banco.consultar("update developer_computers set claude = $2 where id = $1", [id, JSON.stringify(claude)]),
     pause: (id, on) => banco.consultar("update developer_computers set paused = $2 where id = $1", [id, on]),
     touch: (id, version) => banco.consultar("update developer_computers set last_seen = now(), link_version = $2 where id = $1", [id, version]),

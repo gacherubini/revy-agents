@@ -342,7 +342,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
     const pergunta = perguntaDo(c, lidos), parado = c.estado === "travou" && c.motivo === PARADO_PELO_DONO, espera = atHome?.waitOf(c, pergunta !== null) ?? esperaDaVez(c, pergunta);
     return {
       // Where it runs: null is this server.
-      computador: c.computer ? atHome?.nameOf(c) ?? null : null,
+      // `atHome` also when that computer was removed or changed, and it has no name any more: the accounts of this server are never its.
+      computador: c.computer ? atHome?.nameOf(c) ?? null : null, atHome: Boolean(c.computer),
       numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, modeloNome: nomeDoModeloDoCard(c.modelo), esforco: c.esforco ?? null,
       // The effort changes mid-card (the model does not): those of the card model, while it has not closed.
       esforcos: esforcosDoCard(c.modelo), podeTrocarEsforco: ESTADOS_COM_ESFORCO.includes(c.estado), estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
@@ -678,10 +679,12 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
       if (caminho === "/api/esteira/conversa") return conversa(consulta, dono);
       if (caminho === "/api/esteira/contas") return contasDoCard(consulta.get("numero") ?? "", dono);
       if (caminho === "/api/esteira/esperando") return esperando(pessoa);
-      // `works`: this agent's new tasks go to it. `fresh=1`: asks it now which Claude account is signed in on it.
+      // With `agente`, for its chat: `works` (its new tasks go to the computer) and the Claude account signed in there; `fresh=1` asks for it now.
+      // Without it, for the settings, which ask every few seconds: no account, because naming it runs `claude` for each one here.
       if (caminho === "/api/esteira/computador") {
         const c = await atHome?.status({ fresh: consulta.get("fresh") === "1" }) ?? null;
-        return { computador: c && { ...c, claude: await knownClaude(c.claude) }, noProprio: !atHome || env.BRAIN_SUPERVISOR === "desktop", works: emCasa(consulta.get("agente") ?? "") };
+        const agente = consulta.get("agente"), { claude = null, ...rest } = c ?? {};
+        return { computador: c && { ...rest, ...(agente && { claude: await knownClaude(claude) }) }, noProprio: !atHome || env.BRAIN_SUPERVISOR === "desktop", ...(agente && { works: emCasa(agente) }) };
       }
       if (caminho === "/api/esteira/app") return apps?.ler(consulta.get("numero"), dono);
       if (caminho === "/api/esteira/github") return { repos: await esteira.githubRepos(consulta.get("agente") ?? "") };

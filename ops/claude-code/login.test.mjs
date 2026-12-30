@@ -114,6 +114,10 @@ test('claudeIdentity: who is signed in; out when signed out, expired or without 
   assert.deepEqual(await who({ loggedIn: true }), { state: 'signed', email: null, plan: null, org: null });
   for (const x of [{ loggedIn: false }, { loggedIn: true, email: 'a@b.c', loginExpiresAt: '2026-11-01T00:00:00Z' }]) assert.deepEqual(await who(x), { state: 'out' });
   for (const x of ['', 'lixo', '{}', 'null']) assert.equal(await who(x), null, x);
+  assert.equal((await who({ loggedIn: true, authMethod: 'oauth_token', loginExpiresAt: null })).state, 'signed', 'a long token has no expiry');
+  let given; const spy = async (bin, args, o) => { given = o.ambiente; return { status: 0, stdout: '{"loggedIn":true}' }; }, env = { HOME: '/h', ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 'k', CLAUDE_CODE_OAUTH_TOKEN: 't' };
+  await claudeIdentity({ executar: spy, env }); assert.deepEqual([given.HOME, given.ANTHROPIC_API_KEY, given.ANTHROPIC_AUTH_TOKEN, given.CLAUDE_CODE_OAUTH_TOKEN], ['/h', undefined, undefined, 't'], 'the key would answer in place of the account');
+  await claudeIdentity({ executar: spy, env, configDir: '/h/casa' }); assert.deepEqual([given.CLAUDE_CONFIG_DIR, given.CLAUDE_CODE_OAUTH_TOKEN], ['/h/casa', undefined]);
   const fails = (code) => claudeIdentity({ executar: async () => { throw Object.assign(new Error('x'), { code }); } });
   assert.deepEqual(await fails('ENOENT'), { state: 'out' }); assert.equal(await fails('EAGAIN'), null);
 });

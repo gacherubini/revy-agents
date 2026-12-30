@@ -62,8 +62,9 @@ export function createLink({ banco, computers, services = {}, files = null, writ
     afterWrite(c, name, args);
     return r;
   }
+  // Who is signed in there is only for whoever asked: it is not kept with the answers.
   async function actionDone(c, { id, result, error }) {
-    const { rows: [first] } = await banco.consultar("update developer_link_actions set done = now(), result = $3 where id = $1 and computer = $2 and done is null returning name, card", [id, c.id, JSON.stringify(error ? { error } : { result: encode(result) })]);
+    const { rows: [first] } = await banco.consultar("update developer_link_actions set done = now(), result = case when name = 'look.claude' then null else $3::jsonb end where id = $1 and computer = $2 and done is null returning name, card", [id, c.id, JSON.stringify(error ? { error } : { result: encode(result) })]);
     const w = waiting.get(id);
     waiting.delete(id);
     if (error) w?.no(decodeError(error)); else w?.ok(result);

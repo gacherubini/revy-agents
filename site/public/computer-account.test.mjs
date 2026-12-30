@@ -30,12 +30,15 @@ test('with the accounts off there is no choice to be wrong: the email, and no wa
 
 test('in a task that runs there it is just its account', () => {
   const r = see({ computer: on(CASA), card: true, chosen: 'pessoal' });
-  assert.deepEqual([r.title, r.name, r.warning], ['Conta', 'casa', '']);
+  assert.deepEqual([r.title, r.where, r.name, r.warning], ['Conta', 'no seu computador · Uso lido agora', 'casa', '']);
 });
 
 test('signed out, off, and an app that does not say it yet', () => {
   assert.match(see({ computer: on({ state: 'out' }) }).warning, /não está logado no seu computador/);
   assert.match(see({ computer: on(null) }).warning, /^Atualize o aplicativo/);
+  assert.equal(see({ computer: on(null), asked: false }), null, 'not asked yet: it may be an app that just connected');
+  assert.match(see({ computer: on({ state: 'unknown' }) }).warning, /^Ainda não consegui ver/);
+  assert.equal(see({ computer: on(null, { connected: false, update: 'server' }) }), null);
   assert.match(see({ computer: on(null, { connected: false, update: 'computer' }) }).warning, /^Atualize o aplicativo/);
   assert.match(see({ computer: on(null, { connected: false }) }).warning, /^Ligue o seu computador/);
   const off = see({ computer: on(CASA, { connected: false, lastSeen: new Date(NOW - 3 * 3_600_000).toISOString() }) });

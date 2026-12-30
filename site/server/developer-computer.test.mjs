@@ -77,7 +77,7 @@ dbTest('a task goes to the computer, the screens say what it waits for, and it w
   assert.equal((await shown()).espera.frase, 'Pausado no seu computador.');
   home.close();
   await p.ana.post('/api/esteira/computador/remover', { id });
-  c = await shown(); assert.equal(c.espera.frase, 'O computador desta tarefa foi removido.');
+  c = await shown(); assert.deepEqual([c.espera.frase, c.computador, c.atHome], ['O computador desta tarefa foi removido.', null, true]);
   const back = (await p.connect({ ticket: (await p.ana.post('/api/esteira/computador/pedir', {})).body.ticket, previous: key })).body;
   assert.equal(back.id, id, 'the same computer comes back to its tasks'); assert.notEqual(back.key, key);
   assert.equal((await p.ana.post('/api/esteira/cancelar', { numero })).status, 200);
@@ -133,15 +133,17 @@ dbTest('which Claude account is on the computer: kept from what it says, asked n
   mkdirSync(join(folder, 'config')); writeFileSync(join(folder, 'config', 'cliente.json'), JSON.stringify({ modulos: { contasClaude: true } }));
   writeFileSync(join(folder, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: ['pessoal', 'casa', 'sem-leitura'].map((nome) => ({ nome })) }));
   // The accounts of the server: "casa" is the one of the computer; the last could not be read.
-  const identity = async ({ env }) => { const d = env?.CLAUDE_CONFIG_DIR ?? ''; return /sem-leitura$/.test(d) ? null : { state: 'signed', email: /casa$/.test(d) ? 'ana@example.com' : 'outra@example.com', plan: 'pro', org: null }; };
+  let runs = 0; const identity = async ({ configDir }) => { runs++; const d = configDir ?? ''; return /sem-leitura$/.test(d) ? null : { state: 'signed', email: /casa$/.test(d) ? 'ana@example.com' : 'outra@example.com', plan: 'pro', org: null }; };
   const p = await open(t, { claudeCode: criarClaudeCode({ raiz: folder, env: {}, identity, login: async () => ({ estado: 'logado', dica: '' }) }) });
   const look = async (q = '') => (await p.ana.get(`/api/esteira/computador?agente=dev${q}`)).body, { key } = (await p.connect({ ticket: (await p.ana.post('/api/esteira/computador/pedir', {})).body.ticket })).body;
   let r = await look(); assert.deepEqual([r.works, r.computador.claude], [true, null], 'an app from before this says nothing');
-  assert.equal((await p.ana.get('/api/esteira/computador')).body.works, false);
+  assert.equal((await p.ana.get('/api/esteira/computador?agente=outro')).body.works, false);
   const ANA = { state: 'signed', email: 'ana@example.com', plan: 'max', org: 'o1' }; let there = ANA; const asked = [];
   const home = connectHome({ url: p.url, key, onAction: async (name) => { asked.push(name); if (there === null) throw Object.assign(new Error('not on the list'), { status: 400 }); return there; } }); t.after(() => home.close());
   await home.ask('alive', [{ cards: {}, talks: [], claude: { ...ANA, token: 'secret' } }]);
   r = await look(); assert.deepEqual(r.computador.claude, { state: 'signed', email: 'ana@example.com', plan: 'max', account: 'casa', others: ['pessoal'] });
+  const before = runs, plain = (await p.ana.get('/api/esteira/computador')).body; assert.deepEqual(['claude' in plain.computador, 'works' in plain, runs], [false, false, before], 'the settings poll runs no claude and gets no email');
+  await home.ask('alive', [{ cards: {}, talks: [], claude: { state: 'unknown' } }]); assert.equal((await look()).computador.claude.account, 'casa', 'not knowing now keeps what it said');
   await home.ask('alive', [{ cards: {}, talks: [] }]); assert.equal((await look()).computador.claude.account, 'casa', 'a beat without it changes nothing');
   await ate(async () => (await look()).computador.connected);
   there = { state: 'out' }; assert.equal((await look()).computador.claude.state, 'signed'); assert.equal(asked.length, 0);
@@ -149,4 +151,8 @@ dbTest('which Claude account is on the computer: kept from what it says, asked n
   assert.deepEqual((await look()).computador.claude, { state: 'out' }, 'and it is kept');
   there = null; assert.deepEqual((await look('&fresh=1')).computador.claude, { state: 'out' }, 'an app that cannot answer: the last known stays');
   assert.equal((await p.banco.consultar('select claude from developer_computers')).rows.some((x) => JSON.stringify(x).includes('secret')), false);
+  there = ANA; assert.equal((await look('&fresh=1')).computador.claude.account, 'casa');
+  assert.deepEqual((await p.banco.consultar("select result from developer_link_actions where name = 'look.claude'")).rows.map((x) => x.result), [null, null, null]);
+  await p.ana.post('/api/esteira/computador/remover', { id: r.computador.id });
+  assert.deepEqual((await p.banco.consultar('select claude from developer_computers')).rows, [{ claude: null }], 'removed, its account leaves too');
 });
