@@ -1,0 +1,101 @@
+// How the server reads a Review or Security report: real findings count, a line denying a block never blocks, and what the
+// reviewer only checked is kept in the report but is never a finding. The fixtures are real reports of tasks 45, 48, 49 and 55.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { lerReview, lerSegurancaDoReview, pedidoDaEtapa, pronta } from "./stages.mjs";
+
+const real = (nome) => readFileSync(new URL(`./fixtures/reviews/${nome}`, import.meta.url), "utf8");
+const resumo = (achados) => achados.map((a) => [a.id, a.bloqueante]);
+const secao = (...linhas) => ["## Findings", ...linhas, ""].join("\n");
+
+test("real reports: task 55, 'No blocking findings' never blocks, only R1 and R2 stay, small, with the line for the owner", () => {
+  for (const nome of ["55-review.md", "55-review-volta-0.md", "55-review-volta-0-2.md", "55-review-volta-0-3.md", "55-review-volta-1.md", "55-review-volta-1-2.md"]) {
+    const { achados } = lerReview(real(nome));
+    assert.deepEqual(resumo(achados), [["R1", false], ["R2", false]], nome);
+    assert.ok(achados.every((a) => a.dono?.texto && a.dono.vale === false), nome);
+    assert.ok(!/blocking|bloqueante|Checked against|No blocking/.test(achados.map((a) => `${a.texto} ${a.dono.motivo}`).join(" ")), nome);
+  }
+  for (const nome of ["55-seguranca.md", "55-seguranca-volta-0.md", "55-seguranca-volta-0-2.md"]) assert.deepEqual(lerReview(real(nome), "seguranca").achados, [], nome);
+});
+test("real reports: task 49 has no finding in the code review nor in its security section; the earlier blocking round still blocks", () => {
+  assert.deepEqual(lerReview(real("49-review.md")).achados, []);
+  assert.deepEqual(lerSegurancaDoReview(real("49-review.md")), []);
+  assert.deepEqual(lerReview(real("49-seguranca.md"), "seguranca").achados, []);
+  assert.deepEqual(resumo(lerReview(real("49-review-volta-1.md")).achados), [1, 2, 3, 4, 5].map((n) => [`R${n}`, true]));
+});
+test("real reports: task 45 gives only its own findings, with their text and owner line untouched by what was checked", () => {
+  const [r1, ...resto] = lerReview(real("45-review.md")).achados;
+  assert.deepEqual([r1.id, r1.bloqueante, r1.local, resto.length], ["R1", false, "site/server/version-check.mjs:95", 0]);
+  assert.ok(r1.texto.endsWith("so the two messages disagree."), r1.texto);
+  assert.equal(r1.dono.motivo, "It is a wording problem only: nothing is lost or blocked, and the update scripts already explain it correctly.");
+  assert.deepEqual(resumo(lerReview(real("45-review-volta-0.md")).achados), [["R1", false], ["R2", false], ["R3", false]]);
+  assert.ok(lerReview(real("45-review-volta-0.md")).achados[2].dono.motivo.endsWith("nobody is expected to take."));
+  assert.deepEqual(lerReview(real("45-review-volta-0-2.md")).achados, []);
+  for (const nome of ["45-seguranca.md", "45-seguranca-volta-0.md", "45-seguranca-volta-0-2.md"]) assert.deepEqual(lerReview(real(nome), "seguranca").achados, [], nome);
+});
+test("real reports: task 48 gives only R1 and R2, small", () => {
+  const { achados } = lerReview(real("48-review.md"));
+  assert.deepEqual(resumo(achados), [["R1", false], ["R2", false]]);
+  assert.equal(achados[1].dono.motivo, "It is a limit of GitHub, and the final result is the one you want.");
+  assert.deepEqual(lerReview(real("48-seguranca.md"), "seguranca").achados, []);
+});
+
+const NEGAM = [
+  "No blocking findings. The change matches the spec, so it's good to merge.", "Nothing blocking.", "Not blocking.", "no blocking issues",
+  "Both earlier findings are still open and still non-blocking.", "Nothing else is blocking.", "This isn't blocking anything.",
+  "sem achados bloqueantes", "nada bloqueante", "Não há achado bloqueante. A mudança bate com o spec e pode ser mesclada.", "isto não bloqueia",
+  "Os dois achados anteriores seguem abertos e não bloqueantes.", "nenhum achado bloqueante",
+];
+test("a line denying a block, in English or Portuguese, never becomes a blocking finding, wherever it is in the section", () => {
+  for (const frase of NEGAM) {
+    for (const txt of [secao(frase), secao(`- ${frase}`), secao("- R1 [non-blocking] a.mjs:1 — naming", frase), secao("- R1 [non-blocking] a.mjs:1 — naming", `- ${frase}`), secao("None.", frase)]) {
+      const { achados } = lerReview(txt);
+      assert.ok(achados.every((a) => !a.bloqueante), `${frase}\n${txt}`);
+      assert.ok(achados.length <= 1, `${frase}\n${txt}`);
+    }
+    assert.equal(lerSegurancaDoReview(`## Findings\nNone.\n\n## Security findings\n${frase}\n`).filter((a) => a.bloqueante).length, 0, frase);
+  }
+});
+test("a line that really says something blocks still blocks, out of format, in any language and next to a denial", () => {
+  const bloqueia = (txt, etapa) => lerReview(txt, etapa).achados.filter((a) => a.bloqueante).length;
+  for (const linha of ["- R1 blocking: the new route skips the owner check", "- this one is blocking the merge", "this breaks login, blocking", "- isto bloqueia o envio",
+    "No blocking findings in the UI, but R3 is blocking", "Este é bloqueante: o total sai errado"]) {
+    assert.equal(bloqueia(secao(linha)), 1, linha);
+    assert.equal(bloqueia(secao("None.", linha)), 1, `depois de None.: ${linha}`);
+    assert.equal(bloqueia(secao("- R1 [non-blocking] a.mjs:1 — naming", "Checked against the spec:", "- tests pass", linha)), 1, `no relato: ${linha}`);
+    assert.equal(bloqueia(secao(linha), "seguranca"), 1, `segurança: ${linha}`);
+    assert.equal(lerSegurancaDoReview(`## Findings\nNone.\n\n## Security findings\nNone.\n${linha}\n`).filter((a) => a.bloqueante).length, 1, `segurança pelo review: ${linha}`);
+  }
+});
+test("a bulleted line outside the format with no number, weight or block is a note, not a finding; with a number or weight it stays small", () => {
+  assert.deepEqual(lerReview(secao("- Tests: new cases cover the empty list", "- Resolved: the old cap is gone")).achados, []);
+  assert.deepEqual(lerReview(secao("None.", "- **R1:** resolvido", "- **R2:** também")).achados, []);
+  assert.deepEqual(resumo(lerReview(secao("- R3 non-blocking — naming", "- R4 (Non-Blocking) a.mjs:3 — naming", "- [non-blocking] b.mjs:1 — tone")).achados), [["R3", false], ["R4", false], ["R5", false]]);
+});
+test("new format: nothing under ## Checked is a finding, not even a line saying blocking, and the saved report keeps it", () => {
+  const txt = [
+    "## Findings", "- R1 [non-blocking] a.mjs:1 — naming", "  For the owner [skip]: x | y",
+    "## Security findings", "- S1 [blocking] b.mjs:2 — token in the log", "  For the owner [fix]: x | y",
+    "## Checked", "- Tests: new cases cover the empty list", "- R2 blocking: was fixed", "this is blocking nothing now, it is blocking-free", "",
+  ].join("\n");
+  assert.deepEqual(resumo(lerReview(txt).achados), [["R1", false]]);
+  assert.deepEqual(resumo(lerSegurancaDoReview(txt)), [["S1", true]]);
+  const p = mkdtempSync(join(tmpdir(), "review-reading-"));
+  writeFileSync(join(p, "review.md"), "## Checked\n- all good\n");
+  assert.equal(pronta("review", p).ok, false, "only ## Checked does not close the stage");
+  writeFileSync(join(p, "review.md"), txt);
+  assert.equal(pronta("review", p).ok, true);
+});
+test("the reviewer prompt asks for ## Checked in the code review, the security review and the security done by the code review", () => {
+  const card = { numero: 1, titulo: "x", nivel: "cuidadosa" };
+  const pedido = (etapa, extras = {}) => pedidoDaEtapa({ card, etapa, pasta: "/p", mensagens: [], ...extras });
+  for (const [etapa, extras] of [["review", { segurancaAParte: true }], ["seguranca", {}], ["review", { securityHere: true }]]) {
+    const p = pedido(etapa, extras);
+    assert.ok(p.includes("## Checked") && /nada (?:em|nela)[^.]*achado/i.test(p), `${etapa} ${JSON.stringify(extras)}`);
+  }
+  const comSeguranca = pedido("review", { securityHere: true });
+  assert.ok(comSeguranca.includes("## Security findings") && comSeguranca.includes("depois da seção de segurança"), "Checked comes after the security section");
+});

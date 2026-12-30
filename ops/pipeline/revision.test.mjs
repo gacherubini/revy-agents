@@ -1,6 +1,6 @@
 // Card review: Review and Security together, read only, each in own process, with one's result safe from the other.
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { evento, eventos } from "./cards.mjs";
 import { achadosQueTravam, corpoDaPR } from "./pipeline.mjs";
@@ -115,6 +115,21 @@ comBanco("Review rereading for Security finds a serious failure: back to Dev as 
   assert.match(m.chamadas.filter((x) => x.etapa === "review")[2].texto, /- S1 \[blocking\] src\/e\.mjs:5/);
   assert.equal((await m.ler(c)).estado, "pr-pronta");
   assert.deepEqual(await m.sobras(c), []);
+});
+
+// Real reports: task 49 only listed what it checked, task 55 wrote "No blocking findings" under two small findings.
+const REAL = (nome) => readFileSync(new URL(`./fixtures/reviews/${nome}`, import.meta.url), "utf8");
+comBanco("real reports: what was checked is no finding, and 'No blocking findings' does not send the card back to Dev", async (t, banco) => {
+  for (const [review, seguranca, sobra] of [["49-review.md", "49-seguranca.md", []], ["55-review-volta-1.md", "55-seguranca.md", ["R1", "R2"]]]) {
+    const m = montar(t, banco, { rodar: { review: () => fala(REAL(review)), seguranca: () => fala(REAL(seguranca)) } });
+    const c = await m.card();
+    await m.rodada();
+    assert.equal((await m.ler(c)).estado, "pr-pronta", review);
+    assert.equal((await m.tipos(c, "volta")).length, 0, review);
+    if (!sobra.length) assert.equal((await m.tipos(c, "pergunta")).length, 0, `${review}: nothing left, no question to the owner`);
+    assert.deepEqual(await m.sobras(c), sobra, review);
+    assert.match(m.arquivo(c, "review.md"), /Checked against the spec|R5:/, `${review}: the saved report keeps what was checked`);
+  }
 });
 
 comBanco("line for the owner: saved apart from the finding, and out of the PR and of the Dev request", async (t, banco) => {

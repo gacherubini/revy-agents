@@ -267,6 +267,7 @@ function comoLerODiff({ diff, anterior, padrao, confira }) {
     `${completo}, para quando precisar do resto.`,
   ];
 }
+const SECAO_DO_CONFERIDO = "Checked";
 const RELATORIO = (letra, L) => [
   "Sua última mensagem é o relatório inteiro, e só ele: o servidor o grava no card. Em inglês, neste formato, sem cerca de código:",
   "## Findings",
@@ -274,7 +275,8 @@ const RELATORIO = (letra, L) => [
   "  For the owner [fix]: <o que acontece> | <por que vale a pena resolver>",
   `- ${letra}2 [non-blocking] src/b.mjs:40 — <texto>`,
   "  For the owner [skip]: <o que acontece> | <por que não vale a pena>",
-  "Sem achado, escreva a linha `None.` na seção.",
+  "Sem achado, escreva a linha `None.` na seção. Ela só tem achados neste formato, ou `None.`: nada de relato do que deu certo.",
+  `Por último${letra === "R" ? " (depois da seção de segurança, quando houver)" : ""}, escreva a seção \`## ${SECAO_DO_CONFERIDO}\` com o que você conferiu e está certo, uma linha por item. Nada nela é achado: o servidor não a conta nem a devolve ao Dev, mas o dono a lê no relatório.`,
   `A linha \`For the owner\` fecha cada achado e é o que o dono lê para decidir. O começo dela fica em inglês, como está; o resto vai ${L.simples}, uma frase de cada lado da barra, sem termo técnico nem nome de arquivo. Use \`[fix]\` se vale a pena resolver e \`[skip]\` se não vale.`,
 ];
 // What blocks in the code review: Dev fixes it without asking. The rest waits for the owner. Security has its own rule.
@@ -945,8 +947,20 @@ export function lerQa(txt, { prints: existentes } = {}) {
 const ACHADO = /^[-*]\s*([RS]\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+((?:commit\s+[0-9a-f]{6,40}\b)|\S*[\p{L}\p{N}/.]\S*)\s+[—–-]+\s+(.*)$/iu;
 // `-`, `*` or list number (`1.`, `1)`): the line that opens an item.
 const MARCADOR_DE_ITEM = /^(?:[-*]\s*|\d+[.)]\s+)/;
-// "blocking" that is not "non-blocking": an out-of-format line saying this is blocking.
-const DIZ_BLOQUEANTE = /(?<!non[-\s]?)\bblocking\b/i;
+// An out-of-format line says something blocks when, once the denials are taken out ("no blocking findings", "nothing else is
+// blocking", "non-blocking", "sem achados bloqueantes", "não bloqueia"), "blocking", "blocker", "bloqueante" or "bloqueia" is left.
+// Denying in one part and stating in another ("No blocking findings in the UI, but R3 is blocking") still blocks.
+const PALAVRA_DE_BLOQUEIO = String.raw`(?:blocking|blockers?|bloqueantes?|bloqueia[mr]?|bloqueio)`;
+const NEGA_BLOQUEIO = new RegExp(
+  String.raw`(?:\b(?:no|not|nothing|none|without|never|non|nem|n[aã]o|sem|nada|nenhum|nenhuma)|n['’]t)` +
+    String.raw`(?:[-\s]+(?:a|an|any|other|more|else|longer|really|yet|is|are|was|were|still|há|ha|é|e|um|uma|são|sao|outros?|mais|ainda|achados?|problemas?|itens|item|findings?|issues?))*` +
+    String.raw`[-\s]+${PALAVRA_DE_BLOQUEIO}\b`, "giu");
+const AFIRMA_BLOQUEIO = new RegExp(String.raw`\b${PALAVRA_DE_BLOQUEIO}\b`, "i");
+const dizBloqueante = (linha) => AFIRMA_BLOQUEIO.test(linha.replace(NEGA_BLOQUEIO, " "));
+// A finding number or a weight at the start of an out-of-format line ("R3 non-blocking — x", "[non-blocking] a.mjs — x").
+const NUMERO_OU_PESO = /^(?:[RS]\d+\b|[[(]?\s*(?:non[-\s]?)?blocking\b)/i;
+// A line opening the list of what was checked, in a report without ## Checked: a heading, or a line without a marker ending in ":".
+const ABRE_O_CONFERIDO = /^#|:\s*(?:\*\*|__)?$/;
 // A path, with or without line: has a slash, extension dot or `:<line>`.
 const LOCAL = /^(?=\S*[\p{L}\p{N}])\S*(?:\/|\.[\p{L}\p{N}]|:\d)\S*$/u;
 // A finding written outside the format: what can be read (number, weight, location), the rest is the text. Without a number, gets one later.
@@ -958,7 +972,7 @@ function achadoSolto(linha) {
   const [primeira = "", ...depois] = resto.split(/\s+/);
   const local = LOCAL.test(primeira) ? primeira.replace(/:+$/, "") : "";
   const texto = (local ? depois.join(" ") : resto).replace(/^[:—–-]+\s*/, "").trim();
-  return { id: id ? id[1].toUpperCase() : null, bloqueante: DIZ_BLOQUEANTE.test(linha), local, texto };
+  return { id: id ? id[1].toUpperCase() : null, bloqueante: dizBloqueante(linha), local, texto };
 }
 // The line for the owner under a finding: { texto, vale, motivo }. Out of format it is dropped, and the screen shows the finding text.
 const COMECA_PARA_O_DONO = /^(?:[-*]\s*)?(?:\*\*|__)?(?:for the owner|para o dono)(?:\*\*|__)?\s*(?:[[(:]|[—–-]\s)/i;
@@ -967,24 +981,33 @@ function lerLinhaDoDono(linha) {
   const m = linha.replace(/\*\*|__/g, "").match(PARA_O_DONO);
   return m && { texto: m[2], vale: m[1].toLowerCase() === "fix", motivo: m[3] };
 }
-// Fails closed: a line with `-`, `*` or number not in the format becomes a finding (blocking if it says blocking); a line without a marker continues
-// the previous finding. `ilegiveis`: [] with the section, null without it (pronta only reopens for that or for an empty section).
+// Only ## Findings (or ## Security findings) has findings: ## Checked, what the reviewer checked and found right, stays in the report
+// and is never read. Fails closed: a line outside the format that says something blocks becomes a blocking finding, wherever it is.
+// Outside the format, a line with `-`, `*` or a list number is a small finding only if it starts with a finding number or a weight;
+// otherwise it is a note and is dropped. A line without a marker continues the previous finding. In a report without ## Checked,
+// after `None.` or a line opening what was checked (ABRE_O_CONFERIDO), the rest is a note: only a finding in the format or a line
+// saying something blocks counts. A line for the owner with no finding before it becomes a finding: never a clean report.
+// `ilegiveis`: [] with the section, null without it (pronta only reopens for that or for an empty section).
 // `etapa`: whose report it is; the finding number gets its letter (R for Review, S for Security), whatever it wrote.
 // `dono` (only when it came right) is the line for the owner: never part of `texto`, which is what identifies the finding (chaveDoAchado).
 export function lerReview(txt, etapa = "review", secao = "Findings") {
   const linhas = linhasDaSecao(txt, secao);
   const achados = [];
-  let doDono = null;
-  const fecharLinha = () => { const dono = doDono && lerLinhaDoDono(doDono); if (dono) achados.at(-1).dono = dono; doDono = null; };
+  let doDono = null, atual = null, conferido = false;
+  const fecharLinha = () => { const dono = doDono && atual && lerLinhaDoDono(doDono); if (dono) atual.dono = dono; doDono = null; };
+  const novo = (a) => { achados.push(a); atual = a; };
   for (const l of linhas ?? []) {
-    if (/^none\.?$/i.test(l)) continue;
-    if (achados.length && COMECA_PARA_O_DONO.test(l)) { fecharLinha(); doDono = l; continue; }
-    if (doDono && !MARCADOR_DE_ITEM.test(l)) { doDono += ` ${l}`; continue; }
+    const marcado = MARCADOR_DE_ITEM.test(l);
+    if (COMECA_PARA_O_DONO.test(l)) { fecharLinha(); if (atual) doDono = l; else if (!conferido) novo(achadoSolto(l)); continue; }
+    if (doDono && !marcado && !ABRE_O_CONFERIDO.test(l)) { doDono += ` ${l}`; continue; }
     fecharLinha();
     const m = l.match(ACHADO);
-    if (m) achados.push({ id: m[1].toUpperCase(), bloqueante: m[2].toLowerCase() === "blocking", local: m[3], texto: m[4].trim() });
-    else if (MARCADOR_DE_ITEM.test(l) || !achados.length) achados.push(achadoSolto(l));
-    else achados.at(-1).texto = `${achados.at(-1).texto} ${l}`.trim();
+    if (m) { novo({ id: m[1].toUpperCase(), bloqueante: m[2].toLowerCase() === "blocking", local: m[3], texto: m[4].trim() }); continue; }
+    if (dizBloqueante(l)) { if (atual && !marcado) atual.texto = `${atual.texto} ${l}`.trim(); else novo(achadoSolto(l)); continue; }
+    if (atual && !marcado && !ABRE_O_CONFERIDO.test(l)) { atual.texto = `${atual.texto} ${l}`.trim(); continue; }
+    if (!conferido && NUMERO_OU_PESO.test(l.replace(MARCADOR_DE_ITEM, ""))) { novo(achadoSolto(l)); continue; }
+    atual = null;
+    if (/^none\.?$/i.test(l) || (!marcado && ABRE_O_CONFERIDO.test(l))) conferido = true;
   }
   fecharLinha();
   let maior = Math.max(0, ...achados.map((a) => Number(a.id?.slice(1)) || 0));
