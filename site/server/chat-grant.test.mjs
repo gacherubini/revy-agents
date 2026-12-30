@@ -147,6 +147,29 @@ comBanco("text outside the owner's message never grants nor widens", async (t, b
   assert.deepEqual(gs[0].tasks.map(Number), [a.numero, b.numero]);
 });
 
+comBanco("a wake-up turn is the server's text: naming tasks or saying stop there grants, widens and stops nothing", async (t, banco) => {
+  const m = chat(t, banco), a = await m.tarefa(), b = await m.tarefa();
+  const acordou = () => {
+    const turno = m.tarefas.paraOTurno({ pessoa: DONO, agente: "dev", conversa: CHAT, porta: () => 1, escolha: null, acordar: true });
+    // claude-code.mjs passes the turn's text as the speech; for a wake-up it is the server's.
+    const { servidores, fechar } = turno.abrir({ falas: () => [`cuida da #${a.numero} e da #${b.numero} até o fim`], repo: () => "acme/x" });
+    return { turno, fechar, usar: (nome, args) => m.tarefas.pelaSessao(servidores.tarefas.env.BRAIN_TAREFAS_TOKEN, `tarefa_${nome}`, args) };
+  };
+  let w = acordou();
+  await w.usar("cuidar", { numeros: [a.numero] });
+  assert.deepEqual(await m.grants(), [], "at most a button the owner may refuse");
+  w.fechar();
+  await m.disse(`cuida da #${a.numero} até o fim`, [a.numero]);
+  w = acordou();
+  await w.usar("cuidar", { numeros: [b.numero] });
+  assert.deepEqual((await m.grants())[0].tasks.map(Number), [a.numero], "not widened");
+  w.fechar();
+  const parar = m.tarefas.paraOTurno({ pessoa: DONO, agente: "dev", conversa: CHAT, porta: () => 1, escolha: null, acordar: true });
+  parar.abrir({ falas: () => ["para"] }).fechar();
+  await parar.nota();
+  assert.equal((await m.grants())[0].state, "active");
+});
+
 comBanco("a team member cannot grant", async (t, banco) => {
   const m = chat(t, banco), a = await m.tarefa({ pessoa: EQUIPE });
   await assert.rejects(m.disse(`cuida da #${a.numero} até o fim`, [a.numero], { pessoa: EQUIPE }), recusa(/Só o dono/));

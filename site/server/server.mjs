@@ -125,7 +125,7 @@ import { criarProspeccao } from '../../ops/connections/prospecting.mjs';
 import QRCode from 'qrcode';
 import { criarWhatsappPessoal, ROTAS_POST_WHATSAPP_PESSOAL } from './personal-whatsapp.mjs';
 import { CLAUDE_CODE, MODELOS, avisoDeModelo, conecteUmModelo, conectado as provedorConectado, provedoresConectados, provedorDe, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, seletoresDosTipos, TIPOS_SO_CLAUDE_CODE, temClaudeCodeDeepseek, versaoDoClaude } from '../../ops/agent/model.mjs';
-import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operations/spending.mjs';
+import { FRASE_TETO_AGENTE, FRASE_TETO_DIA, PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operations/spending.mjs';
 import { criarVisto, trocaDe } from './seen-per-engine.mjs';
 import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, aplicarAgente, etapaDoPedido, proporRotinaDoModelo, naFila } from './agents.mjs';
 import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agents-telegram.mjs';
@@ -167,6 +167,7 @@ import { criarVersaoEstatica, GUARDAR } from './static-version.mjs';
 import { adiantar } from './page-preload.mjs';
 import { busyChat } from './busy-chat.mjs';
 import { criarEsperas, esperasNoBanco, MANDADA_DE_NOVO } from './chat-wait.mjs';
+import { createWakeUps } from '../../ops/pipeline/wake-up.mjs';
 import { idiomaDaPessoa } from '../../ops/agent/language.mjs';
 import { comprimivel, criarCompressao, formaAceita } from './compression.mjs';
 
@@ -414,7 +415,8 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   const horaDaTroca = (agente, falas, desde) => (agente && esteiraLigada() && chatLigado(raiz, agente) ? comHora(falas, desde, agora()) : falas);
   const gravarRetomado = async (t, r) => {
     const anexos = Array.isArray(t.anexos) && t.anexos.length ? t.anexos.map(nome => ({ nome })) : null;
-    const pergunta = { role: 'user', texto: t.texto ?? '', ...(typeof t.skill === 'string' && { skill: t.skill }), ...(anexos && { anexos }), ...(t.sobre && { tarefa: t.sobre.numero }) };
+    // A wake-up (ops/pipeline/wake-up.mjs): the chat shows the server's line, never an owner message.
+    const pergunta = t.acordar ? { role: 'assistant', texto: naLingua(t.dono, t.linha) } : { role: 'user', texto: t.texto ?? '', ...(typeof t.skill === 'string' && { skill: t.skill }), ...(anexos && { anexos }), ...(t.sobre && { tarefa: t.sobre.numero }) };
     const texto = mascarar(String(r.mensagem ?? ''), segredosPadrao()) || '(sem texto)';
     const modelo = r.modelo ?? t.modelo ?? t.escolha?.modelo ?? null;
     const fala = { role: 'assistant', texto, ...(modelo && { modelo }), ...(Number.isFinite(r.custo) && { custo: r.custo }), ...(r.uso && { uso: r.uso }), ...(r.interrompido && { interrompido: true, continuar: r.continuar }), retomada: true };
@@ -456,7 +458,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
       return claudeCode.enviar({ texto, conversa: t.conversa, esforco: t.esforco ?? undefined, pessoa: t.dono, conta: t.conta ?? undefined, anexos: t.anexos?.length ? t.anexos : undefined, modelo: t.modelo ?? undefined,
         ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.projeto && { projeto: t.projeto }), ...(t.resumo && { resumo: t.resumo }), ...(motor && { agente: motor.agente }),
         ouvirNoMeio: true, nota: [nota, t.tela?.de === 'rotinas' && t.tela.rotina != null ? notaDaTela(raiz, t.tela, t.dono) : null].filter(Boolean).join('\n\n') || null, meioAntes, aoMeio, aoProcesso,
-        ...comTarefas({ pessoa: t.dono, agente: motor?.agente, conversa: t.conversa, escolha: { modelo: t.modelo ?? null, conta: t.conta ?? null, esforco: t.esforco ?? null }, desde: t.comecou ?? t.desde, refeito: true, sobre: t.sobre ?? null }) });
+        ...comTarefas({ pessoa: t.dono, agente: motor?.agente, conversa: t.conversa, escolha: { modelo: t.modelo ?? null, conta: t.conta ?? null, esforco: t.esforco ?? null }, desde: t.comecou ?? t.desde, refeito: true, sobre: t.sobre ?? null, acordar: t.acordar === true }) });
     }
     if (motor?.soClaudeCode) throw erro(409, 'Este agente não roda nesse modelo. Escolha outro no seletor.');
     return noGateway(t.escolha, () => agente.enviar({ texto, conversa: t.conversa, ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.anexos?.length && { anexos: t.anexos }), ...(t.projeto && { projeto: t.projeto }), ...(t.navegador && { navegador: t.navegador }),
@@ -575,6 +577,33 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   }) : null;
   // `agente`: the conversation's, already checked. Without it, with the chat off or outside the pipeline: nothing, and the turn is the usual.
   const comTarefas = (t) => { const tarefas = tarefasDoChat?.paraOTurno({ ...t, porta: () => servidor.address()?.port }); return tarefas ? { tarefas } : {}; };
+  // The tasks the owner handed to the Developer chat agent (ops/pipeline/wake-up.mjs): an event that needs action wakes it in that chat, by the
+  // restart resume's path, with the server's text as the turn and no owner speech. It acts only on Claude Code: on the gateway its tools only read.
+  const respostasDoTeto = new Set([FRASE_TETO_DIA, FRASE_TETO_AGENTE].flatMap((f) => [f, fraseEm('en', f)]));
+  const acordarDoChat = rotasEsteira?.grants ? createWakeUps({
+    banco: typeof banco === 'function' ? { ...bancoEsteira, transacao: async (...a) => (await banco()).transacao(...a) } : banco,
+    grants: rotasEsteira.grants, agora,
+    run: async (w) => {
+      const gravada = await gravadaDe(w.conversa, w.pessoa);
+      // The database did not answer: tries on the next tick, as a busy chat.
+      if (gravada === undefined) throw busyChat(OCUPADA);
+      if (!gravada) throw new Error(naLingua(w.pessoa, 'a conversa não existe mais.'));
+      const modelo = gravada.modelo ?? CLAUDE_CODE.ref, esforco = gravada.esforco ?? null;
+      const t = { dono: w.pessoa, conversa: w.conversa, agente: w.agente, texto: w.texto, acordar: true, linha: w.linha, desde: agora(), comecou: agora(), ...(gravada.projeto && { projeto: gravada.projeto }),
+        ...(ehClaudeCode(modelo) ? { motor: 'claude-code', modelo, esforco, ...(gravada.conta_claude && { conta: gravada.conta_claude }) } : { motor: 'openclaw', escolha: { modelo, esforco } }) };
+      if (retomada.ocupada(t.dono, t.conversa)) throw busyChat(RETOMANDO);
+      const soltar = ocuparConversa(t.dono, t.conversa, t.agente);
+      try {
+        const r = await durante(() => rodarRetomado(t, { nota: null }));
+        await gravarRetomado(t, r);
+        return { semVerba: respostasDoTeto.has(String(r?.mensagem ?? '').trim()) };
+      } finally { soltar(); }
+    },
+    note: async (w, nota) => {
+      try { await conversas.registrar(w.pessoa, { id: w.conversa, mensagens: [{ role: 'assistant', texto: naLingua(w.pessoa, nota) }] }); }
+      catch (e) { console.error(`Painel: a nota de cuidar das tarefas não entrou na conversa ${w.conversa}: ${e?.message ?? e}`); }
+    },
+  }) : null;
   // Prospecting agent: like the pipeline, only exists with the module on at start. One criarBuscas per process (the container
   // queue lives in it); the one recovering interrupted searches is the dashboard start, in iniciar().
   const bancoProspeccao = bancoDaProspeccao(banco);
@@ -2418,6 +2447,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   // On start (iniciar), after stopping claude's orphan scopes: resumes the chat turns the previous dashboard left midway.
   servidor.retomarChat = () => retomada.retomar();
   servidor.esperasDoChat = esperasDoChat;
+  servidor.acordarDoChat = acordarDoChat;
   return servidor;
 }
 
@@ -2497,6 +2527,19 @@ function iniciar() {
           tique();
           relogioDasEsperas = setInterval(tique, 30_000);
           relogioDasEsperas.unref();
+        });
+      }
+      // The tasks the owner handed to the chat agent (ops/pipeline/wake-up.mjs): a wake-up the restart cut leaves with a note, then every 30 s
+      // the new task events are read (no model) and the due wake-ups go.
+      if (servidor.acordarDoChat) {
+        let relogio = null, fechado = false;
+        servidor.on('close', () => { fechado = true; clearInterval(relogio); });
+        servidor.acordarDoChat.recover().catch((e) => console.error(`Painel: o agente não recuperou o que cuidava: ${e?.message ?? e}`)).then(() => {
+          if (fechado) return;
+          const tique = () => servidor.acordarDoChat.tick().catch((e) => console.error(`Painel: o agente não acordou para as tarefas: ${e?.message ?? e}`));
+          tique();
+          relogio = setInterval(tique, 30_000);
+          relogio.unref();
         });
       }
       // Claude Code conversation worktrees idle for 7 days leave (the branch stays).

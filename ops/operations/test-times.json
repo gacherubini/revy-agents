@@ -85,6 +85,7 @@
   "ops/pipeline/robustness.test.mjs": 16,
   "ops/pipeline/stop.test.mjs": 6,
   "ops/pipeline/view-screen.test.mjs": 9,
+  "ops/pipeline/wake-up.test.mjs": 3,
   "ops/prospecting/arrival.test.mjs": 5,
   "ops/prospecting/dispatch.test.mjs": 12,
   "ops/prospecting/executor.test.mjs": 5,

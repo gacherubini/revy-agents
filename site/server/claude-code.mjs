@@ -724,8 +724,9 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
       // Desktop app without Full access (`terminal: false`): Claude Code without Bash and never free (claudeNoChat).
       const semShell = lerCliente(raiz).terminal !== true;
       // The Developer's tasks chat with `esteira.terminal` (owner's decision, 26 Dec 2026): Revy's free shell, only in the owner's own message. The routine,
-      // another person, the agent with chosen projects and the machine without a terminal stay read only.
-      const terminal = Boolean(tarefas) && !rotina && !semShell && !restrito && ehDono(raiz, pessoa) && terminalDoChat(raiz, agente);
+      // another person, the agent with chosen projects and the machine without a terminal stay read only. So does the server's wake-up for the tasks the
+      // owner handed over (ops/pipeline/wake-up.mjs): it reads what others wrote on them, and keeps only the task tools.
+      const terminal = Boolean(tarefas) && !tarefas.acordar && !rotina && !semShell && !restrito && ehDono(raiz, pessoa) && terminalDoChat(raiz, agente);
       // With the tasks chat on, every turn of this agent without `terminal` only reads, also what is not the owner's speech (routine, presentation): otherwise
       // a routine created in the conversation would run with the terminal the conversation does not have. `soLe`: the routine born in it, even after turned off.
       // `doChat` also keeps the connections asking for the "yes" and `aprender` out, with the terminal or without, and what changes in a repo in a draft PR (`soPR`).

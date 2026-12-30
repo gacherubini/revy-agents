@@ -128,18 +128,22 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
   }
   const notaDaLigada = (t) => (t ? `[Painel: o dono ligou esta mensagem à tarefa #${t.numero} ${JSON.stringify(soVisivel(t.titulo))} na tela: é dela que ele fala. Isso não aprova nem confirma nada.]` : "");
 
-  /** What claude-code.mjs needs for a turn in this chat; null with the chat off. `porta`: () => the dashboard's. `rotina`: see abrirTurno. `sobre`: the tied task. */
-  function paraOTurno({ pessoa, agente, conversa, porta, escolha, desde, refeito = false, rotina = null, sobre = null }) {
+  /**
+   * What claude-code.mjs needs for a turn in this chat; null with the chat off. `porta`: () => the dashboard's. `rotina`: see abrirTurno. `sobre`: the tied task.
+   * `acordar`: the server woke the agent for the tasks the owner handed it (ops/pipeline/wake-up.mjs): its text is the server's, never an owner speech.
+   */
+  function paraOTurno({ pessoa, agente, conversa, porta, escolha, desde, refeito = false, rotina = null, sobre = null, acordar = false }) {
     if (!agente || typeof conversa !== "string" || !chatLigado(raiz, agente)) return null;
     const id = conversa.toLowerCase();
     let parou = Promise.resolve();
     return {
+      acordar,
       // "para" from the owner ends the grant before the turn runs: the note is read after it.
       nota: async () => { await parou; return [await nota({ pessoa, conversa: id }).catch(() => ""), notaDaLigada(sobre)].filter(Boolean).join("\n"); },
       abrir: (t) => {
         const fala = t?.falas?.()[0];
-        if (grants && !rotina && saysStop(fala ?? "")) parou = grants.stop({ conversa: id, pessoa, por: "chat" }).catch(() => null);
-        const { token, fechar } = abrirTurno({ pessoa, agente, conversa: id, escolha, desde, refeito, rotina, sobre: sobre?.numero ?? null, ...t, ...(rotina && { falas: () => [rotina.pedido] }) });
+        if (grants && !rotina && !acordar && saysStop(fala ?? "")) parou = grants.stop({ conversa: id, pessoa, por: "chat" }).catch(() => null);
+        const { token, fechar } = abrirTurno({ pessoa, agente, conversa: id, escolha, desde, refeito, rotina, sobre: sobre?.numero ?? null, ...t, ...(rotina && { falas: () => [rotina.pedido] }), ...(acordar && { falas: () => [] }) });
         return { servidores: configMcpTarefas({ raiz, pessoa, agente, token, porta: porta() }), fechar };
       },
     };

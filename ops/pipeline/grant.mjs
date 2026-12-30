@@ -27,7 +27,7 @@ const ALL = /\b(?:todas|todos|tudo|all|everything|every)\b/;
 const STOP = /^(?:pode |ok,? )?(?:para|pare|parar|stop)(?: de cuidar(?: d[aeo]s?(?: tarefas?)?)?| (?:de )?tudo| agora| now| looking after(?: (?:the|them|it|everything))?(?: tasks)?)?[.!]*$/;
 export const saysStop = (text) => STOP.test(normalizar(text));
 
-const row = (r) => r && { id: r.id, conversa: r.chat, pessoa: r.person, agente: r.agent, tarefas: r.tasks.map(Number), mensagem: r.message, estado: r.state, motivo: r.why, concedidaEm: r.created, terminouEm: r.ended };
+const row = (r) => r && { id: r.id, conversa: r.chat, pessoa: r.person, agente: r.agent, tarefas: r.tasks.map(Number), mensagem: r.message, estado: r.state, motivo: r.why, concedidaEm: r.created, terminouEm: r.ended, pausa: r.paused ?? null };
 const refusal = (motivo) => ({ recusa: motivo });
 
 export function createGrants({ raiz, banco, agora = () => Date.now() }) {
@@ -72,14 +72,18 @@ export function createGrants({ raiz, banco, agora = () => Date.now() }) {
     if (!isOwner(pessoa)) throw Object.assign(new Error("Só o dono pode deixar o agente cuidar das tarefas."), { status: 403 });
     const [g, novas] = await banco.transacao(async (c) => {
       const { rows: [velha] } = await c("select * from chat_grants where chat = $1 and state = 'active' for update", [conversa]);
+      // A task joins at the newest event: what happened before it was handed over never wakes the agent (wake-up.mjs).
+      const { rows: [{ m }] } = await c("select coalesce(max(id), 0)::bigint as m from esteira_eventos");
+      const lidos = (ns) => JSON.stringify(Object.fromEntries(ns.map((n) => [n, Number(m)])));
+      // A new owner message also lifts a pause of the spending cap.
       if (velha && velha.person === pessoa) {
         const novas = tarefas.filter((n) => !velha.tasks.map(Number).includes(n));
-        const { rows: [r] } = await c("update chat_grants set tasks = tasks || $2::bigint[] where id = $1 returning *", [velha.id, novas]);
+        const { rows: [r] } = await c("update chat_grants set tasks = tasks || $2::bigint[], seen = $3::jsonb || seen, paused = null where id = $1 returning *", [velha.id, novas, lidos(novas)]);
         return [row(r), novas];
       }
       if (velha) await c("update chat_grants set state = 'stopped', why = 'outro-dono', ended = now() where id = $1", [velha.id]);
-      const { rows: [r] } = await c("insert into chat_grants (id, chat, person, agent, tasks, message, created) values ($1, $2, $3, $4, $5, $6, $7) returning *",
-        [randomUUID(), conversa, pessoa, agente, tarefas, JSON.stringify(mensagem), new Date(agora())]);
+      const { rows: [r] } = await c("insert into chat_grants (id, chat, person, agent, tasks, message, created, seen) values ($1, $2, $3, $4, $5, $6, $7, $8) returning *",
+        [randomUUID(), conversa, pessoa, agente, tarefas, JSON.stringify(mensagem), new Date(agora()), lidos(tarefas)]);
       return [row(r), tarefas];
     });
     await mark(novas, "grant", { grant: g.id, por: pessoa, conversa });
@@ -113,8 +117,10 @@ export function createGrants({ raiz, banco, agora = () => Date.now() }) {
     async canAct(conversa, numero, acao) {
       if (!GRANT_ACTIONS.includes(acao)) return null;
       const g = await active(conversa), c = g?.cards[g.tarefas.indexOf(numero)];
-      return c && !CLOSED.includes(c.estado) ? { grant: g } : null;
+      return c && !CLOSED.includes(c.estado) && !g.pausa ? { grant: g } : null;
     },
+    /** The spending cap stopped a wake-up: nothing is the agent's until the owner names the tasks again. */
+    async pause(g, motivo) { await q("update chat_grants set paused = $2 where id = $1 and state = 'active'", [g.id, motivo]); },
     /** The agent decided on a granted task: the "decided" event on its log, with the grant and the reason. No reason: refused. */
     async record(g, numero, { acao, motivo }) {
       if (typeof motivo !== "string" || !motivo.trim()) throw Object.assign(new Error("Falta o motivo."), { status: 400 });
