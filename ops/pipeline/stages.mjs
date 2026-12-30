@@ -961,7 +961,7 @@ const MARCADOR_DE_ITEM = /^(?:[-*]\s*|\d+[.)]\s+)/;
 // Denying in one part and stating in another ("No blocking findings in the UI, but R3 is blocking") still blocks.
 const PALAVRA_DE_BLOQUEIO = String.raw`(?:blocking|blockers?|bloqueantes?|bloqueia[mr]?|bloqueio)`;
 const NEGACAO =
-  String.raw`(?:\b(?:no|not|nothing|none|without|never|non|den(?:y|ies|ying)|nem|n[aã]o|sem|nada|nenhum|nenhuma|nega[mr]?|negando)|n['’]t)` +
+  String.raw`(?:\b(?:no|not|nothing|none|without|never|non|den(?:y|ies|ying)|nem|n[aã]o|sem|nada|nenhum|nenhuma|nega[mr]?|neguem?|negando)|n['’]t)` +
     String.raw`(?:[-\s]+(?:a|an|any|other|more|else|longer|really|yet|is|are|was|were|still|há|ha|é|e|um|uma|são|sao|outros?|mais|ainda|achados?|problemas?|itens|item|findings?|issues?|find|found|see|saw|anything|paths?|achei|encontrei|vi|vejo|caminhos?))*` +
     String.raw`[-\s]+${PALAVRA_DE_BLOQUEIO}\b`;
 const NEGA_BLOQUEIO = new RegExp(NEGACAO, "giu");
