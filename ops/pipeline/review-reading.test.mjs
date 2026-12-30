@@ -90,6 +90,17 @@ test("after None. and a sentence finding nothing blocking, an item saying a conc
   assert.equal(bloqueia("None.", "Checked, nothing blocking:", "- This one is blocking, it leaks the password"), 1);
   assert.equal(lerReview(secao("None.", "I found nothing blocking.", "- This one is blocking, it leaks the password"), "seguranca").achados.filter((a) => a.bloqueante).length, 1);
 });
+test("after None. and a sentence denying a finding, an item saying it blocks still blocks even with a common word (still, test, line, item)", () => {
+  const bloqueia = (...linhas) => lerReview(secao(...linhas)).achados.filter((a) => a.bloqueante).length;
+  for (const item of ["- This one is blocking: the login still accepts any password", "- The test endpoint is blocking: it leaks the password",
+    "- This line is blocking: the token goes to the log", "- One item is blocking: the export skips the owner check", "- Este teste é bloqueante: a rota vaza a senha"]) {
+    assert.equal(bloqueia("None.", "I found nothing blocking.", item), 1, item);
+    assert.equal(bloqueia("None.", "The earlier report had no open findings.", item), 1, item);
+    assert.equal(bloqueia("None.", "Checked, nothing blocking:", item), 1, item);
+  }
+  assert.equal(bloqueia("- If the reviewer doesn't confirm a blocking finding, the card goes on"), 0);
+  assert.equal(bloqueia("- Se o revisor não confirma um achado bloqueante, a tarefa segue"), 0);
+});
 test("real reports: task 57, a sentence about a line that denies blocking (negue bloqueio) is not a block", () => {
   assert.deepEqual(lerReview(real("57-seguranca-volta-4.md"), "seguranca").achados, []);
   const bloqueia = (...linhas) => lerReview(secao(...linhas)).achados.filter((a) => a.bloqueante).length;

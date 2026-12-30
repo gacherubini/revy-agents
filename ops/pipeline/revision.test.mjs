@@ -482,12 +482,16 @@ const naoConfirmou = async (m, c, re) => [(await m.tipos(c, "aviso")).some((a) =
 const tresRodadas = async (m) => { for (let i = 0; i < 3; i++) await m.rodada(); };
 
 comBanco("Dev back without change after a block: the reviewer checks again with what Dev said and, not confirming, the card goes on with a notice", async (t, banco) => {
-  const m = montar(t, banco, { etapas: { seguranca: false }, rodar: { dev: (o, n) => devSemMudar(m)(o, n), review: (o, n) => fala(n === 1 ? achado("R1", "src/a.mjs:1", "falta tratar o arquivo vazio") : NADA) } });
+  const voltasNaRevisao = [];
+  const review = async (o, n) => { voltasNaRevisao.push((await m.ler(o.card)).volta); return fala(n === 1 ? achado("R1", "src/a.mjs:1", "falta tratar o arquivo vazio") : NADA); };
+  const m = montar(t, banco, { etapas: { seguranca: false }, rodar: { dev: (o, n) => devSemMudar(m)(o, n), review } });
   const c = await m.card();
   await tresRodadas(m);
   const v = await m.ler(c);
   assert.equal(v.estado, "pr-pronta");
-  assert.equal(v.volta, 1, "the second look is not a loop");
+  assert.deepEqual(voltasNaRevisao, [0, 1], "the second look is not a loop: it sees only the review's return");
+  assert.equal((await m.tipos(c, "volta")).length, 1);
+  assert.equal(v.volta, 0, "reaching the PR resets the brakes, as always");
   assert.equal((await m.tipos(c, "freio")).length, 0);
   const segunda = daEtapa(m, "review")[1].texto;
   assert.match(segunda, /- R1 src\/a\.mjs:1 — falta tratar o arquivo vazio/);

@@ -962,7 +962,7 @@ const MARCADOR_DE_ITEM = /^(?:[-*]\s*|\d+[.)]\s+)/;
 const PALAVRA_DE_BLOQUEIO = String.raw`(?:blocking|blockers?|bloqueantes?|bloqueia[mr]?|bloqueio)`;
 const NEGACAO =
   String.raw`(?:\b(?:no|not|nothing|none|without|never|non|den(?:y|ies|ying)|nem|n[aã]o|sem|nada|nenhum|nenhuma|nega[mr]?|neguem?|negando)|n['’]t)` +
-    String.raw`(?:[-\s]+(?:a|an|any|other|more|else|longer|really|yet|is|are|was|were|still|há|ha|é|e|um|uma|são|sao|outros?|mais|ainda|achados?|problemas?|itens|item|findings?|issues?|find|found|see|saw|anything|paths?|achei|encontrei|vi|vejo|caminhos?))*` +
+    String.raw`(?:[-\s]+(?:a|an|any|other|more|else|longer|really|yet|is|are|was|were|still|há|ha|é|e|um|uma|são|sao|outros?|mais|ainda|achados?|problemas?|itens|item|findings?|issues?|find|found|see|saw|anything|paths?|achei|encontrei|vi|vejo|caminhos?|confirm(?:s|ed)?|confirma[mr]?))*` +
     String.raw`[-\s]+${PALAVRA_DE_BLOQUEIO}\b`;
 const NEGA_BLOQUEIO = new RegExp(NEGACAO, "giu");
 const NEGA_UM_BLOQUEIO = new RegExp(NEGACAO, "iu");
@@ -982,8 +982,14 @@ const abreConferidoSemBloqueio = (l, conferido) =>
   (conferido || ABRE_O_CONFERIDO.test(l)) && (NEGA_UM_BLOQUEIO.test(l) || (conferido && NEGA_ACHADO.test(l))) && !dizBloqueante(l);
 const numeroOuPeso = (l) => NUMERO_OU_PESO.test(l.replace(MARCADOR_DE_ITEM, "").replace(/^(?:\*\*|__)/, ""));
 // Under that line, an item about the reading itself ("a line that blocks is still read as blocking", "isto continua bloqueante") is
-// what was checked; an item saying a concrete thing blocks ("This one is blocking, it leaks the password") still blocks.
-const FALA_DA_LEITURA = /\b(?:lines?|linhas?|items?|itens|read|lidas?|lidos?|still|continua\w*|sentences?|frases?|tests?|testes?|findings?|achados?)\b/iu;
+// what was checked; an item saying a concrete thing blocks ("This one is blocking: the login still accepts any password",
+// "The test endpoint is blocking") still blocks. Only phrases about the reading count, never a common word: when in doubt, it blocks.
+const FALA_DA_LEITURA = new RegExp([
+  String.raw`\bread\s+as\b`, String.raw`\bcounts?\s+as\b`, String.raw`\bbecomes?\s+an?\s+(?:blocking\s+)?finding\b`, String.raw`\bsomething\s+blocks\b`,
+  String.raw`\bden(?:y|ies)\b.{0,40}\bstates?\b`, String.raw`\blid[ao]s?\s+como\b`, String.raw`\bcontinuam?\s+(?:sendo\s+lid|bloque)`, String.raw`\bcontam?\s+como\b`,
+  String.raw`\bvir(?:a|am|ar|ava|ando)\s+(?:um\s+)?(?:achado|nota|bloque)`, String.raw`\b(?:é|são)\s+descartad[ao]s?\b`, String.raw`\bafirm\w*\s+bloque`,
+  String.raw`\bnega\w*\b.{0,40}\bafirma`, String.raw`\balgo\s+bloqueia\b`,
+].join("|"), "iu");
 const relatoDaLeitura = (l) => !numeroOuPeso(l) && FALA_DA_LEITURA.test(l);
 // A path, with or without line: has a slash, extension dot or `:<line>`.
 const LOCAL = /^(?=\S*[\p{L}\p{N}])\S*(?:\/|\.[\p{L}\p{N}]|:\d)\S*$/u;

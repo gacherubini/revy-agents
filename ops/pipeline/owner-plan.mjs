@@ -22,6 +22,7 @@ export const ONDE_FICA = Object.freeze({
   comandos: noPlano("instrucoes"), // the preparation: its line in the project instructions, or the command the server found in the repo
   anterior: depois("o relatório da conferência de antes"), descartados: depois("os achados que o dono descartou"), openSecurity: depois("os achados abertos da Segurança"), diff: depois("o que o Dev mudou"),
   conflitos: depois("os arquivos em conflito com a branch padrão"), testes: depois("os arquivos de teste que a checagem roda"), naoRodou: depois("o que a checagem não rodou aqui"), passaram: depois("os testes que a checagem já passou neste commit"),
+  reconferir: depois("os achados que voltaram ao Dev e o que ele disse, para a revisão conferir de novo"),
   designAnterior: servidor("o caminho da tela de antes, só na etapa do Designer"), situacao: servidor("a PR e o deploy"), estado: servidor("a entrega e o contexto"), padrao: servidor("a branch padrão do repo"),
   idioma: servidor("a língua em que o dono lê"), etapa: servidor("a etapa"), motivo: servidor("por que a sessão continua"), ate: servidor("a última entrega do lote"), cardInteiro: servidor("o Dev olha o card todo"),
   segurancaAParte: servidor("há Segurança"), codigoAParte: servidor("há Review"), alone: servidor("a volta só corrigiu achados"), securityHere: servidor("a Segurança não voltou nesta rodada"), ligadas: servidor("as etapas ligadas do agente"), abrirApp: servidor("o dono pediu, no botão, que a app abra num clique"),
