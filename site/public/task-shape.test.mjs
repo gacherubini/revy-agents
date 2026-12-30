@@ -26,8 +26,8 @@ test('waiting for the owner: everything With you and the plan to approve in the 
 
 test('With you order: what blocks the team, then the PR, then what only needs checking; oldest first, then lower number', () => {
   const t = (numero, tipo, dias, estado = 'fazendo') => ({ numero, estado, acao: tipo && { tipo }, atualizado: new Date(Date.UTC(2026, 11, 29) - dias * 864e5).toISOString() });
-  const cards = [t(1, 'conferir', 9), t(2, 'pr', 1), t(3, 'responder', 0), t(4, 'pr', 3), t(5, 'decidir', 2), t(6, null, 1, 'travou'), t(7, 'comentario', 3), t(8, 'tipo-novo', 5), t(9, 'retomar', 4), t(10, 'responder', 2)];
-  assert.deepEqual(cards.sort(ownerOrder).map((c) => c.numero), [10, 6, 3, 8, 9, 4, 7, 5, 2, 1]);
+  const cards = [t(1, 'conferir', 9), t(2, 'pr', 1), t(3, 'responder', 0), t(4, 'pr', 3), t(5, 'decidir', 2, 'travou'), t(6, null, 1, 'travou'), t(7, 'comentario', 3), t(8, 'tipo-novo', 5), t(9, 'retomar', 4, 'travou'), t(10, 'responder', 2)];
+  assert.deepEqual(cards.sort(ownerOrder).map((c) => c.numero), [9, 5, 10, 6, 3, 8, 4, 7, 2, 1]);
   // Plans to approve, in the PM column, come before the PM's work in progress, oldest first.
   const pm = [{ numero: 1, estado: 'grill', atualizado: t(0, null, 9).atualizado }, t(2, 'aprovar', 1, 'spec-para-aprovar'), t(3, 'aprovar', 4, 'spec-para-aprovar')];
   assert.deepEqual(pm.sort(ownerOrder).map((c) => c.numero), [3, 2, 1]);

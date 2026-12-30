@@ -46,7 +46,7 @@ test('With you: what blocks the team first, then the PR, then checking; the plan
     tarefa(37, 'grill', { titulo: 'T37', etapa: 'grill', papeis: [{ id: 'pm' }], atualizado: dias(8) }), espera(38, 'spec-para-aprovar', 'aprovar', 1, { etapa: 'aprovacao', papeis: [{ id: 'pm' }] })];
   for (const [idioma, largura, altura] of [['pt', 1280, 800], ['en', 390, 844]]) {
     const { p, estado } = await abrir(t, { cards, idioma, largura, altura });
-    assert.deepEqual(await titulos(p, 'voce'), ['T33', 'T34', 'T35', 'T36', 'T32', 'T31'], `${largura}`);
+    assert.deepEqual(await titulos(p, 'voce'), ['T36', 'T33', 'T34', 'T35', 'T32', 'T31'], `${largura}`);
     assert.deepEqual(await titulos(p, 'pm'), ['T38', 'T37'], `${largura}`);
     const plano = p.locator('[data-coluna=pm] .qa-tc[data-n="38"]');
     assert.equal(await plano.locator('.qa-espera').innerText(), idioma === 'en' ? 'Waiting for you' : 'Esperando você');

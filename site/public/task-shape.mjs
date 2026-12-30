@@ -28,11 +28,11 @@ export function colunaDaTarefa(c) {
 }
 /** Whether the task waits for the owner: all of With you and the plan to approve. The top "waiting for you" counts this. */
 export const waitsForOwner = (c) => isPlanToApprove(c) || colunaDaTarefa(c) === 'voce';
-// Order of the owner's cards, by what the card asks (or, without an action, the state). 1: it blocks the team (a question to
-// answer, a stuck task). 2: the PR ready and the calls on it (decide, review comment, resume), and any type this screen does not
-// know. 3: only checking it live, which blocks nobody. Inside a group, who has waited longest first; a tie goes to the lower number.
-const GRUPO_DO_DONO = { responder: 1, travou: 1, conferir: 3 };
-const grupoDoDono = (c) => GRUPO_DO_DONO[c.acao?.tipo ?? c.estado] ?? 2;
+// Order of the owner's cards. 1: it blocks the team (a question to answer, or any stuck task, whatever the server asks of the
+// owner: decide, resume). 2: the PR ready and the review comment on it, and any type this screen does not know. 3: only checking
+// it live, which blocks nobody. Inside a group, who has waited longest first; a tie goes to the lower number.
+const GRUPO_DO_DONO = { responder: 1, conferir: 3 };
+const grupoDoDono = (c) => c.estado === 'travou' ? 1 : GRUPO_DO_DONO[c.acao?.tipo] ?? 2;
 const desde = (c) => { const t = Date.parse(c.atualizado); return Number.isFinite(t) ? t : Infinity; };
 /** Sorts a column: what waits for the owner first, in the order above; the rest keeps its place. Plans to approve lead the PM column. */
 export function ownerOrder(a, b) {
