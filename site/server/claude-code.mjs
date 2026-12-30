@@ -1102,7 +1102,7 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
     }
     const p = await umPreparoPorVez(card.repo.toLowerCase(), async () => {
       if (repo) await clonar({ nome: repo.nome, repo: card.repo, reposDir, executar, repoTravado: repo.repoTravado, card: true, soLeitura });
-      return ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(etapa !== 'resposta' && { etapa }), ...(repo === null && { slug: card.repo }) });
+      return ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, nomeBranch: card.branch ?? null, ...(etapa !== 'resposta' && { etapa }), ...(repo === null && { slug: card.repo }) });
     });
     const agente = card.agente;
     const proprio = (etapa === 'qa' || etapa === 'dev') && navegador?.saida && navegador?.perfil ? navegador : null;

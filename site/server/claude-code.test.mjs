@@ -1312,6 +1312,17 @@ test('rodarEtapa with claude-code-deepseek without OPENCODE_API_KEY: fails with 
   assert.deepEqual(cc.andamento('gustavo'), []);
 });
 
+test('rodarEtapa: the short branch name Grill saved on the card reaches the cycle; a chat message sends none', async (t) => {
+  const raiz = pasta(t), ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, preparos = [];
+  const preparar = ciclo.preparar; ciclo.preparar = (o) => { preparos.push(o); return preparar(o); };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => ok(o) });
+  await cc.rodarEtapa({ card: { ...CARD, branch: 'long-chats-no-limit' }, etapa: 'dev', texto: '/implement', sessao: CONVERSA, primeira: false, extraDirs: [], sinal: new AbortController().signal });
+  await cc.rodarEtapa({ card: CARD, etapa: 'dev', texto: '/implement', sessao: CONVERSA, primeira: false, extraDirs: [], sinal: new AbortController().signal });
+  assert.deepEqual(preparos.map((o) => o.nomeBranch), ['long-chats-no-limit', null]);
+  await cc.enviar({ texto: 'oi', conversa: '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d', pessoa: 'gustavo' });
+  assert.equal(preparos.at(-1).nomeBranch, undefined, 'chat keeps the usual name');
+});
+
 test('rodarEtapa: gustavo-brain card prepares with repo null and clones nothing', async (t) => {
   const raiz = pasta(t), ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, clones = [], vistos = [];
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async (o) => { clones.push(o); }, rodar: async (o) => { vistos.push(o); return ok(o); } });

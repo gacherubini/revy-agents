@@ -55,7 +55,7 @@ async function entregar(t, { nomeBranch, card = 53, cliente, antes, falhar = () 
   const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'corpo' });
   const push = chamadas.find((a) => a[0] === 'git' && a.includes('push') && !a.includes('lfs'));
   const renomeou = chamadas.some((a) => a[0] === 'git' && a.includes('branch') && a.includes('-m'));
-  return { ...c, r, p, push, chamadas, renomeou, estado: cl.estadoDe(CONVERSA) };
+  return { ...c, r, p, push, chamadas, renomeou, cl, arquivo, estado: cl.estadoDe(CONVERSA) };
 }
 const refspec = (nome, remota = nome) => `refs/heads/${nome}:refs/heads/${remota}`;
 
@@ -68,6 +68,21 @@ test('task branch: the Grill name replaces the branch before the first push', as
   assert.equal(git(x.origem, 'rev-parse', NOME), git(x.p.cwd, 'rev-parse', 'HEAD'));
   const criar = x.chamadas.find((a) => a[0] === 'gh' && a.includes('create'));
   assert.equal(criar[criar.indexOf('--head') + 1], NOME);
+});
+
+test('task branch: after the rename, the next stage and the stale cleanup follow the new branch, deleting no branch', async (t) => {
+  const x = await entregar(t, { nomeBranch: NOME });
+  const prepara = () => x.cl.preparar({ conversa: CONVERSA, repo: { nome: 'app', slug: 'acme/app' }, titulo: 'card', card: 53, nomeBranch: NOME, etapa: 'dev' });
+  const deNovo = await prepara();
+  assert.equal(deNovo.cwd, x.p.cwd, 'same worktree');
+  assert.equal(git(deNovo.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), NOME);
+  const e = JSON.parse(readFileSync(x.arquivo, 'utf8')); e.ultima = 0; writeFileSync(x.arquivo, JSON.stringify(e));
+  assert.deepEqual(await x.cl.limparParadas(), [x.p.cwd]);
+  assert.equal(git(x.dir, 'branch', '--list', NOME), NOME, 'the cleanup keeps the branch');
+  assert.ok(!x.chamadas.some((a) => a.includes('branch') && (a.includes('-D') || a.includes('-d') || a.includes('--delete'))), 'no branch deleted');
+  const volta = await prepara();
+  assert.equal(git(volta.cwd, 'rev-parse', '--abbrev-ref', 'HEAD'), NOME, 'resuming recreates the worktree on the new branch');
+  assert.equal(x.cl.estadoDe(CONVERSA).branch, NOME);
 });
 
 test('task branch: without a name, task-<card number>', async (t) => {
