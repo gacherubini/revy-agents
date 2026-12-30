@@ -43,6 +43,8 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      moved: ${{ steps.move.outputs.moved }}
     # Tests on the bump (up to 45 min) plus desktop-release (up to 90 min).
     timeout-minutes: 150
     steps:
@@ -119,9 +121,21 @@ jobs:
           echo "App ${VERSION} published: ${RUNS}/${id}" >> "$GITHUB_STEP_SUMMARY"
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
       - name: Move estavel
+        id: move
         if: steps.decide.outputs.action == 'move-tag' || steps.decide.outputs.action == 'release-app-then-move-tag'
         env:
           SHA: ${{ steps.app.outputs.sha || steps.decide.outputs.sha }}
         run: |
           git push -f origin "${SHA}:refs/tags/estavel"
+          echo "moved=true" >> "$GITHUB_OUTPUT"
           echo "Done: \`estavel\` now points at ${SHA}." >> "$GITHUB_STEP_SUMMARY"
+  # A tag pushed with GITHUB_TOKEN starts no workflow, so engine-package's own tag trigger never fires from here: call it.
+  light-package:
+    needs: release
+    if: needs.release.outputs.moved == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/engine-package.yml
+    with:
+      channel: estavel
+    secrets: inherit

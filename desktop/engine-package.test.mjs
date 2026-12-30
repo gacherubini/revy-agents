@@ -70,3 +70,12 @@ test("new key: the public one joins the list beside the old ones, once", () => {
   assert.equal(addKey(one, "BBB"), '// keys\nexport const ENGINE_KEYS = ["AAA", "BBB"];\n');
   assert.equal(addKey(one, "AAA"), one);
 });
+
+test("the Release workflow calls engine-package after moving estavel", () => {
+  const release = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+  assert.match(release, /uses: \.\/\.github\/workflows\/engine-package\.yml/);
+  assert.match(release, /channel: estavel/);
+  assert.match(release, /secrets: inherit/);
+  assert.match(release, /needs: release/);
+  assert.match(release, /moved=true/);
+});
