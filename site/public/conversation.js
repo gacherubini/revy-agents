@@ -5419,7 +5419,7 @@ function porCima(novas) {
 }
 function porBaixo(novas) {
   if (!novas.length) return;
-  entrarNaJanela(novas, $('cv-carga-novas')?.isConnected ? $('cv-carga-novas') : $('esteira-ponta'));
+  entrarNaJanela(novas, sinais.novas?.isConnected ? sinais.novas : $('esteira-ponta'));
   atuais = [...atuais, ...novas];
   arrumarJanela();
 }
@@ -5434,13 +5434,15 @@ const FRASES_DA_CARGA = {
   antigas: { carregando: () => tx('Carregando mensagens antigas'), erro: () => tx('Não deu para carregar as mensagens antigas.') },
   novas: { carregando: () => tx('Carregando mensagens novas'), erro: () => tx('Não deu para carregar as mensagens novas.') },
 };
+// The two signs are made here, not in conversation.html: they only exist in a long conversation.
+const sinais = { antigas: null, novas: null };
 function pintarCarga() {
   const c = $('conversa');
   for (const lado of ['antigas', 'novas']) {
     // The top one keeps its place while there are older messages: the sign showing does not push the conversation down.
     const estado = janela[lado] ?? '', ha = lado === 'antigas' ? janela.maisAntigas : janela.maisNovas;
-    let el = $(`cv-carga-${lado}`);
-    if (!el) { if (!ha) continue; el = elemento('div', undefined, 'cv-carga'); el.id = `cv-carga-${lado}`; el.setAttribute('role', 'status'); }
+    let el = sinais[lado];
+    if (!el) { if (!ha) continue; el = sinais[lado] = elemento('div', undefined, 'cv-carga'); el.dataset.lado = lado; el.setAttribute('role', 'status'); }
     const lugar = lado === 'antigas' ? c.querySelector(':scope > .cv-msg, :scope > .cv-quando, :scope > .cv-aprov') ?? $('esteira-ponta') : $('esteira-ponta');
     if (el.nextElementSibling !== lugar || !el.isConnected) c.insertBefore(el, lugar);
     el.hidden = !ha;
