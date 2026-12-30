@@ -41,7 +41,7 @@ import { opcaoDoPedido, pedeRepoNovo, tratarRepoNovo } from "./new-repo.mjs";
 import { ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, githubCheck, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, CONFERENCIAS, DA_REVISAO, EM_SEGUNDO_PLANO, EMBUTIDAS, NOME_DA_CONFERENCIA, SKILLS_DA_ETAPA, ehFecho, juntouComAMain, ligada, precisa, relatorioDaFala, semRelatorio, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linguaDe, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerSegurancaDoReview, comSecaoDaSeguranca, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa, pedidoDeRevisarTela,
-  falasDoDono, pedeDesfazer, pendentes, pronta, respondidasEm, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, reservaDoTitulo, tituloDaPr, tituloDoPedido, ultimoRetorno, voltaDoReview,
+  falasDoDono, pedeDesfazer, pendentes, pronta, respondidasEm, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, prTitles, tituloDoPedido, ultimoRetorno, voltaDoReview,
 } from "./stages.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./brakes.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./level.mjs";
@@ -2134,7 +2134,7 @@ export function criarEsteira({
       privado: painel === true,
       link: painel ? (linkDoCard(card.conversa, env) ?? "") : "",
     }), segredosPadrao());
-    return { titulo: mensagemDeCommit(tituloDaPr(ler("spec.md") ?? "", reservaDoTitulo(card), card.repo)), corpo };
+    return { titulo: mensagemDeCommit(...prTitles({ card, spec: ler("spec.md") ?? "", decisions: ler("decisoes.md") ?? "" })), corpo };
   }
 
   // `cabeca`: the commit the checks saw; the PR goes out with it or does not go out. null with all off.

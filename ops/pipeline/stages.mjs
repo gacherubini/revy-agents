@@ -191,6 +191,13 @@ export function reservaDoTitulo(card) {
   return doPedido.startsWith(titulo.toLowerCase()) || pedido.toLowerCase().startsWith(titulo.toLowerCase()) ? (card?.pedido ?? "") : card.titulo;
 }
 
+// The PR title, best first: the one Grill wrote for it, the spec's Summary, the branch name in words (both always English) and only then the
+// card's own title, which is in the owner's language. The first one mensagemDeCommit accepts goes.
+export function prTitles({ card, spec = "", decisions = "" }) {
+  const m = lerMarcador(decisions), words = (m?.branch ?? "").replaceAll("-", " ");
+  return [m?.pr, tituloDaPr(spec, ""), words && words[0].toUpperCase() + words.slice(1), tituloDaPr("", reservaDoTitulo(card), card?.repo)].filter(Boolean);
+}
+
 const SO_A_AREA = "Não rode a suíte inteira, só os testes da área. Não abra code-review nem faça commit: há etapas só para isso.";
 const SEM_COMMIT = "Não faça commit nem push: o servidor commita.";
 // Tests and the browser wait in one queue per computer (heavy-turn.mjs): the hook refuses what does not have the turn, and says so.
@@ -320,10 +327,11 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
         `Opções: de 2 a 4, rótulo de até 6 palavras e descrição de uma frase com o que muda para ele. A que você recomenda vem primeiro, com ${L.recomendado} no rótulo.`,
       "Na normal e na cuidadosa, antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
-      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>","branch":"<nome-em-ingles>"} -->',
+      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>","branch":"<nome-em-ingles>","pr":"<título em inglês>"} -->',
       `Em "porque", por que esse nível, ${L.simples}, até 80 caracteres e sem termo interno (ex.: "${L.exemplos.porque}"). O dono lê essa linha.`,
-      `Em "titulo", o nome do card ${L.simples}, até 50 caracteres, sem o nome do repo (ex.: "${L.exemplos.titulo}"). O dono vê esse nome na lista, nos avisos e na PR.`,
+      `Em "titulo", o nome do card ${L.simples}, até 50 caracteres, sem o nome do repo (ex.: "${L.exemplos.titulo}"). O dono vê esse nome na lista e nos avisos.`,
       'Em "branch", sempre em inglês, o nome da branch: de 2 a 5 palavras minúsculas ligadas por hífen (ex.: "long-chats-no-limit").',
+      'Em "pr", sempre em inglês, o título da PR: até 70 caracteres, começando por um verbo e dizendo o que muda (ex.: "Load long chats fast, with no limit"), sem as palavras "Claude", "assistant" e "panel".',
       `Se o card é de nível rapida, pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## ${L.criterios}" numerados e "${L.verificar}:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
       // Only without Product is there a card with Design whose spec Grill writes.
       ...(extras.ligadas && !ligada(extras.ligadas, "produto") && ligada(extras.ligadas, "design") ? [`Se esse card tem tela e é feature ou bug de tamanho médio ou grande, nível normal ou cuidadosa: ${APARENCIA(L)}`] : []),
@@ -762,8 +770,8 @@ export function lerMarcador(textoDecisoes) {
   const titulo = typeof m.titulo === "string" && !/[\u0000-\u001f\u007f]/.test(m.titulo) ? cortarTitulo(semPrefixoDoRepo(m.titulo), 60) : "";
   // Why this level (optional): one line, which the owner reads on the card. Only counts with a valid level.
   const porque = typeof m.porque === "string" && NIVEIS.includes(m.nivel) ? cortarTitulo(m.porque.replace(/[\u0000-\u001f\u007f]+/g, " ").trim(), 120) : "";
-  const branch = nomeDaBranch(m.branch);
-  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: NIVEIS.includes(m.nivel) ? m.nivel : "normal", ...(titulo && { titulo }), ...(porque && { porque }), ...(branch && { branch }) };
+  const branch = nomeDaBranch(m.branch), pr = typeof m.pr === "string" && !/[\u0000-\u001f\u007f]/.test(m.pr) ? m.pr.trim() : "";
+  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: NIVEIS.includes(m.nivel) ? m.nivel : "normal", ...(titulo && { titulo }), ...(porque && { porque }), ...(branch && { branch }), ...(pr && { pr }) };
 }
 
 // Numbered items of a "## <title>" section (`titulo` goes into a regex), each with its continuation lines.

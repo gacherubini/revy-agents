@@ -49,8 +49,8 @@ function limpar(texto) {
   return r.replace(/\s+/g, " ").trim();
 }
 
-export function mensagemDeCommit(resumo, reserva = "") {
-  const r = limpar(resumo);
-  if (r) return r;
-  return limpar(reserva) || GENERICA;
+// The first of the texts that can be used, in the order given.
+export function mensagemDeCommit(...textos) {
+  for (const t of textos) { const r = limpar(t); if (r) return r; }
+  return GENERICA;
 }

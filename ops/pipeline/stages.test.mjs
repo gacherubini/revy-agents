@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lerEntregas } from "./deliveries.mjs";
-import { comSecaoDaSeguranca, lerSegurancaDoReview, ABERTURA_DO_QA, precisa, relatorioDaFala, semRelatorio, cortarTitulo, reservaDoTitulo, semPrefixoDoRepo, tituloDaPr, tituloDoPedido, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./stages.mjs";
+import { mensagemDeCommit } from "../claude-code/commit.mjs";
+import { comSecaoDaSeguranca, lerSegurancaDoReview, ABERTURA_DO_QA, precisa, relatorioDaFala, semRelatorio, cortarTitulo, prTitles, reservaDoTitulo, semPrefixoDoRepo, tituloDaPr, tituloDoPedido, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./stages.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -63,7 +64,7 @@ test("pedidoDaEtapa grill: with detected commands, text does not mention check o
   assert.ok(!t.includes("Primeiro card deste repo"));
   assert.ok(!t.includes("checagem"));
   assert.ok(!t.includes("Configurar"));
-  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>","branch":"<nome-em-ingles>"} -->'));
+  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>","branch":"<nome-em-ingles>","pr":"<título em inglês>"} -->'));
 });
 test("pedidoDaEtapa grill: asks for an English branch name in both languages", () => {
   for (const idioma of ["pt", "en"]) {
@@ -681,6 +682,16 @@ test("tituloDaPr: first line of spec Summary, cut at 72 at last word; without Su
   assert.ok(t.length <= 72 && t.endsWith("…") && longa.startsWith(t.slice(0, -1)) && longa[t.length - 1] === " ", t);
   assert.equal(tituloDaPr("## Criteria\n- C1", "Troca o texto\noutra linha"), "Troca o texto");
   assert.ok(tituloDaPr("", longa).length <= 72);
+});
+test("PR title: in English even when the card is not, and never a generic one while there is something to say", () => {
+  const card = { titulo: "Parar cancela o reenvio da mensagem", pedido: "Botão Parar deve cancelar o reenvio nas conversas do Claude" };
+  const title = (block, spec = "", c = card) => mensagemDeCommit(...prTitles({ card: c, spec, decisions: marcador(block) }));
+  assert.equal(title({ pr: "Cancel the resend when the person stops", branch: "stop-cancels-resend" }, "## Summary\n\nOther.\n"), "Cancel the resend when the person stops");
+  assert.equal(title({ pr: "Fix the Claude panel", branch: "stop-cancels-resend" }), "Stop cancels resend", "a title that cannot be used gives way");
+  assert.equal(title({ branch: "stop-cancels-resend" }, "## Summary\n\nStop cancels it.\n"), "Stop cancels it.");
+  assert.equal(title({}), card.titulo, "a card from before the field"); assert.equal(title({ pr: "a\nb" }), card.titulo);
+  assert.equal(mensagemDeCommit(...prTitles({ card })), card.titulo, "without the decisions file");
+  for (const idioma of ["pt", "en"]) assert.match(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [], idioma }), /Em "pr", sempre em inglês/);
 });
 test("card title: without repo prefix, cut at whole word with ellipsis", () => {
   const pedido = "No repo gustavocardoso/revy-teste-cards: adicione um arquivo de configuração do bot com as chaves e um exemplo de uso";
