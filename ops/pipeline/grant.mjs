@@ -115,6 +115,11 @@ export function createGrants({ raiz, banco, agora = () => Date.now() }) {
       const g = await active(conversa), c = g?.cards[g.tarefas.indexOf(numero)];
       return c && !CLOSED.includes(c.estado) ? { grant: g } : null;
     },
+    /** The agent decided on a granted task: the "decided" event on its log, with the grant and the reason. No reason: refused. */
+    async record(g, numero, { acao, motivo }) {
+      if (typeof motivo !== "string" || !motivo.trim()) throw Object.assign(new Error("Falta o motivo."), { status: 400 });
+      await evento(banco, numero, "decided", { grant: g.id, por: "agente", acao, motivo: motivo.trim() });
+    },
     /** The owner stopped it: `por` is "botao" or "chat". Another person's grant does not stop. The grant, or null without one. */
     async stop({ conversa, pessoa, por }) {
       const g = await active(conversa);

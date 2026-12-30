@@ -79,6 +79,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   come only from the owner's message of the turn; a vague request becomes the `cuidar-tarefas` confirmation. `canAct` says whether an action
   on a task is the agent's; cancel, remember and the public release never are. Ends when its tasks end, on `POST /api/esteira/chat/cuidando/parar`
   or when the owner's whole message is "para"/"stop". The screen reads `GET /api/esteira/chat/cuidando?conversa=`.
+  Inside it the chat tools approve the plan (with the version the agent read), answer, ask for a change and send to main themselves, by the
+  same routes as the owner's tap (`confirmacoes.fazer`, `/api/esteira/main`), and each needs a `motivo`, written as a `decided` event.
+  Creating a repo, undoing, and changing what the owner paused stay the owner's.
 - `plan.mjs`: a lista única do que é o plano na pasta do card (`ARQUIVOS_DO_PLANO` e `anexos/`). O pedido da etapa tira dela os caminhos, e a
   confirmação marca os mesmos arquivos.
 - `owner-plan.mjs`: o que o dono aprova, inteiro (`planoDoDono`): título, pedido com a origem, arquivos, anexos, instruções do projeto, o que ele

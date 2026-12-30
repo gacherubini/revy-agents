@@ -210,6 +210,19 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     return true;
   }
 
+  // Inside the owner's grant (grant.mjs) the agent acts on this task itself, with a reason; null: the owner's, exactly as before.
+  async function doAgente(t, c, acao) {
+    if (!grants || !t.conversa || t.rotina || t.soLer) return null;
+    return (await grants.canAct(t.conversa, c.numero, acao))?.grant ?? null;
+  }
+  const motivoDe = (m) => texto(m, "Falta o motivo: diga em uma frase por que decidiu isso pelo dono. Sem motivo, nada foi feito.", MAX_MUDANCA);
+  // What the agent did goes on the task log and, by the model, in the chat.
+  async function decidiu(t, g, numeros, acao, motivo, feito) {
+    for (const n of numeros) { await grants.record(g, n, { acao, motivo }); aoTocar(t, n); }
+    return { texto: `${feito} Decidi pelo dono, dentro do que ele liberou, e ficou anotado na tarefa. Escreva na conversa, em uma linha, o que decidiu e o motivo: ${motivo}` };
+  }
+  const peloAgente = (t, c, acao, dados) => confirmacoes.fazer({ ...dele(t), acao, card: c.numero, dados });
+
   // Stores what the owner has to confirm and tells the model what is already on screen.
   async function pedirConfirmacao(t, { acao, card = null, dados = {} }) {
     contarAcao(t, `confirmar:${acao}:${card?.numero ?? JSON.stringify(dados)}`);
@@ -252,7 +265,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       v.card = naLingua(idioma, v.card);
       const relato = relatoDoCard({ idioma, card: c, eventos: await eventos(banco, c.numero), etapas: v.etapas, pergunta: Boolean(v.perguntaAberta), parado: v.card.parado, modo: v.card.modo, limpar: (x) => mascarar(String(x), segredos), agora: agora() });
       return { numero: c.numero, titulo: c.titulo, estado: v.card.parado ? "pausada" : c.estado, ...relato, andamento: andamento(v.card.progresso), falta: v.card.tempo, repo: c.repo, motivo: v.card.motivo ?? null, pr: c.pr ?? null,
-        duvida: v.perguntaAberta?.perguntas ?? null, plano: cortar(v.arquivos.spec), achados: [...v.achados, ...v.achadosSeguranca], discordancias: v.discordancias, agora: v.card.espera?.tipo ? v.card.espera.frase : v.fase?.texto ? fraseEm(idioma, v.fase.texto) : null };
+        duvida: v.perguntaAberta?.perguntas ?? null, plano: cortar(v.arquivos.spec), versao_do_plano: v.plano?.versao ?? null, achados: [...v.achados, ...v.achadosSeguranca], discordancias: v.discordancias, agora: v.card.espera?.tipo ? v.card.espera.frase : v.fase?.texto ? fraseEm(idioma, v.fase.texto) : null };
     },
     async tarefa_criar(t, { pedido, repo, modo }) {
       pedido = texto(pedido, "Falta o pedido.", 10_000);
@@ -282,7 +295,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       aoTocar(t, card.numero);
       return { texto: `Criei a tarefa #${card.numero}: ${card.titulo}.${card.repo == null ? " Falta saber em qual repo: a pergunta já está na tarefa." : ""}` };
     },
-    async tarefa_responder(t, { numero, respostas }) {
+    async tarefa_responder(t, { numero, respostas, motivo }) {
       const c = await doDono(t, numero), aberta = await duvidaDe(t, c);
       if (!aberta?.id || !aberta.perguntas?.length) throw erro(409, "Esta tarefa não tem dúvida aberta.");
       if (!Array.isArray(respostas) || respostas.length !== aberta.perguntas.length) throw erro(400, `São ${aberta.perguntas.length} pergunta(s): mande uma resposta para cada, na ordem.`);
@@ -303,11 +316,28 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
         }
         prontas[p.question] = valor;
       }
+      // Creating a repo and undoing a change stay the owner's, even inside the grant.
+      const g = acao === "responder" ? await doAgente(t, c, "responder") : null;
+      if (g) {
+        const porque = motivoDe(motivo);
+        contarAcao(t, `agente:responder:${c.numero}`);
+        await peloAgente(t, c, "responder", { id: aberta.id, respostas: prontas });
+        return decidiu(t, g, [c.numero], "responder", porque, `Respondi à dúvida da tarefa #${c.numero}.`);
+      }
       return pedirConfirmacao(t, { acao, card: c, dados: { id: aberta.id, respostas: prontas } });
     },
-    async tarefa_aprovar_plano(t, { numero }) {
+    async tarefa_aprovar_plano(t, { numero, motivo, versao: lida }) {
       const c = await doDono(t, numero);
       if (c.estado !== "spec-para-aprovar") throw erro(409, `A tarefa #${c.numero} não está esperando aprovação.`);
+      // The version the agent read: a plan that changed after it is refused by the same route as the owner's.
+      const g = await doAgente(t, c, "aprovar-plano");
+      if (g) {
+        const porque = motivoDe(motivo);
+        if (typeof lida !== "string" || !lida) throw erro(400, "Falta a versão do plano que você leu: abra com tarefa_ver e compare com o pedido do dono antes.");
+        contarAcao(t, `agente:aprovar:${c.numero}`);
+        await escrever(t, "aprovar", { numero: c.numero, versao: lida });
+        return decidiu(t, g, [c.numero], "aprovar-plano", porque, `Aprovei o plano da tarefa #${c.numero}. A equipe começou.`);
+      }
       // The written yes counts for what they read: the last version the popup showed, if still the current one.
       const versao = (await ordenou(t, "aprovar", c)) ? await rotas.planoVisto({ pessoa: t.pessoa, numero: c.numero }) : null;
       if (!versao) return pedirConfirmacao(t, { acao: "aprovar", card: c });
@@ -315,14 +345,23 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       await escrever(t, "aprovar", { numero: c.numero, versao });
       return { texto: `Plano da tarefa #${c.numero} aprovado. A equipe começou.` };
     },
-    async tarefa_pedir_mudanca(t, { numero, texto: mudanca, parte }) {
+    async tarefa_pedir_mudanca(t, { numero, texto: mudanca, parte, motivo }) {
       const c = await doDono(t, numero), pedido = texto(mudanca, "Falta dizer o que mudar.", MAX_MUDANCA);
       // A loose "yes" on a task with a ready plan would be read as approval.
       if (ehUmSim(pedido)) throw erro(400, "Escreva o que mudar.");
       if (FECHADOS.includes(c.estado)) throw erro(409, `A tarefa #${c.numero} já terminou.`);
       await semDuvidaAberta(t, c);
       if (parte === "tela" && c.estado === "spec-para-aprovar" && !existsSync(join(pastaDeTrabalho(raiz, c.numero), "design.html"))) throw erro(400, "Esta tarefa não tem tela para mudar: peça a mudança no plano.");
-      return pedirConfirmacao(t, { acao: "mudar", card: c, dados: { texto: pedido, etapa: parte === "tela" ? "design" : "produto" } });
+      const dados = { texto: pedido, etapa: parte === "tela" ? "design" : "produto" };
+      // Resuming what the owner paused stays theirs.
+      const g = c.motivo === PARADO_PELO_DONO ? null : await doAgente(t, c, "pedir-mudanca");
+      if (g) {
+        const porque = motivoDe(motivo);
+        contarAcao(t, `agente:mudar:${c.numero}`);
+        await peloAgente(t, c, "mudar", dados);
+        return decidiu(t, g, [c.numero], "pedir-mudanca", porque, `Levei o ajuste para a equipe na tarefa #${c.numero}.`);
+      }
+      return pedirConfirmacao(t, { acao: "mudar", card: c, dados });
     },
     async tarefa_pausar(t, { numero }) {
       const c = await doDono(t, numero);
@@ -358,7 +397,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       return { texto: `Cancelei a tarefa #${c.numero}.` };
     },
     // The task button's route, with its checks, for the commit ready when the owner released it. Only their whole message releases now.
-    async tarefa_mandar_na_main(t, { numeros }) {
+    async tarefa_mandar_na_main(t, { numeros, motivo }) {
       if (!Array.isArray(numeros) || !numeros.length || numeros.length > MAX_ACOES || new Set(numeros).size !== numeros.length) throw erro(400, `Mande de 1 a ${MAX_ACOES} números de tarefa, sem repetir, na ordem que o dono disse.`);
       const cards = [], envios = [];
       let novaDepois = false;
@@ -369,6 +408,15 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
         const pr = lidos.findLast((e) => e.tipo === "pr");
         if (pr && new Date(pr.quando).getTime() > t.viu) novaDepois = true;
         cards.push(c); envios.push({ numero: c.numero, commit });
+      }
+      // All of them inside the grant: the agent sends, by the same route and checks as the button. Any outside: the owner's, as before.
+      const gs = await Promise.all(cards.map((c) => doAgente(t, c, "mandar-na-main")));
+      if (gs.every(Boolean)) {
+        const porque = motivoDe(motivo);
+        contarAcao(t, `agente:main:${numeros.join(",")}`);
+        const r = await mandarEmOrdem(envios, (x) => escrever(t, "main", x));
+        const tentadas = [...r.entraram, ...(r.parou ? [r.parou.numero] : [])];
+        return decidiu(t, gs[0], tentadas, "mandar-na-main", porque, `${relatoDoEnvio("pt", r)}${r.parou ? " O que não entrou continua com a equipe." : ""}`);
       }
       if (novaDepois || !(await ordenou(t, "mandar", cards))) return pedirConfirmacao(t, { acao: "mandar-main", card: cards.length === 1 ? cards[0] : null, dados: { envios } });
       contarAcao(t, `main:${numeros.join(",")}`);

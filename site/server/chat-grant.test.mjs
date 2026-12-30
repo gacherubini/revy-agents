@@ -2,9 +2,13 @@
 // turn names the tasks, a vague request becomes a button, a team member cannot, and Stop or "para" ends it.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { criarCard, eventos, mudar } from "../../ops/pipeline/cards.mjs";
+import { criarCard, evento, eventos, lerCard, mudar } from "../../ops/pipeline/cards.mjs";
+import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
+import { opcaoDeCriar } from "../../ops/pipeline/new-repo.mjs";
+import { PARADO_PELO_DONO } from "../../ops/pipeline/pipeline.mjs";
+import { commitDaPR } from "../../ops/pipeline/verification.mjs";
 import { numbersIn, saysStop } from "../../ops/pipeline/grant.mjs";
 import { NOMES_DE_TAREFA } from "../../ops/pipeline/tasks-tools.mjs";
 import { S, comBanco, montar, nunca } from "../../ops/tests/pipeline-fixture.mjs";
@@ -19,6 +23,20 @@ function chat(t, banco) {
   writeFileSync(join(m.raiz, "config", "pessoas.json"), JSON.stringify({ [DONO]: { dono: true }, [EQUIPE]: {} }));
   const rotas = criarRotasEsteira({ raiz: m.raiz, banco, esteira: m.esteira, claudeCode: {} });
   const tarefas = criarTarefasDoChat({ raiz: m.raiz, banco, rotas, historico: async () => [] });
+  // The task button's send to main, fake: records the call and answers as the real one would (its rule: ops/pipeline/pipeline-main.test.mjs).
+  const envios = [], como = new Map();
+  m.esteira.mandarNaMain = async ({ numero, commit }) => {
+    envios.push([numero, commit]);
+    const r = como.get(numero);
+    if (r instanceof Error) throw r;
+    if (commit !== commitDaPR(await eventos(banco, numero))) throw Object.assign(new Error("A PR mudou desde que você viu. Confira de novo."), { status: 409 });
+    return mudar(banco, numero, { estado: r === "conflito" ? "na-fila" : "feito", ...(r === "conflito" && { etapa: "dev" }) });
+  };
+  // Any tool, in a turn of `pessoa` whose message is `fala`.
+  const usar = (fala, nome, args, { pessoa = DONO } = {}) => {
+    const turno = tarefas.abrirTurno({ pessoa, agente: "dev", conversa: CHAT, falas: () => [].concat(fala), repo: () => "acme/x" });
+    return tarefas.pelaSessao(turno.token, `tarefa_${nome}`, args);
+  };
   // The owner (or `pessoa`) wrote `fala` in `conversa`, and the model calls tarefa_cuidar with `numeros`.
   const disse = (fala, numeros, { pessoa = DONO, conversa = CHAT } = {}) => {
     const turno = tarefas.abrirTurno({ pessoa, agente: "dev", conversa, falas: () => [].concat(fala), repo: () => "acme/x" });
@@ -26,13 +44,32 @@ function chat(t, banco) {
   };
   const tarefa = async ({ pessoa = DONO, origem = CHAT, estado = "fazendo" } = {}) => {
     const c = await criarCard(banco, { agente: "dev", pessoa, repo: "acme/x", projeto: "x", titulo: "Arruma o login", pedido: "x", conversa: randomUUID(), origem });
-    return mudar(banco, c.numero, { estado, etapa: "dev" });
+    return mudar(banco, c.numero, { estado, etapa: "dev", despacho: randomUUID(), tipo: "feature", tamanho: "medio", tela: false });
   };
   const grants = async () => (await banco.consultar("select * from chat_grants order by created")).rows;
   const ver = async (conversa = CHAT, pessoa = DONO) => (await rotas.ler("/api/esteira/chat/cuidando", new URLSearchParams({ conversa }), { dono: pessoa })).cuidando;
   const abertas = async () => (await rotas.ler("/api/esteira/conversa", new URLSearchParams({ conversa: CHAT }), { dono: DONO })).confirmacoes;
   const clicar = (id) => rotas.escrever("/api/esteira/confirmacao", { id, sim: true, conversa: CHAT }, { dono: DONO });
-  return { ...m, rotas, tarefas, disse, tarefa, grants, ver, abertas, clicar };
+  // Ready to act on: a plan to approve (with its text, so it has a version), an open question, work going on, a PR ready.
+  const comPlano = async () => {
+    const c = await tarefa();
+    mkdirSync(pastaDeTrabalho(m.raiz, c.numero), { recursive: true });
+    writeFileSync(join(pastaDeTrabalho(m.raiz, c.numero), "spec.md"), "# Spec\n\nArrumar o login.\n");
+    return mudar(banco, c.numero, { estado: "spec-para-aprovar", etapa: "aprovacao" });
+  };
+  const comDuvida = async (opcoes = ["Sim", "Não"], id = "q1") => {
+    const c = await tarefa();
+    await evento(banco, c.numero, "pergunta", { id, perguntas: [{ question: "Pode usar o tema escuro?", options: opcoes.map((label) => ({ label })) }] });
+    return c;
+  };
+  const pronta = async (commit = "c1") => {
+    const c = await tarefa();
+    await evento(banco, c.numero, "pr", { commit });
+    return mudar(banco, c.numero, { estado: "pr-pronta", etapa: "pr", pr: `https://github.com/acme/x/pull/${c.numero}` });
+  };
+  const versao = async (c) => (await rotas.ler("/api/esteira/card", new URLSearchParams({ numero: String(c.numero) }), { dono: DONO })).plano.versao;
+  const decididos = async (c) => (await eventos(banco, c.numero)).filter((e) => e.tipo === "decided").map((e) => e.dados);
+  return { ...m, rotas, tarefas, disse, usar, tarefa, comPlano, comDuvida, pronta, versao, decididos, envios, como, grants, ver, abertas, clicar };
 }
 const recusa = (re) => (e) => { assert.equal(e.status, 409, e.message); if (re) assert.match(e.message, re); return true; };
 
@@ -168,4 +205,92 @@ comBanco("Stop on screen and \"para\" in the chat end it; then the owner decides
   outro.abrir({ falas: () => ["para que serve a #1?"] }).fechar();
   assert.match(await outro.nota(), /cuidar até o fim/);
   assert.ok(await m.ver());
+});
+
+const MOTIVO = "O plano cumpre o pedido do dono: só o login.";
+const fechar = async (m) => { for (const x of await m.abertas()) await m.rotas.escrever("/api/esteira/confirmacao", { id: x.id, sim: false, conversa: CHAT }, { dono: DONO }); };
+
+comBanco("without a grant: approve, answer, change and send to main wait for the owner, as today, even with a reason", async (t, banco) => {
+  const m = chat(t, banco), [plano, duvida, obra, pr] = [await m.comPlano(), await m.comDuvida(), await m.tarefa(), await m.pronta()];
+  const fala = "segue com as tarefas";
+  const v = await m.versao(plano);
+  for (const [nome, args] of [["aprovar_plano", { numero: plano.numero, motivo: MOTIVO, versao: v }], ["responder", { numero: duvida.numero, respostas: ["Sim"], motivo: MOTIVO }],
+    ["pedir_mudanca", { numero: obra.numero, texto: "Use o tema escuro", motivo: MOTIVO }], ["mandar_na_main", { numeros: [pr.numero], motivo: MOTIVO }]]) {
+    const r = await m.usar(fala, nome, args);
+    assert.match(r.texto, /Ainda não fiz/, nome);
+  }
+  assert.equal((await lerCard(banco, plano.numero)).estado, "spec-para-aprovar");
+  assert.ok(!(await eventos(banco, duvida.numero)).some((e) => e.tipo === "resposta"));
+  assert.ok(!(await eventos(banco, obra.numero)).some((e) => e.tipo === "mensagem"));
+  assert.deepEqual(m.envios, []);
+  for (const c of [plano, duvida, obra, pr]) assert.deepEqual(await m.decididos(c), []);
+});
+
+comBanco("inside the grant: the agent approves, answers, adjusts and sends its tasks itself, with the reason on the log; other tasks wait for the owner", async (t, banco) => {
+  const m = chat(t, banco), [plano, duvida, obra, pr] = [await m.comPlano(), await m.comDuvida(), await m.tarefa(), await m.pronta()];
+  const [planoFora, prFora] = [await m.comPlano(), await m.pronta("f1")];
+  await m.disse(`cuida da #${plano.numero}, #${duvida.numero}, #${obra.numero} e #${pr.numero} até o fim`, [plano.numero, duvida.numero, obra.numero, pr.numero]);
+  const acordou = "[Painel: a tarefa mudou]";
+  // No reason: refused, and nothing happens.
+  await assert.rejects(m.usar(acordou, "aprovar_plano", { numero: plano.numero, versao: await m.versao(plano) }), (e) => e.status === 400 && /motivo/.test(e.message));
+  await assert.rejects(m.usar(acordou, "mandar_na_main", { numeros: [pr.numero] }), (e) => e.status === 400);
+  // A plan without the version the agent read, or with an old one: refused by the same rule as the owner's.
+  await assert.rejects(m.usar(acordou, "aprovar_plano", { numero: plano.numero, motivo: MOTIVO }), (e) => e.status === 400);
+  await assert.rejects(m.usar(acordou, "aprovar_plano", { numero: plano.numero, motivo: MOTIVO, versao: "0".repeat(32) }), (e) => e.status === 409);
+  assert.equal((await lerCard(banco, plano.numero)).estado, "spec-para-aprovar");
+  assert.deepEqual(m.envios, []);
+
+  const r = await m.usar(acordou, "aprovar_plano", { numero: plano.numero, motivo: MOTIVO, versao: await m.versao(plano) });
+  assert.match(r.texto, /Aprovei o plano/); assert.match(r.texto, new RegExp(MOTIVO));
+  assert.notEqual((await lerCard(banco, plano.numero)).estado, "spec-para-aprovar");
+  await m.usar(acordou, "responder", { numero: duvida.numero, respostas: ["Sim"], motivo: "O dono pediu tema escuro." });
+  assert.ok((await eventos(banco, duvida.numero)).some((e) => e.tipo === "resposta"));
+  await m.usar(acordou, "pedir_mudanca", { numero: obra.numero, texto: "Faltou o teste do login", motivo: "O teste ficou vermelho." });
+  assert.ok((await eventos(banco, obra.numero)).some((e) => e.tipo === "mensagem"));
+  await m.usar(acordou, "mandar_na_main", { numeros: [pr.numero], motivo: "Testes verdes e sem achados." });
+  assert.deepEqual(m.envios, [[pr.numero, "c1"]]);
+  const [g] = await m.grants();
+  for (const [c, acao] of [[plano, "aprovar-plano"], [duvida, "responder"], [obra, "pedir-mudanca"], [pr, "mandar-na-main"]]) {
+    const [d] = await m.decididos(c);
+    assert.deepEqual([d.por, d.grant, d.acao, typeof d.motivo], ["agente", g.id, acao, "string"], acao);
+  }
+  // Outside the grant: the owner's button, as before; and a list with one task outside goes to the owner whole.
+  await fechar(m);
+  assert.match((await m.usar(acordou, "aprovar_plano", { numero: planoFora.numero, motivo: MOTIVO, versao: await m.versao(planoFora) })).texto, /Ainda não fiz/);
+  assert.equal((await lerCard(banco, planoFora.numero)).estado, "spec-para-aprovar");
+  const outra = await m.pronta("o1");
+  await m.disse(`cuida da #${outra.numero} até o fim`, [outra.numero]);
+  assert.match((await m.usar(acordou, "mandar_na_main", { numeros: [outra.numero, prFora.numero], motivo: MOTIVO })).texto, /Ainda não fiz/);
+  assert.deepEqual(m.envios, [[pr.numero, "c1"]]);
+});
+
+comBanco("the agent's send to main is the button's: same refusals, and a conflict goes back to the team, with no owner card", async (t, banco) => {
+  const m = chat(t, banco), [a, b, c] = [await m.pronta("a1"), await m.pronta("b1"), await m.pronta("c1")];
+  const feita = await m.tarefa();
+  await m.disse(`cuida da #${a.numero}, #${b.numero}, #${c.numero} e #${feita.numero} até o fim`, [a.numero, b.numero, c.numero, feita.numero]);
+  m.como.set(a.numero, Object.assign(new Error("Os testes ainda não passaram."), { status: 409 }));
+  const r = await m.usar("[Painel]", "mandar_na_main", { numeros: [a.numero], motivo: MOTIVO });
+  assert.match(r.texto, /Os testes ainda não passaram/);
+  assert.equal((await lerCard(banco, a.numero)).estado, "pr-pronta");
+  m.como.set(b.numero, "conflito");
+  assert.match((await m.usar("[Painel]", "mandar_na_main", { numeros: [b.numero], motivo: MOTIVO })).texto, /conflito com a main e voltou para a equipe/);
+  assert.deepEqual([(await lerCard(banco, b.numero)).estado, (await lerCard(banco, b.numero)).etapa], ["na-fila", "dev"]);
+  // The PR got a new commit: the route refuses it the same.
+  await evento(banco, c.numero, "pr", { commit: "c2" });
+  m.como.set(c.numero, Object.assign(new Error("A PR mudou desde que você viu. Confira de novo."), { status: 409 }));
+  assert.match((await m.usar("[Painel]", "mandar_na_main", { numeros: [c.numero], motivo: MOTIVO })).texto, /A PR mudou/);
+  // Not ready: refused before the route, as for the owner.
+  await assert.rejects(m.usar("[Painel]", "mandar_na_main", { numeros: [feita.numero], motivo: MOTIVO }), (e) => e.status === 409);
+  assert.deepEqual(await m.abertas(), [], "nothing went to the owner");
+});
+
+comBanco("still the owner's inside the grant: creating a repo, undoing, and changing what the owner paused", async (t, banco) => {
+  const m = chat(t, banco), repo = await m.tarefa(), parada = await m.tarefa();
+  await evento(banco, repo.numero, "pergunta", { id: "repo-1", perguntas: [{ question: "Qual repo?", options: [{ label: opcaoDeCriar("acme/novo") }, { label: "Usar acme/x" }] }] });
+  await mudar(banco, parada.numero, { estado: "travou", motivo: PARADO_PELO_DONO });
+  await m.disse(`cuida da #${repo.numero} e #${parada.numero} até o fim`, [repo.numero, parada.numero]);
+  const r = await m.usar("[Painel]", "responder", { numero: repo.numero, respostas: [opcaoDeCriar("acme/novo")], motivo: MOTIVO }).catch((e) => ({ texto: e.message }));
+  assert.doesNotMatch(r.texto, /Decidi pelo dono/);
+  assert.match((await m.usar("[Painel]", "pedir_mudanca", { numero: parada.numero, texto: "Continue", motivo: MOTIVO })).texto, /Ainda não fiz/);
+  for (const c of [repo, parada]) assert.deepEqual(await m.decididos(c), []);
 });

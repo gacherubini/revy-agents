@@ -243,6 +243,8 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
 
   return {
     propor, decidir, nascer,
+    /** Inside the owner's grant (grant.mjs): the agent's decision goes by the same fulfilment as the owner's tap, without the stored card. */
+    fazer: ({ pessoa, agente, conversa, acao, card, dados }) => cumprir({ id: null, pessoa, agente, conversa, acao, card, dados: limpar(dados) }),
     /** What the screen shows, already in the owner's language. */
     abertas: async ({ pessoa, agente = null, conversa = null }) => Promise.all((await valendo(pessoa, agente, conversa)).map(paraATela)),
     /** The tasks already waiting on this conversation's create card. */
