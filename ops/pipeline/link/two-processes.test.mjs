@@ -49,7 +49,7 @@ const a = process.argv.slice(2), net = a.some((x) => ["push", "fetch", "clone", 
 const r = require("node:child_process").spawnSync(${JSON.stringify(REAL_GIT)}, [...(net ? ["-c", "url." + ${JSON.stringify(folder)} + ".insteadOf=https://github.com/"] : []), ...a], { stdio: "inherit" });
 process.exit(r.status ?? 1);`;
 
-comBanco("a card goes to its PR with the pipeline alone in another process, and nothing of the server there", { timeout: 60_000 }, async (t, banco) => {
+comBanco("a card goes to its PR with the pipeline alone in another process, its app opens there, and nothing of the server does", { timeout: 90_000 }, async (t, banco) => {
   if (process.platform === "win32") return t.skip("the fake programs are Unix ones");
   const top = realpathSync(mkdtempSync(join(tmpdir(), "two-"))); t.after(() => rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const at = (...p) => { const d = join(top, ...p); mkdirSync(d, { recursive: true }); return d; };
@@ -107,6 +107,14 @@ comBanco("a card goes to its PR with the pipeline alone in another process, and 
   assert.ok(turn.duracaoMs > 0 && Number.isFinite(turn.quando), JSON.stringify(turn));
   assert.equal(readFileSync(join(pastaDeTrabalho(mine, c0.numero), "spec.md"), "utf8"), SPEC, "the plan came down before the stage");
   assert.deepEqual((await home.status()).claude, { state: "signed", email: "ana@example.com", plan: "max", org: "o1" }, "the account signed in there, and nothing else of it");
+  // "Open the app" on the ready PR: the code comes from GitHub to that computer, starts there, and the server only hears how it is.
+  git(remote, "update-ref", "refs/pull/1/head", branch);
+  writeFileSync(join(pastaDeTrabalho(mine, c0.numero), "app.json"), JSON.stringify({ comando: `node -e 'const { existsSync } = require("node:fs"); require("node:http").createServer((q, r) => r.end("ok")).listen(existsSync("export.mjs") ? {porta} : 1, "127.0.0.1")'` }));
+  await home.apps.abrir(end, { tarefa: true, commit: "c1" });
+  await ate(() => home.apps.situacao(end, true).estado !== "abrindo", 20_000);
+  assert.deepEqual(home.apps.situacao(end, true), { estado: "aberto", acesso: [], prCommit: "c1" }, JSON.stringify(home.apps.erroDe(end, true)));
+  assert.equal(home.apps.situacao(end, false).estado, "pronto", "main's version is another one");
+  await home.apps.parar(end); assert.equal(home.apps.situacao(end, true).estado, "pronto");
   // Neither the key nor anything of the server reached what runs there, nor is it on that disk.
   const envs = readFileSync(seen, "utf8");
   assert.equal([KEY, "BRAIN_DB_URL", "postgres:", "planted-secret"].some((x) => envs.includes(x)), false);

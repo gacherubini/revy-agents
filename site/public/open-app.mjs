@@ -1,6 +1,7 @@
-// The "Open the app" on the "merged into main" card (chat-tasks.mjs): the button, progress, the open app and what went wrong. State comes from the
+// The "Open the app" on the "merged into main" card and on the one of a ready PR (chat-tasks.mjs): the button, progress, the open app and what went wrong. State comes from the
 // server (`apps` in /api/esteira/conversa; /api/esteira/app while opening) and survives reloading the page. The app opens in another tab, by
-// a single-use address the server gives on the spot (apps-port.mjs). App and recipe text goes in by textContent.
+// a single-use address the server gives on the spot (apps-port.mjs). The app of a task that ran on the person's computer (`computador`) opens there, and
+// that computer opens its own browser. App and recipe text goes in by textContent.
 import { tx } from './language.mjs';
 
 const PASSOS = [tx('Pegando o que o Dev fez'), tx('Instalando o que o app precisa'), tx('Ligando o app'), tx('Conferindo se ele abriu')];
@@ -60,7 +61,10 @@ export function criarAppsNoChat({ pedir, mandar, rosto, reler }) {
     });
     return b;
   }
-  const blocoAberto = (x) => el('div', 'ap-b aberto', titulo(tx('O app está aberto')),
+  // Which version is open, always said: trying a task must not be taken for what is already on main.
+  const qualVersao = ({ tarefa, antiga }) => (antiga ? tx('A PR mudou depois que o app abriu. Esta é a versão de antes.') : tarefa ? tx('É a versão desta tarefa, que ainda não está na main.') : tx('É a versão que está na main.'));
+  const noComputador = ({ computador }) => (computador === undefined ? null : el('p', '', computador ? tx`Ele abre no navegador do seu computador, ${computador}.` : tx('Ele abre no navegador do seu computador.')));
+  const blocoAberto = (x) => el('div', 'ap-b aberto', titulo(tx('O app está aberto')), el('p', '', qualVersao(x.app)), noComputador(x.app),
     x.app.acesso?.length ? el('div', 'ap-acessos', ...x.app.acesso.map((a) => el('div', 'ap-acesso', copia(tx('Usuário'), a.usuario), a.senha ? copia(tx('Senha'), a.senha) : null))) : null);
   function blocoErro(x) {
     const p = el('p', '', x.recusa?.texto ?? porQueNaoAbriu(x.app));
@@ -72,6 +76,7 @@ export function criarAppsNoChat({ pedir, mandar, rosto, reler }) {
   function partes(x) {
     const { app } = x, abrir = (texto, classe) => botao(x, texto, 'app-abrir', ligar, classe);
     if (app.estado === 'abrindo') return [blocoIndo(x), botao(x, tx('Cancelar'), 'app-parar', parar)];
+    if (app.estado === 'aberto' && app.antiga) return [blocoAberto(x), abrir(tx('Abrir a versão nova'), 'cheio'), botao(x, tx('Parar'), 'app-parar', parar)];
     if (app.estado === 'aberto') return [blocoAberto(x), botao(x, x.aba ? tx('Abrir de novo') : tx('Abrir o app'), 'app-entrar', (y) => entrar(y, { clique: true }), 'cheio'), botao(x, tx('Parar'), 'app-parar', parar)];
     if (x.recusa) return [blocoErro(x), app.estado === 'descobrir' ? null : abrir(tx('Tentar de novo'))];
     if (app.estado === 'descobrir') return app.pedido ? [blocoPedido(tx('Pedido mandado. O Desenvolvedor vai descobrir como abrir e avisa aqui.'))] : [null, botao(x, tx('Pedir para o Desenvolvedor descobrir como abrir'), 'app-pedir', pedirConserto)];
@@ -128,6 +133,7 @@ export function criarAppsNoChat({ pedir, mandar, rosto, reler }) {
    * open at the tap time. Alone (just opened), the browser may block: then the button stays on the card. The app never reaches this page (`opener`).
    */
   async function entrar(x, { clique = false } = {}) {
+    if (x.app.computador !== undefined) { const r = await mexer(x, 'entrar'); if (r?.app) { x.app = r.app; x.aba = true; } return pintar(x); }
     const doApp = Boolean(window.revyApp), aba = clique && !doApp ? window.open('about:blank', '_blank') : null; if (aba) aba.opener = null;
     const r = await mexer(x, 'entrar');
     if (!r?.url) { aba?.close(); if (r?.app) x.app = r.app; else reler(); return pintar(x); }
@@ -144,7 +150,8 @@ export function criarAppsNoChat({ pedir, mandar, rosto, reler }) {
       const x = itens.get(numero); if (!x) return null;
       x.pr = pr; pintar(x); return x.no;
     },
-    tem: (numero) => itens.has(numero),
+    /** Does this task have an app to open? `tarefa`: the version of its ready PR; without it, main's. */
+    tem: (numero, tarefa = false) => itens.has(numero) && Boolean(itens.get(numero).app.tarefa) === tarefa,
     /** What the conversation read brought. */
     receber(apps = [], desde = performance.now()) {
       const vivos = new Set(apps.map((a) => a.numero));

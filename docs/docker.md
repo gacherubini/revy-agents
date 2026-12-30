@@ -69,6 +69,13 @@ Quando a tarefa entra na main, o cartão verde do chat ganha o botão **Abrir o 
 o login de exemplo quando há um. Fica um aberto por vez, e ele fecha sozinho depois de 30 minutos sem uso. O que você gravar nele
 continua lá na próxima vez.
 
+O mesmo botão aparece quando a PR está pronta, para você experimentar antes de aceitar. Ele abre a versão da tarefa, a tela diz qual versão
+está aberta, e um commit novo na PR entra na próxima vez que você abrir. O que você gravar testando fica separado do app da main, e some
+quando você abre a versão de outra tarefa do mesmo projeto.
+
+Se o Desenvolvedor trabalha no seu computador, o app liga nele e abre no navegador dele, mesmo que você toque no botão pelo celular. O
+aplicativo do Revy precisa estar aberto, e nada da tabela abaixo é preciso.
+
 O app abre num endereço separado do painel, e o painel não passa o seu login a ele:
 
 | Onde o Revy Agents está | O que fazer |

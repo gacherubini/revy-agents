@@ -9,7 +9,7 @@ import { criarServidor } from './server.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { bancoDeTeste, semBanco } from '../../ops/tests/database-fixture.mjs';
 import { ate } from '../../ops/tests/pipeline-fixture.mjs';
-import { atPlace, criarCard, eventos, lerCard, listarCards, mudar } from '../../ops/pipeline/cards.mjs';
+import { atPlace, criarCard, evento, eventos, lerCard, listarCards, mudar } from '../../ops/pipeline/cards.mjs';
 import { connectHome } from '../../ops/pipeline/link/home.mjs';
 import { LINK_VERSION } from '../../ops/pipeline/link/operations.mjs';
 
@@ -72,7 +72,7 @@ dbTest('a task goes to the computer, the screens say what it waits for, and it w
   const one = (await p.ana.get(`/api/esteira/card?conversa=${c.conversa}`)).body;
   assert.deepEqual([one.fase.texto, one.podeParar], ['Rodando os testes', true]);
   assert.deepEqual((await p.ana.get('/api/esteira/vps')).body.conversas.map((x) => [x.conversa, x.dono, x.card]), [[c.conversa, 'ana', numero]]);
-  assert.equal((await p.ana.post('/api/esteira/app/abrir', { numero })).status, 409);
+  assert.equal((await p.ana.post('/api/esteira/app/abrir', { numero })).status, 404, 'its PR is not ready');
   await home.ask('alive', [{ cards: {}, talks: [], pause: true }]);
   assert.equal((await shown()).espera.frase, 'Pausado no seu computador.');
   home.close();
@@ -81,6 +81,38 @@ dbTest('a task goes to the computer, the screens say what it waits for, and it w
   const back = (await p.connect({ ticket: (await p.ana.post('/api/esteira/computador/pedir', {})).body.ticket, previous: key })).body;
   assert.equal(back.id, id, 'the same computer comes back to its tasks'); assert.notEqual(back.key, key);
   assert.equal((await p.ana.post('/api/esteira/cancelar', { numero })).status, 200);
+});
+
+dbTest('the app of a card that ran on the computer opens there: the server only asks, and shows what it says', async (t) => {
+  const p = await open(t), { ticket } = (await p.ana.post('/api/esteira/computador/pedir', {})).body, { id, key } = (await p.connect({ ticket })).body;
+  const { numero } = (await p.ana.post('/api/esteira/criar', { agente: 'dev', repo: 'acme/x', pedido: 'Exporta CSV' })).body.card, PR = 'https://github.com/acme/x/pull/4';
+  const go = (what, body = {}) => p.ana.post(`/api/esteira/app/${what}`, { numero, ...body }), read = async () => (await p.ana.get(`/api/esteira/app?numero=${numero}`)).body.app;
+  const asked = []; let answer = null, old = false;
+  const home = connectHome({ url: p.url, key, onAction: async (name, args) => {
+    if (!name.startsWith('look.app.')) return { entregue: true };
+    if (old) throw Object.assign(new Error('not on the list'), { status: 400 });
+    asked.push([name, ...args]); if (answer instanceof Error) throw answer; return answer;
+  } }); t.after(() => home.close());
+  await ate(async () => (await p.ana.get('/api/esteira/computador')).body.computador?.connected);
+  await p.banco.consultar("update esteira_cards set estado = 'pr-pronta', pr = $2 where numero = $1", [numero, PR]); await evento(p.banco, numero, 'pr', { pr: PR, commit: 'c1' });
+  mkdirSync(join(p.raiz, 'estado', 'esteira', String(numero)), { recursive: true }); writeFileSync(join(p.raiz, 'estado', 'esteira', String(numero), 'app.json'), JSON.stringify({ comando: 'npm start' }));
+  const here = { numero, tarefa: true, computador: 'Mac de casa' }; assert.deepEqual(await read(), { ...here, estado: 'pronto' });
+  // An app from before this says so, instead of "not on the list".
+  old = true; const before = await go('abrir'); assert.equal(before.status, 409); assert.match(before.body.erro, /Atualize o aplicativo/); old = false;
+  answer = { numero, tarefa: true, estado: 'abrindo', passo: 1, progresso: 0.3, faltaS: 9 };
+  assert.deepEqual((await go('abrir')).body.app, { ...here, estado: 'abrindo', passo: 1, progresso: 0.3, faltaS: 9 }); assert.deepEqual(asked, [['look.app.open', numero, { tarefa: true, commit: 'c1' }]]);
+  // It opened: said with what is alive there. Nothing beyond what the screen uses passes.
+  const alive = (app) => home.ask('alive', [{ cards: {}, talks: [], now: Date.now(), app }]);
+  await alive({ numero, tarefa: true, estado: 'aberto', acesso: [{ usuario: 'ana', senha: 'x', outro: 1 }], prCommit: 'c1', url: 'http://127.0.0.1:1/#ticket' });
+  assert.deepEqual(await read(), { ...here, estado: 'aberto', acesso: [{ usuario: 'ana', senha: 'x' }] });
+  answer = { numero, tarefa: true, estado: 'aberto', acesso: [], prCommit: 'c1' }; const entered = await go('entrar'); assert.deepEqual([entered.status, entered.body.url, asked.at(-1)[0]], [200, undefined, 'look.app.enter']);
+  await evento(p.banco, numero, 'pr', { pr: PR, commit: 'c2' }); assert.equal((await read()).antiga, true);
+  await alive({ numero: 99999, tarefa: true, estado: 'aberto' }); assert.equal((await read()).estado, 'pronto', 'a card that does not run there says nothing');
+  answer = null; await alive({ numero, tarefa: true, estado: 'aberto', acesso: [] }); assert.equal((await go('parar')).body.app.estado, 'pronto'); assert.equal(asked.at(-1)[0], 'look.app.stop');
+  answer = Object.assign(new Error('Sem navegador.'), { status: 409 }); assert.equal((await go('abrir')).status, 409);
+  // Off: nothing is open as far as anyone here knows, and asking says why it cannot be.
+  answer = null; await alive({ numero, tarefa: true, estado: 'aberto', acesso: [] }); await p.ana.post('/api/esteira/computador/remover', { id });
+  assert.equal((await read()).estado, 'pronto'); assert.equal((await go('abrir')).status, 409);
 });
 
 dbTest('away for more than ten minutes with a task waiting: one notice, not one per check', async (t) => {

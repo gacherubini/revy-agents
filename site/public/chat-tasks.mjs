@@ -203,6 +203,8 @@ export function criarChatDeTarefas(d) {
     return [...(p.perguntas.length > 1 ? [linha(tx`${i + 1} de ${p.perguntas.length}`, 'ch-passo')] : []), el('h4', 'ch-cru', txPergunta(q.question)), el('div', 'ch-opcoes', ...opcoes),
       r.escrita === null ? acoes(enviar, botao(tx('Responder com texto'), 'liga', abrir, opcoes.length ? 'quieto' : '')) : campo()];
   }
+  // Trying what the PR brings, before accepting it.
+  const appDaTarefa = (t) => (apps.tem(t.numero, true) ? apps.para(t.numero) : null);
   const TAREFA = {
     responder: corpoDaDuvida,
     aprovar: (t) => [el('h4', '', tx('Plano para aprovar')), ...partes(t),
@@ -213,13 +215,13 @@ export function criarChatDeTarefas(d) {
       acoes(botao(tx('Responder'), 'liga', () => ligar(t.numero), 'cheio'), botao(tx('Retomar'), 'sim', () => mandar('/api/esteira/retomar', { numero: t.numero })))] : [el('h4', '', tx('Travou')), ...(t.motivo ? [linha(t.motivo)] : []),
       acoes(t.contaParada && t.podeTrocarConta ? botaoDaConta(t) : null, botao(tx('Retomar'), 'sim', () => mandar('/api/esteira/retomar', { numero: t.numero }), 'cheio'), botao(tx('Responder'), 'liga', () => ligar(t.numero)))],
     decidir: (t) => [el('h4', '', tx('Falta a sua decisão')), t.travando ? oQueTrava(t.travando) : linha(tx('O Dev e a revisão não concordaram num ponto.')), acoes(botao(t.travando ? tx('Ver e decidir') : tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b, 'revisao'), 'cheio'))],
-    comentario: (t) => [el('h4', '', tx('Comentaram na PR')), linha(tx('Escolha o que a equipe deve atender.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), linkDaPr(t))],
+    comentario: (t) => [el('h4', '', tx('Comentaram na PR')), linha(tx('Escolha o que a equipe deve atender.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), linkDaPr(t)), appDaTarefa(t)],
     conferir: (t) => [el('h4', '', tx('No ar, falta você conferir')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), botao(tx('Pedir ajuste'), 'liga', () => ligar(t.numero)))],
     pr: (t) => {
       const pr = prDe(t.acao.pr), indo = t.indoParaMain || enviando.has(mostrado), nomeDaPr = pr && tx`${pr.repo}, PR ${pr.numero}`;
       if (t.sobras && !indo) return corpoDasSobras(t, pr, nomeDaPr);
       return [el('h4', '', indo ? tx('Mandando para a main') : tx('PR pronta')), ...(pr ? [linha(nomeDaPr)] : []), ...(indo ? [] : linhasDoEnvio(t)),
-        acoes(t.podeMandarNaMain && !indo ? botaoDaMain(t) : null, linkDaPr(t, 'cheio'), botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), pr ? '' : 'cheio'))];
+        acoes(t.podeMandarNaMain && !indo ? botaoDaMain(t) : null, linkDaPr(t, 'cheio'), botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), pr ? '' : 'cheio')), indo ? null : appDaTarefa(t)];
     },
   };
   // The PR is ready with small findings open: each one, the advice, and the choice between solving and sending. The advised button comes first.
@@ -229,7 +231,7 @@ export function criarChatDeTarefas(d) {
     const main = t.podeMandarNaMain ? botaoDaMain(t, qual === 'mandar' ? 'verde' : '') : null, cheio = !main || (qual === 'resolver' && armado !== chaveDaMain(t));
     const resolver = botao(tx('Resolver'), 'resolver', () => { if (cedo()) return; desarmar(); mandar('/api/esteira/arrumar', { numero: t.numero, commit }); }, cheio ? 'cheio' : '');
     return [el('h4', '', fraseDasSobras(total)), diz, listaDeAchados(itens), ...linhasDoEnvio(t),
-      acoes(...(qual === 'mandar' ? [main, resolver] : [resolver, main]), t.aceitaMain === false || t.mudou || t.testes?.estado === 'parados' ? linkDaPr(t) : null)];
+      acoes(...(qual === 'mandar' ? [main, resolver] : [resolver, main]), t.aceitaMain === false || t.mudou || t.testes?.estado === 'parados' ? linkDaPr(t) : null), appDaTarefa(t)];
   }
   function linkDaPr(t, classe = '') {
     const pr = prDe(t.acao.pr ?? t.pr); if (!pr) return null;
@@ -276,7 +278,7 @@ export function criarChatDeTarefas(d) {
 
   // The card changed by itself under the finger: a click already coming does not count for the new one.
   const cedo = () => performance.now() - trocouEm < TROCOU_SOZINHO;
-  const assinaturaDe = (item) => JSON.stringify([item.chave, item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.prCommit, item.tarefa.indoParaMain, item.tarefa.sobras, item.tarefa.travando, item.tarefa.aceitaMain, esperaDoEnvio(item.tarefa), item.tarefa.contaParada, item.tarefa.podeTrocarConta, item.tarefa.retomarEm, item.tarefa.conta]]);
+  const assinaturaDe = (item) => JSON.stringify([item.chave, apps.tem(item.numero, true), item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.prCommit, item.tarefa.indoParaMain, item.tarefa.sobras, item.tarefa.travando, item.tarefa.aceitaMain, esperaDoEnvio(item.tarefa), item.tarefa.contaParada, item.tarefa.podeTrocarConta, item.tarefa.retomarEm, item.tarefa.conta]]);
   // An answered confirmation still hides the same task's request, until the next read says how it ended.
   const abertos = () => pedidosAbertos(dados).filter((x) => !resolvidas.has(x.chave));
   function pintarPedido(forcar = false) {

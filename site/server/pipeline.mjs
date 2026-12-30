@@ -718,13 +718,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
     // `doChat`: only the server passes it (chat-tasks-api.mjs), never the request body: the source conversation, the card mode and the mark of who asked.
     // `pedinte`: where the request came from, for the app address (pipeline-apps.mjs).
     async escrever(caminho, d, { dono, doChat = null, pedinte = null }) {
-      // Opening the app also runs a command on this computer; closing is always allowed.
+      // Opening the app also runs a command where the card ran: here, or on the person's computer. Closing is always allowed.
       if (caminho === "/api/esteira/computador/pedir") { if (!atHome) return undefined; return { ticket: atHome.computers.newTicket() }; }
       if (caminho === "/api/esteira/computador/remover") { if (!atHome) return undefined; return { removido: await atHome.remove(String(d.id ?? "")) }; }
       const longe = Number.isSafeInteger(d.numero) ? Boolean((await lerCard(banco, d.numero))?.computer) : emCasa(d.agente);
       if (!comAcesso(raiz) && !longe && caminho !== "/api/esteira/app/parar" && caminho !== "/api/esteira/chat/cuidando/parar") throw erro(409, semAcesso(raiz, env));
-      // The code is on the other computer, and so is the app.
-      if (caminho === "/api/esteira/app/abrir" && longe) throw erro(409, "O código desta tarefa está no seu computador, não no servidor. Abra o projeto por lá.");
       if (ROTAS_POST_DO_APP.includes(caminho)) return pedinte ? apps?.escrever(caminho, d, { dono, pedinte }) : undefined;
       switch (caminho) {
         case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { exigePlano: true, origem: doChat.origem ?? null, nivel: doChat.nivel ?? null, marca: doChat.marca ?? null }), ...comAnexos(dono, d.anexos) }) };

@@ -564,8 +564,10 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
     placeOf: (id) => lerAgentes(raiz)[id]?.esteira?.place === 'computer',
   }) : null;
   const esteira = atHome?.esteira ?? null;
-  // The "Open the app" of the card on main: runs the app and shows it on another port, with another origin (apps-port.mjs).
-  const appsDoPainel = esteira ? ligarApps({ raiz, banco: bancoEsteira, env: env ?? process.env, agora, estadoDe: (c) => claudeCode.ciclo?.estadoDe?.(c), portaDoPainel: () => servidor.address()?.port }) : null;
+  // The "Open the app" of a card on main or with its PR ready: runs the app and shows it on another port, with another origin (apps-port.mjs).
+  const appsDoPainel = esteira ? ligarApps({ raiz, banco: bancoEsteira, env: env ?? process.env, agora, estadoDe: (c) => claudeCode.ciclo?.estadoDe?.(c), portaDoPainel: () => servidor.address()?.port,
+    // The card that ran on the person's computer opens its app there.
+    remoto: { ...atHome.apps, nome: atHome.nameOf } }) : null;
   const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco: bancoEsteira, esteira, atHome, claudeCode, vez: esteira.turn(vez), deploy, env: env ?? process.env, apps: appsDoPainel.apps, sino }) : null;
   const esteiraLigada = () => rotasEsteira !== null && moduloLigado('desenvolvedor', raiz);
   // The Developer chat that creates and follows tasks (on unless esteira.chat is false in the agent config).

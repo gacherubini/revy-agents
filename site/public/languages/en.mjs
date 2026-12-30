@@ -2903,7 +2903,13 @@ export default {
   "Não deu para desfazer: a main mudou depois do merge e o desfazer não se aplica mais. Use Corrigir.": "Couldn't undo: main changed after the merge and the undo no longer applies. Use Fix.",
   "Já está no ar.": "It's live.",
   "Abrir a PR {0}": "Open PR {0}",
-  // The "Open the app" of the card that entered main (open-app.mjs)
+  // The "Open the app" of the card that entered main, or whose PR is ready (open-app.mjs)
+  "É a versão que está na main.": "This is the version in main.",
+  "É a versão desta tarefa, que ainda não está na main.": "This is this task's version, which isn't in main yet.",
+  "A PR mudou depois que o app abriu. Esta é a versão de antes.": "The PR changed after the app opened. This is the earlier version.",
+  "Abrir a versão nova": "Open the new version",
+  "Ele abre no navegador do seu computador.": "It opens in your computer's browser.",
+  "Ele abre no navegador do seu computador, {0}.": "It opens in the browser of your computer, {0}.",
   "Abrir o app": "Open the app",
   "Abrir de novo": "Open again",
   "Abrindo o app": "Opening the app",

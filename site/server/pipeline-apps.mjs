@@ -1,5 +1,5 @@
-// The "Open the app" of a card that went into main, as the dashboard sees it: where each card's one stands and what the owner can do with it. The one who runs
-// the app is ops/pipeline/open-app.mjs; the one that shows it to the browser, apps-port.mjs. The routes belong to pipeline.mjs (/api/esteira/app*), with
+// The "Open the app" of a card, as the dashboard sees it: where each card's one stands and what the owner can do with it. It opens main's version, on the card
+// that went in last, or the version of a ready PR, for the owner to try before accepting (`tarefa`). The one who runs the app is ops/pipeline/open-app.mjs; the one that shows it to the browser, apps-port.mjs. The routes belong to pipeline.mjs (/api/esteira/app*), with
 // the owner, CSRF and origin gate of server.mjs.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,10 +7,11 @@ import { lerCliente } from "../../ops/common/client.mjs";
 import { raizDoMotor } from "../../ops/common/roots.mjs";
 import { erro } from "../../ops/common/util.mjs";
 import { pastaDeRepos, pastaDoRepo } from "../../ops/claude-code/repos.mjs";
-import { guardarPedido, guardarReceita, pedidoDoRepo, receitaDoRepo } from "../../ops/pipeline/app-recipe.mjs";
-import { lerCard, ultimosNaMain } from "../../ops/pipeline/cards.mjs";
+import { guardarPedido, guardarReceita, pedidoDoRepo, prParaAbrir, receitaDaTarefa, receitaDoRepo } from "../../ops/pipeline/app-recipe.mjs";
+import { eventos, lerCard, ultimosNaMain } from "../../ops/pipeline/cards.mjs";
 import { ehOBrain } from "../../ops/pipeline/config.mjs";
-import { criarAbridor } from "../../ops/pipeline/open-app.mjs";
+import { SEM_RECEITA, criarAbridor } from "../../ops/pipeline/open-app.mjs";
+import { commitDaPR } from "../../ops/pipeline/verification.mjs";
 import { criarPortaDosApps } from "./apps-port.mjs";
 import { matarClaudeOrfao } from "./resume-chat.mjs";
 
@@ -28,10 +29,14 @@ export function guiaDosApps(idioma) {
 
 /**
  * `abridor`: criarAbridor. `porta`: criarPortaDosApps. `escutar()`: opens the apps port, if not already open. `estadoDe(conversation)`: the
- * cycle's, from which the card folder comes.
+ * cycle's, from which the card folder comes. `remoto`: the apps of the cards that run on the person's computer, which open there (developer.mjs, `apps`,
+ * with `nome(card)`); the app and its address never pass through here.
  */
-export function criarAppsDaEsteira({ raiz, banco, abridor, porta, escutar = async () => true, estadoDe = () => null, idioma = () => "pt", env = process.env, agora = Date.now }) {
+export function criarAppsDaEsteira({ raiz, banco, abridor, remoto = null, porta, escutar = async () => true, estadoDe = () => null, idioma = () => "pt", env = process.env, agora = Date.now }) {
   const procurado = new Map(); // repo without recipe -> when I looked at its code
+  const semReceitaLa = new Set(); // cards whose computer said it does not know how to open them either
+  const daqui = { situacao: (card, tarefa) => abridor.situacao(card.repo, card.numero, tarefa), erroDe: (card, tarefa) => abridor.erroDe(card.repo, card.numero, tarefa) };
+  const ondeRoda = (card) => (card.computer ? remoto : daqui);
 
   // The card that went in before the dashboard kept recipes: what the code already on this computer says counts.
   function receitaDe(card) {
@@ -47,59 +52,84 @@ export function criarAppsDaEsteira({ raiz, banco, abridor, porta, escutar = asyn
   }
 
   // How the card appears: { numero, estado, ... }, or null when there is nothing to open.
-  function doCard(card) {
-    if (!card.repo || ehOBrain(card.repo)) return null;
-    const receita = receitaDe(card), pedido = pedidoDoRepo(raiz, card.repo), pediu = (tipo) => (pedido?.tipo === tipo && pedido.numero === card.numero ? { pedido: true } : {});
-    if (!receita) return card.tela === false ? null : { numero: card.numero, estado: "descobrir", ...pediu("descobrir") };
-    if (receita.abre === false) return null;
-    const s = abridor.situacao(card.repo, card.numero);
-    return { numero: card.numero, ...s, ...(s.estado === "erro" && pediu("arrumar")) };
+  // `tarefa`: the version of its PR. `computador`: the name of the person's computer, where it opens. `antiga`: the PR has another commit since it opened.
+  async function doCard(card, tarefa) {
+    const onde = ondeRoda(card);
+    if (!card.repo || ehOBrain(card.repo) || !onde) return null;
+    const receita = tarefa ? receitaDaTarefa(raiz, card) : receitaDe(card), pedido = pedidoDoRepo(raiz, card.repo), pediu = (tipo) => (pedido?.tipo === tipo && pedido.numero === card.numero ? { pedido: true } : {});
+    const app = { numero: card.numero, ...(tarefa && { tarefa: true }), ...(card.computer && { computador: remoto.nome(card) ?? "" }) };
+    if (!receita) {
+      if (tarefa || card.tela === false) return null;
+      // The computer where it ran may know what this server does not: it says so on the first try.
+      if (!card.computer || semReceitaLa.has(card.numero)) return { ...app, estado: "descobrir", ...pediu("descobrir") };
+    } else if (receita.abre === false) return null;
+    const { prCommit, ...s } = onde.situacao(card, tarefa);
+    const antiga = s.estado === "aberto" && prCommit && prCommit !== await commitDe(card);
+    return { ...app, ...s, ...(antiga && { antiga: true }), ...(s.estado === "erro" && pediu("arrumar")) };
   }
+  const commitDe = async (card) => commitDaPR(await eventos(banco, card.numero));
+  // Which version this card opens: true, the one of its ready PR; false, main's; null, none.
+  const versaoDe = (card, ultimos) => (!card.repo ? null : prParaAbrir(card) ? true : ultimos.get(card.repo.toLowerCase()) === card.numero ? false : null);
 
-  /** The apps the cards of this list open: one per repo, on the card that went into main last. */
+  /** The apps the cards of this list open: every ready PR's, and one per repo of main, on the card that went in last. */
   async function dosCards(cards, pessoa) {
     const ultimos = await ultimosNaMain(banco, cards.map((c) => c.repo), { pessoa });
-    return cards.filter((c) => c.repo && ultimos.get(c.repo.toLowerCase()) === c.numero).map(doCard).filter(Boolean);
+    return (await Promise.all(cards.map((c) => { const tarefa = versaoDe(c, ultimos); return tarefa === null ? null : doCard(c, tarefa); }))).filter(Boolean);
   }
   async function achar(numero, pessoa) {
     const n = Number(numero), card = Number.isSafeInteger(n) && n > 0 ? await lerCard(banco, n) : null;
-    if (!card || card.pessoa !== pessoa || !card.repo || (await ultimosNaMain(banco, [card.repo], { pessoa })).get(card.repo.toLowerCase()) !== n) throw erro(404, NAO_ACHEI);
-    return card;
+    const tarefa = card?.pessoa === pessoa && card.repo ? versaoDe(card, await ultimosNaMain(banco, [card.repo], { pessoa })) : null;
+    if (tarefa === null) throw erro(404, NAO_ACHEI);
+    return { card, tarefa };
   }
-  const comEstado = (card) => ({ app: doCard(card) });
+  const comEstado = async ({ card, tarefa }) => ({ app: await doCard(card, tarefa) });
   // There is no way to reach the app: the screen says what is missing and links to the documentation section.
-  const comFalta = (card, falta) => ({ ...comEstado(card), falta, guia: guiaDosApps(idioma()) });
+  const comFalta = async (qual, falta) => ({ ...(await comEstado(qual)), falta, guia: guiaDosApps(idioma()) });
+  async function abrirLa({ card, tarefa }, commit) {
+    await abridor.parar(); // one app at a time, wherever it is
+    try { await remoto.abrir(card, { tarefa, commit }); semReceitaLa.delete(card.numero); }
+    catch (e) { if (e?.code !== SEM_RECEITA) throw e; semReceitaLa.add(card.numero); }
+  }
 
   return {
     dosCards,
     ler: async (numero, pessoa) => comEstado(await achar(numero, pessoa)),
     /** `pedinte`: the request's { host, local, vale }: where the owner came from and whether their session still counts. */
     async escrever(caminho, d, { dono, pedinte }) {
-      const card = await achar(d.numero, dono);
+      const qual = await achar(d.numero, dono), { card, tarefa } = qual, longe = Boolean(card.computer), onde = ondeRoda(card);
+      if (!onde) throw erro(404, NAO_ACHEI);
       switch (caminho) {
         case "/api/esteira/app/abrir": {
-          await escutar();
-          const onde = porta.onde(pedinte); // without a way to reach the app, turning it on does not help
-          if (onde.falta) return comFalta(card, onde.falta);
-          await abridor.abrir({ repo: card.repo, numero: card.numero, nome: onde.nome });
+          const pr = tarefa ? { ...prParaAbrir(card), commit: await commitDe(card) } : null;
+          if (longe) await abrirLa(qual, pr?.commit ?? null);
+          else {
+            await escutar();
+            const por = porta.onde(pedinte); // without a way to reach the app, turning it on does not help
+            if (por.falta) return comFalta(qual, por.falta);
+            await remoto?.fechar();
+            await abridor.abrir({ repo: card.repo, numero: card.numero, nome: por.nome, ...(pr && { pr, receita: receitaDaTarefa(raiz, card) }) });
+          }
           guardarPedido(raiz, card.repo, null);
-          return comEstado(card);
+          return comEstado(qual);
         }
         case "/api/esteira/app/entrar": {
-          if (abridor.situacao(card.repo, card.numero).estado !== "aberto") throw erro(409, "O app não está aberto.");
-          const onde = porta.onde(pedinte);
-          return onde.falta ? comFalta(card, onde.falta) : { ...comEstado(card), url: porta.endereco(onde, pedinte.vale) };
+          if (onde.situacao(card, tarefa).estado !== "aberto") throw erro(409, "O app não está aberto.");
+          // That computer opens its own browser: there is no address to give to this one.
+          if (longe) { await remoto.entrar(card, tarefa); return comEstado(qual); }
+          const por = porta.onde(pedinte);
+          return por.falta ? comFalta(qual, por.falta) : { ...(await comEstado(qual)), url: porta.endereco(por, pedinte.vale) };
         }
         case "/api/esteira/app/parar": {
-          if (["abrindo", "aberto"].includes(abridor.situacao(card.repo, card.numero).estado)) await abridor.parar({ repo: card.repo });
-          return comEstado(card);
+          if (["abrindo", "aberto"].includes(onde.situacao(card, tarefa).estado)) await (longe ? remoto.parar(card) : abridor.parar({ repo: card.repo }));
+          return comEstado(qual);
         }
         // The owner will send the message in the chat; here it is marked, so the app output goes along in the turn note (paraANota).
         case "/api/esteira/app/pedir": {
-          const agoraEsta = doCard(card), tipo = agoraEsta?.estado === "descobrir" ? "descobrir" : agoraEsta?.arrumar ? "arrumar" : null;
+          const agoraEsta = await doCard(card, tarefa), tipo = agoraEsta?.estado === "descobrir" ? "descobrir" : agoraEsta?.arrumar ? "arrumar" : null;
           if (!tipo) throw erro(409, "Não há o que pedir agora.");
+          if (longe) await remoto.pedir(card, tipo); // the QA that reads it runs there
           guardarPedido(raiz, card.repo, { tipo, numero: card.numero });
-          return comEstado(card);
+          return comEstado(qual);
         }
         default: return undefined;
       }
@@ -111,7 +141,7 @@ export function criarAppsDaEsteira({ raiz, banco, abridor, porta, escutar = asyn
         const pedido = c.repo ? pedidoDoRepo(raiz, c.repo) : null;
         if (pedido?.numero !== c.numero) continue;
         if (pedido.tipo === "descobrir") { linhas.push(`O dono pediu que o app da #${c.numero} (${c.repo}) abra pelo botão Abrir o app, e o painel não sabe como subi-lo. Quem ensina é o QA da próxima tarefa neste repo, no app.json dela.`); continue; }
-        const e = abridor.erroDe(c.repo, c.numero), r = receitaDoRepo(raiz, c.repo);
+        const tarefa = Boolean(prParaAbrir(c)), e = ondeRoda(c)?.erroDe(c, tarefa), r = tarefa ? receitaDaTarefa(raiz, c) : receitaDoRepo(raiz, c.repo);
         if (e) linhas.push(`O app da #${c.numero} (${c.repo}) não abriu pelo botão Abrir o app. ${JSON.stringify({ motivo: e.motivo, preparo: r?.preparo ?? "", comando: r?.comando ?? "", saida: e.saida.slice(-MAX_SAIDA_NA_NOTA) })}`);
       }
       return linhas;
@@ -135,7 +165,7 @@ export function enderecoDosApps(env, portaDoPainel) {
 }
 
 /** Joins the opener, port and routes. `iniciar` runs when the dashboard port already belongs to this process; `encerrar`, when it exits. */
-export function ligarApps({ raiz, banco, env = process.env, agora = Date.now, estadoDe, portaDoPainel, abridor: dado = {} }) {
+export function ligarApps({ raiz, banco, env = process.env, agora = Date.now, estadoDe, portaDoPainel, remoto = null, abridor: dado = {} }) {
   const idioma = () => { try { return lerCliente(raiz).idioma; } catch { return "pt"; } };
   const cfg = enderecoDosApps(env, 0), aPorta = () => enderecoDosApps(env, portaDoPainel() ?? 8787).porta;
   const abridor = criarAbridor({ raiz, env, agora, portasFora: () => [portaDoPainel(), aPorta(), porta.porta()].filter(Boolean), matarOrfao: matarClaudeOrfao, aoFechar: (id) => porta.esquecer(id), ...dado });
@@ -143,7 +173,7 @@ export function ligarApps({ raiz, banco, env = process.env, agora = Date.now, es
   const escutar = () => porta.escutar(aPorta(), cfg.host);
   let saindo = null;
   return {
-    apps: criarAppsDaEsteira({ raiz, banco, abridor, porta, escutar, estadoDe, idioma, env, agora }),
+    apps: criarAppsDaEsteira({ raiz, banco, abridor, remoto, porta, escutar, estadoDe, idioma, env, agora }),
     iniciar: () => Promise.all([escutar(), abridor.recuperar()]).catch((e) => console.error(`Abrir o app: ${e?.message ?? e}`)),
     encerrar: () => (saindo ??= Promise.all([abridor.encerrar(), porta.fechar()])),
   };

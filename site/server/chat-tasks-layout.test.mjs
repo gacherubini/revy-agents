@@ -904,7 +904,7 @@ const espera = async (f) => { for (let i = 0; i < 200; i++) { if (await f()) ret
 test('open app: browser blocks tab, page reloads midway, and Cancel', sem, async (t) => {
   const casa = await subir(t), m = comApp(), p = await paginaDoApp(t, casa, m, { barra: true });
   await p.locator('[data-k=app-abrir]').click(); await p.waitForSelector('.ap-b.indo'); m.app = { estado: 'aberto', acesso: [] }; await p.waitForSelector('[data-k=app-entrar]:not(:disabled)');
-  assert.equal(await p.locator('.ap-b.aberto').innerText(), 'O app está aberto'); assert.deepEqual(await doApp(p), ['Abrir o app', 'Parar', 'Abrir a PR'], 'barrada: o botão fica');
+  assert.equal(await p.locator('.ap-b.aberto').innerText(), 'O app está aberto\n\nÉ a versão que está na main.'); assert.deepEqual(await doApp(p), ['Abrir o app', 'Parar', 'Abrir a PR'], 'barrada: o botão fica');
   m.app = { estado: 'abrindo', passo: 1, progresso: 0.3, faltaS: 90 }; await m.ir(); await p.waitForSelector('.ap-b.indo'); assert.equal(await p.locator('.ap-falta').innerText(), 'Falta cerca de 2 minutos'); const entradas = rotasDoApp(m).length;
   m.app = { estado: 'aberto', acesso: [] }; await p.waitForSelector('.ap-b.aberto'); await p.waitForTimeout(200); assert.equal(rotasDoApp(m).length, entradas, 'quem recarregou toca no botão: nenhuma aba salta sozinha');
   m.app = { estado: 'pronto' }; await m.ir(); await p.waitForSelector('[data-k=app-abrir]'); await p.locator('[data-k=app-abrir]').click(); await p.waitForSelector('[data-k=app-parar]'); await p.locator('[data-k=app-parar]').click(); await p.waitForSelector('[data-k=app-abrir]:not(:disabled)'); assert.equal(await p.locator('.ap-b').count(), 0); assert.deepEqual(m.erros, []);
@@ -937,6 +937,37 @@ for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`a
       if (w < 600) for (const b of await p.locator('.ap-acoes > *, .ap-copia').all()) assert.ok((await b.boundingBox()).height >= 43.5, `${nome}: alvo do dedo`);
       if (w > 320 && idioma === 'pt') await foto(p, `${nome}-${tema}-${w}x${h}`);
     }
+  }
+  assert.deepEqual(m.erros, []);
+});
+
+// The same button on a ready PR: the version is always said, and a new commit offers the new one.
+const naPr = (app) => { const m = comApp(), t = PRONTA(); m.dados = { tarefas: [t], avisos: [criada(t, -29)], confirmacoes: [], apps: [{ numero: 5, tarefa: true, ...app }] }; return m; };
+const versaoDita = (p) => p.locator('.ch-pede .ap-b.aberto > p').allTextContents();
+async function paginaDaPr(t, casa, m, o = {}) {
+  m.responder = (rota, corpo) => { if (!rota.startsWith('/api/esteira/app/')) return undefined; assert.equal(corpo.numero, 5); const [app] = m.dados.apps; if (rota.endsWith('abrir')) Object.assign(app, { estado: 'abrindo', passo: 0, progresso: 0.1, faltaS: 20, antiga: undefined }); return { corpo: { app, ...(rota.endsWith('entrar') && app.computador === undefined && { url: APP_FORA }) } }; };
+  const p = await pagina(t, casa, m, { abrir: false, ...o }); p.context().on('page', (n) => m.abas.push(n)); await p.context().route('http://localhost:8788/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>o app</title>' }));
+  await m.ir(); await p.waitForSelector('.ch-pede .ap'); return p;
+}
+test('open app on ready PR: which version, the newer one, and the person\'s computer', sem, async (t) => {
+  const casa = await subir(t), m = naPr({ estado: 'pronto' }), p = await paginaDaPr(t, casa, m);
+  assert.deepEqual(await doApp(p), ['Abrir o app']); await p.locator('[data-k=app-abrir]').click(); await p.waitForSelector('.ch-pede .ap-b.indo');
+  Object.assign(m.dados.apps[0], { estado: 'aberto', acesso: [] }); await p.waitForSelector('.ap-b.aberto'); await espera(() => m.abas.length === 1);
+  assert.deepEqual(await versaoDita(p), ['É a versão desta tarefa, que ainda não está na main.']);
+  m.dados.apps[0].antiga = true; await p.bringToFront(); await reler(p); assert.deepEqual(await versaoDita(p), ['A PR mudou depois que o app abriu. Esta é a versão de antes.']); assert.deepEqual(await doApp(p), ['Abrir a versão nova', 'Parar']);
+  await p.locator('.ap-acoes .cheio').click(); await p.waitForSelector('.ap-b.indo'); assert.deepEqual(rotasDoApp(m), ['abrir', 'entrar', 'abrir']); await p.close();
+  // It ran on the person's computer: that one opens the browser, and no tab is born here.
+  const longe = naPr({ estado: 'aberto', acesso: [], computador: 'Mac de casa' }), q = await paginaDaPr(t, casa, longe), antes = longe.abas.length;
+  assert.deepEqual(await versaoDita(q), ['É a versão desta tarefa, que ainda não está na main.', 'Ele abre no navegador do seu computador, Mac de casa.']);
+  await q.locator('[data-k=app-entrar]').click(); await espera(() => rotasDoApp(longe).includes('entrar')); await q.waitForTimeout(200); assert.equal(longe.abas.length, antes); assert.deepEqual([...m.erros, ...longe.erros], []);
+});
+for (const [idioma, tema] of [['pt', 'dark'], ['en', 'light']]) test(`app on ready PR reads and fits (${idioma}, ${tema})`, sem, async (t) => {
+  const casa = await subir(t), m = naPr({ estado: 'pronto' }), p = await paginaDaPr(t, casa, m, { idioma, tema });
+  for (const [nome, app] of Object.entries({ ...TELAS_DO_APP, computador: { estado: 'aberto', acesso: [{ usuario: 'helena', senha: 'exemplo-2026' }], computador: 'Mac de casa' } })) {
+    if (nome === 'descobrir') continue;
+    m.dados.apps = [{ numero: 5, tarefa: true, ...app }]; await reler(p); await p.waitForSelector(`.ch-pede .ap[data-estado=${app.estado}]`);
+    for (const b of await p.locator('.ap-b').all()) assert.ok(await contraste(b) >= 7, nome);
+    for (const [w, h] of [[320, 844], [390, 844], [1280, 800]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(80); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, `${nome} ${w}`); if (w > 320) await foto(p, `pr-${nome}-${tema}-${w}`); }
   }
   assert.deepEqual(m.erros, []);
 });

@@ -109,6 +109,10 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   troca de etapa não muda) e avisos (`avisosDoCard`). Funções puras.
 - `open-app.mjs`: o botão "Abrir o app" do card que entrou na main (`criarAbridor`). Um checkout por repo em `estado/apps/<dono>__<nome>/codigo`,
   na ponta da branch padrão; `preparo` quando o commit mudou, `comando` numa porta livre em 127.0.0.1. Pede memória a `resources.mjs`.
+  Na PR pronta (`pr`), abre a versão da tarefa: a ponta da PR no GitHub, em `estado/apps/<dono>__<nome>/tarefa/codigo`, de um card por vez.
+  Sem alcançar a PR não abre nada, para uma versão velha não passar pela nova. Dados e armazenamento do navegador são outros que os da main.
+- `link/home-apps.mjs`: o mesmo botão, do card que rodou no computador da pessoa (`look.app.*`). O app e o endereço que o abre ficam lá, e é
+  aquele computador que abre o navegador; o painel só pede e mostra o estado, que sobe em `alive`.
 - `app-recipe.mjs`: a receita (`app.json`), do QA (`pedirReceita`) ao arquivo por repo (`guardarReceita`, no merge). `validarReceita` é a
   fronteira: o arquivo veio de um agente. Sem receita, `detectarReceita` só reconhece `index.html` e o `dev`/`start` do package.json;
   o `index.html` sai por `serve-folder.mjs`.

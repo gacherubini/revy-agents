@@ -20,6 +20,7 @@ import { criarEsteira } from "../pipeline.mjs";
 import { criarLeitorGitHub } from "../watchdog.mjs";
 import { applyContext, contextVersion } from "./context.mjs";
 import { homeFiles } from "./files.mjs";
+import { homeApps } from "./home-apps.mjs";
 import { connectHome } from "./home.mjs";
 import { ACTIONS, LOOKS } from "./router.mjs";
 
@@ -59,7 +60,11 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
   let claude = { state: "unknown" }, asking = null;
   const whoIsHere = () => (asking ??= claudeIdentity({ bin: BINARIO(env), env }).then((v) => (claude = v ?? claude)).finally(() => { asking = null; }));
 
+  // The apps of the cards that ran here open here.
+  const apps = homeApps({ raiz, banco, env, ...options.apps });
+
   async function act(name, args) {
+    if (name.startsWith("look.app.")) return apps.act(name.slice("look.app.".length), args);
     if (name.startsWith("look.")) {
       const look = name.slice(5);
       if (!LOOKS.includes(look)) throw Object.assign(new Error("not on the list"), { status: 400 });
@@ -111,18 +116,19 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
     });
     for (const c of await listarCards(banco)) if (!OVER.includes(c.estado)) await files.down(c.numero).catch(fail);
     await esteira.recuperar();
+    await apps.start();
     esteira.naHora(() => !ending);
     ready();
 
     let last = "", told = 0, telling = false, working = "";
     const look = async () => {
-      const cards = esteira.retrato(), numbers = Object.keys(cards), talks = [...pessoas].flatMap((p) => claudeCode.andamento(p)), now = JSON.stringify([cards, talks, claude]);
+      const cards = esteira.retrato(), numbers = Object.keys(cards), talks = [...pessoas].flatMap((p) => claudeCode.andamento(p)), app = apps.state(), now = JSON.stringify([cards, talks, claude, app]);
       if (String(numbers) !== working) { working = String(numbers); say("working", { cards: numbers.length }); whoIsHere().catch(fail); }
       // One look at each folder at a time: with the server away they would pile up in front of what the card says next.
       for (const n of numbers) if (!sending.has(n)) { sending.add(n); files.up(Number(n)).then(() => files.up(Number(n), { large: true })).catch(() => {}).finally(() => sending.delete(n)); }
       if (telling || (now === last && Date.now() - told < SAY_MS)) return;
       telling = true;
-      try { await link.ask("alive", [{ cards, talks, now: Date.now(), claude }]); last = now; told = Date.now(); } catch { /* next time */ } finally { telling = false; }
+      try { await link.ask("alive", [{ cards, talks, now: Date.now(), claude, app }]); last = now; told = Date.now(); } catch { /* next time */ } finally { telling = false; }
     };
     const tick = async () => {
       whoIsHere().catch(fail);
@@ -141,6 +147,7 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
     for (const c of clocks) clearInterval(c);
     if (!removed) await Promise.race([link.ask("alive", [{ cards: {}, talks: [], now: Date.now(), pause }]).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))]);
     link.close();
+    await Promise.race([apps.close(), new Promise((ok) => setTimeout(ok, 2000))]).catch(() => {});
     say("ended", { ...(removed && { removed }), ...(pause && { pause }) });
     onEnd();
   }

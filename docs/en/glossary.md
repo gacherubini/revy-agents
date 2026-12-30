@@ -29,7 +29,7 @@ The code and the commits use Portuguese words for the product's concepts. One li
 | **freios** | brakes | Limits that stop the card: loops, no progress, same failure. | `ops/pipeline/brakes.mjs` |
 | **tique** | tick | The pipeline's periodic dispatcher. | `ops/pipeline/pipeline.mjs` |
 | **vez pesada** | heavy turn | The turn to run tests or the browser. Tasks write code at the same time and only this part waits, in one queue per installation. | `ops/pipeline/heavy-turn.mjs` |
-| **abrir o app** | open the app | Start what reached main and show it in the browser, from the chat's green card. One per installation. | `ops/pipeline/open-app.mjs` |
+| **abrir o app** | open the app | Start what reached main, or what a ready PR brings, and show it in the browser, from the task's card in the chat. One per installation. | `ops/pipeline/open-app.mjs` |
 | **receita do app** | app recipe | How the app is prepared and started (`app.json`): QA writes it, the merge keeps it per repo. | `ops/pipeline/app-recipe.mjs` |
 | **porta dos apps** | apps port | The address, separate from the dashboard, where the app opens; only whoever opened it from the dashboard gets in. | `site/server/apps-port.mjs` |
 | **delegação** | delegation | Revy hands a request to another agent of the same person. | `ops/agent/delegation.mjs` |

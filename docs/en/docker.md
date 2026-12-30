@@ -69,6 +69,13 @@ When a task reaches main, the green card in the chat gets an **Open the app** bu
 tab, with the sample login when there is one. One app is open at a time, and it closes by itself after 30 minutes without use. What
 you save in it is still there next time.
 
+The same button shows when the PR is ready, so you can try it before accepting. It opens the task's version, the screen says which version
+is open, and a new commit in the PR is there the next time you open it. What you save while trying stays apart from main's app, and is gone
+when you open another task's version of the same project.
+
+If the Developer works on your computer, the app starts there and opens in its browser, even if you press the button on your phone. The
+Revy app has to be open, and nothing in the table below is needed.
+
 The app opens at an address separate from the dashboard, and the dashboard doesn't pass your login to it:
 
 | Where Revy Agents runs | What to do |
