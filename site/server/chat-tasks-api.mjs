@@ -26,13 +26,17 @@ import { MAX_LETRAS, quemAprende } from "../../ops/company/preferences.mjs";
 import { eventos, lerCard, listarCards } from "../../ops/pipeline/cards.mjs";
 import { codigoDe, duvidaLimpa, lerCodigo, mandarEmOrdem, relatoDoEnvio } from "../../ops/pipeline/confirmations.mjs";
 import { linkDaTarefa } from "../../ops/pipeline/path.mjs";
-import { DESFAZER, PARADO_PELO_DONO, ehUmSim } from "../../ops/pipeline/pipeline.mjs";
+import { DESFAZER, PARADO_PELO_DONO, RELEVANTE_ABERTO, ehUmSim } from "../../ops/pipeline/pipeline.mjs";
 import { normalizar, ordemCurta } from "../../ops/pipeline/owner-speech.mjs";
 import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
 import { relatoDoCard } from "../../ops/pipeline/status-report.mjs";
 import { opcaoDeCriar, pedeRepoNovo } from "../../ops/pipeline/new-repo.mjs";
 import { chatLigado, configMcpTarefas, ehDeTarefa } from "../../ops/pipeline/tasks-tools.mjs";
-import { saysStop } from "../../ops/pipeline/grant.mjs";
+import { HELD, saysStop } from "../../ops/pipeline/grant.mjs";
+
+// Inside the owner's grant the agent sends to main one task per call (grant.mjs mainHold holds the next until main is green).
+export const UMA_POR_VEZ = "Dentro do que o dono liberou, mando uma tarefa por vez: a próxima só depois que os testes da main passarem.";
+export const PAREI_NO_ACHADO = `A tarefa #{0} ${HELD.achado}: parei de decidir por ela. Conte ao dono qual é o achado e que agora é ele quem decide; as ferramentas dela voltam a pedir o botão dele.`;
 import { commitDaPR } from "../../ops/pipeline/verification.mjs";
 import { lerBlocos } from "../public/blocks.mjs";
 import { semFormatoDoPainel } from "../public/dashboard-format.mjs";
@@ -267,9 +271,13 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     async tarefa_ver(t, { numero }) {
       const c = await doDono(t, numero), v = await rotas.ler("/api/esteira/card", consulta(c.conversa), { dono: t.pessoa }), segredos = segredosPadrao(), idioma = idiomaDaPessoa(raiz, t.pessoa);
       v.card = naLingua(idioma, v.card);
-      const relato = relatoDoCard({ idioma, card: c, eventos: await eventos(banco, c.numero), etapas: v.etapas, pergunta: Boolean(v.perguntaAberta), parado: v.card.parado, modo: v.card.modo, limpar: (x) => mascarar(String(x), segredos), agora: agora() });
+      const lidos = await eventos(banco, c.numero);
+      const relato = relatoDoCard({ idioma, card: c, eventos: lidos, etapas: v.etapas, pergunta: Boolean(v.perguntaAberta), parado: v.card.parado, modo: v.card.modo, limpar: (x) => mascarar(String(x), segredos), agora: agora() });
       return { numero: c.numero, titulo: c.titulo, estado: v.card.parado ? "pausada" : c.estado, ...relato, andamento: andamento(v.card.progresso), falta: v.card.tempo, repo: c.repo, motivo: v.card.motivo ?? null, pr: c.pr ?? null,
-        duvida: v.perguntaAberta?.perguntas ?? null, plano: cortar(v.arquivos.spec), versao_do_plano: v.plano?.versao ?? null, achados: [...v.achados, ...v.achadosSeguranca], discordancias: v.discordancias, agora: v.card.espera?.tipo ? v.card.espera.frase : v.fase?.texto ? fraseEm(idioma, v.fase.texto) : null };
+        duvida: v.perguntaAberta?.perguntas ?? null, plano: cortar(v.arquivos.spec), versao_do_plano: v.plano?.versao ?? null, achados: [...v.achados, ...v.achadosSeguranca], discordancias: v.discordancias,
+        // What the agent decided for the owner inside a grant (grant.mjs): the final summary lists them.
+        decisoes: lidos.filter((e) => e.tipo === "decided").map((e) => ({ acao: e.dados.acao, motivo: e.dados.motivo, quando: e.quando })),
+        agora: v.card.espera?.tipo ? v.card.espera.frase : v.fase?.texto ? fraseEm(idioma, v.fase.texto) : null };
     },
     async tarefa_criar(t, { pedido, repo, modo }) {
       pedido = texto(pedido, "Falta o pedido.", 10_000);
@@ -417,10 +425,17 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       const gs = await Promise.all(cards.map((c) => doAgente(t, c, "mandar-na-main")));
       if (gs.every(Boolean)) {
         const porque = motivoDe(motivo);
+        // One at a time, and the next only after main's tests are green for the previous one (grant.mjs).
+        if (envios.length > 1) throw erro(409, UMA_POR_VEZ);
+        const espera = await grants.mainHold(t.conversa);
+        if (espera) throw erro(409, espera);
         contarAcao(t, `agente:main:${numeros.join(",")}`);
         const r = await mandarEmOrdem(envios, (x) => escrever(t, "main", x));
         const tentadas = [...r.entraram, ...(r.parou ? [r.parou.numero] : [])];
-        return decidiu(t, gs[0], tentadas, "mandar-na-main", porque, `${relatoDoEnvio("pt", r)}${r.parou ? " O que não entrou continua com a equipe." : ""}`);
+        // A blocking finding the team did not resolve: the agent stops on this task, and the owner decides.
+        const achado = r.parou?.motivo === RELEVANTE_ABERTO && (await grants.hold(gs[0], r.parou.numero, "achado"));
+        const feito = await decidiu(t, gs[0], tentadas, "mandar-na-main", porque, `${relatoDoEnvio("pt", r)}${r.parou ? " O que não entrou continua com a equipe." : ""}`);
+        return achado ? { texto: `${feito.texto}\n${PAREI_NO_ACHADO.replace("{0}", r.parou.numero)}` } : feito;
       }
       if (novaDepois || !(await ordenou(t, "mandar", cards))) return pedirConfirmacao(t, { acao: "mandar-main", card: cards.length === 1 ? cards[0] : null, dados: { envios } });
       contarAcao(t, `main:${numeros.join(",")}`);

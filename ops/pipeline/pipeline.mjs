@@ -169,7 +169,7 @@ const CONFLITO_NA_MAIN = "A main mudou no mesmo lugar que este card e deu confli
 const MOTIVO_DO_CONFLITO = "a main mudou no mesmo lugar";
 const PR_MUDOU = "A PR mudou desde que você viu. Confira de novo.";
 const PR_FECHADA = "Esta PR não está mais aberta no GitHub.";
-const RELEVANTE_ABERTO = "Ainda há um achado da revisão que precisa ser corrigido antes de ir para a main.";
+export const RELEVANTE_ABERTO = "Ainda há um achado da revisão que precisa ser corrigido antes de ir para a main.";
 const CONFLITO_SEM_LEITURA = "Não consegui conferir se há conflito com a main. Tente de novo em instantes.";
 // Why the PR tests do not let it go to main, by state (estadoDosTestes).
 const TESTES_NAO_DEIXAM = {

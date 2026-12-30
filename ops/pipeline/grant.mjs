@@ -13,6 +13,15 @@ const CLOSED = ["feito", "cancelado"];
 // What a grant may cover. Cancel, resume what the owner paused, "remember" and the public release are never in it.
 export const GRANT_ACTIONS = Object.freeze(["aprovar-plano", "responder", "pedir-mudanca", "mandar-na-main"]);
 const MAX_TASKS = 20;
+// The same failure (a return to the team from the same place) this many times on one granted task: the agent stops on it and the owner decides.
+export const RETRY_LIMIT = 3;
+// Why the agent stopped acting on a granted task (chat_grants.held), as the agent tells the owner.
+export const HELD = Object.freeze({
+  repetiu: `falhou ${RETRY_LIMIT} vezes do mesmo jeito`,
+  achado: "tem um achado que bloqueia e a equipe não resolveu",
+});
+export const ON_ITS_WAY = "A #{0} entrou na main e os testes da main ainda não terminaram: mando a próxima quando ficarem verdes.";
+export const MAIN_RED = "A main ficou vermelha depois da #{0}: não mando mais nada até ela ficar verde. Desfazer ou corrigir é do dono.";
 
 // "#45", and bare numbers right after "tarefa(s)"/"task(s)": "cuida das tarefas 45, 47 e 50".
 export function numbersIn(text) {
@@ -27,7 +36,7 @@ const ALL = /\b(?:todas|todos|tudo|all|everything|every)\b/;
 const STOP = /^(?:pode |ok,? )?(?:para|pare|parar|stop)(?: de cuidar(?: d[aeo]s?(?: tarefas?)?)?| (?:de )?tudo| agora| now| looking after(?: (?:the|them|it|everything))?(?: tasks)?)?[.!]*$/;
 export const saysStop = (text) => STOP.test(normalizar(text));
 
-const row = (r) => r && { id: r.id, conversa: r.chat, pessoa: r.person, agente: r.agent, tarefas: r.tasks.map(Number), mensagem: r.message, estado: r.state, motivo: r.why, concedidaEm: r.created, terminouEm: r.ended, pausa: r.paused ?? null };
+const row = (r) => r && { id: r.id, conversa: r.chat, pessoa: r.person, agente: r.agent, tarefas: r.tasks.map(Number), mensagem: r.message, estado: r.state, motivo: r.why, concedidaEm: r.created, terminouEm: r.ended, pausa: r.paused ?? null, retidas: r.held ?? {} };
 const refusal = (motivo) => ({ recusa: motivo });
 
 export function createGrants({ raiz, banco, agora = () => Date.now() }) {
@@ -117,7 +126,31 @@ export function createGrants({ raiz, banco, agora = () => Date.now() }) {
     async canAct(conversa, numero, acao) {
       if (!GRANT_ACTIONS.includes(acao)) return null;
       const g = await active(conversa), c = g?.cards[g.tarefas.indexOf(numero)];
-      return c && !CLOSED.includes(c.estado) && !g.pausa ? { grant: g } : null;
+      return c && !CLOSED.includes(c.estado) && !g.pausa && !g.retidas[numero] ? { grant: g } : null;
+    },
+    /**
+     * Why no granted task may go to main now, or null. One at a time: a task of this grant that entered main holds the next until the
+     * main watch reports its merge green (main-watch.mjs, `main-watch-end`); main red after one holds all until the owner sorts it out.
+     */
+    async mainHold(conversa) {
+      const g = await active(conversa);
+      if (!g) return null;
+      // Only merges after the task was handed over (its `grant` event) count.
+      const { rows } = await q(`select e.id, e.card, e.tipo, e.dados from esteira_eventos e where e.card = any($1)
+        and e.id > (select coalesce(min(h.id), 0) from esteira_eventos h where h.card = e.card and h.tipo = 'grant' and h.dados->>'grant' = $2)
+        and ((e.tipo = 'entrou' and e.dados->>'por' = 'main') or e.tipo in ('main-quebrou', 'main-watch-end')) order by e.id`, [g.tarefas, g.id]);
+      const merge = rows.findLast((e) => e.tipo === "entrou");
+      if (!merge) return null;
+      const end = rows.find((e) => e.tipo !== "entrou" && String(e.dados?.entrou) === String(merge.id));
+      if (!end) return ON_ITS_WAY.replace("{0}", merge.card);
+      return end.tipo === "main-quebrou" ? MAIN_RED.replace("{0}", merge.card) : null;
+    },
+    /** The agent stops acting on this granted task (`motivo`: a key of HELD), once, on the grant and the task log. True when new. */
+    async hold(g, numero, motivo) {
+      const { rows: [r] } = await q(`update chat_grants set held = held || jsonb_build_object($2::text, $3::text) where id = $1 and state = 'active'
+        and not (held ? $2::text) returning id`, [g.id, String(numero), motivo]);
+      if (r) await evento(banco, numero, "grant-held", { grant: g.id, motivo });
+      return Boolean(r);
     },
     /** The spending cap stopped a wake-up: nothing is the agent's until the owner names the tasks again. */
     async pause(g, motivo) { await q("update chat_grants set paused = $2 where id = $1 and state = 'active'", [g.id, motivo]); },

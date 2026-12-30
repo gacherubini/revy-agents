@@ -7,14 +7,14 @@ import { join } from "node:path";
 import { criarCard, evento, eventos, lerCard, mudar } from "../../ops/pipeline/cards.mjs";
 import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
 import { opcaoDeCriar } from "../../ops/pipeline/new-repo.mjs";
-import { PARADO_PELO_DONO } from "../../ops/pipeline/pipeline.mjs";
+import { PARADO_PELO_DONO, RELEVANTE_ABERTO } from "../../ops/pipeline/pipeline.mjs";
 import { commitDaPR } from "../../ops/pipeline/verification.mjs";
 import { numbersIn, saysStop } from "../../ops/pipeline/grant.mjs";
-import { NOMES_DE_TAREFA } from "../../ops/pipeline/tasks-tools.mjs";
+import { NOMES_DE_TAREFA, REGRA_DO_CHAT, REGRA_DO_CHAT_COM_TERMINAL } from "../../ops/pipeline/tasks-tools.mjs";
 import { S, comBanco, montar, nunca } from "../../ops/tests/pipeline-fixture.mjs";
 import test from "node:test";
 import { criarRotasEsteira } from "./pipeline.mjs";
-import { criarTarefasDoChat } from "./chat-tasks-api.mjs";
+import { PAREI_NO_ACHADO, UMA_POR_VEZ, criarTarefasDoChat } from "./chat-tasks-api.mjs";
 
 const DONO = "ana", EQUIPE = "bia", CHAT = S(1), OUTRO = S(2);
 
@@ -316,4 +316,59 @@ comBanco("still the owner's inside the grant: creating a repo, undoing, and chan
   assert.doesNotMatch(r.texto, /Decidi pelo dono/);
   assert.match((await m.usar("[Painel]", "pedir_mudanca", { numero: parada.numero, texto: "Continue", motivo: MOTIVO })).texto, /Ainda não fiz/);
   for (const c of [repo, parada]) assert.deepEqual(await m.decididos(c), []);
+});
+
+comBanco("inside the grant one task goes to main at a time: the next waits for main green, and main red holds them all", async (t, banco) => {
+  const m = chat(t, banco), [a, b, c] = [await m.pronta("a1"), await m.pronta("b1"), await m.pronta("c1")];
+  await m.disse(`cuida da #${a.numero}, #${b.numero} e #${c.numero} até o fim`, [a.numero, b.numero, c.numero]);
+  const enviar = (x) => m.usar("[Painel]", "mandar_na_main", { numeros: [x.numero], motivo: MOTIVO });
+  // Two in one call: refused, nothing sent.
+  await assert.rejects(m.usar("[Painel]", "mandar_na_main", { numeros: [a.numero, b.numero], motivo: MOTIVO }), (e) => e.status === 409 && e.message === UMA_POR_VEZ);
+  assert.deepEqual(m.envios, []);
+  await enviar(a);
+  // The pipeline writes this after a send by the Developer; the main watch follows it.
+  await evento(banco, a.numero, "entrou", { commit: "a1", repo: "acme/x", por: "main" });
+  const [entrouA] = (await eventos(banco, a.numero)).filter((e) => e.tipo === "entrou");
+  await assert.rejects(enviar(b), recusa(new RegExp(`#${a.numero} entrou na main`)));
+  assert.deepEqual(m.envios, [[a.numero, "a1"]]);
+  await evento(banco, a.numero, "main-watch-end", { entrou: entrouA.id, motivo: "verde" });
+  await enviar(b);
+  assert.deepEqual(m.envios.map(([n]) => n), [a.numero, b.numero]);
+  await evento(banco, b.numero, "entrou", { commit: "b1", repo: "acme/x", por: "main" });
+  const [entrouB] = (await eventos(banco, b.numero)).filter((e) => e.tipo === "entrou");
+  await evento(banco, b.numero, "main-quebrou", { entrou: entrouB.id, checks: [] });
+  await assert.rejects(enviar(c), recusa(/main ficou vermelha.*Desfazer ou corrigir é do dono/));
+  assert.equal(m.envios.length, 2);
+  assert.deepEqual(await m.abertas(), [], "the hold is not put on the owner");
+});
+
+comBanco("a blocking finding the team did not resolve: send refused as for the button, and the agent stops deciding on that task", async (t, banco) => {
+  const m = chat(t, banco), pr = await m.pronta("p1");
+  await m.disse(`cuida da #${pr.numero} até o fim`, [pr.numero]);
+  m.como.set(pr.numero, Object.assign(new Error(RELEVANTE_ABERTO), { status: 409 }));
+  const r = await m.usar("[Painel]", "mandar_na_main", { numeros: [pr.numero], motivo: MOTIVO });
+  assert.match(r.texto, new RegExp(RELEVANTE_ABERTO));
+  assert.ok(r.texto.includes(PAREI_NO_ACHADO.replace("{0}", pr.numero)));
+  assert.ok((await eventos(banco, pr.numero)).some((e) => e.tipo === "grant-held" && e.dados.motivo === "achado"));
+  // From now on the owner's button, as without a grant.
+  m.como.delete(pr.numero);
+  assert.match((await m.usar("[Painel]", "mandar_na_main", { numeros: [pr.numero], motivo: MOTIVO })).texto, /Ainda não fiz/);
+  assert.equal(m.envios.length, 1);
+});
+
+test("the chat rule, inside a grant: owner-only decisions stay with the owner, checks after a merge, and the four-part summary", () => {
+  for (const regra of [REGRA_DO_CHAT, REGRA_DO_CHAT_COM_TERMINAL]) {
+    assert.match(regra, /muda o pedido, custa dinheiro, apaga dados ou precisa de chave ou senha continua do dono: não responda/);
+    assert.match(regra, /uma por vez na main/);
+    assert.match(regra, /"Conferi"[^\n]*"Para você conferir \(não testei\)"[^\n]*Nunca diga que testou/);
+    assert.match(regra, /o que entrou, o que foi testado, o que decidi por você[^\n]*e o que faltou/);
+  }
+});
+
+comBanco("the agent reads back what it decided for the owner, for the final summary", async (t, banco) => {
+  const m = chat(t, banco), obra = await m.tarefa();
+  await m.disse(`cuida da #${obra.numero} até o fim`, [obra.numero]);
+  await m.usar("[Painel]", "pedir_mudanca", { numero: obra.numero, texto: "Faltou o teste do login", motivo: "O teste ficou vermelho." });
+  const v = await m.usar("[Painel]", "ver", { numero: obra.numero });
+  assert.deepEqual(v.decisoes.map((d) => [d.acao, d.motivo]), [["pedir-mudanca", "O teste ficou vermelho."]]);
 });

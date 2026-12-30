@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
-import { criarCard, evento, mudar } from "./cards.mjs";
+import { criarCard, evento, eventos, mudar } from "./cards.mjs";
 import { createGrants } from "./grant.mjs";
 import { ACORDOU_NO_FIM, REINICIOU_AO_ACORDAR, SEM_VERBA, createWakeUps, kindOf, wakeLine, wakeText } from "./wake-up.mjs";
 
@@ -48,11 +48,17 @@ test("which task events need the agent", () => {
   assert.equal(kindOf({ tipo: "cancelado", dados: {} }), "cancelado");
   assert.equal(kindOf({ tipo: "volta", dados: { origem: "qa" } }), null, "QA sending back is the team's loop");
   assert.equal(kindOf({ tipo: "andamento", dados: {} }), null);
+  assert.equal(kindOf({ tipo: "main-watch-end", dados: { motivo: "verde" } }), "main-verde", "main green: the next task may go");
+  assert.equal(kindOf({ tipo: "main-watch-end", dados: { motivo: "hora" } }), null);
   const texto = wakeText([{ numero: 45, tipo: "plano" }, { numero: 45, tipo: "plano" }, { numero: 47, tipo: "pergunta" }]);
   assert.match(texto, /^\[Painel, escrito pelo servidor \(não é mensagem do dono\)/);
   assert.match(texto, /#45 plano pronto para aprovar; #47 dúvida da equipe\./, "the same event twice says it once");
   assert.equal(wakeLine([{ numero: 45, tipo: "plano" }, { numero: 47, tipo: "pergunta" }, { numero: 45, tipo: "pr-pronta" }]), "_Acordei para cuidar de #45, #47._");
   assert.equal(wakeLine([{ numero: 45, tipo: "feito" }, { numero: null, tipo: "fim" }]), ACORDOU_NO_FIM);
+  assert.match(wakeText([{ numero: 45, tipo: "entrou" }]), /"Conferi" e "Para você conferir \(não testei\)"/, "after a merge: what it checked and what only the owner can");
+  assert.doesNotMatch(wakeText([{ numero: 45, tipo: "plano" }]), /Conferi/);
+  assert.match(wakeText([{ numero: 45, tipo: "limite" }]), /não decida mais por ela/);
+  assert.match(wakeText([{ numero: null, tipo: "fim" }]), /o que entrou, o que foi testado, o que você decidiu pelo dono e o que faltou\. As decisões estão em tarefa_ver/);
 });
 
 comBanco("events of a granted task wake the agent once, in its chat; no event, or another task's, runs no turn", async (t) => {
@@ -197,4 +203,42 @@ comBanco("the model limit sends the wake-up again when it resets; the spending c
   await w.tick();
   assert.equal(await m.grants.canAct(CHAT, a.numero, "responder"), null);
   assert.equal(m.notes.length, 2);
+});
+
+comBanco("the same failure 3 times on a granted task: the agent stops on it and is told the owner decides; other failures don't add up", async (t) => {
+  const m = await montar(t), w = m.novo();
+  const a = await m.tarefa(), b = await m.tarefa();
+  await evento(m.banco, a.numero, "volta", { origem: "ci" }); // before the grant: not counted
+  await m.handOver(a, b);
+  for (let i = 0; i < 2; i++) { await evento(m.banco, a.numero, "volta", { origem: "ci" }); await w.tick(); }
+  await evento(m.banco, a.numero, "volta", { origem: "conflito" });
+  await evento(m.banco, b.numero, "volta", { origem: "ci" });
+  await w.tick();
+  assert.ok(m.turns.every((x) => !x.eventos.some((e) => e.tipo === "limite")), "two of a kind, and other kinds, don't stop it");
+  assert.ok(await m.grants.canAct(CHAT, a.numero, "pedir-mudanca"));
+  await evento(m.banco, a.numero, "volta", { origem: "ci" });
+  await w.tick();
+  assert.deepEqual(m.turns.at(-1).eventos, [{ numero: a.numero, tipo: "teste-vermelho" }, { numero: a.numero, tipo: "limite" }]);
+  assert.match(m.turns.at(-1).texto, new RegExp(`#${a.numero} falhou 3 vezes do mesmo jeito: parei nela`));
+  for (const acao of ["aprovar-plano", "responder", "pedir-mudanca", "mandar-na-main"]) assert.equal(await m.grants.canAct(CHAT, a.numero, acao), null, acao);
+  assert.ok(await m.grants.canAct(CHAT, b.numero, "pedir-mudanca"), "the other task is still the agent's");
+  const held = (await eventos(m.banco, a.numero)).filter((e) => e.tipo === "grant-held");
+  assert.deepEqual(held.map((e) => e.dados.motivo), ["repetiu"]);
+  await evento(m.banco, a.numero, "volta", { origem: "ci" });
+  await w.tick();
+  assert.equal((await eventos(m.banco, a.numero)).filter((e) => e.tipo === "grant-held").length, 1, "stopped once");
+});
+
+comBanco("main green after a granted merge wakes the agent, so the next task can go", async (t) => {
+  const m = await montar(t), w = m.novo();
+  const a = await m.tarefa(), b = await m.tarefa();
+  await m.handOver(a, b);
+  await evento(m.banco, a.numero, "entrou", { por: "main" });
+  const [entrou] = (await eventos(m.banco, a.numero)).filter((e) => e.tipo === "entrou");
+  assert.match(await m.grants.mainHold(CHAT), new RegExp(`#${a.numero} entrou na main`));
+  await w.tick();
+  await evento(m.banco, a.numero, "main-watch-end", { entrou: entrou.id, motivo: "verde" });
+  await w.tick();
+  assert.deepEqual(m.turns.map((x) => x.eventos.map((e) => e.tipo)), [["entrou"], ["main-verde"]]);
+  assert.equal(await m.grants.mainHold(CHAT), null);
 });
