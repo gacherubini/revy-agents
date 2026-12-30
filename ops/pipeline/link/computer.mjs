@@ -92,7 +92,9 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
   const tell = (n) => (...a) => link.ask(n, a);
   const running = (async () => {
     await refresh();
-    const claudeCode = criarClaudeCode({ raiz, env, estadoPassos: () => join(raiz, "estado"), aoPasso: step, ciclo, reposDir, vagas, vez });
+    const claudeCode = criarClaudeCode({ raiz, env, estadoPassos: () => join(raiz, "estado"), aoPasso: step, ciclo, reposDir, vagas, vez,
+      // There is no database here: the Monitor's row goes to the server. An older server refuses it, and the card goes on.
+      writeTurn: tell("turn") });
     esteira = criarEsteira({
       raiz, banco, claudeCode, ciclo, vagas, vez, env, github: criarLeitorGitHub(), matarOrfao: matarClaudeOrfao, atHome: true, registrarPasso: step,
       conversas: { registrar: tell("conversas.registrar"), renomear: tell("conversas.renomear") },

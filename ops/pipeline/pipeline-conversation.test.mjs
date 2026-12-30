@@ -538,13 +538,13 @@ test("spend: each process with data writes a gasto event, failing one too; witho
   const m = montar(t, banco, { etapas: TUDO, rodar: {
     dev: () => ({ texto: "feito\nCommit: Add CSV export", textos: ["feito\nCommit: Add CSV export"], erro: null, gasto: g(1) }),
     qa: (o) => { writeFileSync(join(o.extraDirs[0], "qa.md"), QA()); return { texto: "ok", textos: ["ok"], erro: null, gasto: null }; },
-    review: () => { throw Object.assign(new Error("o Claude Code ficou 30 min sem responder"), { gasto: g(3) }); },
+    review: () => { throw Object.assign(new Error("o Claude Code ficou 30 min sem responder"), { gasto: g(3), modelos: ["claude-opus-5-6"] }); },
   } });
   const card = await cardEm(m, banco);
   await rodada(m);
   assert.equal((await lerCard(banco, card.numero)).estado, "travou");
   const gastos = (await tipos(banco, card.numero, "gasto")).map((e) => e.dados);
-  assert.deepEqual(gastos.map(({ ms, ...resto }) => resto), [{ etapa: "dev", ...g(1) }, { etapa: "review", ...g(3) }]);
+  assert.deepEqual(gastos.map(({ ms, ...resto }) => resto), [{ etapa: "dev", ...g(1) }, { etapa: "review", ...g(3), modelos: ["claude-opus-5-6"] }]);
   for (const { ms } of gastos) assert.ok(Number.isInteger(ms) && ms >= 0, String(ms));
 });
 

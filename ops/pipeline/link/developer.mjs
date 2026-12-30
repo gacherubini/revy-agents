@@ -1,6 +1,7 @@
 // The server's half of the Developer on the person's own computer, in one piece for the dashboard: the link, who is connected, and what home may ask besides the
 // cards: the conversation, the notices, the live steps, the published plan and the context. Everything checks that the card runs on the computer that asks.
 import { atPlace, cardDaConversa, evento, eventosDosCards, lerCard, listarCards } from "../cards.mjs";
+import { recordTurn } from "../../observability/turns.mjs";
 import { apagarPastas, publicar } from "../folder.mjs";
 import { createComputers } from "./computers.mjs";
 import { contextFor } from "./context.mjs";
@@ -22,7 +23,7 @@ const brief = (v, max = 400) => (typeof v === "string" ? v.slice(0, max) : v ===
 const claudeSaid = (v) => (["out", "unknown"].includes(v?.state) ? { state: v.state } : v?.state === "signed" ? { state: "signed", ...Object.fromEntries(["email", "plan", "org"].map((k) => [k, typeof v[k] === "string" ? v[k].slice(0, 200) : null])) } : null);
 
 // `avisos`: the dashboard's (notices.mjs). `writeStep(conversa, evento, t)`: the file the live screen reads. `placeOf(agente)`: its cards go to the person's computer.
-export function developerAtHome({ raiz, banco, local, conversas, avisos = null, writeStep = () => {}, sincronizar, placeOf, waitMs }) {
+export function developerAtHome({ raiz, banco, local, conversas, avisos = null, writeStep = () => {}, sincronizar, placeOf, waitMs, writeTurn = (row) => recordTurn(raiz, row) }) {
   const computers = createComputers({ banco }), files = serverFiles({ raiz, banco }), talks = new Map();
   let running = [], one = null, now = null;
 
@@ -60,6 +61,12 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
     "conversas.renomear": async (c, pessoa, conversa, ...rest) => { const card = await talkOf(c, conversa); return conversas.renomear?.(card.pessoa, conversa, ...rest) ?? null; },
     steps: async (c, list) => {
       for (const [conversa, event, t] of (Array.isArray(list) ? list : []).slice(0, MAX_STEPS)) { try { await talkOf(c, conversa); } catch { continue; } writeStep(conversa, event, t); }
+      return null;
+    },
+    // One reply of a card, for the Monitor. Whose it is comes from the card, never from what that computer says. The same row twice stays one.
+    turn: async (c, row) => {
+      const card = await cardOf(c, row?.card);
+      await writeTurn({ ...row, pessoa: card.pessoa, agente: card.agente, conversa: card.conversa, card: card.numero, canal: "fabrica", motor: "claude-code", rotina: null });
       return null;
     },
     context: async (c, version) => { const all = contextFor(raiz); return all.version === version ? null : all; },

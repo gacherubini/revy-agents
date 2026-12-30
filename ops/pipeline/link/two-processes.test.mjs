@@ -30,8 +30,8 @@ process.stdin.on("data", (d) => { rest += d; if (!rest.includes("\\n")) return; 
   fs.writeFileSync("export.mjs", "export const csv = () => 'a,b';\\n");
   const text = "Pronto.\\nCommit: Add CSV export";
   out({ type: "system", subtype: "init", cwd: process.cwd(), tools: [], model: "claude-opus" });
-  out({ type: "assistant", message: { id: "m1", role: "assistant", content: [{ type: "text", text }], usage: { input_tokens: 1, output_tokens: 1 } } });
-  out({ type: "result", subtype: "success", is_error: false, result: text, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 1, output_tokens: 1 } });
+  out({ type: "assistant", message: { id: "m1", role: "assistant", model: "claude-opus-5-6", content: [{ type: "text", text }], usage: { input_tokens: 1, output_tokens: 1 } } });
+  out({ type: "result", subtype: "success", is_error: false, result: text, num_turns: 1, modelUsage: { "claude-opus-5-6": { inputTokens: 1, outputTokens: 1 } }, total_cost_usd: 0, usage: { input_tokens: 1, output_tokens: 1 } });
   }, 2200);
 });
 process.stdin.on("end", () => setTimeout(() => process.exit(0), 2500));`;
@@ -68,10 +68,10 @@ comBanco("a card goes to its PR with the pipeline alone in another process, and 
   writeFileSync(join(raiz, ".env"), "SERVER_ONLY=planted-secret\n");
   for (const s of ["implement", "tdd", "ponytail", "receiving-code-review", "verification-before-completion"]) { at("casa", ".claude", "skills", s); writeFileSync(join(casa, ".claude", "skills", s, "SKILL.md"), `---\nname: ${s}\ndescription: x\n---\n`); }
 
-  const talk = [], steps = [], published = [], told = [];
+  const talk = [], steps = [], published = [], told = [], turns = [];
   const conversas = { registrar: async (p, c) => { talk.push(...c.mensagens.map((m) => m.texto)); return { id: c.id }; }, renomear: async () => null };
   const local = montar(t, atPlace(banco, null), { raiz: at("unused") }).esteira;
-  const home = developerAtHome({ raiz, banco, local, conversas, placeOf: () => true, writeStep: (id, e) => steps.push([id, e.tipo]), sincronizar: async (o) => { published.push(o.mensagem); return { status: "feito" }; },
+  const home = developerAtHome({ raiz, banco, local, conversas, placeOf: () => true, writeStep: (id, e) => steps.push([id, e.tipo]), writeTurn: async (row) => { turns.push(row); }, sincronizar: async (o) => { published.push(o.mensagem); return { status: "feito" }; },
     avisos: { depois: async (antes, c) => { told.push([antes, c.estado, c.numero]); } } });
   const { id: mac, key: KEY } = await home.computers.connect({ ticket: home.computers.newTicket(), name: "Mac", platform: "darwin", version: LINK_VERSION });
   const server = createServer((q, r) => home.link.handle(q, r));
@@ -100,6 +100,11 @@ comBanco("a card goes to its PR with the pipeline alone in another process, and 
   await ate(() => steps.some(([, k]) => k === "fim") && told.some(([, estado]) => estado === "pr-pronta"));
   assert.ok(connected && phases + live > 0, `the live state arrives: ${phases} ${live}`);
   assert.ok(talk.length > 0 && steps.every(([id]) => id === c0.conversa) && told.some(([, estado, n]) => estado === "pr-pronta" && n === c0.numero), JSON.stringify({ talk: talk.length, steps: steps.length, told }));
+  // The Monitor of the server has its replies, and the card's diary has the model that answered.
+  const [turn] = turns.filter((x) => x.etapa === "dev");
+  assert.deepEqual([turn?.pessoa, turn?.agente, turn?.canal, turn?.conversa, turn?.card, turn?.resultado], ["ana", "dev", "fabrica", c0.conversa, c0.numero, "ok"], JSON.stringify(turns));
+  assert.deepEqual((await eventos(banco, c0.numero)).find((e) => e.tipo === "gasto")?.dados.modelos, ["claude-opus-5-6"]);
+  assert.ok(turn.duracaoMs > 0 && Number.isFinite(turn.quando), JSON.stringify(turn));
   assert.equal(readFileSync(join(pastaDeTrabalho(mine, c0.numero), "spec.md"), "utf8"), SPEC, "the plan came down before the stage");
   assert.deepEqual((await home.status()).claude, { state: "signed", email: "ana@example.com", plan: "max", org: "o1" }, "the account signed in there, and nothing else of it");
   // Neither the key nor anything of the server reached what runs there, nor is it on that disk.

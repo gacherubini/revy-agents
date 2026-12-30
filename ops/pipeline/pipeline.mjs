@@ -1109,7 +1109,7 @@ export function criarEsteira({
     const navegador = entrada.comNavegador ? pastasDoNavegador(raiz, card.numero) : null;
     entrada.sessao = sessao;
     const desde = agora();
-    let gasto = null;
+    let gasto = null, modelos = [];
     try {
       const r = await durante(() => claudeCode.rodarEtapa({
         card: { ...card, esforco: esforcoDaEtapa(card, etapa, { mecanico: entrada.mecanico === true }), modelo: modeloDaEtapa(card, etapa, { light: entrada.light === true }) }, etapa, texto: textoDaEtapa(card, texto), sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
@@ -1123,16 +1123,16 @@ export function criarEsteira({
         // In review there are two processes on the same card: each pid goes in an event, with its session (matarOrfaoDoCard).
         aoProcesso: entrada.revisor ? ({ pid }) => { anotar(card.numero, "processo", { etapa, pid, sessao, despacho: entrada.despacho }); } : guardarPid(card.numero, entrada.despacho),
       }));
-      gasto = r?.gasto ?? null;
+      gasto = r?.gasto ?? null; modelos = r?.modelos ?? [];
       verLogin(card, r);
       guardarContexto(sessao, r?.uso?.contexto);
       return r;
     } catch (e) {
-      gasto = e?.gasto ?? null;
+      gasto = e?.gasto ?? null; modelos = e?.modelos ?? [];
       verLogin(card, e);
       throw e;
     } finally {
-      if (gasto) await anotar(card.numero, "gasto", { etapa, ms: Math.max(0, Math.round(agora() - desde)), ...gasto });
+      if (gasto) await anotar(card.numero, "gasto", { etapa, ms: Math.max(0, Math.round(agora() - desde)), ...gasto, ...(modelos.length && { modelos }) });
       entrada.controle = null; entrada.rodou = true;
       const n = (rodando.get(card.numero) ?? 1) - 1;
       if (n > 0) rodando.set(card.numero, n); else rodando.delete(card.numero);

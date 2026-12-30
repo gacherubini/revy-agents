@@ -296,6 +296,28 @@ test('cancelled after a result: error carries spend of what already ran', async 
   await assert.rejects(promessa, (e) => e.cancelado === true && JSON.stringify(e.gasto) === JSON.stringify({ entrada: 3, cacheLido: 5, cacheEscrito: 6, saida: 4 }));
 });
 
+test('stopped or fallen before any result: error carries what its calls spent, and the models that answered', async (t) => {
+  const call = (id, model, usage, extra) => JSON.stringify({ type: 'assistant', ...extra, message: { id, model, usage, content: [{ type: 'text', text: id }] } });
+  const calls = [
+    call('m1', 'claude-opus-5-6', { input_tokens: 2, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: 1 }),
+    call('m1', 'claude-opus-5-6', { input_tokens: 2, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: 1 }), // a second block of the same call
+    call('m2', 'claude-sonnet-5-6', { input_tokens: 3, cache_read_input_tokens: 50, output_tokens: 4 }, { parent_tool_use_id: 'toolu_1' }),
+    call('m3', '<synthetic>', { input_tokens: 0, output_tokens: 0 }),
+  ], spent = { entrada: 5, cacheLido: 150, cacheEscrito: 10, saida: 5 }, models = ['claude-opus-5-6', 'claude-sonnet-5-6'];
+  const f = criarFluxo(); for (const c of calls) f.linha(c);
+  assert.deepEqual([f.resultado().gasto, f.resultado().modelos], [spent, models]);
+  // The result has the sum of its calls: they do not count twice. The ones after it do.
+  f.linha(JSON.stringify({ type: 'result', result: 'ok', modelUsage: { x: { inputTokens: 5, outputTokens: 90, cacheReadInputTokens: 150, cacheCreationInputTokens: 10 } } }));
+  assert.deepEqual(f.resultado().gasto, { ...spent, saida: 90 });
+  f.linha(call('m4', 'claude-opus-5-6', { input_tokens: 1, output_tokens: 1 }));
+  assert.deepEqual(f.resultado().gasto, { ...spent, entrada: 6, saida: 91 });
+
+  const dir = pasta(t), stop = new AbortController(), step = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }] } });
+  const same = (e) => { assert.deepEqual([e.gasto, e.modelos], [spent, models]); return true; };
+  await assert.rejects(rodar(base({ cwd: dir, sinal: stop.signal, aoEvento: (e) => { if (e.tipo === 'passo') stop.abort(); }, env: { FALSO_CLAUDE: JSON.stringify({ linhas: [...calls, step], dormir: 300 }) } })), (e) => e.cancelado === true && same(e));
+  await assert.rejects(rodar(base({ cwd: dir, env: { FALSO_CLAUDE: JSON.stringify({ linhas: calls }) } })), same);
+});
+
 test('context is last conversation call\'s, not turn sum or subagent\'s', () => {
   const f = criarFluxo();
   const chamada = (usage, extra = {}) => JSON.stringify({ type: 'assistant', ...extra, message: { content: [], usage } });

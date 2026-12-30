@@ -230,13 +230,14 @@ function conferirCabecaDaRotina(d, raiz, proibidas) {
   return r;
 }
 // Only what is safe to take from a rodar error: the message goes through the mask and the stack is born here (the old one carries the raw message).
-const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
+const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto', 'modelos'];
 
 // `historico(person, conversation, { limite })`: the last messages of the conversation in the dashboard database (conversas.historico), for the
 // session that restarts without the previous one (conversation-history.mjs). Without it, the restart goes on without history, as before.
 // `vez`: the queue of the heavy turn, one per installation (criarVezPesada, ops/pipeline/heavy-turn.mjs). Without it, no stage waits.
 // `aoPasso(id, evento, t)`: also hears each step (the Developer at home sends them to the server).
-export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, identity = claudeIdentity, rodar: rodarDeFora = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), sandbox: temCaixa = temSandbox, binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null, openSource = () => null, vez = null }) {
+// `writeTurn(row)`: where the Monitor's row of each reply goes; without it, to this installation's database.
+export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, writeTurn = null, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, identity = claudeIdentity, rodar: rodarDeFora = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), sandbox: temCaixa = temSandbox, binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null, openSource = () => null, vez = null }) {
   const bin = binario ?? BINARIO(env);
   // Every `claude` from here (chat, summary, card stage, routine) counts as account use; the limits reading does not (usage-reading.mjs).
   const usoRecente = criarUsoRecente({ agora }), rodar = (pedido) => usoRecente.durante(() => rodarDeFora(pedido));
@@ -323,7 +324,7 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
   // One row per reply in the `turnos` table, for the Monitor screen (ops/observability/claude-turns.mjs): `fn` runs the turn and
   // keeps telling it what happened; the row is written when `fn` returns, without anyone waiting for it.
   async function comTurno(base, fn) {
-    const turno = createClaudeTurn({ raiz, agora, base: { ...base, agente: base.agente || REVY } });
+    const turno = createClaudeTurn({ raiz, agora, base: { ...base, agente: base.agente || REVY }, ...(writeTurn && { registrar: writeTurn }) });
     try { const r = await fn(turno); turno.acabou(r); return r; }
     catch (e) { turno.falhou(e); throw e; }
     finally { turno.gravar(); }

@@ -27,7 +27,7 @@ async function bodyOf(request) {
 }
 
 // Asked all the time and safe to run again: their answers are not kept in the database. `steps` alone would show twice, so its last ids are remembered here.
-const REPEATS = new Set(["steps", "alive", "context", "files.list"]), MAX_IDS = 200;
+const REPEATS = new Set(["steps", "alive", "context", "files.list", "turn"]), MAX_IDS = 200;
 
 // `services`: { name: (computer, ...args) => answer }. `files`: files.mjs, or null. `written(computer, name, args)`: after each write of a card.
 // `late(computer, { name, card }, error)`: an action failed there when nobody was waiting for its answer any more.

@@ -113,6 +113,20 @@ dbTest('paused is remembered by a server that starts again, and is not told as b
   assert.deepEqual([said.length, other.waitOf(await lerCard(banco, card.numero)).frase, (await other.status()).paused], [1, 'Pausado no seu computador.', true]);
 });
 
+dbTest("the Monitor's row of a reply: only for a card of that computer, and whose it is comes from the card", async (t) => {
+  const { developerAtHome } = await import('../../ops/pipeline/link/developer.mjs'), { databaseTurns } = await import('../../ops/observability/turns.mjs'), banco = await bancoDeTeste(t, { migrado: true }), turns = databaseTurns(async () => banco);
+  const one = developerAtHome({ raiz: tmpdir(), banco, local: {}, conversas: {}, placeOf: () => true, sincronizar: async () => ({}), writeTurn: (row) => turns.registrar(row) }); t.after(() => one.close());
+  const { id, key } = await one.computers.connect({ ticket: one.computers.newTicket(), name: 'PC', platform: 'win32', version: LINK_VERSION }), born = (computer) => criarCard(atPlace(banco, computer), { agente: 'dev', pessoa: 'ana', titulo: 'x', pedido: 'x', conversa: randomUUID() });
+  const mine = await born(id), other = await born(null);
+  const server = (await import('node:http')).createServer((q, r) => one.link.handle(q, r)); await new Promise((ok) => server.listen(0, '127.0.0.1', ok)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const home = connectHome({ url: `http://127.0.0.1:${server.address().port}`, key }); t.after(() => home.close());
+  const row = { pessoa: 'bia', agente: 'horta', canal: 'whatsapp', motor: 'claude-code', modelo: 'claude', sessao: randomUUID(), conversa: other.conversa, etapa: 'dev', quando: Date.now(), duracaoMs: 5, entrada: 7, ferramentas: [], resultado: 'ok' };
+  await home.ask('turn', [{ ...row, card: mine.numero }]); await home.ask('turn', [{ ...row, card: mine.numero }]);
+  for (const card of [other.numero, 999, undefined]) await assert.rejects(home.ask('turn', [{ ...row, sessao: randomUUID(), card }]), (e) => e.status === 404);
+  const { rows } = await banco.consultar('select pessoa, agente, canal, conversa, card, entrada from turnos');
+  assert.deepEqual(rows.map((r) => ({ ...r, card: Number(r.card), entrada: Number(r.entrada) })), [{ pessoa: 'ana', agente: 'dev', canal: 'fabrica', conversa: mine.conversa, card: mine.numero, entrada: 7 }]);
+});
+
 dbTest('a task about the folder of Revy itself still needs Full access: it runs on the server', async (t) => {
   const p = await open(t), { setBrain } = await import('../../ops/pipeline/config.mjs'); setBrain('acme/brain'); t.after(() => setBrain(null));
   await p.connect({ ticket: (await p.ana.post('/api/esteira/computador/pedir', {})).body.ticket });
