@@ -225,7 +225,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   `donosMain` e `orgsBarradas` (`config/cliente.json`) valem só para "Mandar na main".
 - Todo repo de card roda os próprios scripts e o `.claude/` dele (hooks, permissões, skills), de qualquer conta (decisão do dono, 24 dez 2026): só entra em card
   o repo em que o `gh` do servidor escreve (`conferirRepo`). Card antes do plano aprovado (`soNaPasta`) segue sem as settings do repo.
-- O `claude` roda pelo `ops/claude-code/` (assinatura, nunca chave de API). A esteira nunca faz merge. A PR pronta ainda volta ao Dev pelo vigia (CI vermelho, comentário); os freios só zeram na primeira PR e no Retomar.
+- O `claude` roda pelo `ops/claude-code/` (assinatura, nunca chave de API). The pipeline never merges on its own: the only exception is the send to main the owner releases in the chat, through `tarefa_mandar_na_main`, which goes through `mandarNaMain` with the same checks as the "Mandar na main" button. A PR pronta ainda volta ao Dev pelo vigia (CI vermelho, comentário); os freios só zeram na primeira PR e no Retomar.
 - Comentário de terceiro na PR só entra num pedido de etapa depois do [Atender] do dono, que só vale com o card em `pr-pronta`. O vigia nunca comenta no GitHub.
 - Pergunta sem resposta expira em 30 min (`PRAZO_DA_PERGUNTA`). Em segundo plano (Dev, QA), ela vai ao Telegram na hora e, no prazo, a esteira
   segue com a opção recomendada, se cada pergunta tem exatamente uma (`recomendadas`); senão o card trava e o dono reabre a etapa com Retomar.
