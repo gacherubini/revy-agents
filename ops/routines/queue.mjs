@@ -89,6 +89,10 @@ export function databaseQueue(openDatabase) {
       if (!rotinas?.length) return 0;
       return (await q("update rotina_itens set estado = 'fila' where estado = 'rodando' and comecou <= $1 and rotina = any($2)", [agora - idadeMs, rotinas])).rowCount;
     },
+    // What runs now, of every routine (the desktop app asks before restarting).
+    async rodando() {
+      return (await q("select rotina, item, comecou from rotina_itens where estado = 'rodando' order by comecou, rotina, item")).rows.map((l) => ({ rotina: l.rotina, item: l.item, comecou: toNumber(l.comecou) }));
+    },
     async ultimas(routine, n) {
       const r = await q(`select item, dados, estado, motivo, terminou from rotina_itens where rotina = $1 and estado = any($2) and motivo is distinct from '${MIGRATED}' order by terminou desc, item limit $3`, [routine, FINAL_STATES, n]);
       return r.rows.map((l) => ({ item: l.item, dados: l.dados, estado: l.estado, motivo: l.motivo, terminou: toNumber(l.terminou) }));
@@ -171,6 +175,9 @@ export function memoryQueue() {
     },
     async devolverRodando({ rotinas }) { return rotinas?.length ? returnToQueue((l) => rotinas.includes(l.rotina)) : 0; },
     async devolverTravados({ agora, idadeMs, rotinas }) { return rotinas?.length ? returnToQueue((l) => rotinas.includes(l.rotina) && l.comecou !== null && l.comecou <= agora - idadeMs) : 0; },
+    async rodando() {
+      return [...items.values()].filter((l) => l.estado === "rodando").sort((a, b) => a.comecou - b.comecou).map((l) => ({ rotina: l.rotina, item: l.item, comecou: l.comecou }));
+    },
     async ultimas(routine, n) {
       return [...items.values()].filter((l) => l.rotina === routine && FINAL_STATES.includes(l.estado) && l.motivo !== MIGRATED)
         .sort((a, b) => b.terminou - a.terminou || (a.item < b.item ? -1 : a.item > b.item ? 1 : 0)).slice(0, n)

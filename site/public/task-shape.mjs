@@ -15,19 +15,37 @@ export const COLUNAS = Object.freeze([
 ]);
 const doTime = (lista) => (Array.isArray(lista) ? lista : []).map((p) => p?.id).filter((id) => Object.hasOwn(TIME, id ?? ''));
 
-// Each task falls in one column. Who waits for the owner is with them, whatever the stage; a state this screen does not know stays in queue.
+// The plan waiting for the owner's yes stays in the PM column (the owner chose it), with a warning on the card.
+export const isPlanToApprove = (c) => !FECHADAS.includes(c.estado) && (c.estado === 'spec-para-aprovar' || c.acao?.tipo === 'aprovar');
+// Each task falls in one column. Who waits for the owner is with them, whatever the stage, except the plan; a state this screen
+// does not know stays in queue.
 export function colunaDaTarefa(c) {
   if (FECHADAS.includes(c.estado)) return 'pronto';
+  if (isPlanToApprove(c)) return 'pm';
   if (c.esperandoVoce === true || c.acao || COM_VOCE.includes(c.estado)) return 'voce';
   if (!['grill', 'produto', 'fazendo'].includes(c.estado)) return 'fila';
   return TIME[doTime(c.papeis)[0]]?.coluna ?? 'dev';
+}
+/** Whether the task waits for the owner: all of With you and the plan to approve. The top "waiting for you" counts this. */
+export const waitsForOwner = (c) => isPlanToApprove(c) || colunaDaTarefa(c) === 'voce';
+// Order of the owner's cards. 1: it blocks the team (a question to answer, or any stuck task, whatever the server asks of the
+// owner: decide, resume). 2: the PR ready and the review comment on it, and any type this screen does not know. 3: only checking
+// it live, which blocks nobody. Inside a group, who has waited longest first; a tie goes to the lower number.
+const GRUPO_DO_DONO = { responder: 1, conferir: 3 };
+const grupoDoDono = (c) => c.estado === 'travou' ? 1 : GRUPO_DO_DONO[c.acao?.tipo] ?? 2;
+const desde = (c) => { const t = Date.parse(c.atualizado); return Number.isFinite(t) ? t : Infinity; };
+/** Sorts a column: what waits for the owner first, in the order above; the rest keeps its place. Plans to approve lead the PM column. */
+export function ownerOrder(a, b) {
+  const wa = waitsForOwner(a), wb = waitsForOwner(b);
+  if (wa !== wb) return wa ? -1 : 1;
+  return wa ? grupoDoDono(a) - grupoDoDono(b) || desde(a) - desde(b) || a.numero - b.numero : 0;
 }
 // The roles the screen shows on the task, card, popup top and trail: who has it or, with the PR open, who delivered it (the
 // Dev, if no check ran). In queue and done, nobody.
 export function papeisDaTarefa(c) {
   if (['fila', 'pronto'].includes(colunaDaTarefa(c))) return [];
   const agora = doTime(c.papeis);
-  return agora.length ? agora : [quemEntregou(c)];
+  return agora.length ? agora : [isPlanToApprove(c) ? 'pm' : quemEntregou(c)];
 }
 /** From whom the task came: the last check that closed or, without any, who had the stage. It is the face of a finished task. */
 export const quemEntregou = (c) => doTime([{ id: c.entregou === 'review' ? 'reviewer' : c.entregou }, { id: PAPEL_DA_ETAPA[c.etapa] }])[0] ?? 'dev';
@@ -104,7 +122,7 @@ export function trilhaDaTarefa(c) {
 export function agoraNaTrilha(c) {
   const coluna = colunaDaTarefa(c);
   if (c.estado === 'travou') return c.parado ? tx('pausada') : tx('parada');
-  return coluna === 'voce' ? tx('com você') : coluna === 'fila' ? tx('na fila') : c.progresso?.corrigindo ? tx('corrigindo') : tx('agora');
+  return waitsForOwner(c) ? tx('com você') : coluna === 'fila' ? tx('na fila') : c.progresso?.corrigindo ? tx('corrigindo') : tx('agora');
 }
 export const nomeDoModo = (nivel) => NIVEIS_TELA.find((n) => n.valor === nivel)?.rotulo ?? '';
 

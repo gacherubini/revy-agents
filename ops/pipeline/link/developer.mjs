@@ -18,6 +18,9 @@ const FAILED = (why) => `Não consegui fazer o que você pediu: ${why}`;
 const refuse = () => Object.assign(new Error("this card does not run here"), { status: 404 });
 const brief = (v, max = 400) => (typeof v === "string" ? v.slice(0, max) : v === null || typeof v === "boolean" || Number.isFinite(v) ? v : undefined);
 
+// The account that computer says is signed in on it, only with what the screen uses; null: not an answer.
+const claudeSaid = (v) => (["out", "unknown"].includes(v?.state) ? { state: v.state } : v?.state === "signed" ? { state: "signed", ...Object.fromEntries(["email", "plan", "org"].map((k) => [k, typeof v[k] === "string" ? v[k].slice(0, 200) : null])) } : null);
+
 // `avisos`: the dashboard's (notices.mjs). `writeStep(conversa, evento, t)`: the file the live screen reads. `placeOf(agente)`: its cards go to the person's computer.
 export function developerAtHome({ raiz, banco, local, conversas, avisos = null, writeStep = () => {}, sincronizar, placeOf, waitMs }) {
   const computers = createComputers({ banco }), files = serverFiles({ raiz, banco }), talks = new Map();
@@ -44,6 +47,12 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
     plano: async (c, card) => avisos?.plano(await asSeen(c, card)),
     resposta: async (c, card, fala) => avisos?.resposta(await asSeen(c, card), fala),
   };
+  async function heard(c, said) {
+    const claude = claudeSaid(said);
+    // Not being able to tell now does not erase what it said before.
+    if (!claude || (claude.state === "unknown" && c.claude) || JSON.stringify(claude) === JSON.stringify(claudeSaid(c.claude))) return;
+    await computers.signedIn(c.id, claude); await look();
+  }
   const services = {
     ...files.services,
     ...Object.fromEntries(NOTICES.map((n) => [`avisos.${n}`, async (...a) => (await notice[n](...a)) ?? null])),
@@ -58,11 +67,12 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
     // Removed on that computer, by the person.
     leave: async (c) => { await drop(c.id); return true; },
     // What is alive there, for the screens: sent when it changes, and from time to time.
-    alive: async (c, { cards = {}, talks: list = [], now: theirs = Date.now(), pause = false } = {}) => {
+    alive: async (c, { cards = {}, talks: list = [], now: theirs = Date.now(), pause = false, claude = null } = {}) => {
       const own = [];
       for (const t of (Array.isArray(list) ? list : []).slice(0, 50)) { try { const card = await talkOf(c, t?.conversa); own.push({ ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, brief(v)]).filter(([, v]) => v !== undefined)), dono: card.pessoa, card: card.numero }); } catch { /* not of that computer */ } }
       running = own; one.alive(c, cards, theirs);
       if (c.paused !== (pause === true)) { await computers.pause(c.id, pause === true); await look(); }
+      await heard(c, claude);
       return null;
     },
   };
@@ -124,9 +134,14 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
     },
     // The conversations running there, as claudeCode.andamento lists those here.
     andamento: (pessoa) => running.filter((t) => t.dono === pessoa),
-    async status() {
-      const c = await computers.current();
-      return c && { id: c.id, name: c.name, platform: c.platform, connected: link.online(c.id), update: link.updateOf(c.id), paused: c.paused, lastSeen: c.lastSeen };
+    // `fresh`: asks the computer now which Claude account is signed in on it, instead of the last it said. Without an answer (off, an older app) that one stays.
+    async status({ fresh = false } = {}) {
+      let c = await computers.current();
+      if (fresh && c && link.online(c.id)) {
+        const said = await link.ask(c.id, "look.claude", [], { later: false, ms: 8000 }).catch(() => null);
+        if (said) { await heard(c, said); c = await computers.current(); }
+      }
+      return c && { id: c.id, name: c.name, platform: c.platform, connected: link.online(c.id), update: link.updateOf(c.id), paused: c.paused, lastSeen: c.lastSeen, claude: c.claude };
     },
     remove: (id) => drop(id),
     close() { for (const x of clocks) clearInterval(x); link.close(); },

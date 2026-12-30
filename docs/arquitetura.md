@@ -44,7 +44,8 @@ Timer (rotinas) ──────► ops/operations/timer.mjs ──► gateway
 - **O Desenvolvedor no computador da pessoa** (`ops/pipeline/link/`). O aplicativo roda lá a mesma esteira (`computer.mjs`), sem painel nem banco: o banco dela
   é o link. Cada operação de `ops/pipeline/cards.mjs` vai pelo nome para `POST /link/do`, que só responde pelos cards daquele computador; o que a pessoa faz
   num card fica anotado no banco do servidor e sai por `GET /link/next`. O `router.mjs` dá ao painel uma esteira só, onde quer que cada card rode
-  (`esteira_cards.computer`; vazio é o servidor). A versão do link está em `version.mjs`: suba quando mudar o que passa por ele.
+  (`esteira_cards.computer`; vazio é o servidor). A versão do link está em `version.mjs`: suba quando mudar o que passa por ele, menos o que
+  um lado mais velho pode ignorar, como a conta do Claude que o computador diz ter (`claude` no `alive`, `look.claude`).
 - **Timer.** `ops/operations/timer.mjs`, duas partes: rápida (1 min: rotinas no horário, retomada depois do "sim") e lenta (15 min: sincronizar, expirar, git; na VPS do deploy, o card da suíte noturna vermelha, `ops/operations/nightly-suite.mjs`).
 
 ## Modelo de permissão

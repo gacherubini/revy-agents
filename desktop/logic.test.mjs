@@ -242,3 +242,14 @@ test("This computer bridge checks asker and accepts only four actions", () => {
   assert.match(main, /label: "Trocar de modo…", click: \(\) => trocarModo\(\)/);
   assert.equal([...main.matchAll(/sairDoLocal\(\)/g)].length, 2, "a troca só acontece depois da pergunta");
 });
+
+// Settings "Follow main": only the dashboard in the main window reads or saves it, only the owner (asked of the dashboard, not the
+// page) saves it, and going back needs the option off.
+test("Follow main bridge checks asker and owner; back to released only with the option off", () => {
+  const main = readFileSync(new URL("./main.mjs", import.meta.url), "utf8"), preload = readFileSync(new URL("./preload.cjs", import.meta.url), "utf8");
+  assert.match(main, /ipcMain\.handle\("revy:seguir-main", async \(e, ligar\) => \{\s+if \(!daAtualizacao\(e\)\) return null;\s+const pode = !!motorAt && await doDono\(\);\s+if \(typeof ligar === "boolean" && !pode\) throw/);
+  assert.match(main, /ipcMain\.handle\("revy:voltar-a-liberada", async \(e\) => \{\s+if \(!daAtualizacao\(e\) \|\| !motorAt \|\| lerConfig\(\)\.seguirMain === true \|\| !\(await doDono\(\)\)\) return false;/);
+  assert.match(main, /if \(modo === "local"\) return true;[\s\S]{0,200}\/api\/ajustes[\s\S]{0,200}\.dono === true/, "linked to a server, the server says who is the owner");
+  assert.match(main, /channel: \(\) => \(lerConfig\(\)\.seguirMain === true \? "main" : "estavel"\)/, "off by default: only true follows main");
+  for (const canal of ["revy:seguir-main", "revy:voltar-a-liberada"]) assert.ok(preload.includes(`"${canal}"`));
+});

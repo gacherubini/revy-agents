@@ -35,6 +35,8 @@ const deHtml = (html) => { const t = document.createElement('template'); t.inner
 // Only drawings from this file.
 export const icone = (nome) => (nome === 'github' ? deHtml(`<svg class="tf-gh" viewBox="0 0 16 16" aria-hidden="true" focusable="false">${GITHUB}</svg>`)
   : deHtml(`<svg class="tf-i" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${TRACOS[nome]}</svg>`));
+// The task number, `#48`, alone and read as "Tarefa 48": never mistaken for the PR's, which always says "PR". Style in dev-team.css.
+export const numeroDaTarefa = (n) => el('span', { class: 'tf-num', title: tx`Tarefa ${n}` }, el('span', { 'aria-hidden': 'true' }, `#${n}`), el('span', { class: 'so-leitor' }, tx`Tarefa ${n}`));
 export function rosto(papel, tamanho) { const r = deHtml(rostoDoPapel(papel, tamanho)); if (!r) return null; r.classList.add(classeDoPapel(papel)); r.classList.add('tf-rosto'); const caixa = el('span', {}, r); ajustarAvatares(caixa); return r; }
 
 // ---- Servidor ----

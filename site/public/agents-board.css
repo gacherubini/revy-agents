@@ -1,6 +1,6 @@
 /* Board per agent (agents-board.html): PM, Designer, Dev, Reviewer, QA and With you always open and equal; Queue and Done are strips that
    open on click. Color is only the role's, on the card's side bar (dev-team.css). DESIGN.md, "Developer board". */
-.editor-page.qa-page:not(:has(.conversa-workspace)){gap:0;padding:0 0 0 var(--sb-ocupa);background:var(--bg)}
+.editor-page.qa-page:not(:has(.conversa-workspace)){height:auto;min-height:100dvh;gap:0;padding:0 0 0 var(--sb-ocupa);background:var(--bg)}
 .qa{--qa-falta:#343434;--qa-espera:var(--warn)}
 /* In light, --surface comes out equal to the background: columns are white, as in the approved design. */
 [data-theme=light] .qa{--qa-falta:#d9d9d9;--qa-espera:#d99a00;--surface:#fff}
@@ -24,9 +24,12 @@
 .qa-resumo b{display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:600}
 .qa-resumo b::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--qa-espera)}
 
-.qa-cols{--fila:48px;--pronto:48px;flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr)/var(--fila) repeat(6,minmax(0,1fr)) var(--pronto);gap:8px;padding:6px 24px 20px}
+/* The page scrolls, not With you: it grows with its cards. The other columns keep the room the screen has (--qa-livre, measured in
+   agents-board.mjs), aligned on top; a list hiding cards says so at its foot. */
+.qa-cols{--fila:48px;--pronto:48px;--qa-alto:var(--qa-livre,calc(100dvh - 92px));flex:1 0 auto;display:grid;grid-template:auto/var(--fila) repeat(6,minmax(0,1fr)) var(--pronto);align-items:start;gap:8px;padding:6px 24px 20px}
 .qa-cols[data-fila]{--fila:minmax(0,1fr)}.qa-cols[data-pronto]{--pronto:minmax(0,1fr)}
-.qa-col{display:flex;flex-direction:column;min-width:0;min-height:0;padding:0 6px;border-radius:16px;background:var(--surface);overflow:hidden}
+.qa-col{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;height:var(--qa-alto);padding:0 6px;border-radius:16px;background:var(--surface);overflow:hidden}
+.qa-col[data-coluna=voce]{height:auto;min-height:var(--qa-alto)}.qa-col[data-coluna=voce] .qa-lista{overflow:visible}
 .qa-col h2{flex:none;display:flex;align-items:center;gap:8px;height:44px;padding:0 9px;font-size:14px;font-weight:650;letter-spacing:0;line-height:1.45;white-space:nowrap}
 .qa-col h2 span:not(.ag-av){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .qa-col h2 em{color:var(--muted);font-style:normal;font-weight:550;font-variant-numeric:tabular-nums}
@@ -34,6 +37,10 @@
 .qa-col.vazia h2{color:var(--muted);font-weight:550}.qa-col.vazia .ag-av{opacity:.6}
 .qa-lista{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden auto;padding-bottom:6px;border-radius:12px 12px 0 0}
 .qa-lista>*{flex:none}
+.qa-mais{position:absolute;inset:auto 6px 0;display:flex;align-items:flex-end;justify-content:center;height:56px;padding-bottom:8px;border-radius:0 0 12px 12px;background:linear-gradient(to bottom,transparent,var(--surface) 70%);pointer-events:none}
+.qa-mais[hidden]{display:none}
+.qa-mais span{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px 0 8px;border:1px solid var(--line-forte);border-radius:12px;background:var(--raised);font-size:12.5px}
+.qa-mais svg{width:14px;height:14px}
 
 .qa-col h2:has(.qa-dobra){height:auto;padding:0}
 .qa .qa-dobra{display:flex;align-items:center;gap:8px;width:100%;height:44px;padding:0 9px;border-radius:12px}
@@ -50,13 +57,16 @@
 [data-theme=light] .qa-tc{background:var(--bg);border-color:var(--line)}[data-theme=light] .qa-tc:hover{border-color:var(--line-forte)}
 .qa-tc[class*=" td-"]{padding-left:16px}
 .qa-tc[class*=" td-"]::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--td)}
+/* The plan in the PM column waits for the owner: a line on top, the yellow dot and the words. */
+.qa-espera{display:flex;align-items:center;gap:8px;margin-bottom:-3px;padding-right:24px;font-size:13px;font-weight:600}
+.qa-espera::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--qa-espera)}
 .qa-tc[draggable=true]{cursor:grab}.qa-tc.puxada{opacity:.4}
 .qa-tc h3{padding-right:24px;font-size:15px;font-weight:650;line-height:1.35;letter-spacing:-.01em;overflow-wrap:anywhere}
 .qa-tc h3 button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;width:100%;border-radius:4px}
 .qa .qa-pts{position:absolute;top:9px;right:7px;display:grid;place-items:center;width:28px;height:28px;color:var(--muted)}
 .qa .qa-pts:hover,.qa .qa-pts[aria-expanded=true]{background:var(--hover);color:var(--ink)}
 .qa-repo{display:flex;align-items:center;gap:6px;min-width:0;margin-top:-4px;color:var(--muted);font-size:13px}
-.qa-repo span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qa-repo>span:not(.tf-num){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qa-fr{display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .qa-fr .ag-av{margin:-2px 0 0 -2px}.qa-fr>span:last-child{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;line-clamp:6;overflow:hidden;text-wrap:pretty}
 .qa-fr>.tf-motivo:last-child{display:block}.qa-fr b{font-weight:650}.qa-fr.fraca{color:var(--muted);font-size:13px}
@@ -80,8 +90,9 @@
 /* Without width for eight (less than this breaks a common word, like "Understanding"): three per line, with Queue above and Done
    below, lying. */
 @container(max-width:1260px){
-  .qa-cols{grid-template:auto repeat(2,minmax(0,1fr)) auto/repeat(3,minmax(0,1fr))}
-  .qa-col:has(.qa-dobra){grid-column:1/-1}.qa-col:has(.qa-dobra):not(.fechada){max-height:236px}
+  /* Two lines share the room left by the two strips; the strips take their own. */
+  .qa-cols{--qa-alto:calc((var(--qa-livre,calc(100dvh - 92px)) - 112px) / 2);grid-template:auto/repeat(3,minmax(0,1fr))}
+  .qa-col:has(.qa-dobra){grid-column:1/-1;height:auto}.qa-col:has(.qa-dobra):not(.fechada){max-height:236px}
   .qa-col:has(.qa-dobra) .qa-lista:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
   .qa .fechada .qa-dobra{flex-direction:row;gap:8px;height:44px;padding:0 15px}.qa-col.fechada h2 span{flex:1;writing-mode:horizontal-tb}
   .fechada .qa-dobra svg{order:0}.qa-col:not(.fechada) .qa-dobra svg{transform:rotate(-90deg)}.qa-col.fechada .qa-dobra svg{transform:rotate(90deg)}
@@ -90,8 +101,8 @@
 /* Too narrow or low for two lines: the whole page scrolls, not each column. */
 @media(max-width:1180px),(max-height:560px){
   .editor-page.qa-page:not(:has(.conversa-workspace)){height:auto;min-height:100dvh}
-  .qa-cols{flex:none;grid-template-rows:none;grid-auto-rows:auto}.qa-lista{overflow:visible}
-  .qa-col{min-height:150px}.qa-col:has(.qa-dobra){min-height:0}.qa-col:has(.qa-dobra):not(.fechada){max-height:none}
+  .qa-cols{--qa-alto:auto;flex:none;grid-template-rows:none;grid-auto-rows:auto}.qa-lista{overflow:visible}
+  .qa-col,.qa-col[data-coluna=voce]{min-height:150px}.qa-col:has(.qa-dobra){min-height:0}.qa-col:has(.qa-dobra):not(.fechada){max-height:none}
 }
 /* On a phone, a single column: with you first, and a column without task takes no space. */
 @media(max-width:760px){
@@ -99,7 +110,7 @@
   .qa-topo{flex-wrap:wrap;padding:8px 64px}
   .qa-resumo{order:9;flex:0 0 calc(100% + 104px);margin:0 -52px;padding:0 4px;flex-wrap:wrap;gap:4px 16px}
   .qa-cols,.qa-col:has(.qa-dobra) .qa-lista:not([hidden]){grid-template-columns:minmax(0,1fr)}
-  .qa-cols{padding:6px 12px 20px}.qa-col{min-height:0}.qa-col.vazia{display:none}.qa-cols:has(.qa-osso) .qa-col{display:flex}.qa-col[data-coluna=voce]{order:-1}
+  .qa-cols{padding:6px 12px 20px}.qa-col,.qa-col[data-coluna=voce]{min-height:0}.qa-col.vazia{display:none}.qa-cols:has(.qa-osso) .qa-col{display:flex}.qa-col[data-coluna=voce]{order:-1}
   .qa-tc h3{padding-right:36px}.qa .qa-pts{top:0;right:0;width:44px;height:44px}
   .qa .qa-bt{flex:0 1 auto;min-height:44px;padding:8px 16px;border-radius:22px}.qa .qa-erro button{min-height:44px;border-radius:22px}
   .qa-erro{margin:4px 12px 8px}.qa-rodando{padding:0 16px 16px;white-space:normal}

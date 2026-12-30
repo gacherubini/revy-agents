@@ -11,6 +11,7 @@ import { classeDoPapel, rostoDoPapel } from './dev-team.mjs';
 import { criarAppsNoChat } from './open-app.mjs';
 import { avisarEspera } from './turn-wait.mjs';
 import { criarFaixaDoCuidado } from './chat-grant-strip.mjs';
+import { numeroDaTarefa } from './task-actions.mjs';
 import { esperaDoEnvio, linhaDaRecomendacao, linhasDoEnvio, listaDeAchados, oQueTrava, recomendacao } from './review-findings.mjs';
 
 const ANDANDO = ['grill', 'produto', 'fazendo'];
@@ -141,8 +142,8 @@ export function criarChatDeTarefas(d) {
       await abrir(numero, { volta, ...(aba && { aba }), aoMudar: () => ler(), conversa: d.conversa() });
     } catch { location.href = `/quadro?agente=${encodeURIComponent(d.agente().id)}&tarefa=${numero}`; }
   }
-  // The task name, which opens the popup; another conversation's is not in `tarefas`, and the popup opens it too.
-  const nomeDaTarefa = (numero, titulo, k) => { const b = el('button', 'ch-alvo', titulo ?? tx`Tarefa ${numero}`); b.type = 'button'; b.dataset.k = k; b.addEventListener('click', () => abrirTarefa(numero, b)); return b; };
+  // The task name, which opens the popup; another conversation's is not in `tarefas`, and the popup opens it too. With a title, its `#N` beside.
+  const nomeDaTarefa = (numero, titulo, k, comNumero = true) => { const b = el('button', 'ch-alvo', el('span', '', titulo ?? tx`Tarefa ${numero}`), comNumero && titulo != null ? numeroDaTarefa(numero) : null); b.type = 'button'; b.dataset.k = k; b.addEventListener('click', () => abrirTarefa(numero, b)); return b; };
   // What the review left, or what holds the task, is the Reviewer speaking.
   const daRevisao = (t) => Boolean(t.travando || (t.acao?.tipo === 'pr' && t.sobras));
   function topo(item) {
@@ -324,7 +325,7 @@ export function criarChatDeTarefas(d) {
   // ---------- what is running ----------
 
   function dizer(t) {
-    const q = quemEsta(t), vez = esperaDaVez(t) !== null, b = el('button', `ch-anda-um${vez ? ' na-vez' : ''}`, rostoPensando(q.ids[0], vez), el('span', '', el('b', '', q.nome), ` ${minuscula(t.progresso?.frase ?? '')}`, el('em', '', t.titulo)));
+    const q = quemEsta(t), vez = esperaDaVez(t) !== null, b = el('button', `ch-anda-um${vez ? ' na-vez' : ''}`, rostoPensando(q.ids[0], vez), el('span', '', el('b', '', q.nome), ` ${minuscula(t.progresso?.frase ?? '')}`, el('em', '', t.titulo)), numeroDaTarefa(t.numero));
     b.type = 'button'; b.title = t.titulo; b.dataset.k = `anda-${t.numero}`; b.addEventListener('click', () => abrirTarefa(t.numero, b)); return b;
   }
   function pintarAnda() { const l = emAndamento(dados.tarefas); linhaDoQueAnda(l); acertarHora(doQueAnda, l.map((t) => t.desde)); }
@@ -339,7 +340,7 @@ export function criarChatDeTarefas(d) {
     const um = dizer(l[0]), s = el('summary', '', ...um.childNodes, el('small', '', tx`mais ${l.length - 1}`), icone('dir')), n = el('details', 'ch-anda', s, el('ul', '', ...l.slice(1).map((t) => el('li', '', dizer(t)))));
     s.dataset.k = 'anda'; s.classList.toggle('na-vez', um.classList.contains('na-vez')); n.open = aberta;
     n.addEventListener('toggle', () => { if (n.open) n.scrollIntoView({ block: 'nearest' }); }); // opened at the screen foot, the list would be hidden
-    const nome = s.querySelector('em'), abre = nomeDaTarefa(l[0].numero, l[0].titulo, `anda-${l[0].numero}`);
+    const nome = s.querySelector('em'), abre = nomeDaTarefa(l[0].numero, l[0].titulo, `anda-${l[0].numero}`, false); // its #N is already on the line
     nome.replaceChildren(abre); abre.addEventListener('click', (e) => e.preventDefault());
     trocarFilhos(lugarAnda, [n]);
   }
@@ -348,7 +349,7 @@ export function criarChatDeTarefas(d) {
 
   function cartaoDaCriada(m) {
     // Finished, the face of who delivered it stays. On main, what says it ended is the green card: here only its name is left.
-    const t = tarefa(m.numero), q = quemEsta(t ?? {}), fechada = FECHADAS.includes(t?.estado), entrou = naMain(t), nome = el('span', 'ch-nome', t?.titulo ?? m.titulo), id = q.ids[0] ?? (fechada ? quemEntregou(t) : null), cara = id ? rosto(id, 28) : null;
+    const t = tarefa(m.numero), q = quemEsta(t ?? {}), fechada = FECHADAS.includes(t?.estado), entrou = naMain(t), nome = el('span', 'ch-linha', el('span', 'ch-nome', t?.titulo ?? m.titulo), numeroDaTarefa(m.numero)), id = q.ids[0] ?? (fechada ? quemEntregou(t) : null), cara = id ? rosto(id, 28) : null;
     const b = el('button', `ch-ct ${classeDoPapel(q.ids[0])}`.trim(), ...(entrou ? [el('span', 'ch-quem', cara, nome)] : [el('span', 'ch-quem', cara, el('b', '', q.nome)), nome]));
     b.type = 'button'; b.dataset.k = `ct-${m.numero}`; b.classList.toggle('sem-papel', !q.ids.length); b.classList.toggle('na-vez', esperaDaVez(t) !== null); b.addEventListener('click', () => abrirTarefa(m.numero, b)); return b;
   }
@@ -395,7 +396,7 @@ export function criarChatDeTarefas(d) {
       if (m.revert) { const a = el('a', '', tx`PR ${m.revert.pr}`); a.href = m.revert.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; const [antes, depois] = tx`Abri a ${'\0'}, que desfaz o merge. Ela entra na main quando você mandar.`.split('\0'); box.append(nota(true, antes, a, depois)); }
       else if (m.recusa) box.append(nota(false, recusaDe(m.recusa)));
       if (m.correcao) {
-        const t = tarefa(m.correcao.numero), b = el('button', 'ch-qtarefa', el('span', 'ch-quem', el('span', '', quemEsta(t ?? { estado: 'na-fila' }).nome)), el('span', '', t?.titulo ?? m.correcao.titulo));
+        const t = tarefa(m.correcao.numero), b = el('button', 'ch-qtarefa', el('span', 'ch-quem', el('span', '', quemEsta(t ?? { estado: 'na-fila' }).nome)), el('span', 'ch-linha', el('span', 'ch-nome', t?.titulo ?? m.correcao.titulo), numeroDaTarefa(m.correcao.numero)));
         b.type = 'button'; b.addEventListener('click', () => abrirTarefa(m.correcao.numero, b));
         box.append(nota(true, tx('Criei uma tarefa para corrigir.')), b);
       }

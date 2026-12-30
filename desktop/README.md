@@ -170,6 +170,78 @@ The same mode B, with these differences (the rest is shared code; the platform i
   `dist/win-unpacked/Revy.exe` with `REVY_ATUALIZACAO_URL=http://127.0.0.1:8089/`. Do not click restart on a PC with Revy already installed:
   the installer overwrites it.
 
+### Light engine updates
+
+The app has two parts. The **base** is what the installer brings: the window, Node, Postgres, git, OpenClaw, the
+dependencies and a factory copy of the engine. It still updates through the full update above. The **engine** (ops, site,
+templates, skills) can also come in a light package of about 11 MB (`update-engine.mjs`).
+
+- Where it lives: `motor/` in the app's data folder, never inside `Revy.app` (that would break the Mac signature):
+  `versions/<number>-<commit>/` (one folder per version), `download/`, `backups/` and `state.json` (current, previous,
+  tried, ready and refused versions, written atomically). The engine uses the base's dependencies: the package brings no
+  `node_modules`, and each version folder gets a link to the base's (a symlink on Mac, a directory junction on Windows,
+  which needs no administrator). At most the current and the previous version stay on disk. After a full update, downloaded versions not
+  newer than the factory engine are removed.
+- Channels: each one is a fixed release in `gacherubini/revy-releases` that is never "latest", so the full update, which
+  reads `releases/latest`, does not see it. `motor-estavel` is the public one: only what the owner released with the
+  "Release" button, checked every hour. `motor-main` is the owner's: published when main's tests pass, checked every
+  10 minutes. Each release has `motor.json` (the signed manifest) and the package. The package goes up first and the
+  manifest after it, so an app never sees a manifest pointing to a package that is not there yet.
+- Publishing: `.github/workflows/engine-package.yml` runs `engine-package.mjs`, which packs the engine's git files without
+  tests, docs, landing, desktop and signin (the same cut as the factory engine), signs the manifest and uploads both. It runs
+  for `main` after `tests` passes on a push to main, and for `estavel` when the `estavel` tag is pushed (a workflow that moves
+  the tag with `GITHUB_TOKEN` calls it with `uses:` and `secrets: inherit`). It never replaces a published version with an
+  older one. It needs the `ENGINE_SIGNING_KEY` and `RELEASES_TOKEN` secrets; without them it publishes nothing.
+- Version number: the count of commits up to that commit (`git rev-list --count`). Main and the `estavel` tag are on the
+  same line, so both channels compare. The factory engine gets its own `motor.json` with that number when `resources.mjs`
+  builds it; a build from a shallow clone fails, so the workflows check out the whole history.
+- Follow main: an option in Settings › Updates, off by default and shown only to the owner. It warns that these are
+  versions not released yet. Turning it off does not go back by itself: the app stays on the version in use until a newer
+  released one comes out. "Back to released on restart" makes the next opening use the newest released version on disk,
+  or the factory engine.
+- When the light update is not used, and the app waits for the full one (the reason goes to the log): the app is older than
+  the package's `minimumApp`; the dependency hash (from `package-lock.json`) differs from the base's; the package brings a
+  database migration the base does not have; or its `LINK_VERSION` differs from the base's or, linked to a server, from the
+  server's (or the server's is not known right now). A new migration always ships in a full update, and the light packages
+  after it ask for that base as the minimum. So going back to the previous version never finds a database newer than its engine.
+- Checks before use: the manifest's Ed25519 signature against the keys in `engine-keys.mjs`, its channel, the package's
+  sha512, `https` addresses on `github.com/gacherubini/revy-releases` only, and a version newer than the one running and not
+  refused before. The download resumes where it stopped. The package is opened in a `.partial` folder and gets its name
+  only after it is complete, so a half version never becomes current.
+- Restart: the same "Update ready · Restart" notice as the full update, in the sidebar and in the tray menu. The app never
+  restarts by itself. If the person quits without clicking, the new version runs on the next opening. If an agent is
+  answering, a task is running or a routine is running, the app asks before restarting ("Wait" or "Restart anyway"): in
+  the dashboard when clicked there, in a system dialog when clicked in the tray menu. The list comes from the engine's
+  `GET /api/em-andamento` (owner only). If both updates are ready, the full one wins.
+- Backup and rollback: before applying, the app saves a database backup in `motor/backups/` and keeps the last 3
+  (`pg_restore --list <file>` checks one). On the next opening, the new version is on trial: if the dashboard (or, linked to a
+  server, the Developer's program) does not answer within 3 minutes, if it crashes or if the app closes first, the next opening goes
+  back to the previous version, never tries that one again and says "The new version didn't open; I went back to the
+  previous one." in the dashboard's arrival card and as a system notice. The rollback does not restore the backup: a light package never brings a migration. The backup is
+  for recovering by hand.
+- Who already has the app needs one last full update that brings the light updater. Without it nothing changes for them.
+
+#### The signing key
+
+- The secret key exists only as the `ENGINE_SIGNING_KEY` GitHub Actions secret of the code repository. Never in the repo.
+  The public key is already in `ENGINE_KEYS` in `engine-keys.mjs`, inside the base. An app takes light updates only after
+  a full update brings it that key; until then it keeps using full updates.
+- Generate (already done; only for a rotation or a leak, since running it again makes a key that doesn't match the
+  current secret): run this at the repository root, on your computer. It adds the public key to `ENGINE_KEYS` and sends the
+  secret straight into the GitHub secret, without showing it or writing it to a file. Then commit `engine-keys.mjs` and
+  publish a full update, which brings the key to the apps:
+
+  ```sh
+  node desktop/engine-package.mjs new-key | gh secret set ENGINE_SIGNING_KEY --repo gacherubini/revy-agents
+  ```
+
+- Rotate: run the same command right before publishing a full update. It adds the new public key beside the old one and
+  swaps the secret. Apps without that full update refuse the packages signed with the new key and wait for it, which is
+  safe. In a later full update, remove the old key from `ENGINE_KEYS`.
+- If it leaks: generate a new key, publish a full update whose `ENGINE_KEYS` has only the new key, and swap the secret.
+  Until a person gets that full update, the leaked key still works in their app. The full update itself stays protected by
+  the release's hash and, on Mac, by the bundle check.
+
 ## Release a version, step by step
 
 New versions go out through the **Release** button (Actions › `release` › Run workflow, also in the GitHub mobile app), which
@@ -193,8 +265,9 @@ Don't push a `desktop-v*` tag by hand: it publishes the app without moving `esta
 "Check now" in the app compares it with `estavel`. The engine inside the app only changes with a new app, so after a
 release with no new app it can say the app is behind. That is expected.
 
-After the version is live, change the download buttons on the website (`landing/public/index.html` and `landing/public/en/index.html`)
-and publish the website. They point to a fixed version, not the latest one.
+The same **Release** press publishes the public website from the released commit, and its download buttons always lead to the latest
+version: nothing to change by hand. The run summary says whether the site went out. If only the site failed, pressing **Release**
+again on the same commit publishes only the site.
 
 Before pressing Release, prove that people with the app already installed receive the new version without losing anything: run `desktop-release`
 manually (build only) and, with that run's number, `gh workflow run windows-update-test.yml -f rodada=<id>`. It installs the published version

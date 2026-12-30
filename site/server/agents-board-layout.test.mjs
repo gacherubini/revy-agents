@@ -23,7 +23,7 @@ const LONGO = 'Trocar o checkout inteiro por um fluxo de uma página com cupom, 
 test('columns in order, each task in its own; Review and Security one card; Queue and Ready closed', sem, async (t) => {
   const { p, estado } = await abrir(t);
   assert.deepEqual(await p.locator('.qa-col').evaluateAll((l) => l.map((x) => x.getAttribute('aria-label'))), ['Fila', 'PM', 'Designer', 'Dev', 'Reviewer', 'QA', 'Com você', 'Pronto']);
-  assert.deepEqual([await titulos(p, 'pm'), await titulos(p, 'dev'), await titulos(p, 'reviewer'), await titulos(p, 'voce')], [['Entrar com o Google'], ['Frete por faixa de CEP'], ['Limitar tentativas de senha'], ['Filtro por tamanho na busca', 'Guardar o carrinho de quem não entrou']]);
+  assert.deepEqual([await titulos(p, 'pm'), await titulos(p, 'dev'), await titulos(p, 'reviewer'), await titulos(p, 'voce')], [['Guardar o carrinho de quem não entrou', 'Entrar com o Google'], ['Frete por faixa de CEP'], ['Limitar tentativas de senha'], ['Filtro por tamanho na busca']]);
   assert.match(await p.locator('[data-coluna=reviewer] .qa-fr').innerText(), /código e a segurança/);
   const larguras = await p.locator('.qa-col').evaluateAll((l) => l.map((x) => Math.round(x.getBoundingClientRect().width)));
   assert.equal(larguras[0], 48); assert.equal(larguras[7], 48); assert.ok(Math.max(...larguras.slice(1, 7)) - Math.min(...larguras.slice(1, 7)) <= 1, larguras.join());
@@ -37,6 +37,58 @@ test('columns in order, each task in its own; Review and Security one card; Queu
   const acesos = () => p.locator('.sb [aria-current]').evaluateAll((l) => l.map((x) => x.textContent.trim()));
   await p.waitForFunction(() => document.querySelector('.sb-ag-link[aria-current]')); assert.deepEqual(await acesos(), ['Desenvolvedor']);
   assert.deepEqual(estado.erros, []);
+});
+
+test('With you: what blocks the team first, then the PR, then checking; the plan waits for the owner on top of the PM column', sem, async (t) => {
+  const dias = (d) => new Date(AGORA - d * 864e5).toISOString(), espera = (n, estado, tipo, d, x = {}) => tarefa(n, estado, { titulo: `T${n}`, esperandoVoce: true, acao: { tipo }, atualizado: dias(d), papeis: [{ id: 'dev' }], ...x });
+  const cards = [espera(31, 'conferir', 'conferir', 9), espera(32, 'pr-pronta', 'pr', 1, { pr: 'https://github.com/loja/loja-web/pull/3' }), espera(33, 'grill', 'responder', 0), espera(34, 'pr-pronta', 'pr', 3, { pr: 'https://github.com/loja/loja-web/pull/4' }),
+    espera(35, 'pr-pronta', 'pr', 3, { pr: 'https://github.com/loja/loja-web/pull/5' }), espera(36, 'travou', 'decidir', 2, { motivo: 'O Dev discorda' }),
+    tarefa(37, 'grill', { titulo: 'T37', etapa: 'grill', papeis: [{ id: 'pm' }], atualizado: dias(8) }), espera(38, 'spec-para-aprovar', 'aprovar', 1, { etapa: 'aprovacao', papeis: [{ id: 'pm' }] })];
+  for (const [idioma, largura, altura] of [['pt', 1280, 800], ['en', 390, 844]]) {
+    const { p, estado } = await abrir(t, { cards, idioma, largura, altura });
+    assert.deepEqual(await titulos(p, 'voce'), ['T36', 'T33', 'T34', 'T35', 'T32', 'T31'], `${largura}`);
+    assert.deepEqual(await titulos(p, 'pm'), ['T38', 'T37'], `${largura}`);
+    const plano = p.locator('[data-coluna=pm] .qa-tc[data-n="38"]');
+    assert.equal(await plano.locator('.qa-espera').innerText(), idioma === 'en' ? 'Waiting for you' : 'Esperando você');
+    assert.deepEqual(await plano.locator('.qa-bt').allTextContents(), [idioma === 'en' ? 'See the plan' : 'Ver o plano']);
+    assert.equal(await plano.locator('[role=progressbar], .qa-meta').count(), 0);
+    assert.equal(await p.locator('[data-coluna=pm] .qa-tc[data-n="37"] .qa-espera').count(), 0);
+    assert.equal(await p.locator('[data-coluna=voce] h2 em').textContent(), '6');
+    assert.match(await p.locator('#qa-resumo').innerText(), idioma === 'en' ? /^7 waiting for you\s+1 running$/ : /^7 esperando você\s+1 andando$/);
+    assert.deepEqual(estado.erros, []);
+  }
+});
+
+test('With you grows to show every card and the page scrolls; other columns keep their height and say when more is below', sem, async (t) => {
+  const voce = Array.from({ length: 5 }, (_, i) => tarefa(60 + i, 'pr-pronta', { titulo: `${LONGO} ${i}`, etapa: 'pr', esperandoVoce: true, acao: { tipo: 'pr' }, pr: `https://github.com/loja/loja-web/pull/${i + 1}`, papeis: [{ id: 'dev' }], tempo: null }));
+  const dev = Array.from({ length: 12 }, (_, i) => tarefa(80 + i, 'fazendo', { titulo: `Dev ${i}`, papeis: [{ id: 'dev' }] }));
+  const cards = [...voce, ...dev, tarefa(1, 'grill', { titulo: 'Só uma', etapa: 'grill', papeis: [{ id: 'pm' }] })];
+  const caixa = (p, sel) => p.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top + scrollY), bottom: Math.round(r.bottom + scrollY), h: Math.round(r.height), rola: e.scrollHeight - e.clientHeight }; });
+  const fim = (p) => p.evaluate(() => { const ate = document.querySelector('[data-coluna=voce]').getBoundingClientRect().bottom + scrollY - innerHeight; scrollTo(0, ate); if (Math.abs(scrollY - ate) > 1) return false; const l = [...document.querySelectorAll('[data-coluna=voce] .qa-tc')].map((x) => x.getBoundingClientRect()); return l.length === 5 && l.at(-1).top >= 0 && l.at(-1).bottom <= innerHeight && document.querySelector('[data-coluna=voce]').getBoundingClientRect().bottom <= innerHeight + 1; });
+  const mais = (p, id) => p.locator(`[data-coluna=${id}] .qa-mais`).isVisible();
+  for (const [largura, altura, vizinha] of [[1635, 860, 'pm'], [1280, 800, 'reviewer'], [1100, 800, 'reviewer'], [390, 844, null]]) {
+    const { p, estado } = await abrir(t, { cards, largura, altura }), onde = `${largura}`;
+    const col = await caixa(p, '[data-coluna=voce]'), lista = await caixa(p, '[data-coluna=voce] .qa-lista');
+    assert.equal(col.rola, 0, onde); assert.equal(lista.rola, 0, onde); assert.ok(col.bottom > altura, `${onde}: With you passes the screen`);
+    assert.equal(await p.locator('[data-coluna=voce] h2 em').textContent(), '5');
+    if (vizinha) {
+      // Another column on the same line stays at its own height, at the top.
+      const outra = await caixa(p, `[data-coluna=${vizinha}]`);
+      assert.equal(outra.top, col.top, onde); assert.ok(outra.h < col.h - 100, `${onde}: ${outra.h} x ${col.h}`);
+    } else assert.equal(await p.locator('.qa-col').evaluateAll((l) => l.filter((x) => x.checkVisibility()).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0].dataset.coluna), 'voce');
+    if (largura >= 1280) {
+      assert.equal((await caixa(p, '[data-coluna=dev]')).h, (await caixa(p, '[data-coluna=pm]')).h, 'the team columns keep the same height');
+      assert.ok((await caixa(p, '[data-coluna=dev] .qa-lista')).rola > 0);
+      assert.deepEqual([await mais(p, 'dev'), await mais(p, 'pm'), await p.locator('[data-coluna=voce] .qa-mais').count()], [true, false, 0]);
+      assert.equal(await p.locator('[data-coluna=dev] .qa-mais').innerText(), 'Mais embaixo');
+      await foto(p, `mais-embaixo-${largura}`);
+      await p.locator('[data-coluna=dev] .qa-lista').evaluate((l) => { l.scrollTop = l.scrollHeight; });
+      await p.waitForFunction(() => document.querySelector('[data-coluna=dev] .qa-mais').hidden);
+    } else assert.equal(await mais(p, 'dev'), false, `${onde}: nothing scrolls inside`);
+    await foto(p, `with-you-${largura}`);
+    assert.equal(await fim(p), true, `${onde}: the page scrolls to the last card`);
+    assert.deepEqual(estado.erros, []);
+  }
 });
 
 test('card, popup top and track say same role in every state, with what server sends', sem, async (t) => {
@@ -96,13 +148,13 @@ test('nothing leaves screen from 320 to 2560, light and dark, pt and en, long na
     for (const w of [320, 390, 768, 1024, 1366, 1635, 1909, 2560]) { await p.setViewportSize({ width: w, height: 820 }); assert.deepEqual(await fora(), [], `${cards.length} em ${w}`); }
   }
   estado.cards = trinta; await p.reload(); await p.locator('[data-coluna=dev] .qa-tc').first().waitFor();
-  // Many in a column: it scrolls inside, page does not.
-  assert.equal(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
+  // Many in a column: it scrolls inside; the page only scrolls as far as With you, which shows every card.
+  assert.equal(await p.evaluate(() => document.documentElement.scrollHeight <= Math.max(innerHeight, document.querySelector('[data-coluna=voce]').getBoundingClientRect().bottom + scrollY + 40)), true);
   await abrirCartao(p, 8);
   for (const w of [320, 390, 768, 1024, 1635, 2560]) { await p.setViewportSize({ width: w, height: 820 }); assert.deepEqual(await fora(), [], `popup em ${w}`); assert.ok(await p.locator('.ta-pe .ta-bt').first().isVisible()); }
   assert.deepEqual(estado.erros, []);
   const en = await abrir(t, { idioma: 'en', tema: 'light', largura: 390, altura: 844 });
-  assert.equal(await en.p.locator('[data-coluna=voce] h2').innerText().then((x) => x.replace(/\s+/g, ' ')), 'With you 2'); await abrirCartao(en.p, 2);
+  assert.equal(await en.p.locator('[data-coluna=voce] h2').innerText().then((x) => x.replace(/\s+/g, ' ')), 'With you 1'); await abrirCartao(en.p, 2);
   assert.doesNotMatch(await popup(en.p).innerText(), /Falta|Modo|Plano|Arquivos|há /); assert.match(await popup(en.p).innerText(), /15 to 30 min/);
   assert.equal(await en.p.evaluate(() => getComputedStyle(document.querySelector('.qa-col')).backgroundColor), 'rgb(255, 255, 255)');
 });
@@ -132,6 +184,39 @@ test('cancelled does not count as ready', sem, async (t) => {
   assert.match(await p.locator('.qa-tc[data-n="2"]').innerText(), /Cancelada/);
   estado.cards = cards.slice(1); await p.reload(); await p.locator('#qa:not([aria-busy])').waitFor();
   assert.deepEqual([await p.locator('#qa-resumo').innerText(), await p.locator('[data-coluna=pronto] em').textContent()], ['', '']);
+});
+
+test('task number: every card shows #N on its own, outside the title; PR keeps its prefix; long title never cuts it', sem, async (t) => {
+  const longo = `${LONGO} ${LONGO} ${LONGO}`, cards = [...TAREFAS(), tarefa(9, 'na-fila', { titulo: longo, lugar: 9 }), tarefa(10, 'fazendo', { titulo: longo, papeis: [{ id: 'dev' }] })];
+  for (const [largura, altura, idioma, rotulo] of [[1280, 800, 'pt', 'Tarefa'], [390, 844, 'en', 'Task']]) {
+    const { p, estado } = await abrir(t, { cards, largura, altura, idioma });
+    // Without width for both, opening one strip collapses the other: read each open.
+    const ler = () => p.locator('.qa-tc').filter({ visible: true }).evaluateAll((l) => l.map((c) => {
+      const num = c.querySelector('.tf-num'), r = num?.getBoundingClientRect(), card = c.getBoundingClientRect(), h3 = c.querySelector('h3'), cs = num && getComputedStyle(num);
+      return { n: Number(c.dataset.n), texto: num?.querySelector('[aria-hidden]')?.textContent, dica: num?.title, lido: num?.querySelector('.so-leitor')?.textContent, noTitulo: Boolean(h3.querySelector('.tf-num')),
+        inteiro: Boolean(r) && r.width > 0 && num.scrollWidth <= Math.ceil(r.width) && r.left >= card.left && r.right <= card.right + 0.5, menor: cs && parseFloat(cs.fontSize) < parseFloat(getComputedStyle(h3).fontSize), fraco: cs && cs.color !== getComputedStyle(h3).color };
+    }));
+    await p.locator('[data-k=col-fila]').click(); const comFila = await ler();
+    await p.locator('[data-k=col-pronto]').click(); const vistos = [...new Map([...comFila, ...await ler()].map((v) => [v.n, v])).values()];
+    assert.deepEqual(vistos.map((v) => v.n).sort((a, b) => a - b), cards.map((c) => c.numero).sort((a, b) => a - b), `${largura}: um cartão por tarefa, em todas as colunas`);
+    for (const v of vistos) assert.deepEqual(v, { n: v.n, texto: `#${v.n}`, dica: `${rotulo} ${v.n}`, lido: `${rotulo} ${v.n}`, noTitulo: false, inteiro: true, menor: true, fraco: true }, `${largura}`);
+    // The PR keeps its prefix; the task number stays alone.
+    assert.match(await p.locator('.qa-tc[data-n="8"] .qa-fr').innerText(), /PR #41/);
+    assert.equal(await p.locator('.qa-tc[data-n="8"] [aria-hidden]').filter({ hasText: /^#8$/ }).count(), 1);
+    assert.deepEqual(estado.erros, []);
+  }
+});
+
+test('task number: the open task shows #N beside the title after loading, the heading stays the title', sem, async (t) => {
+  const { p } = await abrir(t, { cards: [...TAREFAS(), tarefa(10, 'fazendo', { titulo: `${LONGO} ${LONGO}`, papeis: [{ id: 'dev' }] })], largura: 390, altura: 844 });
+  await abrirCartao(p, 10);
+  const topo = popup(p).locator('.ta-topo');
+  assert.equal(await topo.locator('h2').innerText(), `${LONGO} ${LONGO}`, 'number outside the heading');
+  assert.equal(await topo.locator('.tf-num [aria-hidden]').textContent(), '#10');
+  assert.equal(await topo.locator('.tf-num').getAttribute('title'), 'Tarefa 10');
+  assert.ok(await topo.locator('.tf-num').evaluate((n) => { const r = n.getBoundingClientRect(), d = n.closest('dialog').getBoundingClientRect(); return r.width > 0 && r.right <= d.right && n.scrollWidth <= Math.ceil(r.width); }));
+  // Drag keeps carrying only the title.
+  assert.equal(await p.locator('.qa-tc[data-n="10"] h3').textContent(), `${LONGO} ${LONGO}`);
 });
 
 test('current part says "agora" only with someone in it: not in queue or paused', sem, async (t) => {

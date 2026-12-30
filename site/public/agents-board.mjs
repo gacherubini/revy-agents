@@ -5,8 +5,8 @@ import { tx, txPergunta } from './language.mjs';
 import { esperaDaVez, ondeDoCard, respostasEmOrdem } from './pipeline-conversation.mjs';
 import { pegarRapido } from './quick-fetch.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { abrirContas, abrirMenu, chatDaTarefa, el, icone, itensDaTarefa, mandar, menuAbertoEm, rosto } from './task-actions.mjs';
-import { COLUNAS, colunaDaTarefa, desdeQuando, faixaDeTempo, fraseDaTarefa, lugarNaFila, nomeDoPapel, papeisDaTarefa, perguntaCurta, prDaTarefa } from './task-shape.mjs';
+import { abrirContas, abrirMenu, chatDaTarefa, el, icone, itensDaTarefa, mandar, menuAbertoEm, numeroDaTarefa, rosto } from './task-actions.mjs';
+import { COLUNAS, colunaDaTarefa, desdeQuando, faixaDeTempo, fraseDaTarefa, isPlanToApprove, lugarNaFila, nomeDoPapel, ownerOrder, papeisDaTarefa, perguntaCurta, prDaTarefa, waitsForOwner } from './task-shape.mjs';
 import { classeDoPapel } from './dev-team.mjs';
 import { abrirTarefa } from './task-popup.mjs';
 import { avisarEspera, motivoNaTela } from './turn-wait.mjs';
@@ -63,28 +63,33 @@ function barra(pct) {
     Array.from({ length: 10 }, (_, i) => el('i', { class: i + 1 <= cheios ? 'feita' : i < cheios ? 'agora' : null })));
 }
 function cartao(c, coluna, chegou) {
-  const papeis = papeisDaTarefa(c), quieta = coluna === 'fila' || coluna === 'pronto', onde = ondeDoCard(c), tempo = quieta || coluna === 'voce' ? '' : faixaDeTempo(c.tempo), frase = dizer(c, coluna), n = c.numero;
+  // The plan to approve, in the PM column, is the owner's like With you: the warning, the same buttons, no bar nor time.
+  const plano = isPlanToApprove(c), doDono = coluna === 'voce' || plano;
+  const papeis = papeisDaTarefa(c), quieta = coluna === 'fila' || coluna === 'pronto', onde = ondeDoCard(c), tempo = quieta || doDono ? '' : faixaDeTempo(c.tempo), frase = dizer(c, coluna), n = c.numero;
   // Review and Security go together on one card, in the Reviewer column, and the server sentence says both. Alone, Security says its name.
   const nome = papeis.length === 1 && papeis[0] === 'seguranca' ? nomeDoPapel('seguranca') : '';
   const pct = c.progresso?.pct, vez = esperaDaVez(c);
   return el('article', { class: ['qa-tc', classeDoPapel(papeis[0]), vez && 'na-vez', chegou && 'chega'].filter(Boolean).join(' '), 'data-n': n, 'data-estado': c.estado, draggable: coluna === 'fila' && c.estado === 'na-fila' ? 'true' : null },
+    plano && el('p', { class: 'qa-espera' }, tx('Esperando você')),
     el('h3', {}, el('button', { 'data-k': `abre-${n}`, title: c.titulo ?? '', 'aria-haspopup': 'dialog', on: { click: () => abrir(n) } }, c.titulo ?? '')),
     el('button', { class: 'qa-pts', 'data-k': `menu-${n}`, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': tx`Opções de ${c.titulo ?? ''}`, on: { click: (e) => { const t = atual(n); if (t) abrirMenu(e.currentTarget, itensDaTarefa(t, { agir: (rota, corpo) => agir(n, rota, corpo), fila: naFila().map((x) => x.numero), falar: chatDaTarefa(t) && { href: chatDaTarefa(t) } })); } } }, icone('pontos')),
-    el('p', { class: 'qa-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher'))),
+    el('p', { class: 'qa-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher')), numeroDaTarefa(n)),
     frase && el('p', { class: `qa-fr${quieta ? ' fraca' : ''}` }, papeis[0] && rosto(papeis[0], 28), vez ? motivoNaTela(vez.frase) : el('span', {}, nome && el('b', {}, `${nome}: `), frase)),
-    (coluna === 'voce' || trocaNoCartao(c)) && el('div', { class: 'qa-acoes' }, coluna === 'voce' && acoesDoCartao(c), trocaNoCartao(c)),
-    !quieta && coluna !== 'voce' && Number.isFinite(pct) && barra(pct),
+    (doDono || trocaNoCartao(c)) && el('div', { class: 'qa-acoes' }, doDono && acoesDoCartao(c), trocaNoCartao(c)),
+    !quieta && !doDono && Number.isFinite(pct) && barra(pct),
     tempo && el('span', { class: 'qa-meta' }, tempo));
 }
 
 // ---- Columns ----
-const partes = new Map(); // id → { sec, lista, n, botao }
+const partes = new Map(); // id → { sec, lista, n, botao, mais }
 function montar() {
   $('qa-colunas').append(...COLUNAS.map(({ id, nome, papel, dobra }) => {
     const n = el('em'), lista = el('div', { class: 'qa-lista', id: `qa-l-${id}` }), titulo = [papel && rosto(papel, 28), el('span', {}, nome), n];
     const botao = dobra && el('button', { class: 'qa-dobra', 'data-k': `col-${id}`, 'aria-controls': `qa-l-${id}`, on: { click: () => dobrar(id) } }, titulo, icone('lado'));
-    const sec = el('section', { class: 'qa-col', 'data-coluna': id, 'aria-label': nome }, el('h2', {}, botao || titulo), lista);
-    partes.set(id, { sec, lista, n, botao });
+    // With you grows and never hides a card; the others say when cards are hidden below.
+    const mais = id !== 'voce' && el('p', { class: 'qa-mais', 'aria-hidden': 'true', hidden: true }, el('span', {}, icone('baixo'), tx('Mais embaixo')));
+    const sec = el('section', { class: 'qa-col', 'data-coluna': id, 'aria-label': nome }, el('h2', {}, botao || titulo), lista, mais);
+    partes.set(id, { sec, lista, n, botao, mais });
     return sec;
   }));
   for (const [id] of partes) mostrarDobra(id);
@@ -94,8 +99,21 @@ function mostrarDobra(id) {
   const { sec, lista, botao } = partes.get(id); if (!botao) return;
   const aberta = abertas.has(id);
   sec.classList.toggle('fechada', !aberta); lista.hidden = !aberta; $('qa-colunas').toggleAttribute(`data-${id}`, aberta);
-  botao.setAttribute('aria-expanded', String(aberta)); botao.title = aberta ? tx('Recolher') : tx('Abrir');
+  botao.setAttribute('aria-expanded', String(aberta)); botao.title = aberta ? tx('Recolher') : tx('Abrir'); marcarMais();
 }
+// The room below the top and above "Also running": the team columns keep it, With you grows past it (agents-board.css).
+function medir() {
+  const cols = $('qa-colunas'); if (cols.hidden) return;
+  const s = getComputedStyle(cols), rodando = $('qa-rodando');
+  const cima = cols.getBoundingClientRect().top + scrollY + parseFloat(s.paddingTop), baixo = parseFloat(s.paddingBottom) + (rodando.hidden ? 0 : rodando.offsetHeight);
+  cols.style.setProperty('--qa-livre', `${Math.max(240, Math.floor(innerHeight - cima - baixo))}px`);
+  marcarMais();
+}
+function marcarMais() {
+  for (const { lista, mais } of partes.values()) if (mais) mais.hidden = lista.hidden || lista.scrollHeight - lista.scrollTop - lista.clientHeight < 2;
+}
+$('qa-colunas').addEventListener('scroll', marcarMais, { capture: true, passive: true });
+addEventListener('resize', medir);
 function dobrar(id) {
   const abre = !abertas.has(id);
   if (abre && $('qa-colunas').clientWidth < DUAS_ABERTAS) abertas.clear();
@@ -109,6 +127,7 @@ function desenhar() {
   const por = Object.fromEntries(COLUNAS.map((c) => [c.id, []])), onde = new Map();
   for (const c of cards) { const k = colunaDaTarefa(c); por[k].push(c); onde.set(c.numero, k); }
   por.fila.sort((a, b) => a.lugar - b.lugar || a.numero - b.numero);
+  por.voce.sort(ownerOrder); por.pm.sort(ownerOrder);
   const cancelada = (c) => c.estado === 'cancelado', prontas = por.pronto.filter((c) => !cancelada(c)).length;
   por.pronto.sort((a, b) => cancelada(a) - cancelada(b) || new Date(b.atualizado) - new Date(a.atualizado) || b.numero - a.numero);
   const foco = $('qa-colunas').contains(document.activeElement) ? document.activeElement : null, k = foco?.dataset.k;
@@ -121,9 +140,10 @@ function desenhar() {
   }
   vistas = onde;
   if (foco && k && document.activeElement !== foco) focar(k); // swapped or only moved, it loses focus
-  const andando = cards.filter((c) => !['fila', 'voce', 'pronto'].includes(onde.get(c.numero))).length;
-  const resumo = [por.voce.length > 0 && el('b', {}, tx`${por.voce.length} esperando você`), andando > 0 && el('span', {}, tx`${andando} andando`), prontas > 0 && el('span', {}, prontas > 1 ? tx`${prontas} prontas` : tx`${prontas} pronta`)].filter(Boolean);
+  const andando = cards.filter((c) => !['fila', 'voce', 'pronto'].includes(onde.get(c.numero)) && !waitsForOwner(c)).length, esperam = cards.filter(waitsForOwner).length;
+  const resumo = [esperam > 0 && el('b', {}, tx`${esperam} esperando você`), andando > 0 && el('span', {}, tx`${andando} andando`), prontas > 0 && el('span', {}, prontas > 1 ? tx`${prontas} prontas` : tx`${prontas} pronta`)].filter(Boolean);
   $('qa-resumo').replaceChildren(...resumo);
+  medir();
 }
 const focar = (k) => $('qa-colunas').querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
 $('qa-colunas').addEventListener('animationend', (e) => e.target.classList.remove('chega'));
@@ -188,6 +208,7 @@ function desenharOutros() {
   const p = $('qa-rodando'); if (!cards) return;
   p.hidden = Array.isArray(outros) && !outros.length;
   p.textContent = outros === null ? tx('Não deu para ler o que está rodando.') : tx`Também rodando: ${outros.map((i) => `${i.titulo}${i.desde ? ` (${i.desde})` : ''}`).join(', ')}`;
+  medir();
 }
 async function resposta(r) {
   if (r.status === 401) { location.assign('/entrar'); throw new Error(tx('Sessão encerrada.')); }
@@ -207,7 +228,7 @@ async function ler(guardado = false) {
   try { comCards(await pegar(`/api/esteira/cards${agente ? `?agente=${encodeURIComponent(agente)}` : ''}`, guardado && comCards)); } catch (e) {
     if (minha !== vez) return;
     $('qa-erro-texto').textContent = e.message; $('qa-erro').hidden = false; $('qa').removeAttribute('aria-busy');
-    $('qa-status').textContent = tx('Não deu para ler o quadro.'); $('qa-colunas').hidden = !cards?.length;
+    $('qa-status').textContent = tx('Não deu para ler o quadro.'); $('qa-colunas').hidden = !cards?.length; medir();
     return;
   }
   await lendoOutros;

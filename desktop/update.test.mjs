@@ -113,3 +113,16 @@ test("on Windows the download fails after the check ended: it is tried again in 
   await r.avancar(AFTER_FAILURE_MS[0]); assert.equal(a.conferidas, 2);
   at.desligar();
 });
+
+test("an updater with its own pace (the light one: every hour, every 10 min following main) is checked at that pace", async () => {
+  const r = relogio(); let every = 60 * 60_000;
+  const a = Object.assign(falso((x) => x.emit("update-not-available", {})), { everyMs: () => every });
+  const at = criarAtualizacao({ atualizador: a, env: {}, relogio: r });
+  at.ligar();
+  await r.avancar(PRIMEIRA_EM_MS); assert.equal(a.conferidas, 1);
+  await r.avancar(60 * 60_000); assert.equal(a.conferidas, 2);
+  every = 10 * 60_000;
+  await r.avancar(60 * 60_000); assert.equal(a.conferidas, 3, "the pace is read again after each check");
+  await r.avancar(10 * 60_000); assert.equal(a.conferidas, 4);
+  at.desligar();
+});

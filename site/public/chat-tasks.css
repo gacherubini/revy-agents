@@ -35,6 +35,10 @@
 .ch-ct.sem-papel .ch-quem b{color:var(--muted);font-weight:550}
 .ch-ct .ch-nome{color:var(--ink)}
 .ch-nome{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;line-height:1.4}
+/* The task's `#N` (numeroDaTarefa, dev-team.css) sits after the name and never shrinks: only the name is cut. */
+.ch-linha{display:flex;align-items:baseline;gap:calc(8*var(--p));min-width:0}.ch-linha .ch-nome{flex:1}.ch-quem .ch-linha{flex:1}
+.ch-linha .tf-num,.ch-anda .tf-num{font-size:calc(14*var(--p))}
+.ch-alvo .tf-num{display:inline-block;margin-left:.4em;font-size:.87em;text-decoration:none}
 .ch-nota{position:relative;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px calc(14*var(--p));margin:calc(4*var(--p)) 0 calc(14*var(--p)) 2px;padding-left:calc(31*var(--p));color:var(--muted);font-size:calc(15*var(--p));line-height:1.7}
 .ch-nota>span:not(.ag-av){min-width:0;overflow-wrap:anywhere}
 .ch-nota .ag-av{position:absolute;left:0;top:calc(3*var(--p));display:block;width:calc(22*var(--p));height:calc(22*var(--p));border-radius:32%;overflow:hidden}

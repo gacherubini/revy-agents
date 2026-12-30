@@ -15,7 +15,12 @@
 #   2. tags that commit desktop-v<version> and starts desktop-release on that tag (a tag pushed by GITHUB_TOKEN wouldn't);
 #   3. moves `estavel` to it only after desktop-release published the app. If anything fails, `estavel` stays where it was.
 #
-# Secret: RELEASES_TOKEN, the same one desktop-release uses, to see which app version is published.
+# Once `estavel` points at the commit (moved now, or already there), the `site` job publishes landing/ from that exact commit
+# through site-publico.yml. A refusal or a failure before the tag moved leaves the site alone. A failed site doesn't undo the
+# release: the summary says so, and pressing Release again on the same commit publishes only the site.
+#
+# Secrets: RELEASES_TOKEN, the same one desktop-release uses, to see which app version is published; CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID, passed only to the site.
 name: release
 
 on:
@@ -45,6 +50,10 @@ jobs:
     runs-on: ubuntu-latest
     # Tests on the bump (up to 45 min) plus desktop-release (up to 90 min).
     timeout-minutes: 150
+    outputs:
+      moved: ${{ steps.move.outputs.moved }}
+      sha: ${{ steps.app.outputs.sha || steps.decide.outputs.sha }}
+      action: ${{ steps.decide.outputs.action }}
     steps:
       - uses: actions/checkout@v4
         with: { ref: main, fetch-depth: 0, fetch-tags: true }
@@ -119,9 +128,53 @@ jobs:
           echo "App ${VERSION} published: ${RUNS}/${id}" >> "$GITHUB_STEP_SUMMARY"
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
       - name: Move estavel
+        id: move
         if: steps.decide.outputs.action == 'move-tag' || steps.decide.outputs.action == 'release-app-then-move-tag'
         env:
           SHA: ${{ steps.app.outputs.sha || steps.decide.outputs.sha }}
         run: |
           git push -f origin "${SHA}:refs/tags/estavel"
+          echo "moved=true" >> "$GITHUB_OUTPUT"
           echo "Done: \`estavel\` now points at ${SHA}." >> "$GITHUB_STEP_SUMMARY"
+
+  # The site has its own queue (site-publico), so the two queues can't deadlock. But this job runs inside the
+  # Release run, so the run holds the release queue until the upload ends: a later Release press waits for it.
+  site:
+    needs: release
+    if: contains(fromJSON('["move-tag", "release-app-then-move-tag", "already-released"]'), needs.release.outputs.action)
+    permissions:
+      contents: read
+    uses: ./.github/workflows/site-publico.yml
+    with:
+      ref: ${{ needs.release.outputs.sha }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  summary:
+    needs: [release, site]
+    if: always() && needs.release.result == 'success'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - env:
+          SHA: ${{ needs.release.outputs.sha }}
+          SITE: ${{ needs.site.result }}
+        run: |
+          if [ "${SITE}" = success ]; then
+            echo "Public site published from ${SHA}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            msg="The public site was not published (${SITE}) and stayed on the previous version. The app and the engine are released. To publish it: Actions > Public site > Run workflow, with commit ${SHA}, or press Release again on the same commit."
+            echo "${msg}" >> "$GITHUB_STEP_SUMMARY"; echo "::warning::${msg}"
+          fi
+
+  # A tag pushed with GITHUB_TOKEN starts no workflow, so engine-package's own tag trigger never fires from here: call it.
+  light-package:
+    needs: release
+    if: needs.release.outputs.moved == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/engine-package.yml
+    with:
+      channel: estavel
+    secrets: inherit

@@ -52,6 +52,7 @@
 .aj .aj-chave[aria-checked=true]{background:var(--ok)}
 .aj-chave[aria-checked=true] i{transform:translateX(20px)}
 .aj .aj-chave[data-perigo][aria-checked=true]{background:var(--perigo)}
+.aj .aj-chave[data-aviso][aria-checked=true]{background:var(--warn)}
 .aj-passo{display:flex;align-items:center;width:200px;min-height:44px;border-radius:12px;background:var(--campo);flex:none}
 .aj .aj-passo button{width:64px;min-height:44px;padding:0;border:0;background:none;color:var(--text);font:700 .9375rem Manrope,system-ui,sans-serif;text-align:center;border-radius:12px;cursor:pointer}
 .aj .aj-passo button[data-tamanho="0"]{flex:1;font-weight:600}
@@ -87,6 +88,11 @@ a.aj-estado{text-decoration:none;min-height:40px}a.aj-estado:hover{text-decorati
 .aj-version{display:grid;gap:10px;padding:0 0 20px 56px}.aj-version:empty{display:none}
 .aj-version p{margin:0;font-size:.875rem;color:var(--text-muted);text-wrap:pretty}
 .aj-version .aj-estado{align-items:baseline;color:var(--text)}.aj-version .aj-estado i{flex:none}
+.aj-version .aj-estado small{display:block;color:var(--text-muted);font-weight:400}.aj-version .aj-estado code{font:600 .875rem/1 Figtree,sans-serif;font-variant-numeric:tabular-nums}
+/* "Follow main": Figtree, the font of its card's design (fonts/OFL-figtree.txt). */
+@font-face{font-family:Figtree;src:url(/fonts/figtree.woff2) format('woff2');font-weight:100 900;font-display:swap}
+.aj #aj-main .aj-linha{border-bottom:0}#aj-main{border-top:1px solid var(--line);font-family:Figtree,var(--font-body)}#aj-main button{font-family:inherit}
+#aj-main .aj-estado,#aj-main .aj-estado.atencao,#aj-main .aj-estado.ok{color:var(--text);font-weight:400;font-size:.875rem}#aj-main .aj-estado small{font-size:inherit}#aj-main .aj-version{gap:12px}.aj-acoes{display:flex;flex-wrap:wrap;gap:8px}
 .aj-version .aj-estado.ok{color:var(--ok)}.aj-version .aj-estado.atencao{color:var(--warn)}.aj-version .aj-estado.problema{color:var(--error)}
 .aj-command{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .aj-command code{min-width:0;padding:10px 14px;border-radius:12px;background:var(--campo);overflow-wrap:anywhere}

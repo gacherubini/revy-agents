@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds desktop/recursos/, what the mode B app carries in resources/ (after-pack.cjs copies):
 //   motor/     this repo's engine (git files, without tests, desktop/, docs/, landing/ and signin/) with production node_modules
+//              and motor.json, its number (the whole git history is needed: fetch-depth 0 in CI)
 //   mingit/    Windows: the minimal Git for Windows, with a copy of sh.exe (bash 5) called bash.exe
 //   git/       Mac: GitHub Desktop's git (dugite-native); bash is the system's
 //   postgres/  Windows: embedded-postgres binaries, without pgAdmin DLLs, plus pg_dump and pg_restore of the same
@@ -18,11 +19,11 @@ import { assinarBinarios } from "./sign-mac.mjs";
 import { GIT_MAC, MINGIT, POSTGRES, POSTGRES_MAC, ROTEIRO_DO_GIT, ficaNoGitDoMac } from "./third-party.mjs";
 import { bibliotecasDe, lerMachO } from "./macho.mjs";
 import { nomeDaFicha, nomeDoPacote, tarDoSistema } from "./local/openclaw-prebuilt.mjs";
+import { copyEngine } from "./engine-package.mjs";
 
 const DESKTOP = dirname(fileURLToPath(import.meta.url));
 const REPO = join(DESKTOP, "..");
 const SAIDA = join(DESKTOP, "recursos");
-const FORA_DO_MOTOR = [/^desktop\//, /^docs\//, /^landing\//, /^signin\//, /\.test\.mjs$/, /^\.github\//];
 
 const passo = (t) => console.log(`recursos: ${t}`);
 
@@ -112,15 +113,9 @@ function motor() {
   const pasta = join(SAIDA, "motor");
   passo("copiando o motor");
   rmSync(pasta, { recursive: true, force: true });
-  const arquivos = execFileSync("git", ["ls-files", "-z"], { cwd: REPO, encoding: "utf8" }).split("\0").filter(Boolean).filter((a) => !FORA_DO_MOTOR.some((r) => r.test(a)));
-  for (const rel of arquivos) {
-    const de = join(REPO, ...rel.split("/"));
-    if (!existsSync(de)) continue;
-    const para = join(pasta, ...rel.split("/"));
-    mkdirSync(dirname(para), { recursive: true });
-    copyFileSync(de, para);
-  }
-  passo(`motor: ${arquivos.length} arquivos; instalando as dependências de produção`);
+  // motor.json: the factory engine's number, for the light update to know what is newer (engine-package.mjs).
+  const { files, number } = copyEngine(REPO, pasta);
+  passo(`motor ${number}: ${files.length} arquivos; instalando as dependências de produção`);
   // npm.cmd only runs via shell on Windows; the line is fixed, nothing from outside.
   const r = spawnSync("npm ci --omit=dev --no-fund --no-audit", { cwd: pasta, stdio: "inherit", shell: true });
   if (r.status !== 0) throw new Error("npm ci do motor falhou");

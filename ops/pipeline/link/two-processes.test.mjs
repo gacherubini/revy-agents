@@ -20,6 +20,7 @@ const program = (file, text) => { writeFileSync(file, `#!${process.execPath}\n${
 const CLAUDE = (seen) => `
 const fs = require("node:fs"), path = require("node:path"), args = process.argv.slice(2);
 if (args.includes("--version")) { console.log("2.1.354 (Claude Code)"); process.exit(0); }
+if (args[0] === "auth") { console.log(JSON.stringify({ loggedIn: true, email: "ana@example.com", subscriptionType: "max", orgId: "o1", accessToken: "never-this" })); process.exit(0); }
 fs.appendFileSync(${JSON.stringify(seen)}, JSON.stringify({ args, env: process.env, cwd: process.cwd() }) + "\\n");
 const id = args[args.indexOf("--session-id") + 1] || args[args.indexOf("--resume") + 1], out = (o) => console.log(JSON.stringify({ session_id: id, ...o }));
 let rest = "";
@@ -100,6 +101,7 @@ comBanco("a card goes to its PR with the pipeline alone in another process, and 
   assert.ok(connected && phases + live > 0, `the live state arrives: ${phases} ${live}`);
   assert.ok(talk.length > 0 && steps.every(([id]) => id === c0.conversa) && told.some(([, estado, n]) => estado === "pr-pronta" && n === c0.numero), JSON.stringify({ talk: talk.length, steps: steps.length, told }));
   assert.equal(readFileSync(join(pastaDeTrabalho(mine, c0.numero), "spec.md"), "utf8"), SPEC, "the plan came down before the stage");
+  assert.deepEqual((await home.status()).claude, { state: "signed", email: "ana@example.com", plan: "max", org: "o1" }, "the account signed in there, and nothing else of it");
   // Neither the key nor anything of the server reached what runs there, nor is it on that disk.
   const envs = readFileSync(seen, "utf8");
   assert.equal([KEY, "BRAIN_DB_URL", "postgres:", "planted-secret"].some((x) => envs.includes(x)), false);

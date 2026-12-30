@@ -126,6 +126,26 @@
 .sb .sb-atualizar-botao{flex:none;display:inline-flex;align-items:center;gap:.3em;min-height:2.1em;padding:0 .7em 0 .55em;border-radius:999px;background:var(--revy-branco,#FAFAFA);color:var(--revy-preto,#0A0A0A);font-weight:650;transition:transform .2s var(--mola),opacity .2s}
 .sb .sb-atualizar-botao:hover{background:#fff}
 .sb .sb-atualizar-botao:disabled{opacity:.6;cursor:progress}
+/* "Restart now?" (update-pill.mjs): what a restart would cut, Wait first. Figtree on the title, like its design (fonts/OFL-figtree.txt). */
+@font-face{font-family:Figtree;src:url(/fonts/figtree.woff2) format('woff2');font-weight:100 900;font-display:swap}
+.sb-certeza{width:min(520px,calc(100vw - 32px));padding:0;border:1px solid var(--line);border-radius:24px;background:var(--surface);color:var(--ink)}
+.sb-certeza::backdrop{background:rgb(0 0 0/.6)}
+.sb-certeza-topo{padding:24px 24px 4px}
+.sb-certeza h2{margin:0;font:700 22px/1.2 Figtree,sans-serif;letter-spacing:-.02em}
+.sb-certeza-topo p{margin:8px 0 0;color:var(--muted);font-size:15px}
+.sb-certeza ul{list-style:none;margin:12px 0 0;padding:0 24px}
+.sb-certeza li{display:flex;align-items:center;gap:12px;min-height:48px;border-top:1px solid var(--line)}
+.sb-certeza li:last-child{border-bottom:1px solid var(--line)}
+.sb-certeza li div{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-certeza li b{font-weight:600}.sb-certeza li span{color:var(--muted);font-size:14px}
+.sb-certeza-ponto{flex:none;width:8px;height:8px;margin:0 4px;border-radius:50%;background:var(--error);animation:sb-certeza-onda 1.6s ease-out infinite}
+@keyframes sb-certeza-onda{from{box-shadow:0 0 0 0 color-mix(in srgb,var(--error) 60%,transparent)}to{box-shadow:0 0 0 8px transparent}}
+@media (prefers-reduced-motion:reduce){.sb-certeza-ponto{animation:none}}
+.sb-certeza-dica{margin:0;padding:16px 24px 0;color:var(--muted);font-size:14px}
+.sb-certeza-pe{display:flex;flex-direction:row-reverse;flex-wrap:wrap;gap:8px;padding:20px 24px 24px}
+.sb-certeza-pe button{height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--raised);color:var(--ink);font:inherit;font-size:15px;font-weight:600;white-space:nowrap;cursor:pointer}
+.sb-certeza-pe button:hover{background:var(--hover)}
+.sb-certeza-pe button.cheio{background:var(--accent);color:var(--on-accent)}.sb-certeza-pe button.cheio:hover{background:color-mix(in srgb,var(--accent) 90%,var(--bg))}
 .sb .sb-atualizar-botao svg{width:1.05em;height:1.05em;stroke-width:2.1;transition:transform .4s var(--mola)}
 .sb .sb-atualizar-botao:hover svg{transform:rotate(90deg)}
 [data-theme=light] .sb-atualizar{background:color-mix(in srgb,var(--az) 10%,var(--surface));color:color-mix(in srgb,var(--az) 55%,var(--ink))}
