@@ -1117,6 +1117,26 @@ test('bringBranch: what GitHub added to the PR branch comes in and the push goes
   assert.ok((await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' })).pr);
 });
 
+test('joinedSince: only the document that conflicted differs from what git joins; an extra change shows, and without main there is no answer', async (t) => {
+  const { origem, cl } = entrega(t), tmp = join(origem, '..');
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'guide é.md'), 'card\n'); writeFileSync(join(p.cwd, 'a.mjs'), 'card\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add guide' });
+  const desde = git(p.cwd, 'rev-parse', 'HEAD'), read = (since = desde) => cl.joinedSince({ conversa: CONVERSA, desde: since });
+  assert.equal(await read(), null, 'main did not come in');
+  const outro = join(tmp, 'outro'); git(tmp, 'clone', '-q', origem, outro);
+  writeFileSync(join(outro, 'guide é.md'), 'main\n'); writeFileSync(join(outro, 'b.mjs'), 'main\n'); git(outro, 'add', '-A');
+  git(outro, '-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-q', '-m', 'guide'); git(outro, 'push', '-q', 'origin', 'HEAD:main');
+  assert.equal(await read(), null, 'main moved, the card did not join it');
+  assert.deepEqual((await cl.trazerPadrao({ conversa: CONVERSA })).conflitos, ['guide é.md']);
+  writeFileSync(join(p.cwd, 'guide é.md'), 'card\nmain\n');
+  assert.equal((await cl.commitarCard({ conversa: CONVERSA, resumo: 'Join' })).mudou, true);
+  assert.deepEqual(await read(), { conflicts: ['guide é.md'], changed: ['guide é.md'] });
+  for (const bad of [null, '', 'HEAD', '--output=x', 'd'.repeat(40)]) assert.equal(await read(bad), null, String(bad));
+  writeFileSync(join(p.cwd, 'b.mjs'), 'changed by Dev\n'); await cl.commitarCard({ conversa: CONVERSA, resumo: 'More' });
+  assert.deepEqual(await read(), { conflicts: ['guide é.md'], changed: ['b.mjs', 'guide é.md'] });
+});
+
 test('conflitoComPadrao: merges clean, conflicts, main out of reach; nothing changes in the card folder, and it holds without the worktree', async (t) => {
   const { origem, cl } = entrega(t), tmp = join(origem, '..');
   const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });

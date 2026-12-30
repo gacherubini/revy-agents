@@ -60,6 +60,20 @@ export async function oQueFalta({ card, lidos, ligadas, cabeca = null, spec = ""
   return { revisao: DA_REVISAO.filter((e) => falta.includes(e)), reprovados, qa: falta.includes("qa") };
 }
 
+// Checks that passed before the card joined main and still hold: the conflict was only in documents, and everything else is exactly what git joins by itself
+// (`joinedSince(commit)`: { conflicts, changed } or null). Returns their closings, to be written again for `cabeca`: the tests run on it, the review and QA do not.
+export async function stillHold({ card, lidos, ligadas, cabeca, spec = "", joinedSince = async () => null, sensitive = [] }) {
+  const out = [];
+  for (const etapa of CONFERENCIAS.filter((e) => precisa(card, e, ligadas))) {
+    const f = ultimoFecho(lidos, etapa);
+    if (!cabeca || !f?.passou || !f.commit || f.commit === cabeca || f.virou || !f.spec || f.spec !== marcaDoSpec(spec) || !f.depois.some(juntouComAMain)) continue;
+    const j = await joinedSince(f.commit);
+    if (!j?.conflicts.length || !j.conflicts.every((a) => /\.md$/i.test(a)) || sensiveis(j.conflicts, sensitive).length || !j.changed.every((a) => j.conflicts.includes(a))) continue;
+    out.push({ etapa, dados: { ...lidos.findLast((e) => ehFecho(e, etapa)).dados, commit: cabeca, carried: f.commit } });
+  }
+  return out;
+}
+
 // What the review said of Security's findings when it reread for it (`daSeguranca` of its closing); null if Security closed after that, or never.
 export function relidosDaSeguranca(lidos) {
   return lidos.findLast((e) => ehFecho(e, "seguranca") || Array.isArray(e.dados?.daSeguranca))?.dados?.daSeguranca ?? null;

@@ -172,6 +172,7 @@ export default {
   "Pronto. Não mudou nada no repo, então não abri PR: a entrega está na pasta do card ({0}).": "Done. Nothing changed in the repo, so I didn't open a PR: the result is in the card's folder ({0}).",
   "Não tive resposta em {0} minutos. Segui com: {1}.": "I had no answer in {0} minutes. I went ahead with: {1}.",
   "A main mudou no mesmo lugar. Estou juntando os dois lados.": "Main changed in the same place. I'm merging both sides.",
+  "O conflito foi só em documentação. A revisão e o QA continuam valendo; rodo só os testes de novo.": "The conflict was only in documents. The review and QA still hold; I'm only running the tests again.",
   "Isto mexe em {0}. Vou conferir com mais cuidado.": "This touches {0*}. I'll check it more carefully.",
   "Não consegui ver tudo o que mudou. Vou conferir com mais cuidado.": "I couldn't see everything that changed. I'll check it more carefully.",
   "É uma tarefa rápida. Já vou fazer: {0}. Se não for isso, me fala.": "This is a quick task. I'm starting now: {0}. If that's not it, tell me.",

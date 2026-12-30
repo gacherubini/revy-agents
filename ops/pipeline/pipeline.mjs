@@ -33,7 +33,7 @@ import { arquivosQueFalharam, comandoParaRepetir, passouNaRepeticao, rodarNaBase
 import { outOfMemory } from "../claude-code/scopes.mjs";
 import { bancoDaChecagem, checagemDoBrain, rodarChecagem } from "./check.mjs";
 import { comandosDoCard, detectarComandos } from "./commands.mjs";
-import { marcaDoSpec, oQueFalta, faltaAlgo, achadosDaSeguranca, relidosDaSeguranca, levesDoCommit, relevantesDoCommit, commitDaPR, ultimoFecho, reconferencia } from "./verification.mjs";
+import { marcaDoSpec, oQueFalta, faltaAlgo, achadosDaSeguranca, relidosDaSeguranca, levesDoCommit, relevantesDoCommit, commitDaPR, ultimoFecho, reconferencia, stillHold } from "./verification.mjs";
 import { soVisivel } from "../common/invisible.mjs";
 import { modelForDev, onlyCorrections } from "./small-fix.mjs";
 import { fraseDoAviso, linhasDosTestes, naoServeAqui } from "./toolchains.mjs";
@@ -1868,13 +1868,24 @@ export function criarEsteira({
     return { ...f, cabeca: pedidas ? cabeca : null, semCommit: pedidas && !cabeca };
   }
 
+  // A conflict with main only in documents: the checks that passed are written again for the new commit (stillHold), and only the tests run. true: wrote some.
+  async function keepChecks(card, lidos) {
+    if (!lidos.some(juntouComAMain)) return false;
+    const cabeca = await cabecaDe(card), joinedSince = async (desde) => (await ciclo.joinedSince?.({ conversa: card.conversa, desde })) ?? null;
+    const held = await stillHold({ card, lidos, ligadas: ligadasDe(card.agente), cabeca, spec: specDo(card.numero), joinedSince, sensitive: lerCliente(raiz).esteira?.sensivel });
+    for (const { etapa, dados } of held) await evento(banco, card.numero, etapa, dados);
+    if (held.length) await dizer(card.numero, "conflito-docs", LINHAS.onlyDocs);
+    return held.length > 0;
+  }
+
   // The code passed the check, or a check ended: opens what is left, in order (the review, with Review and Security
   // together; QA; the PR), passing this card's slot. The card events decide, so it also applies to what came back from the queue,
   // from a restart or from an earlier dashboard version. Without a slot or with the previous process still closing (409), the card waits in the
   // queue at this stage. `retomar`: the sides that stopped midway resume in their session. `daFila`: the dispatcher called.
   async function seguir(card, despacho, entrada, { retomar = false, daFila = false } = {}) {
     if (entrada?.encerrada) return null;
-    const lidos = await eventos(banco, card.numero);
+    let lidos = await eventos(banco, card.numero);
+    if (await keepChecks(card, lidos)) lidos = await eventos(banco, card.numero);
     const f = await oQueConferir(card, lidos);
     if (f.semCommit) return travar(card.numero, "Não consegui ler o commit do worktree do card para conferir o código.", despacho);
     if (f.revisao.length) return abrirOuEsperar(card, f.revisao[0], despacho, entrada, { daFila, retomar, abrir: (o) => iniciarRevisao(card, { ...o, lados: f.revisao, retomar }) });

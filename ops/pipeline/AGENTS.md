@@ -191,7 +191,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   O envio também é recusado se a pasta do card tem algo além do commit conferido (`ciclo.soOCommit`). Envio que falha devolve a branch do card a esse commit.
 - Conflito com a main (`ciclo.conflitoComPadrao`, que só pergunta) é conferido antes de abrir ou atualizar a PR, a cada leitura do vigia e no toque, sempre antes dos testes.
   Havendo, o card volta sozinho ao Dev (`devolverConflito`), sem os achados abertos. Versão nova da main não conta nos freios nem os zera; o mesmo conflito que
-  continua conta (`conflitoDeNovo`). O começo do Dev que juntou leva `juntou`: depois dele, as conferências ligadas rodam de novo e a revisão lê o diff inteiro contra a main nova.
+  continua conta (`conflitoDeNovo`). O começo do Dev que juntou leva `juntou`: depois dele, as conferências ligadas rodam de novo e a revisão lê o diff inteiro contra a main nova. Only documents (`.md`) in conflict, and the rest equal to what git joins by itself (`ciclo.joinedSince`): the checks that passed are written again for the new commit (`stillHold`, `carried` says the old one) and only the tests run.
 - O card que a fila segura diz por quê no `motivo` (`ESPERA`, `place.mjs`); motivo novo de espera entra lá, com a frase em inglês.
   Frase que muda continua reconhecida por `ehEspera`: há card esperando com a antiga no banco.
 - **Vez pesada**: ocupam a vez a checagem (com o portão do brain), o QA inteiro, a foto do Design e os testes e o navegador da sessão do Dev

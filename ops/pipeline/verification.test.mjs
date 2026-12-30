@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alcanca, faltaAlgo, marcaDoSpec, oQueFalta, reconferencia } from "./verification.mjs";
+import { alcanca, faltaAlgo, marcaDoSpec, oQueFalta, reconferencia, stillHold } from "./verification.mjs";
 import { sobrasDaPR } from "./pipeline.mjs";
 
 const TODAS = { qa: true, review: true, seguranca: true };
@@ -133,4 +133,22 @@ test("reconferencia: the side's blocking findings of the return Dev answered wit
   assert.equal(reconferencia([...lidos, passou("review", "c1")], "review", "c1"), null, "it already looked again");
   assert.equal(reconferencia([...lidos, reprovou("review", "c1")], "review", "c1"), null);
   assert.equal(reconferencia(lidos.slice(0, 2), "review", "c1"), null, "no second look asked");
+});
+
+test("conflict only in documents: what passed holds on the new commit; with any other file, spec or doubt it does not", async () => {
+  const joined = ev("etapa", { etapa: "dev", juntou: true }), before = [passou("review", "a"), passou("seguranca", "a"), passou("qa", "a")];
+  const DOCS = { conflicts: ["ops/AGENTS.md", "docs/en/x.md"], changed: ["ops/AGENTS.md"] };
+  const held = async (lidos, j = DOCS, { spec = SPEC, sensitive = [], cabeca = "b" } = {}) => (await stillHold({ card: { nivel: "cuidadosa" }, lidos, ligadas: TODAS, cabeca, spec, joinedSince: async () => j, sensitive })).map((h) => h.etapa);
+  const all = ["qa", "review", "seguranca"], lidos = [...before, joined, verde("b")];
+  assert.deepEqual((await held(lidos)).sort(), all);
+  const written = await stillHold({ card: { nivel: "cuidadosa" }, lidos, ligadas: TODAS, cabeca: "b", spec: SPEC, joinedSince: async () => DOCS });
+  assert.deepEqual(written[0].dados, { commit: "b", spec: S, achados: [], carried: "a" });
+  const after = [...lidos, ...written.map((h) => ev(h.etapa, h.dados))];
+  assert.deepEqual(await falta(after, { card: { nivel: "cuidadosa" } }), NADA); assert.deepEqual(await held(after), [], "written once");
+  assert.deepEqual(await held([...before, verde("b")]), [], "main did not come in");
+  for (const j of [null, { conflicts: [], changed: [] }, { conflicts: ["a.md", "src/a.mjs"], changed: ["a.md"] }, { conflicts: ["a.md"], changed: ["a.md", "src/a.mjs"] }, { conflicts: ["a.md"], changed: ["b.md"] }])
+    assert.deepEqual(await held(lidos, j), [], JSON.stringify(j));
+  assert.deepEqual(await held(lidos, DOCS, { spec: "other" }), []); assert.deepEqual(await held(lidos, DOCS, { sensitive: ["docs/"] }), []); assert.deepEqual(await held(lidos, DOCS, { cabeca: null }), []);
+  assert.deepEqual(await held([passou("review", "a"), reprovou("seguranca", "a"), joined, verde("b")]), ["review"], "what failed runs again");
+  assert.deepEqual(await held([...before, joined, ev("nivel", { para: "cuidadosa", de: "normal" }), verde("b")]), [], "became careful after it");
 });

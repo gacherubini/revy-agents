@@ -35,6 +35,7 @@ export const LINHAS = Object.freeze({
   semResposta: (minutos, opcoes) => `Não tive resposta em ${minutos} minutos. Segui com: ${opcoes.join(", ")}.`,
   unicoRepo: (slug) => `Repo: ${slug}, o único que achei. Se o pedido é de outro, cancele este card e diga qual.`,
   conflito: "A main mudou no mesmo lugar. Estou juntando os dois lados.",
+  onlyDocs: "O conflito foi só em documentação. A revisão e o QA continuam valendo; rodo só os testes de novo.",
   sensivel: (assunto) => `Isto mexe em ${assunto}. Vou conferir com mais cuidado.`,
   semLista: "Não consegui ver tudo o que mudou. Vou conferir com mais cuidado.",
 });
@@ -61,7 +62,7 @@ export const avisoInterno = (dados) => dados?.interno === true || (dados?.intern
 
 // The progress lines (`andamento` event, by `chave`) that tell a stage's work: they go inside the work
 // block. The others (PR ready with link, the "Li." answering the owner, the deploy and "Está no ar") stay in the conversation.
-export const linhaDaEtapa = (chave) => typeof chave === "string" && (["qa", "review", "seguranca", "conflito", "testes", "github", "testes-falharam", "testes-passaram", "nivel"].includes(chave) || chave.endsWith("-devolveu"));
+export const linhaDaEtapa = (chave) => typeof chave === "string" && (["qa", "review", "seguranca", "conflito", "conflito-docs", "testes", "github", "testes-falharam", "testes-passaram", "nivel"].includes(chave) || chave.endsWith("-devolveu"));
 
 // The speech in place of the plan approval, on the quick task. The title is what the owner wrote: without the final punctuation.
 export const comecoDaRapida = (titulo) => `É uma tarefa rápida. Já vou fazer: ${String(titulo ?? "").trim().replace(/[.!?,;:…]+$/, "")}. Se não for isso, me fala.`;

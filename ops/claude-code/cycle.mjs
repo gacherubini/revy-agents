@@ -1043,6 +1043,23 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch { return null; }
   }
 
+  // The card joined main after commit `desde`: how far HEAD is from what git alone makes of the two. { conflicts: files git could not join, changed: files where
+  // HEAD differs from git's own result }. null if it could not be known, or main did not come in since then.
+  async function joinedSince({ conversa, desde }) {
+    const e = ler(conversa);
+    if (!e?.worktree || !e.padrao || !/^[0-9a-f]{7,64}$/.test(desde ?? "")) return null;
+    try {
+      conferirPonteiro(e);
+      // The main version in the branch, whichever it was when Dev joined it.
+      const main = (await exigirWt(e, ["merge-base", "HEAD", `refs/remotes/origin/${e.padrao}`])).trim();
+      if ((await gitWt(e, ["merge-base", "--is-ancestor", desde, "HEAD"])).status !== 0 || (await gitWt(e, ["merge-base", "--is-ancestor", main, desde])).status !== 1) return null;
+      const m = await gitWt(e, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", desde, main]);
+      if (m.status !== 0 && m.status !== 1) return null;
+      const [tree, ...conflicts] = m.stdout.split("\0").map((x) => x.trim()).filter(Boolean);
+      return { conflicts, changed: (await exigirWt(e, ["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", tree, "HEAD"])).split("\0").filter(Boolean) };
+    } catch { return null; }
+  }
+
   // The card diff written to `arquivo`, for whoever reviews without a terminal: the per-file summary and the patch, from commit `desde` (or from where
   // the card left the default branch) to HEAD. No external diff or textconv: both run a program the repo chooses.
   async function diffDoCard({ conversa, desde = null, arquivo }) {
@@ -1360,5 +1377,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turn stopped by the button: the flag stays in the state until the conversation's next message reads it (and erases it).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, bringBranch, conflitoComPadrao, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, bringBranch, conflitoComPadrao, joinedSince, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
 }
