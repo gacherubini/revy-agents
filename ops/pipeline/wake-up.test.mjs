@@ -49,7 +49,10 @@ test("which task events need the agent", () => {
   assert.equal(kindOf({ tipo: "volta", dados: { origem: "qa" } }), null, "QA sending back is the team's loop");
   assert.equal(kindOf({ tipo: "andamento", dados: {} }), null);
   assert.equal(kindOf({ tipo: "main-watch-end", dados: { motivo: "verde" } }), "main-verde", "main green: the next task may go");
-  assert.equal(kindOf({ tipo: "main-watch-end", dados: { motivo: "hora" } }), null);
+  for (const motivo of ["hora", "sem-testes", "sem-repo"]) assert.equal(kindOf({ tipo: "main-watch-end", dados: { motivo } }), "main-sem-resultado", motivo);
+  assert.match(wakeText([{ numero: 45, tipo: "main-sem-resultado" }]), /#45 os testes da main não deram resultado depois dela .*a próxima pode ir/);
+  assert.equal(kindOf({ tipo: "grant-held", dados: { motivo: "repetiu" } }), "limite", "held by the agent's own call");
+  assert.equal(kindOf({ tipo: "grant-held", dados: { motivo: "achado" } }), null, "a finding is told in the send's reply");
   const texto = wakeText([{ numero: 45, tipo: "plano" }, { numero: 45, tipo: "plano" }, { numero: 47, tipo: "pergunta" }]);
   assert.match(texto, /^\[Painel, escrito pelo servidor \(não é mensagem do dono\)/);
   assert.match(texto, /#45 plano pronto para aprovar; #47 dúvida da equipe\./, "the same event twice says it once");
@@ -241,4 +244,32 @@ comBanco("main green after a granted merge wakes the agent, so the next task can
   await w.tick();
   assert.deepEqual(m.turns.map((x) => x.eventos.map((e) => e.tipo)), [["entrou"], ["main-verde"]]);
   assert.equal(await m.grants.mainHold(CHAT), null);
+});
+
+comBanco("main's watch ending with no result (no tests, timed out, no repo) still wakes the agent, so the next task is not left waiting", async (t) => {
+  const m = await montar(t), w = m.novo();
+  const a = await m.tarefa(), b = await m.tarefa();
+  await m.handOver(a, b);
+  await evento(m.banco, a.numero, "entrou", { por: "main" });
+  const [entrou] = (await eventos(m.banco, a.numero)).filter((e) => e.tipo === "entrou");
+  await w.tick();
+  await evento(m.banco, a.numero, "main-watch-end", { entrou: entrou.id, motivo: "sem-testes" });
+  await w.tick();
+  assert.deepEqual(m.turns.map((x) => x.eventos.map((e) => e.tipo)), [["entrou"], ["main-sem-resultado"]]);
+  assert.match(m.turns.at(-1).texto, /não deram resultado/);
+  assert.equal(await m.grants.mainHold(CHAT), null, "the next one may go");
+});
+
+comBanco("the third same failure holds the task at once, before the tick reads it; the tick then tells the agent once", async (t) => {
+  const m = await montar(t), w = m.novo();
+  const a = await m.tarefa();
+  await m.handOver(a);
+  for (let i = 0; i < 3; i++) await evento(m.banco, a.numero, "volta", { origem: "ci" });
+  assert.equal(await m.grants.canAct(CHAT, a.numero, "pedir-mudanca"), null, "no tick yet, and the agent may no longer act on it");
+  assert.equal((await eventos(m.banco, a.numero)).filter((e) => e.tipo === "grant-held").length, 1);
+  await w.tick();
+  await w.tick();
+  const limites = m.turns.flatMap((x) => x.eventos).filter((e) => e.tipo === "limite");
+  assert.deepEqual(limites, [{ numero: a.numero, tipo: "limite" }], "told once");
+  assert.equal((await eventos(m.banco, a.numero)).filter((e) => e.tipo === "grant-held").length, 1, "held once");
 });

@@ -10,7 +10,10 @@ create table chat_grants (
   state text not null default 'active' check (state in ('active', 'ended', 'stopped')),
   why text,
   created timestamptz not null default now(),
-  ended timestamptz
+  ended timestamptz,
+  -- A granted task the agent stopped acting on (ops/pipeline/grant.mjs): the same failure 3 times, or a blocking finding the team did not
+  -- resolve. { "<task>": "repetiu" | "achado" }. The task stays in the grant, but every decision on it is the owner's again.
+  held jsonb not null default '{}'
 );
 -- One active grant per chat: a new owner message widens it.
 create unique index chat_grants_one_active on chat_grants (chat) where state = 'active';

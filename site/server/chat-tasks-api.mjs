@@ -57,6 +57,9 @@ export const MARCA_DO_TITULO = (detalhe) => `[O título acima${detalhe ? " e est
 export const MARCA_DA_FALA = (rotina) => (rotina ? "[O pedido da rotina que abriu esta tarefa, como está gravado:]" : "[A mensagem do dono, como ele a escreveu:]");
 const SEM_DONO = "Só o dono, falando neste chat agora, pode mudar uma tarefa. Aqui eu só mostro.";
 const NA_ROTINA = "Numa rotina eu só consulto e crio tarefas. O resto o dono decide na conversa.";
+// A wake-up turn has no owner message: it reads, and decides only on the tasks the owner handed over, by the four gated tools.
+const AO_ACORDAR = "Acordado pelo painel, eu só consulto e decido nas tarefas que o dono deixou comigo. O resto espera ele falar.";
+const NO_ACORDAR = new Set(["tarefa_aprovar_plano", "tarefa_responder", "tarefa_pedir_mudanca", "tarefa_mandar_na_main"]);
 const NAO_ACHEI = "Tarefa não encontrada.";
 const ESTADOS = { responder: "com uma dúvida para o dono", aprovar: "plano pronto, esperando o dono aprovar", retomar: "parada", decidir: "esperando uma decisão do dono", conferir: "no ar, esperando o dono conferir", pr: "PR pronta", comentario: "PR pronta, com comentário" };
 const CHAVE_TELEGRAM = /^agent:([a-z0-9-]+):telegram:direct:\d+$/;
@@ -143,11 +146,16 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     return {
       acordar,
       // "para" from the owner ends the grant before the turn runs: the note is read after it.
-      nota: async () => { await parou; return [await nota({ pessoa, conversa: id }).catch(() => ""), notaDaLigada(sobre)].filter(Boolean).join("\n"); },
+      nota: async () => {
+        const g = await parou;
+        // A send to main was running when the owner said stop: stop waited for it, and the agent tells how it ended.
+        const envio = g?.envio ? `[Painel: quando o dono mandou parar, um envio para a main já estava em andamento. Ele terminou assim: ${g.envio} Conte isso ao dono em uma linha.]` : "";
+        return [envio, await nota({ pessoa, conversa: id }).catch(() => ""), notaDaLigada(sobre)].filter(Boolean).join("\n");
+      },
       abrir: (t) => {
         const fala = t?.falas?.()[0];
         if (grants && !rotina && !acordar && saysStop(fala ?? "")) parou = grants.stop({ conversa: id, pessoa, por: "chat" }).catch(() => null);
-        const { token, fechar } = abrirTurno({ pessoa, agente, conversa: id, escolha, desde, refeito, rotina, sobre: sobre?.numero ?? null, ...t, ...(rotina && { falas: () => [rotina.pedido] }), ...(acordar && { falas: () => [] }) });
+        const { token, fechar } = abrirTurno({ pessoa, agente, conversa: id, escolha, desde, refeito, rotina, sobre: sobre?.numero ?? null, ...t, ...(rotina && { falas: () => [rotina.pedido] }), ...(acordar && { falas: () => [], acordar: true }) });
         return { servidores: configMcpTarefas({ raiz, pessoa, agente, token, porta: porta() }), fechar };
       },
     };
@@ -430,7 +438,10 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
         const espera = await grants.mainHold(t.conversa);
         if (espera) throw erro(409, espera);
         contarAcao(t, `agente:main:${numeros.join(",")}`);
-        const r = await mandarEmOrdem(envios, (x) => escrever(t, "main", x));
+        // Stop waits for it and says how it ended (grant.mjs stop).
+        const enviando = mandarEmOrdem(envios, (x) => escrever(t, "main", x));
+        grants.sending(t.conversa, enviando.then((x) => relatoDoEnvio("pt", x)));
+        const r = await enviando;
         const tentadas = [...r.entraram, ...(r.parou ? [r.parou.numero] : [])];
         // A blocking finding the team did not resolve: the agent stops on this task, and the owner decides.
         const achado = r.parou?.motivo === RELEVANTE_ABERTO && (await grants.hold(gs[0], r.parou.numero, "achado"));
@@ -445,7 +456,9 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     // The owner hands tasks to the agent. Only their message of this turn counts (grant.mjs); the model's numbers only narrow it.
     async tarefa_cuidar(t, { numeros }) {
       if (!grants) throw erro(404, "As tarefas pelo chat estão desligadas.");
-      const r = await grants.propose({ ...dele(t), falas: t.falas(), pedidas: Array.isArray(numeros) ? numeros : [] });
+      // Only a turn that is one owner message alone may grant without the button (grant.mjs).
+      const falas = t.falas(), inteira = falas.length === 1 && !t.anexos && !t.refeito && !t.rotina && !t.acordar && !t.telegram;
+      const r = await grants.propose({ ...dele(t), falas, inteira, pedidas: Array.isArray(numeros) ? numeros : [] });
       if (r.recusa) throw erro(409, r.recusa);
       if (r.confirmar) {
         const cuidar = r.confirmar.tarefas.map((x) => ({ numero: x.numero, titulo: soVisivel(x.titulo) }));
@@ -497,6 +510,10 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     if (turno.soLer && !soLe) throw erro(403, SEM_DONO);
     if (turno.rotina && !soLe && nome !== "tarefa_criar") throw erro(403, NA_ROTINA);
     const dados = args && typeof args === "object" && !Array.isArray(args) ? args : {};
+    if (turno.acordar && !soLe) {
+      const g = NO_ACORDAR.has(nome) ? await grants?.active(turno.conversa) : null, ns = [].concat(dados.numeros ?? dados.numero);
+      if (!g || g.pessoa !== turno.pessoa || !ns.length || ns.some((n) => !g.tarefas.includes(n))) throw erro(403, AO_ACORDAR);
+    }
     const vez = (turno.vez ?? Promise.resolve()).then(() => acoes[nome](turno, dados));
     turno.vez = vez.catch(() => {});
     const r = await vez;

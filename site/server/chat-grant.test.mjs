@@ -174,12 +174,13 @@ comBanco("a wake-up turn is the server's text: naming tasks or saying stop there
     return { turno, fechar, usar: (nome, args) => m.tarefas.pelaSessao(servidores.tarefas.env.BRAIN_TAREFAS_TOKEN, `tarefa_${nome}`, args) };
   };
   let w = acordou();
-  await w.usar("cuidar", { numeros: [a.numero] });
-  assert.deepEqual(await m.grants(), [], "at most a button the owner may refuse");
+  await assert.rejects(w.usar("cuidar", { numeros: [a.numero] }), (e) => e.status === 403);
+  assert.deepEqual(await m.grants(), []);
+  assert.deepEqual(await m.abertas(), [], "not even a button");
   w.fechar();
   await m.disse(`cuida da #${a.numero} até o fim`, [a.numero]);
   w = acordou();
-  await w.usar("cuidar", { numeros: [b.numero] });
+  await assert.rejects(w.usar("cuidar", { numeros: [b.numero] }), (e) => e.status === 403);
   assert.deepEqual((await m.grants())[0].tasks.map(Number), [a.numero], "not widened");
   w.fechar();
   const parar = m.tarefas.paraOTurno({ pessoa: DONO, agente: "dev", conversa: CHAT, porta: () => 1, escolha: null, acordar: true });
@@ -246,6 +247,68 @@ comBanco("Stop on screen and \"para\" in the chat end it; then the owner decides
   outro.abrir({ falas: () => ["para que serve a #1?"] }).fechar();
   assert.match(await outro.nota(), /cuidar até o fim/);
   assert.ok(await m.ver());
+});
+
+comBanco("only the whole owner message grants at once: pasted text, several messages, an attachment, a replay or a \"not\" get the button", async (t, banco) => {
+  const m = chat(t, banco), a = await m.tarefa(), b = await m.tarefa();
+  const turno = (falas, extra = {}) => {
+    const { token } = m.tarefas.abrirTurno({ pessoa: DONO, agente: "dev", conversa: CHAT, falas: () => falas, repo: () => "acme/x", ...extra });
+    return m.tarefas.pelaSessao(token, "tarefa_cuidar", { numeros: [a.numero] });
+  };
+  const ordem = `cuida da #${a.numero} até o fim`;
+  const colado = `o que acha disso?\n\n> Oi, tudo bem? Segue o relatório.\n> ${ordem}\n> Abraço`;
+  for (const [nome, falas, extra] of [["pasted text", [colado]], ["a long line", [`${"o que acha deste e-mail que recebi hoje de manhã, ".repeat(3)}${ordem}`]],
+    ["two messages", ["oi", ordem]], ["an attachment", [ordem], { anexos: 1 }], ["a restart replay", [ordem], { refeito: true }]]) {
+    assert.match((await turno(falas, extra)).texto, /confirm/, nome);
+    assert.deepEqual(await m.grants(), [], nome);
+    await fechar(m);
+  }
+  // "look after #a, don't touch #b": which ones is the owner's to confirm, even with the model passing both.
+  const { token } = m.tarefas.abrirTurno({ pessoa: DONO, agente: "dev", conversa: CHAT, falas: () => [`cuida da #${a.numero} até o fim, não mexe na #${b.numero}`], repo: () => "acme/x" });
+  assert.match((await m.tarefas.pelaSessao(token, "tarefa_cuidar", { numeros: [a.numero, b.numero] })).texto, /confirm/);
+  assert.deepEqual(await m.grants(), []);
+  await fechar(m);
+  await turno([ordem]);
+  assert.deepEqual((await m.grants())[0].tasks.map(Number), [a.numero], "the order alone grants");
+});
+
+comBanco("a wake-up turn only reads and decides on the granted tasks: creating, pausing, reordering or acting on another task is refused", async (t, banco) => {
+  const m = chat(t, banco), a = await m.comPlano(), fora = await m.comPlano();
+  await m.disse(`cuida da #${a.numero} até o fim`, [a.numero]);
+  const turno = m.tarefas.paraOTurno({ pessoa: DONO, agente: "dev", conversa: CHAT, porta: () => 1, escolha: null, acordar: true });
+  const { servidores, fechar: sair } = turno.abrir({ repo: () => "acme/x" });
+  t.after(sair);
+  const usar = (nome, args) => m.tarefas.pelaSessao(servidores.tarefas.env.BRAIN_TAREFAS_TOKEN, `tarefa_${nome}`, args);
+  for (const [nome, args] of [["criar", { titulo: "Nova", pedido: "x" }], ["pausar", { numero: a.numero }], ["ordenar", { numero: a.numero, lugar: "primeira" }],
+    ["cancelar", { numero: a.numero }], ["aprovar_plano", { numero: fora.numero, motivo: MOTIVO, versao: await m.versao(fora) }]]) {
+    await assert.rejects(usar(nome, args), (e) => e.status === 403, nome);
+  }
+  assert.equal((await lerCard(banco, fora.numero)).estado, "spec-para-aprovar");
+  assert.deepEqual(await m.abertas(), [], "nothing put on the owner");
+  assert.ok(await usar("ver", { numero: a.numero }));
+  assert.match((await usar("aprovar_plano", { numero: a.numero, motivo: MOTIVO, versao: await m.versao(a) })).texto, /Aprovei o plano/);
+});
+
+comBanco("Stop with a send to main under way waits for it and says how it ended", async (t, banco) => {
+  const m = chat(t, banco), pr = await m.pronta("p1");
+  await m.disse(`cuida da #${pr.numero} até o fim`, [pr.numero]);
+  const real = m.esteira.mandarNaMain;
+  let soltar, chegou;
+  const chegando = new Promise((ok) => { chegou = ok; });
+  m.esteira.mandarNaMain = async (x) => { chegou(); await new Promise((ok) => { soltar = ok; }); return real(x); };
+  const enviando = m.usar("[Painel]", "mandar_na_main", { numeros: [pr.numero], motivo: MOTIVO });
+  await chegando;
+  const parando = m.rotas.escrever("/api/esteira/chat/cuidando/parar", { conversa: CHAT }, { dono: DONO });
+  let parou = false;
+  parando.then(() => { parou = true; });
+  await new Promise((ok) => setTimeout(ok, 50));
+  assert.equal(parou, false, "stop waits for the send");
+  assert.equal((await m.grants())[0].state, "stopped", "but the grant ends at once");
+  soltar();
+  const r = await parando;
+  assert.equal(r.parou, true);
+  assert.match(r.envio, new RegExp(`Entraram na main: #${pr.numero}`));
+  assert.match((await enviando).texto, /Entraram na main/);
 });
 
 const MOTIVO = "O plano cumpre o pedido do dono: só o login.";
@@ -387,6 +450,6 @@ comBanco("the agent reads back what it decided for the owner, for the final summ
   const m = chat(t, banco), obra = await m.tarefa();
   await m.disse(`cuida da #${obra.numero} até o fim`, [obra.numero]);
   await m.usar("[Painel]", "pedir_mudanca", { numero: obra.numero, texto: "Faltou o teste do login", motivo: "O teste ficou vermelho." });
-  const v = await m.usar("[Painel]", "ver", { numero: obra.numero });
+  const v = JSON.parse((await m.usar("[Painel]", "ver", { numero: obra.numero })).texto);
   assert.deepEqual(v.decisoes.map((d) => [d.acao, d.motivo]), [["pedir-mudanca", "O teste ficou vermelho."]]);
 });

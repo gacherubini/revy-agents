@@ -808,7 +808,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
           if (!algumChatLigado(raiz)) return undefined;
           if (typeof d.conversa !== "string" || !UUID.test(d.conversa)) throw erro(400, "Conversa inválida.");
           const g = await grants.stop({ conversa: d.conversa.toLowerCase(), pessoa: dono, por: "botao" });
-          return { parou: Boolean(g), cuidando: null };
+          // `envio`: a send to main that was running, how it ended; the agent's turn that started it also tells it in the chat.
+          return { parou: Boolean(g), cuidando: null, ...(g?.envio && { envio: g.envio }) };
         }
         // The place in the queue: "primeira", "ultima" or { antesDe: <number> }.
         case "/api/esteira/ordem": {

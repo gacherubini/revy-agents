@@ -9,7 +9,7 @@
 // The model usage limit sends it again when the limit resets; the spending cap pauses the grant and tells the owner.
 // The same return to the team (same origin) RETRY_LIMIT times on one task since it was handed over: the agent stops on it (grant.mjs `held`).
 
-import { HELD, RETRY_LIMIT } from "./grant.mjs";
+import { HELD, failedTooOften, holdIn } from "./grant.mjs";
 
 export const KINDS = Object.freeze({
   plano: "plano pronto para aprovar",
@@ -21,11 +21,13 @@ export const KINDS = Object.freeze({
   entrou: "entrou na main",
   "main-vermelha": "a main ficou vermelha depois dela",
   "main-verde": "os testes da main passaram depois dela (a próxima pode ir)",
+  // The watch ended with no result: the repo has no tests on main, has no GitHub repo, or the tests took past the watch.
+  "main-sem-resultado": "os testes da main não deram resultado depois dela (sem testes, sem repo ou passou da hora): a próxima pode ir; se não der para conferir, diga isso ao dono",
   limite: `${HELD.repetiu}: parei nela, e agora cada decisão dela é do dono`,
   feito: "terminou",
   cancelado: "foi cancelada",
 });
-const TYPES = ["fato", "pergunta", "volta", "ci-falhou", "entrou", "main-quebrou", "main-watch-end", "feito", "cancelado"];
+const TYPES = ["fato", "pergunta", "volta", "ci-falhou", "entrou", "main-quebrou", "main-watch-end", "grant-held", "feito", "cancelado"];
 const FATO = { "spec-para-aprovar": "plano", "pr-pronta": "pr-pronta", travou: "travou" };
 const VOLTA = { conflito: "conflito", ci: "teste-vermelho" };
 
@@ -33,7 +35,9 @@ const VOLTA = { conflito: "conflito", ci: "teste-vermelho" };
 export function kindOf(e) {
   if (e.tipo === "fato") return FATO[e.dados?.estado] ?? null;
   if (e.tipo === "volta") return VOLTA[e.dados?.origem] ?? null;
-  if (e.tipo === "main-watch-end") return e.dados?.motivo === "verde" ? "main-verde" : null;
+  if (e.tipo === "main-watch-end") return e.dados?.motivo === "verde" ? "main-verde" : "main-sem-resultado";
+  // Held by the agent's own call (grant.mjs canAct) before a tick read the third return. A finding is told in that call's reply.
+  if (e.tipo === "grant-held") return e.dados?.motivo === "repetiu" ? "limite" : null;
   return { pergunta: "pergunta", "ci-falhou": "teste-vermelho", entrou: "entrou", "main-quebrou": "main-vermelha", feito: "feito", cancelado: "cancelado" }[e.tipo] ?? null;
 }
 
@@ -89,16 +93,13 @@ export function createWakeUps({ banco, grants, agora = () => Date.now(), run, no
       for (const e of rows) seen[e.card] = Math.max(Number(seen[e.card] ?? 0), Number(e.id));
       const events = rows.map((e) => ({ numero: Number(e.card), tipo: kindOf(e) })).filter((e) => e.tipo);
       // A new return to the team: the RETRY_LIMIT-th from the same origin since the task was handed over stops the agent on it.
-      const held = { ...g.held };
-      for (const e of g.state === "active" ? rows.filter((x) => x.tipo === "volta") : []) {
-        const card = String(e.card), origem = e.dados?.origem ?? "";
-        if (held[card]) continue;
-        const { rows: [{ n }] } = await c(`select count(*)::int as n from esteira_eventos where card = $1 and tipo = 'volta' and coalesce(dados->>'origem', '') = $2
-          and id > (select coalesce(min(id), 0) from esteira_eventos where card = $1 and tipo = 'grant' and dados->>'grant' = $3)`, [e.card, origem, id]);
-        if (n < RETRY_LIMIT) continue;
-        held[card] = "repetiu";
-        await c("update chat_grants set held = held || jsonb_build_object($2::text, 'repetiu') where id = $1", [id, card]);
-        await c("insert into esteira_eventos (card, tipo, dados) values ($1, 'grant-held', $2)", [card, JSON.stringify({ grant: id, motivo: "repetiu" })]);
+      const cards = g.state === "active" ? new Set(rows.filter((x) => x.tipo === "volta").map((x) => String(x.card))) : [];
+      for (const card of cards) {
+        if (g.held[card] || !(await failedTooOften(c, id, card))) continue;
+        const held = await holdIn(c, id, card, "repetiu");
+        if (!held) continue;
+        // Told now: its own event is already read.
+        seen[card] = Math.max(Number(seen[card] ?? 0), held);
         events.push({ numero: Number(card), tipo: "limite" });
       }
       const end = g.state === "ended";

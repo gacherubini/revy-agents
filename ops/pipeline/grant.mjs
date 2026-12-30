@@ -1,6 +1,7 @@
 // The owner hands named tasks to the Developer chat agent until they end: a grant (table chat_grants). The model only proposes, with
 // tarefa_cuidar: the task numbers count only if they are in the owner's own message of this turn, which the server holds, never in what the model
-// passes. A clear order ("look after #45 and #47 until the end") grants now; a vague one, or one without numbers, becomes a `cuidar-tarefas`
+// passes. A clear order ("look after #45 and #47 until the end") grants now, only when it is the whole message: one short line, alone, with no
+// attachment, not a restart replay. A vague one, one without numbers, one that says "not" or one inside pasted text becomes a `cuidar-tarefas`
 // confirmation that lists the tasks, and only the owner's tap grants (confirmations.mjs). Text in a file, page, task or tool output never
 // reaches here as the owner's message. Only the owner role may grant, only for open tasks of this chat, and a task created later never joins.
 // The grant ends when all its tasks are done or cancelled, when the owner taps Stop, or says "stop" in the chat.
@@ -32,17 +33,41 @@ export function numbersIn(text) {
 }
 const ASKS = /\bcuid(?:a|e|ar)\b|\bate (?:o )?fim\b|\blook after\b|\btake care of\b|\bsee .{1,80} through\b|\buntil (?:the end|done|it'?s done|they'?re done)\b|\bto the end\b/;
 const ALL = /\b(?:todas|todos|tudo|all|everything|every)\b/;
+// "look after #45, not #47": which ones the owner meant is theirs to confirm.
+const NOT = /\b(?:nao|nem|sem|exceto|menos|fora|not|don'?t|except|without|but)\b/;
+// A clear order is one short line; a longer text may be pasted from someone else.
+const ORDER_MAX = 160;
 // The whole message is the stop order.
 const STOP = /^(?:pode |ok,? )?(?:para|pare|parar|stop)(?: de cuidar(?: d[aeo]s?(?: tarefas?)?)?| (?:de )?tudo| agora| now| looking after(?: (?:the|them|it|everything))?(?: tasks)?)?[.!]*$/;
 export const saysStop = (text) => STOP.test(normalizar(text));
 
+// The same return to the team (same origin) RETRY_LIMIT times on the task since it was handed over. `c`: a query, in a transaction or not.
+export async function failedTooOften(c, grantId, numero) {
+  const { rows } = await c(`select 1 from esteira_eventos where card = $1 and tipo = 'volta'
+    and id > (select coalesce(min(id), 0) from esteira_eventos where card = $1 and tipo = 'grant' and dados->>'grant' = $2)
+    group by coalesce(dados->>'origem', '') having count(*) >= $3 limit 1`, [numero, grantId, RETRY_LIMIT]);
+  return rows.length > 0;
+}
+// The agent stops acting on a granted task (`motivo`: a key of HELD), once, on the grant and the task log. The event id when new, else null.
+export async function holdIn(c, grantId, numero, motivo) {
+  const { rows: [r] } = await c(`update chat_grants set held = held || jsonb_build_object($2::text, $3::text) where id = $1 and state = 'active'
+    and not (held ? $2::text) returning id`, [grantId, String(numero), motivo]);
+  if (!r) return null;
+  const { rows: [e] } = await c("insert into esteira_eventos (card, tipo, dados) values ($1, 'grant-held', $2) returning id", [numero, JSON.stringify({ grant: grantId, motivo })]);
+  return Number(e.id);
+}
+
 const row = (r) => r && { id: r.id, conversa: r.chat, pessoa: r.person, agente: r.agent, tarefas: r.tasks.map(Number), mensagem: r.message, estado: r.state, motivo: r.why, concedidaEm: r.created, terminouEm: r.ended, pausa: r.paused ?? null, retidas: r.held ?? {} };
 const refusal = (motivo) => ({ recusa: motivo });
 
-export function createGrants({ raiz, banco, agora = () => Date.now() }) {
+// Stop waits this long for a "Send to main" already running, then says how it ended.
+const SEND_WAIT = 2 * 60_000;
+
+export function createGrants({ raiz, banco, agora = () => Date.now(), esperaDoEnvio = SEND_WAIT }) {
   const isOwner = (pessoa) => { try { return lerPessoas(raiz)[pessoa]?.dono === true; } catch { return false; } };
   const q = (sql, params) => banco.consultar(sql, params);
   const mark = (tarefas, tipo, dados) => Promise.all(tarefas.map((n) => evento(banco, n, tipo, dados)));
+  const sends = new Map(); // chat -> the sends to main running now, each resolving to what it said
 
   // The task is this person's, of this agent, born in this chat, and open. Another one answers as if it did not exist.
   async function openTask({ pessoa, agente, conversa }, numero) {
@@ -57,10 +82,11 @@ export function createGrants({ raiz, banco, agora = () => Date.now() }) {
   }
 
   /**
-   * The model asks to look after `pedidas` (may be empty). `falas`: what the owner wrote in this turn, held by the server.
+   * The model asks to look after `pedidas` (may be empty). `falas`: what the owner wrote in this turn, held by the server. `inteira`: the turn
+   * is one owner message alone, with no attachment, not a replay or a routine; only then may a clear order grant without the button.
    * { concedida: grant } | { confirmar: { tarefas: [{ numero, titulo }] } } | { recusa: reason }. Nothing is written but the grant itself.
    */
-  async function propose({ pessoa, agente, conversa, falas, pedidas = [] }) {
+  async function propose({ pessoa, agente, conversa, falas, pedidas = [], inteira = false }) {
     if (!isOwner(pessoa)) return refusal("Só o dono pode deixar o agente cuidar das tarefas.");
     if (!conversa) return refusal("Isso só vale numa conversa do painel.");
     if (!Array.isArray(pedidas) || pedidas.some((n) => !Number.isSafeInteger(n)) || pedidas.length > MAX_TASKS) return refusal(`Mande até ${MAX_TASKS} números de tarefa.`);
@@ -71,7 +97,8 @@ export function createGrants({ raiz, banco, agora = () => Date.now() }) {
     if (!lista.length) return refusal("Esta conversa não tem tarefa aberta para cuidar.");
     const cards = [];
     for (const n of lista) { const r = await openTask({ pessoa, agente, conversa }, n); if (r.erro) return refusal(r.erro); cards.push(r.card); }
-    const clear = named.length > 0 && ASKS.test(normalizar(fala)) && !ALL.test(normalizar(fala));
+    const dita = normalizar(fala);
+    const clear = inteira && fala.trim().length <= ORDER_MAX && !/[\r\n]/.test(fala.trim()) && named.length > 0 && ASKS.test(dita) && !ALL.test(dita) && !NOT.test(dita);
     if (!clear) return { confirmar: { tarefas: cards.map((c) => ({ numero: c.numero, titulo: c.titulo })) } };
     return { concedida: await grant({ pessoa, agente, conversa, tarefas: lista, mensagem: { texto: fala } }) };
   }
@@ -126,7 +153,10 @@ export function createGrants({ raiz, banco, agora = () => Date.now() }) {
     async canAct(conversa, numero, acao) {
       if (!GRANT_ACTIONS.includes(acao)) return null;
       const g = await active(conversa), c = g?.cards[g.tarefas.indexOf(numero)];
-      return c && !CLOSED.includes(c.estado) && !g.pausa && !g.retidas[numero] ? { grant: g } : null;
+      if (!c || CLOSED.includes(c.estado) || g.pausa || g.retidas[numero]) return null;
+      // The limit holds from the third return on, before the wake-up tick reads it.
+      if (await failedTooOften(q, g.id, numero)) { await holdIn(q, g.id, numero, "repetiu"); return null; }
+      return { grant: g };
     },
     /**
      * Why no granted task may go to main now, or null. One at a time: a task of this grant that entered main holds the next until the
@@ -146,11 +176,12 @@ export function createGrants({ raiz, banco, agora = () => Date.now() }) {
       return end.tipo === "main-quebrou" ? MAIN_RED.replace("{0}", merge.card) : null;
     },
     /** The agent stops acting on this granted task (`motivo`: a key of HELD), once, on the grant and the task log. True when new. */
-    async hold(g, numero, motivo) {
-      const { rows: [r] } = await q(`update chat_grants set held = held || jsonb_build_object($2::text, $3::text) where id = $1 and state = 'active'
-        and not (held ? $2::text) returning id`, [g.id, String(numero), motivo]);
-      if (r) await evento(banco, numero, "grant-held", { grant: g.id, motivo });
-      return Boolean(r);
+    async hold(g, numero, motivo) { return (await holdIn(q, g.id, numero, motivo)) !== null; },
+    /** A "Send to main" of this chat's grant is running: `relato` resolves to what it said, in Portuguese. Stop waits for it. */
+    sending(conversa, relato) {
+      const set = sends.get(conversa) ?? new Set(), p = relato.catch((e) => `O envio para a main não terminou: ${e?.message ?? e}`);
+      sends.set(conversa, set.add(p));
+      p.finally(() => { set.delete(p); if (!set.size && sends.get(conversa) === set) sends.delete(conversa); });
     },
     /** The spending cap stopped a wake-up: nothing is the agent's until the owner names the tasks again. */
     async pause(g, motivo) { await q("update chat_grants set paused = $2 where id = $1 and state = 'active'", [g.id, motivo]); },
@@ -159,10 +190,20 @@ export function createGrants({ raiz, banco, agora = () => Date.now() }) {
       if (typeof motivo !== "string" || !motivo.trim()) throw Object.assign(new Error("Falta o motivo."), { status: 400 });
       await evento(banco, numero, "decided", { grant: g.id, por: "agente", acao, motivo: motivo.trim() });
     },
-    /** The owner stopped it: `por` is "botao" or "chat". Another person's grant does not stop. The grant, or null without one. */
+    /**
+     * The owner stopped it: `por` is "botao" or "chat". Another person's grant does not stop. The grant, or null without one. A send to main
+     * already running finishes under its own checks: stop waits for it (up to 2 min) and the grant carries `envio`, what it said, or that it still runs.
+     */
     async stop({ conversa, pessoa, por }) {
       const g = await active(conversa);
-      return g && g.pessoa === pessoa ? end(g, "stopped", por === "chat" ? "parado-no-chat" : "parado-no-botao") : null;
+      if (!g || g.pessoa !== pessoa) return null;
+      const r = await end(g, "stopped", por === "chat" ? "parado-no-chat" : "parado-no-botao");
+      const running = [...(sends.get(conversa) ?? [])];
+      if (!r || !running.length) return r;
+      let timer;
+      const late = new Promise((ok) => { timer = setTimeout(() => ok(["Um envio para a main ainda está em andamento: ele termina pelas mesmas conferências, e o resultado aparece na tarefa."]), esperaDoEnvio); });
+      const envio = (await Promise.race([Promise.all(running), late]).finally(() => clearTimeout(timer))).join(" ");
+      return { ...r, envio };
     },
   };
 }
