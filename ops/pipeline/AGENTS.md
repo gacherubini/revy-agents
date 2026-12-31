@@ -251,6 +251,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Com o card indo para a main (`mandando`), nenhum vigia mexe nele. PR fechada sem merge só cancela o card se o código não estiver na branch
   padrão (`ciclo.entrouNaPadrao`): o painel pode ter caído entre o push e a gravação.
 - Toda escrita no fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (ver o cabeçalho de `pipeline.mjs`).
+- In a chat request, only the owner's words choose the repo (`falaDoDono`), or else the conversation's. One that only the model wrote, in the call
+  (`repoSugerido`) or in the text, is an option of the repo question, and the reply of `tarefa_criar` says in which repo the task is.
 - A conta e o modelo do card são gravados na criação; o repo e o projeto, quando o card ganha o repo (no pedido ou na pergunta do repo). Nenhum muda depois.
 - Push da branch do card: o `gh` do servidor tem `ADMIN`, `MAINTAIN` ou `WRITE` no repo e ele não está arquivado (`repoRecebePush`).
   `donosMain` e `orgsBarradas` (`config/cliente.json`) valem só para "Mandar na main".

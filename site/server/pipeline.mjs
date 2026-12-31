@@ -725,7 +725,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
       if (!comAcesso(raiz) && !longe && caminho !== "/api/esteira/app/parar" && caminho !== "/api/esteira/chat/cuidando/parar") throw erro(409, semAcesso(raiz, env));
       if (ROTAS_POST_DO_APP.includes(caminho)) return pedinte ? apps?.escrever(caminho, d, { dono, pedinte }) : undefined;
       switch (caminho) {
-        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { exigePlano: true, origem: doChat.origem ?? null, nivel: doChat.nivel ?? null, marca: doChat.marca ?? null }), ...comAnexos(dono, d.anexos) }) };
+        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { exigePlano: true, origem: doChat.origem ?? null, nivel: doChat.nivel ?? null, repoSugerido: doChat.repoSugerido ?? null, falaDoDono: doChat.falaDoDono ?? null, marca: doChat.marca ?? null }), ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": {
           const r = await esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
           if (r?.reaberta) tiqueSeLigado(esteira, raiz); // a reply that arrived after the deadline and became a message

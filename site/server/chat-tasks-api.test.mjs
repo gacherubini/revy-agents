@@ -203,6 +203,41 @@ comBanco("cancel: 'cancela a #N' cancels; rest waits click", async (t, banco) =>
   assert.equal((await m.ler(d)).estado, "cancelado");
 });
 
+comBanco("create: a repo only the model wrote becomes the question, with it first; the repo its text cites is not picked", async (t, banco) => {
+  const m = chat(t, banco), sem = { repo: () => null };
+  for (const repo of ["acme/x", "acme/minha-loja"]) await criarCard(banco, { agente: "dev", pessoa: PESSOA, repo, projeto: "x", titulo: "Antiga", pedido: "Antiga", conversa: randomUUID() });
+  const pergunta = async (c) => (await eventos(banco, c.numero)).find((e) => e.tipo === "pergunta")?.dados.perguntas[0].options.map((o) => o.label);
+  const criada = async () => (await cardsDaOrigem(banco, CHAT)).at(-1);
+
+  const usar = m.disse("cria todas", sem);
+  assert.match((await usar("criar", { pedido: "Login por link\nA outra metade fica no acme/x", repo: "acme/minha-loja" })).texto, /em qual repo.*acme\/minha-loja/);
+  let c = await criada();
+  assert.deepEqual([c.repo, (await pergunta(c))[0]], [null, "acme/minha-loja"]);
+
+  // Without the repo in the call, the one the model cites is still not the owner's choice.
+  await usar("criar", { pedido: "Trocar o rodapé\nIgual ao que fizemos no acme/x" });
+  c = await criada();
+  assert.equal(c.repo, null);
+  assert.ok((await pergunta(c)).includes("acme/x"));
+
+  // The list that waits for the owner keeps the suggestion until the task exists.
+  for (let i = 3; i <= 5; i++) await usar("criar", { pedido: `Item ${i}` });
+  await usar("criar", { pedido: "Regras de uso\nVieram do acme/x", repo: "acme/minha-loja" });
+  await m.clicar((await m.abertas()).find((x) => x.tipo === "criar").id);
+  c = await criada();
+  assert.deepEqual([c.titulo, c.repo, (await pergunta(c))[0]], ["Regras de uso", null, "acme/minha-loja"]);
+});
+
+comBanco("create: the repo the owner named counts, also written with spaces, and the answer says where the task is", async (t, banco) => {
+  const m = chat(t, banco), sem = { repo: () => null };
+  assert.match((await m.disse("arruma o rodapé na minha loja", sem)("criar", { pedido: "Arrumar o rodapé\nIgual ao acme/x", repo: "acme/minha-loja" })).texto, /no repo acme\/minha-loja/);
+  await criarCard(banco, { agente: "dev", pessoa: PESSOA, repo: "acme/x", projeto: "x", titulo: "Antiga", pedido: "Antiga", conversa: randomUUID() });
+  await m.disse("troca a cor no acme/x", sem)("criar", { pedido: "Trocar a cor" });
+  assert.deepEqual((await cardsDaOrigem(banco, CHAT)).map((c) => c.repo), ["acme/minha-loja", "acme/x"]);
+  // The conversation repo still wins over one only the model wrote, and the model hears it.
+  assert.match((await m.disse("arruma o login")("criar", { pedido: "Arrumar o login", repo: "outra/coisa" })).texto, /no repo acme\/x.*outra\/coisa/);
+});
+
 comBanco("question: answer waits owner, repo one shows name to be created", async (t, banco) => {
   const m = chat(t, banco), usar = m.disse("faz um projeto novo chamado notas", { repo: () => null });
   assert.match((await usar("criar", { pedido: "Projeto novo chamado notas" })).texto, /em qual repo/);

@@ -24,6 +24,7 @@ import { erro } from "../../ops/common/util.mjs";
 import { acharSegredos } from "../../ops/company/git-sync.mjs";
 import { MAX_LETRAS, quemAprende } from "../../ops/company/preferences.mjs";
 import { eventos, lerCard, listarCards } from "../../ops/pipeline/cards.mjs";
+import { repoValido } from "../../ops/pipeline/config.mjs";
 import { codigoDe, duvidaLimpa, lerCodigo, mandarEmOrdem, relatoDoEnvio } from "../../ops/pipeline/confirmations.mjs";
 import { linkDaTarefa } from "../../ops/pipeline/path.mjs";
 import { DESFAZER, PARADO_PELO_DONO, RELEVANTE_ABERTO, ehUmSim } from "../../ops/pipeline/pipeline.mjs";
@@ -262,12 +263,15 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
   const curta = (c) => ({ numero: c.numero, titulo: c.titulo, estado: c.parado ? "pausada" : c.estado, com: (c.papeis ?? []).map((p) => p.nome), andamento: andamento(c.progresso), falta: c.tempo ?? null,
     ...(c.repo && { repo: c.repo }), ...(c.motivo && { motivo: c.motivo }), ...(c.pr && { pr: c.pr }), espera_o_dono: c.acao ?? null });
 
+  // What the owner wrote in this message, as the card quotes it: what they pasted may carry hidden text.
+  const falasDoDono = (t) => cortar(soVisivel(t.falas().join("\n\n")), 8000);
+
   // The request the card gets: what the chat understood, marked as its own, and the owner's message as they wrote it.
   function corpoDoPedido(t, pedido) {
     const [titulo, ...resto] = cortar(pedido, 10_000).split("\n");
-    const detalhe = resto.join("\n").trim(), falas = cortar(soVisivel(t.falas().join("\n\n")), 8000); // what the owner pasted may carry hidden text
+    const detalhe = resto.join("\n").trim();
     return `${titulo.trim()}\n\n${MARCA_DO_TITULO(detalhe)}${detalhe ? `\n${detalhe}` : ""}\n\n`
-      + `${MARCA_DA_FALA(t.rotina)}\n> ${falas.replace(/\n/g, "\n> ")}`;
+      + `${MARCA_DA_FALA(t.rotina)}\n> ${falasDoDono(t).replace(/\n/g, "\n> ")}`;
   }
 
   const acoes = {
@@ -293,11 +297,14 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       const repetida = t.criadas.find((c) => normalizar(c.pedido) === normalizar(pedido)) ?? jaCriada(t, antes, pedido);
       if (repetida) return { texto: repetida.numero ? `A tarefa #${repetida.numero} já existe para este pedido. Não criei outra.` : "Este pedido já está na lista que espera o dono confirmar." };
       // The repo the model writes only counts if the owner spoke of it; otherwise the conversation's. A new project never falls on the conversation repo.
-      const dito = normalizar([...t.falas(), ...((await antesDaFala(t)) ?? []).filter((m) => m.papel === "user").slice(-10).map((m) => semFormatoDoPainel(m.texto))].join(" "));
-      const falado = typeof repo === "string" && repo.trim() && dito.includes(normalizar(repo.trim().split("/").at(-1))) ? repo.trim() : null;
+      // "minha loja" names acme/minha-loja. One they did not speak of goes first in the repo question instead of being dropped in silence.
+      const escrito = typeof repo === "string" && repo.trim() ? repo.trim() : null, nomeSolto = (x) => normalizar(String(x).replace(/[-_.]+/g, " "));
+      const dito = nomeSolto([...t.falas(), ...((await antesDaFala(t)) ?? []).filter((m) => m.papel === "user").slice(-10).map((m) => semFormatoDoPainel(m.texto))].join(" "));
+      const falado = escrito && dito.includes(nomeSolto(escrito.split("/").at(-1))) ? escrito : null;
       const tarefa = {
         titulo: pedido.split("\n")[0].trim().slice(0, 200), resumo: pedido, pedido: corpoDoPedido(t, pedido),
         repo: falado ?? (pedeRepoNovo(pedido) || pedeRepoNovo(t.falas().join("\n")) ? null : t.repo?.() ?? null),
+        repoSugerido: falado ? null : escrito, falaDoDono: falasDoDono(t),
         // The quick one skips plan approval: only the owner chooses it, on screen.
         nivel: modo === "normal" || modo === "cuidadosa" ? modo : null, escolha: t.escolha ?? {},
       };
@@ -313,7 +320,9 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       const card = await (t.rotina ? umaPorVez(async () => { await caberNaRotina(t); return nascer(); }) : nascer());
       t.criadas.push({ numero: card.numero, pedido });
       aoTocar(t, card.numero);
-      return { texto: `Criei a tarefa #${card.numero}: ${card.titulo}.${card.repo == null ? " Falta saber em qual repo: a pergunta já está na tarefa." : ""}` };
+      const outro = !falado && repoValido(escrito) && card.repo?.toLowerCase() !== escrito.toLowerCase();
+      if (card.repo == null) return { texto: `Criei a tarefa #${card.numero}: ${card.titulo}. Falta saber em qual repo: a pergunta já está na tarefa${outro ? `, com ${escrito} entre as opções` : ""}.` };
+      return { texto: `Criei a tarefa #${card.numero} no repo ${card.repo}: ${card.titulo}.${outro ? ` Não usei ${escrito}, porque o dono não falou dele: diga a ele em qual repo ela ficou.` : ""}` };
     },
     async tarefa_responder(t, { numero, respostas, motivo }) {
       const c = await doDono(t, numero), aberta = await duvidaDe(t, c);
