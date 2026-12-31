@@ -253,6 +253,27 @@ test('several parts, several choices, text, choosing a repo and undoing: each go
   assert.deepEqual(w.errors, []);
 });
 
+// Every kind pedidosAbertos can produce, in one list: what it says, its buttons, and what the main one sends.
+test('every kind of request is in the list, says what it is, and its button sends the right thing', opts, async (t) => {
+  const pr = 'https://github.com/acme/loja/pull/9', ready = { estado: 'pr-pronta', etapa: 'pr', papeis: [], pr, prCommit: 'c1', aceitaMain: true, conflito: 'limpo', testes: { estado: 'passaram', pode: true } };
+  const PLAN = { versao: 'v1', partes: ['Guardar no navegador'] }, tasks = [T(70, 'Pergunta', { acao: Q('q70', EXPORT) }), T(71, 'Plano', { estado: 'spec-para-aprovar', acao: { tipo: 'aprovar' }, plano: PLAN }), T(72, 'Parada', { estado: 'travou', motivo: '5 voltas sem passar no qa', acao: { tipo: 'retomar' } }),
+    T(73, 'Limite', { estado: 'na-fila', contaParada: 'limite', podeTrocarConta: true, conta: 'pessoal' }), T(74, 'Decisão', { estado: 'travou', acao: { tipo: 'decidir' } }), T(75, 'Comentário', { ...ready, acao: { tipo: 'comentario', pr } }), T(76, 'PR', { ...ready, podeMandarNaMain: true, acao: { tipo: 'pr', pr } }), T(77, 'No ar', { estado: 'conferir', papeis: [], acao: { tipo: 'conferir' } })];
+  const yes = [['responder', 'Mandar a resposta'], ['criar-repo', 'Criar o repo'], ['desfazer', 'Desfazer a mudança'], ['mudar', 'Pedir a mudança'], ['retomar', 'Retomar a tarefa'], ['criar', 'Criar as tarefas'], ['lembrar', 'Guardar a preferência'], ['cancelar', 'Cancelar a tarefa']];
+  const w = world(tasks, [...yes.map(([tipo, sim], i) => conf(80 + i, tipo, { pergunta: `Pergunta de ${tipo}?`, sim, texto: `Texto de ${tipo}` })), conf(90, 'aprovar', { pergunta: 'Aprovar o plano da tarefa #90?', sim: 'Ver o plano', plano: PLAN })]);
+  const p = await open(t, await start(t), w), pane = p.locator('.ch-pane'), seen = {};
+  for (const n of [70, 71, 72, 73, 74, 75, 76, 77, 90]) { await tab(p, n).click(); seen[n] = [await pane.locator('h4').innerText(), (await pane.locator('.ch-bt').allTextContents()).join(' | ')]; }
+  assert.deepEqual(seen, { 70: [EXPORT.question, 'Responder com texto'], 71: ['Plano para aprovar', 'Aprovar | Ver o plano | Mudar'], 72: ['Travou', 'Retomar | Responder'], 73: ['Parada no limite', 'Trocar a conta | Ver detalhes'], 74: ['Falta a sua decisão', 'Ver detalhes'],
+    75: ['Comentaram na PR', 'Ver detalhes | Abrir a PR'], 76: ['PR pronta', 'Mandar na main | Abrir a PR | Ver detalhes'], 77: ['No ar, falta você conferir', 'Ver detalhes | Pedir ajuste'], 90: ['Aprovar o plano da tarefa #90?', 'Aprovar | Ver o plano | Agora não'] });
+  const twice = async (k) => { await pane.locator(`[data-k=${k}]`).click(); await pane.locator(`[data-k=${k}]`).click(); };
+  await tab(p, 71).click(); await twice('aprovar'); await tab(p, 72).click(); await pane.locator('[data-k=sim]').click(); await tab(p, 76).click(); await twice('main');
+  // The confirmations: each has its own yes, below its text.
+  await p.locator('.ch-aba.grupo').click(); const parts = pane.locator('.ch-conf'); assert.equal(await parts.count(), yes.length);
+  for (const [i, [tipo, sim]] of yes.entries()) { const c = parts.nth(i); assert.match(await c.innerText(), new RegExp(`Pergunta de ${tipo}\\?[\\s\\S]*Texto de ${tipo}[\\s\\S]*${sim}[\\s\\S]*Agora não`)); await c.locator('[data-k^=sim]').click(); }
+  await leave(p); await until(() => w.sent('confirmacao').length === yes.length && w.sent('main').length, 'the sends');
+  assert.deepEqual([w.sent('aprovar'), w.sent('retomar'), w.sent('main')], [[{ numero: 71, versao: 'v1' }], [{ numero: 72 }], [{ numero: 76, commit: 'c1' }]]);
+  assert.deepEqual(w.sent('confirmacao').map((b) => [Number(b.id.slice(-4)), b.sim]).sort(), yes.map((_, i) => [80 + i, true])); assert.deepEqual(w.errors, []);
+});
+
 test('keyboard and screen reader: tabs by arrow, Next keeps the focus, and states are announced without moving it', opts, async (t) => {
   const w = world(FIVE()), p = await open(t, await start(t), w), focus = () => p.evaluate(() => document.activeElement.dataset.k ?? document.activeElement.id), said = () => p.locator('.ch-pede [role=status]').textContent();
   assert.deepEqual(await p.evaluate(() => [document.querySelectorAll('[role=tablist] [role=tab]').length, document.querySelectorAll('[role=tab][tabindex="0"]').length, document.querySelector('[role=tabpanel]').id === document.querySelector('[aria-selected=true]').getAttribute('aria-controls')]), [5, 1, true]);
