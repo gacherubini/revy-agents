@@ -1,5 +1,5 @@
 // The server wakes the Developer chat agent when a task the owner handed it (grant.mjs) needs action: plan ready, a team question,
-// PR ready, stuck, a conflict, a red PR test, main red after it, merged, done or cancelled; and once more, for the final summary, when
+// PR ready, its tests done, stuck, a conflict, a red PR test, main red after it, merged, done or cancelled; and once more, for the final summary, when
 // all of them ended. Nothing asks the model "done yet?": each tick reads only the new events of the granted tasks (the grant keeps
 // the last one read per task) and queues one row per chat in chat_wakeups. Events of one chat merge into the row still waiting.
 //
@@ -18,6 +18,8 @@ export const KINDS = Object.freeze({
   travou: "travou",
   conflito: "conflito com a main (voltou para a equipe)",
   "teste-vermelho": "teste vermelho na PR",
+  // The PR is ready before GitHub finishes its tests: without this, whoever looked too early would wait for the owner to call again.
+  "teste-verde": "os testes da PR terminaram e já deixam mandar na main",
   entrou: "entrou na main",
   "main-vermelha": "a main ficou vermelha depois dela",
   "main-verde": "os testes da main passaram depois dela (a próxima pode ir)",
@@ -27,7 +29,7 @@ export const KINDS = Object.freeze({
   feito: "terminou",
   cancelado: "foi cancelada",
 });
-const TYPES = ["fato", "pergunta", "volta", "ci-falhou", "entrou", "main-quebrou", "main-watch-end", "grant-held", "feito", "cancelado"];
+const TYPES = ["fato", "pergunta", "volta", "leitura-pr", "ci-falhou", "entrou", "main-quebrou", "main-watch-end", "grant-held", "feito", "cancelado"];
 const FATO = { "spec-para-aprovar": "plano", "pr-pronta": "pr-pronta", travou: "travou" };
 const VOLTA = { conflito: "conflito", ci: "teste-vermelho" };
 
@@ -35,6 +37,7 @@ const VOLTA = { conflito: "conflito", ci: "teste-vermelho" };
 export function kindOf(e) {
   if (e.tipo === "fato") return FATO[e.dados?.estado] ?? null;
   if (e.tipo === "volta") return VOLTA[e.dados?.origem] ?? null;
+  if (e.tipo === "leitura-pr") return e.dados?.testes?.pode ? "teste-verde" : null;
   if (e.tipo === "main-watch-end") return e.dados?.motivo === "verde" ? "main-verde" : "main-sem-resultado";
   // Held by the agent's own call (grant.mjs canAct) before a tick read the third return. A finding is told in that call's reply.
   if (e.tipo === "grant-held") return e.dados?.motivo === "repetiu" ? "limite" : null;
@@ -89,9 +92,14 @@ export function createWakeUps({ banco, grants, agora = () => Date.now(), run, no
       if (!g || (g.state !== "active" && (g.why !== "terminaram" || g.summed))) return;
       const { rows } = await c(`select id, card, tipo, dados from esteira_eventos where card = any($1) and tipo = any($2)
         and id > coalesce(($3::jsonb ->> card::text)::bigint, 0) order by id`, [g.tasks, TYPES, g.seen]);
+      // Of the PR readings, only the first that lets each commit go, and only while the PR still waits.
+      const { rows: green } = rows.some((e) => kindOf(e) === "teste-verde") ? await c(`select min(e.id) as id from esteira_eventos e
+        join esteira_cards k on k.numero = e.card and k.estado = 'pr-pronta'
+        where e.card = any($1) and e.tipo = 'leitura-pr' and (e.dados -> 'testes' ->> 'pode')::boolean group by e.card, e.dados ->> 'commit'`, [g.tasks]) : { rows: [] };
+      const first = new Set(green.map((e) => String(e.id)));
       const seen = { ...g.seen };
       for (const e of rows) seen[e.card] = Math.max(Number(seen[e.card] ?? 0), Number(e.id));
-      const events = rows.map((e) => ({ numero: Number(e.card), tipo: kindOf(e) })).filter((e) => e.tipo);
+      const events = rows.filter((e) => e.tipo !== "leitura-pr" || first.has(String(e.id))).map((e) => ({ numero: Number(e.card), tipo: kindOf(e) })).filter((e) => e.tipo);
       // A new return to the team: the RETRY_LIMIT-th from the same origin since the task was handed over stops the agent on it.
       const cards = g.state === "active" ? new Set(rows.filter((x) => x.tipo === "volta").map((x) => String(x.card))) : [];
       for (const card of cards) {

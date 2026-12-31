@@ -98,6 +98,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   tasks (`chat_grants.seen`, no model) and queues one row per chat; the row runs as a turn in the same chat with a server-written text and no
   owner speech (`paraOTurno({ acordar })`). Busy chat: waits. Restart midway: a note, never twice. Model limit: again at the reset. Spending
   cap: the grant pauses (`paused`) until the owner names the tasks again. When all tasks end, one last wake-up asks for the summary.
+  A PR gets ready before GitHub finishes its tests, so the first `leitura-pr` whose tests let each commit go wakes it again.
   Inside a grant the agent sends one task per call, and `mainHold` refuses the next while a granted merge has no green `main-watch-end`
   or main went red after it. The same `volta` origin 3 times on a task since it was handed over, or a send refused for a blocking finding,
   puts the task in `chat_grants.held` (event `grant-held`): from then on every decision on it is the owner's button again.

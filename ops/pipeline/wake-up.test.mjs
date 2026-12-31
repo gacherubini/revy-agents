@@ -43,6 +43,8 @@ test("which task events need the agent", () => {
   assert.equal(kindOf({ tipo: "volta", dados: { origem: "conflito" } }), "conflito");
   assert.equal(kindOf({ tipo: "volta", dados: { origem: "ci" } }), "teste-vermelho");
   assert.equal(kindOf({ tipo: "ci-falhou", dados: {} }), "teste-vermelho");
+  assert.equal(kindOf({ tipo: "leitura-pr", dados: { testes: { estado: "verdes", pode: true } } }), "teste-verde");
+  for (const testes of [{ estado: "rodando", pode: false }, null]) assert.equal(kindOf({ tipo: "leitura-pr", dados: { testes } }), null);
   assert.equal(kindOf({ tipo: "main-quebrou", dados: {} }), "main-vermelha");
   assert.equal(kindOf({ tipo: "entrou", dados: {} }), "entrou");
   assert.equal(kindOf({ tipo: "cancelado", dados: {} }), "cancelado");
@@ -62,6 +64,36 @@ test("which task events need the agent", () => {
   assert.doesNotMatch(wakeText([{ numero: 45, tipo: "plano" }]), /Conferi/);
   assert.match(wakeText([{ numero: 45, tipo: "limite" }]), /não decida mais por ela/);
   assert.match(wakeText([{ numero: null, tipo: "fim" }]), /o que entrou, o que foi testado, o que você decidiu pelo dono e o que faltou\. As decisões estão em tarefa_ver/);
+});
+
+comBanco("the PR's tests finishing after the PR was ready wake the agent, once per commit and only while the PR waits", async (t) => {
+  const m = await montar(t), w = m.novo();
+  const a = await m.tarefa(), gone = await m.tarefa();
+  await m.handOver(a, gone);
+  const read = (c, commit, estado, conflito = "sem-conflito") => evento(m.banco, c.numero, "leitura-pr", { commit, conflito, testes: estado && { estado, pode: ["verdes", "sem-testes"].includes(estado), desde: null } });
+  await mudar(m.banco, a.numero, { estado: "pr-pronta", etapa: "pr" }, { fatos: true });
+  await read(a, "c1", "rodando");
+  await w.tick();
+  assert.deepEqual(m.turns.map((x) => x.eventos), [[{ numero: a.numero, tipo: "pr-pronta" }]], "still running: only the PR is told");
+  await read(a, "c1", "vermelhos");
+  await read(a, "c1", null, "conflito");
+  await w.tick();
+  assert.equal(m.turns.length, 1, "red and conflict have their own events");
+  await read(a, "c1", "verdes");
+  await w.tick();
+  assert.deepEqual(m.turns.at(-1).eventos, [{ numero: a.numero, tipo: "teste-verde" }]);
+  assert.match(m.turns.at(-1).texto, new RegExp(`#${a.numero} os testes da PR terminaram`));
+  await read(a, "c1", "nao-sei");
+  await read(a, "c1", "verdes");
+  await w.tick();
+  assert.equal(m.turns.length, 2, "GitHub failing one read doesn't tell the same commit again");
+  await read(a, "c2", "sem-testes");
+  await w.tick();
+  assert.equal(m.turns.length, 3, "a new commit is told again, and a repo without tests too");
+  // Sent, or back with the team, before the tick read it: nothing to send any more.
+  await read(gone, "d1", "verdes");
+  await w.tick();
+  assert.equal(m.turns.length, 3);
 });
 
 comBanco("events of a granted task wake the agent once, in its chat; no event, or another task's, runs no turn", async (t) => {
