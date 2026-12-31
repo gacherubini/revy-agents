@@ -194,6 +194,9 @@ TUNNEL_TOKEN=<o token>
 Um token, uma instalação: com o mesmo token em duas, a Cloudflare divide as visitas entre elas. Se este terminal já tem um
 `TUNNEL_TOKEN` no ambiente, é ele que vale, e não o do `.env`.
 
+Se a equipe entra nos sistemas da empresa com a própria conta, o Access também barra o link que ela recebe. O que liberar, e só isso, está em
+[login-da-equipe.md](login-da-equipe.md#atrás-do-cloudflare-access).
+
 ### Direto na VPS
 
 O Revy Agents tira e renova o certificado sozinho. **A senha do painel é a única tranca entre a internet e tudo o que está

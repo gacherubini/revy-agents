@@ -20,6 +20,8 @@ export function lerConexao(raiz, nome) {
 }
 /** Does this connection carry a login? A system that asks for none cannot tell who is asking, so the team cannot use it. */
 export const hasLogin = (raiz, nome) => { const c = temConexao(raiz, nome) ? doDisco(arquivoConexao(raiz, nome)) : null; return Boolean(c?.bearer || c?.access || c?.refresh); };
+/** Connected with a pasted token: the system has no automatic login, so nobody on the team can use a link either. */
+export const onlyToken = (raiz, nome) => Boolean(temConexao(raiz, nome) && doDisco(arquivoConexao(raiz, nome))?.bearer);
 export function gravarConexao(raiz, nome, dados) {
   mkdirSync(pastaConexoes(raiz), { recursive: true, mode: 0o700 });
   writeFileSync(arquivoConexao(raiz, nome), JSON.stringify(dados), { mode: 0o600 });

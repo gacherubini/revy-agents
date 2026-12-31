@@ -95,6 +95,14 @@ test('without an address on the internet, or without the channel: no link, and t
   assert.deepEqual([other.sent('telegram'), other.login.pending()], [[], []]);
 });
 
+test('a system connected with a pasted token has no page to sign in to: no link, and the person is told to talk to the owner', async (t) => {
+  const { root, ask, sent, login } = setup(t);
+  mkdirSync(join(root, 'estado/conexoes'), { recursive: true });
+  writeFileSync(join(root, 'estado/conexoes/hours.json'), JSON.stringify({ url: SYSTEM_MCP, bearer: 'made-up-token-1' }));
+  assert.match(await ask('ana', WHATS), /dono/);
+  assert.deepEqual([sent('whatsapp'), login.pending()], [[], []]);
+});
+
 test('a link that did not go out leaves nothing alive', async (t) => {
   const { ask, sent, login, logs, out } = setup(t);
   mkdirSync(out.whatsapp);
@@ -182,4 +190,22 @@ test('in Claude Code the missing login also comes before the approval, with no r
   });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /precisa entrar em Hours com a própria conta/);
+});
+
+test('sent again from the dashboard: through the agent they spoke to last, and a late failure of the old send does not kill the new link', async (t) => {
+  const { conversation, sent, linkIn, login, write } = setup(t), again = (person, last) => conversation.resend({ person, connection: 'hours', system: 'Hours', last });
+  assert.equal((await again('ana', { agente: 'desk', canal: 'whatsapp' })).how, 'sent');
+  assert.equal((await again('caio', { agente: 'desk', canal: 'telegram' })).channel, 'telegram');
+  // The agent is no longer theirs: Revy's own number.
+  write('pessoas.json', { rui: { dono: true }, ana: { numero: ANA } });
+  await again('ana', { agente: 'desk', canal: 'whatsapp' });
+  const [byAgent, byRevy] = sent('whatsapp');
+  assert.deepEqual([Boolean(byAgent.conta), byRevy.conta, login.peek(linkIn(byAgent)), login.peek(linkIn(byRevy)).person], [true, undefined, null, 'ana']);
+
+  let fail;
+  const texts = [], slow = setup(t, { waitMs: 5, send: { enviarPeloZap: (_to, texto) => { texts.push(texto); return texts.length === 1 ? new Promise((_, no) => { fail = no; }) : Promise.resolve(); } } });
+  const send = () => slow.conversation.resend({ person: 'ana', connection: 'hours', system: 'Hours', last: null });
+  await send(); await send();
+  fail(new Error('timed out')); await new Promise((ok) => setImmediate(ok));
+  assert.equal(slow.login.peek(linkIn({ texto: texts[1] }))?.person, 'ana');
 });

@@ -96,16 +96,16 @@ export function createTeamAccess({ root, fetch: request, now = Date.now, lockMs 
     }
   }
   // Keeps only that the person had been in: the tokens are worth nothing now.
-  const expire = (folder, { id, since, viaToken, url }) => replace(folder, { id, since, viaToken, url, expired: true });
+  const expire = (folder, { id, since, viaToken, url }) => replace(folder, { id, since, viaToken, url, expired: true, ended: now() });
 
   const held = ({ person, connection } = {}) => (person === undefined ? names(base, PERSON) : [person])
     .flatMap((p) => (connection === undefined ? names(join(base, p), CONNECTION) : [connection]).map((c) => ({ person: p, connection: c })));
 
   return {
-    /** [{ person, connection, state: 'in' | 'expired', since, viaToken }]. Never the access. */
+    /** [{ person, connection, state: 'in' | 'expired', since, viaToken }], `since` being when that state began. Never the access. */
     list: (filter) => held(filter).flatMap((who) => {
       const g = read(folderOf(who.person, who.connection));
-      return g ? [{ ...who, state: ended(g) ? 'expired' : 'in', since: g.since, viaToken: g.viaToken === true }] : [];
+      return g ? [{ ...who, state: ended(g) ? 'expired' : 'in', since: ended(g) ? g.ended ?? g.expira ?? g.since : g.since, viaToken: g.viaToken === true }] : [];
     }),
 
     /**

@@ -14,8 +14,8 @@ export const SYSTEM_RELEASED = ['acao_add_hours', 'list_hours'];
 
 export function createFakeSystem({ redirectLimit = Infinity } = {}) {
   const clients = new Map(), codes = new Map(), access = new Map(), refresh = new Map(), sessions = new Map();
-  // What the tests read (registrations, renewals, revoked, calls) and what they switch (refuseRenewal, down, beforeRenewal, beforeExchange).
-  const system = { registrations: [], renewals: 0, revoked: [], calls: [], refuseRenewal: false, down: false, beforeRenewal: async () => {}, beforeExchange: async () => {} };
+  // What the tests read (registrations, renewals, revoked, calls) and what they switch (refuseRenewal, down, beforeRenewal, beforeExchange, beforeTools).
+  const system = { registrations: [], renewals: 0, revoked: [], calls: [], refuseRenewal: false, down: false, beforeRenewal: async () => {}, beforeExchange: async () => {}, beforeTools: async () => {} };
   const issue = (account, clientId) => {
     const grant = { account, clientId, access: `access-${randomUUID()}`, refresh: `refresh-${randomUUID()}` };
     access.set(grant.access, grant); refresh.set(grant.refresh, grant);
@@ -42,14 +42,14 @@ export function createFakeSystem({ redirectLimit = Infinity } = {}) {
     return [200, issue(code.account, code.clientId)];
   }
 
-  function mcp(headers, body) {
+  async function mcp(headers, body) {
     const grant = access.get(String(headers.get('authorization') ?? '').replace(/^Bearer /, ''));
     if (!grant) return [401, {}, { 'www-authenticate': `Bearer resource_metadata="${SYSTEM}/.well-known/oauth-protected-resource"` }];
     const m = JSON.parse(body), session = headers.get('mcp-session-id');
     if (m.method === 'initialize') { const id = randomUUID(); sessions.set(id, grant.account); return [200, { jsonrpc: '2.0', id: m.id, result: {} }, { 'mcp-session-id': id }]; }
     if (sessions.get(session) !== grant.account) return [404, {}]; // a session never serves another account
     if (m.id === undefined) return [202, ''];
-    if (m.method === 'tools/list') return [200, { jsonrpc: '2.0', id: m.id, result: { tools: SYSTEM_TOOLS } }];
+    if (m.method === 'tools/list') { await system.beforeTools(); return [200, { jsonrpc: '2.0', id: m.id, result: { tools: SYSTEM_TOOLS } }]; }
     system.calls.push({ account: grant.account, tool: m.params.name });
     return [200, { jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: `${m.params.name} of ${grant.account}` }] } }];
   }

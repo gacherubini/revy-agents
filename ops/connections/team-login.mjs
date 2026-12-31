@@ -3,7 +3,7 @@
 // So neither opening someone's link nor sending one's own to someone connects an account to the wrong person: the code shows up only for who
 // authorized, and is refused from any other chat.
 // The logins under way are in estado/conexoes/team-logins.json (0600, outside git). Of the link, the `state` and the code, only the hash.
-// Disconnecting someone is `cancel` here and then `cut` in team-access.mjs, in this order.
+// Disconnecting someone is `disconnect`: `cancel` here and then `cut` in team-access.mjs, in this order.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +13,7 @@ import { dormirParado, gravarAtomico, lerJson } from '../common/util.mjs';
 import { pegarTrava } from '../company/git-sync.mjs';
 import { lerPessoas } from '../people/person.mjs';
 import { lerIntegracoes } from './integrations.mjs';
-import { TEAM_RETURN, iniciarLogin, loginHost, returnAddresses, revogar, trocarCodigo } from './mcp-login.mjs';
+import { TEAM_RETURN, iniciarLogin, loginHost, onlyToken, returnAddresses, revogar, trocarCodigo } from './mcp-login.mjs';
 
 const STEP_MS = 10 * 60_000, LOCK_STALE_MS = 10_000;
 const hash = (value) => createHash('sha256').update(String(value)).digest('hex');
@@ -74,13 +74,21 @@ export function createTeamLogin({ root, access, fetch: request, now = Date.now, 
     return chat?.channel === 'whatsapp' && typeof p?.numero === 'string' && numberForms(p.numero).includes(chat.to);
   }
 
+  async function cancel(which = {}) {
+    const given = Object.entries(which);
+    if (!given.length || given.some(([k, v]) => !['person', 'connection'].includes(k) || typeof v !== 'string')) throw new Error('team login: say which person or connection to cancel');
+    const gone = change((list) => take(list, (r) => given.every(([k, v]) => r[k] === v)));
+    return { removed: gone.length, unconfirmed: await revoke(gone) };
+  }
+
   return {
     /**
-     * { url, expires } | { alive: true } | { refused: 'no-address' | 'no-private-chat' }. With a live link, only `renew` makes another.
+     * { url, expires } | { alive: true } | { refused: 'no-login' | 'no-address' | 'no-private-chat' }. With a live link, only `renew` makes another.
      * The `url` goes to the person's chat and nowhere else: neither log nor model.
      */
     async invite({ person, connection, chat, renew = false }) {
       if (!target({ person, connection })) throw new Error('team login: not a team connection of this person');
+      if (onlyToken(root, connection)) return { refused: 'no-login' };
       if (!domain) return { refused: 'no-address' };
       if (!isOwnChat(person, chat)) return { refused: 'no-private-chat' };
       const link = randomBytes(32).toString('base64url'), since = now(), expires = since + STEP_MS;
@@ -127,7 +135,7 @@ export function createTeamLogin({ root, access, fetch: request, now = Date.now, 
       if (!r) return null;
       const grant = !error && code ? await trocarCodigo({ raiz: root, nome: r.connection, pendente: r.login, code, buscar: request, agora: now }).catch(() => null) : null;
       if (!grant) { drop(r.id); return { result: error === 'access_denied' ? 'denied' : 'failed', system: r.system }; }
-      const secret = newCode(), saved = goOn(r.id, { step: 'confirming', key: hash(secret), login: undefined, grant });
+      const secret = newCode(), saved = goOn(r.id, { step: 'confirming', key: hash(secret), login: undefined, grant, since: now() });
       if (!saved) { await revoke([{ ...r, grant }]); return null; } // cancelled, or replaced by a newer link, meanwhile
       return { result: 'confirm', person: r.person, system: r.system, chat: r.chat, code: secret, expires: saved.expires };
     },
@@ -157,11 +165,12 @@ export function createTeamLogin({ root, access, fetch: request, now = Date.now, 
       .map((r) => ({ person: r.person, connection: r.connection, state: r.step === 'confirming' ? 'confirming' : 'sent', since: r.since, expires: r.expires })),
 
     /** Ends links and confirmations, and revokes what was waiting. `{ removed, unconfirmed }`, as in `cut`. */
-    async cancel(which = {}) {
-      const given = Object.entries(which);
-      if (!given.length || given.some(([k, v]) => !['person', 'connection'].includes(k) || typeof v !== 'string')) throw new Error('team login: say which person or connection to cancel');
-      const gone = change((list) => take(list, (r) => given.every(([k, v]) => r[k] === v)));
-      return { removed: gone.length, unconfirmed: await revoke(gone) };
+    cancel,
+
+    /** Out: the links and confirmations first, so none becomes an access after the cut. Each person and connection comes once in `unconfirmed`. */
+    async disconnect(which) {
+      const waiting = await cancel(which), gone = await access.cut(which);
+      return { removed: gone.removed, unconfirmed: [...waiting.unconfirmed.filter((w) => !gone.unconfirmed.some((g) => g.person === w.person && g.connection === w.connection)), ...gone.unconfirmed] };
     },
 
     /** Deletes what expired and revokes what nobody confirmed in time. The dashboard calls it every minute. */

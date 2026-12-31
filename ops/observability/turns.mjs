@@ -156,6 +156,8 @@ export function databaseTurns(openDatabase) {
     },
     // The time of the oldest row, or null with an empty table.
     async maisVelho() { return (await q("select min(quando) as q from turnos")).rows[0]?.q?.getTime() ?? null; },
+    // Where the person last spoke in a messenger: { agente, canal }, or null.
+    async lastChat(person) { return (await q("select agente, canal from turnos where pessoa = $1 and canal in ('telegram', 'whatsapp') order by quando desc limit 1", [person])).rows[0] ?? null; },
     async limparAntigos({ dias = RETENTION_DAYS } = {}) {
       return (await q("delete from turnos where quando < now() - make_interval(days => $1)", [Math.min(Math.max(1, Number(dias) || RETENTION_DAYS), 3650)])).rowCount ?? 0;
     },
@@ -174,6 +176,10 @@ export function memoryTurns({ agora = Date.now } = {}) {
       return true;
     },
     async maisVelho() { return linhas.length ? Math.min(...linhas.map((l) => l.quando.getTime())) : null; },
+    async lastChat(person) {
+      const [l] = linhas.filter((x) => x.pessoa === person && ["telegram", "whatsapp"].includes(x.canal)).sort((a, b) => b.quando - a.quando);
+      return l ? { agente: l.agente, canal: l.canal } : null;
+    },
     async limparAntigos({ dias = RETENTION_DAYS } = {}) {
       const before = linhas.length;
       for (let i = linhas.length - 1; i >= 0; i--) if (linhas[i].quando.getTime() < agora() - dias * 86_400_000) linhas.splice(i, 1);

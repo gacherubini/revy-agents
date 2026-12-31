@@ -77,8 +77,10 @@ import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidi
 import { criarFontes } from './sources.mjs';
 import { TEAM_LOGIN, createTeamLoginPages } from './team-login.mjs';
 import { createTeamConnections } from './team-connections.mjs';
+import { createPeopleSystems } from './people-systems.mjs';
 import { createTeamAccess } from '../../ops/connections/team-access.mjs';
 import { createTeamLogin } from '../../ops/connections/team-login.mjs';
+import { createTeamConversation } from '../../ops/connections/team-conversation.mjs';
 import { pastaFontes } from '../../ops/connections/source-search.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/people/password.mjs';
 import { editarMemoria, ensinarMemoria, esquecerMemoria, listarMemoria } from './owner-memory.mjs';
@@ -856,7 +858,9 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   const sairDaSessao = token => { sessoes.delete(token); canalWhatsapp.encerrarSessao(token); fecharTelas(token); };
   const teamAccess = createTeamAccess({ root: raiz, fetch: buscarFontes, now: agora });
   const teamLogin = createTeamLogin({ root: raiz, access: teamAccess, fetch: buscarFontes, now: agora, domain: dominio });
-  const teamConnections = createTeamConnections({ root: raiz, access: teamAccess, login: teamLogin, sources: fontes, regenerate: () => regenerar() });
+  const teamConnections = createTeamConnections({ root: raiz, login: teamLogin, sources: fontes, regenerate: () => regenerar() });
+  // The owner waits for the answer of the channel: longer than the gateway does.
+  const peopleSystems = createPeopleSystems({ root: raiz, access: teamAccess, login: teamLogin, fetch: buscarFontes, conversation: createTeamConversation({ root: raiz, env: env ?? process.env, fetch: buscarFontes, now: agora, waitMs: 60_000 }) });
   // Whom the chat is with, for the button that goes back to it: the bot's @ or the number.
   const teamLoginPages = createTeamLoginPages({ root: raiz, login: teamLogin, version: VERSAO, now: agora, contact: async ({ channel, agent }) => (channel === 'whatsapp' ? canalWhatsapp.numero(whatsappAccount(agent))
     : agent === REVY ? (await telegram.estado()).bot : botDoAgente(lerAgentes(raiz)[agent])?.usuario ?? null) });
@@ -1586,7 +1590,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
-        const rotas = ['/api/version/check','/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/conversas/esperar','/api/conversas/cancelar-espera','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(isAnyWhatsappOn(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/equipe','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/acesso','/api/projetos/acesso/projeto','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/restore','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/edit','/api/pessoas/remove','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar',...(openSourceOn(raiz) ? ['/api/agentes/github-key','/api/agentes/github-key/remove'] : []),'/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(isMultiPersonTelegramOn(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/ajustes/skill','/api/ajustes/silencio','/api/ajustes/limite','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/google','/api/perfil/google-desligar','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
+        const rotas = ['/api/version/check','/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/conversas/esperar','/api/conversas/cancelar-espera','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(isAnyWhatsappOn(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/equipe','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/acesso','/api/projetos/acesso/projeto','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/restore','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/edit','/api/pessoas/remove','/api/pessoas/agentes','/api/pessoas/sistemas/link','/api/pessoas/sistemas/token','/api/pessoas/sistemas/desconectar','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar',...(openSourceOn(raiz) ? ['/api/agentes/github-key','/api/agentes/github-key/remove'] : []),'/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(isMultiPersonTelegramOn(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/ajustes/skill','/api/ajustes/silencio','/api/ajustes/limite','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/google','/api/perfil/google-desligar','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
         // Voice: the five routes only exist with the module on; off, they fall to the unknown route 404.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -1666,7 +1670,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
           if (acao === 'remover') {
             // Disconnected, removing is per app. A per-account request does not become removal of the whole app.
             if (dados.conta !== undefined) throw erro(400,'Remover uma conta só vale com o módulo de pessoas ligado.');
-            const r = await fontes.remover(dados, contasComposio.vistas(), quem);
+            const r = await ((dados.tipo ?? 'oauth') === 'oauth' ? teamConnections.remove(dados) : fontes.remover(dados, contasComposio.vistas(), quem));
             if (r.tipo === 'navegador') return json(200, { ...r, ...(await religarNavegador()) });
             if (dados.tipo === 'composio') contasComposio.estado.lista = salvarContas(raiz, contasComposio.estado.lista.filter(c => c.toolkit !== r.id));
             return json(200, r);
@@ -1813,7 +1817,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
           let teto; try { teto = liberarMais(raiz,pessoa,{modo:dados.modo,usd:Number(dados.usd)},agora()); } catch (e) { throw erro(400,'Valor inválido: use um número entre 0,01 e 1000.'); }
           return json(200,{teto,commit:await gravarNoGit([relativo.tetos])});
         }
-        if (caminho === '/api/pessoas/adicionar') { dono(); const r = await addPerson(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
+        if (caminho === '/api/pessoas/adicionar') { dono(); const r = await addPerson(raiz,dados,agora(),peopleSystems.leave); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
         if (caminho === '/api/pessoas/edit') {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
           const { mexidos, ...r } = await editPerson({raiz,pessoa:dados.pessoa,nome:dados.nome,celular:dados.celular,regenerar,agora:agora()});
@@ -1821,9 +1825,14 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
         }
         if (caminho === '/api/pessoas/remove') {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
-          const { mexidos, ...r } = await removePerson({raiz,pessoa:dados.pessoa,regenerar});
+          const { mexidos, ...r } = await removePerson({raiz,pessoa:dados.pessoa,regenerar,disconnect:peopleSystems.leave});
           await semAvisosDe(r.removed);
           return json(200,{...r,commit:await gravarNoGit(mexidos)});
+        }
+        // Someone's login to the systems the team uses: state and dates come back, never the link or the access.
+        if (caminho.startsWith('/api/pessoas/sistemas/')) {
+          if (!ehDono()) throw erro(403,'Só o dono.'); dono();
+          return json(200,await peopleSystems[caminho.slice(22)](pessoaValida(raiz,dados.pessoa),dados));
         }
         // A person's Telegram id (piece 4): only with telegramMultipessoa, read on each request; only the owner; the id does not go back to the screen.
         if (caminho === '/api/pessoas/telegram') { dono(); if (!ehDono()) throw erro(403,'Só o dono.'); const r = await definirTelegramPelaTela(raiz,dados,{regenerar,agora:agora()}); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }

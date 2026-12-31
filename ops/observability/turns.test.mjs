@@ -156,6 +156,11 @@ test("in database: writes same as memory, does not repeat, and retention deletes
   assert.equal(await inDatabase.maisVelho(), lines[3].quando);
   assert.equal(await inDatabase.limparAntigos(), 1);
   assert.equal(Number((await database.consultar("select count(*) as n from turnos")).rows[0].n), 3);
+  // Where someone spoke last: only the messengers, and only theirs.
+  for (const t of [inDatabase, m]) {
+    for (const [quando, more] of [[now - 9000, { canal: "telegram", agente: "revy" }], [now - 8000, { canal: "whatsapp" }], [now - 7000, {}], [now - 6000, { canal: "telegram", pessoa: "caio" }]]) await t.registrar({ ...base, ...more, quando });
+    assert.deepEqual([await t.lastChat("ana"), await t.lastChat("ninguem")], [{ agente: base.agente, canal: "whatsapp" }, null]);
+  }
 });
 
 test("timer cleanup deletes both registries, each at own age, and one failing does not hold other", async () => {

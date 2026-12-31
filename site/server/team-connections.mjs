@@ -17,7 +17,7 @@ const isGrantOf = (connection) => ({ tool }) => tool.toLowerCase().startsWith(`$
 export const withoutTeamGrants = (grants, team) => grants.filter((g) => !team.some((c) => isGrantOf(c)(g)));
 
 /** `sources`: criarFontes, which reads the app and releases its tools with the owner's login. `regenerate()`: asks the gateway for the new config; it throws when refused. */
-export function createTeamConnections({ root, access, login, sources, regenerate }) {
+export function createTeamConnections({ root, login, sources, regenerate }) {
   const save = (all) => gravarAtomico(arquivoIntegracoes(root), JSON.stringify(all, null, 2) + '\n');
   const change = (id, fn) => { const all = lerIntegracoes(root); if (Object.hasOwn(all, id)) save({ ...all, [id]: fn(all[id]) }); };
   const unmarked = ({ equipe: _e, definitions: _d, ...rest }) => rest;
@@ -42,10 +42,10 @@ export function createTeamConnections({ root, access, login, sources, regenerate
     gravarPessoas(root, people);
   }
 
-  // Everybody out: the links and confirmations first, so none becomes an access after the cut. The names are of who the system did not confirm.
+  // Everybody out. The names are of who the system did not confirm.
   async function cut(id) {
-    const waiting = await login.cancel({ connection: id }), gone = await access.cut({ connection: id });
-    return { removed: gone.removed, unconfirmed: [...new Set([...waiting.unconfirmed, ...gone.unconfirmed].map(({ person }) => person))].map((person) => nomeDe(root, person)) };
+    const { removed, unconfirmed } = await login.disconnect({ connection: id });
+    return { removed, unconfirmed: unconfirmed.map(({ person }) => nomeDe(root, person)) };
   }
 
   async function mark(id) {
@@ -81,6 +81,16 @@ export function createTeamConnections({ root, access, login, sources, regenerate
   });
 
   return {
+    /** Off the Mapa, for everyone. Of one the team uses, also { removed, unconfirmed: [name] }. */
+    async remove(asked) {
+      if (lerIntegracoes(root)[asked.id]?.equipe !== true) return sources.remover(asked);
+      return naFila(root, async () => {
+        const done = await sources.remover(asked), result = await cut(done.id);
+        await regenerate().catch((e) => console.error(`Painel: config sem a conexão da equipe não saiu agora: ${e.message}`)); // the timer generates it
+        return { ...done, ...result };
+      });
+    },
+
     /** The tools the owner releases, and the mark they chose with them. */
     async release(asked) {
       const before = lerIntegracoes(root)[asked.id], done = await sources.confirmar(asked);
