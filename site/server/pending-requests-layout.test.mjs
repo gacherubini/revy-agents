@@ -273,7 +273,7 @@ for (const language of ['pt', 'en']) test(`fits from 320 to 1920, in both themes
   });
   for (const theme of ['dark', 'light']) for (const size of [15, 17, 22]) for (const width of [320, 390, 800, 1920]) {
     await p.setViewportSize({ width, height: 900 }); await p.evaluate(([x, y]) => { document.documentElement.dataset.theme = x; document.documentElement.style.setProperty('--fs', `${y}px`); }, [theme, size]);
-    for (const n of [0, 1, 6]) { await p.locator('.ch-aba').nth(n).click(); await p.waitForTimeout(20); assert.deepEqual(await problems(), [], `${theme} ${size} ${width} tab ${n}`); }
+    for (const n of [0, 1, 6]) { await p.locator('.ch-aba').nth(n).click(); await p.waitForTimeout(20); assert.deepEqual(await problems(), [], `${theme} ${size} ${width} tab ${n}`); if (size === 17 && [390, 1920].includes(width)) await photo(p, `fits-${language}-${theme}-${width}-${n}`); }
   }
   assert.deepEqual(w.errors, []);
 });
