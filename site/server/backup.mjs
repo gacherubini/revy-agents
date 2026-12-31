@@ -1,6 +1,7 @@
 // The Backup tab of Settings on the server: what each refusal says to the person, and the routes over ops/operations/backup-control.mjs.
 // server.mjs has already checked the session, the owner and the origin. No answer carries the bucket's keys.
 import { changeDestination, readKey, startBackup } from '../../ops/operations/backup-control.mjs';
+import { guideAddress } from './guide.mjs';
 import { erro } from './skills.mjs';
 
 export const BACKUP_POST_ROUTES = ['/api/backup/destination', '/api/backup/run', '/api/backup/key'];
@@ -25,6 +26,13 @@ export const REFUSALS = {
   'folder-bad-character': 'O caminho tem um símbolo que não consigo salvar. Mude o nome da pasta ou escolha outra.',
   other: 'Não consegui trocar o lugar do backup. Tente de novo daqui a pouco.',
 };
+// Where the tab's links lead: how to turn the cloud on, and how to change the folder in Docker.
+export const GUIDES = {
+  cloud: { pt: 'docs/backup.md', en: 'docs/en/backup.md' },
+  docker: { pt: 'docs/backup.md#trocar-a-pasta-no-docker', en: 'docs/en/backup.md#change-the-folder-in-docker' },
+};
+export const backupGuides = (language) => ({ cloud: guideAddress(GUIDES.cloud, language), docker: guideAddress(GUIDES.docker, language) });
+
 const sentence = ({ code, status }) => (code === 'other' && status ? `O serviço recusou o teste (erro ${status}). Tente de novo daqui a pouco.` : REFUSALS[code]);
 
 // { status, body }. `prove(password)` is true with the right one and throws after too many wrong: it comes before anything else, so a wrong

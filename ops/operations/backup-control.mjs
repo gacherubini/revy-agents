@@ -131,12 +131,14 @@ export function readBackup({ raiz, ambiente = process.env, casa = homedir() }) {
       return { at: Math.round(mtimeMs), bytes: size };
     } catch { return null; }
   };
-  const lastGood = result.lastGood ?? newest(), lastSent = nuvem && result.lastSent?.endpoint === nuvem.endpoint && result.lastSent.bucket === nuvem.bucket ? result.lastSent : null;
+  const inFolder = newest(), lastGood = result.lastGood ?? inFolder, lastSent = nuvem && result.lastSent?.endpoint === nuvem.endpoint && result.lastSent.bucket === nuvem.bucket ? result.lastSent : null;
   const sent = lastSent ? true : result.lastRun || result.changedAt ? false : null;
   return {
     destination, folder, docker,
     cloud: nuvem && { endpoint: nuvem.endpoint, bucket: nuvem.bucket, region: env.BACKUP_S3_REGIAO?.trim() ?? "", sent },
-    lastGood, lastRun: result.lastRun ?? null, running: runningNow(raiz),
+    // A result from before the destination changed says nothing about the new one.
+    lastGood, lastRun: result.lastRun?.at >= (result.changedAt ?? 0) ? result.lastRun : null, running: runningNow(raiz),
+    inFolder: inFolder !== null, // the last good copy may be in the folder that was in use before
     // With the cloud, also when the last good copy didn't get there.
     onlyHere: destination === "here" || (destination === "cloud" && (sent === false || (sent === true && lastGood?.at > lastSent.at))),
   };

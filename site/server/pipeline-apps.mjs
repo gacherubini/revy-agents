@@ -2,10 +2,9 @@
 // that went in last, or the version of a ready PR, for the owner to try before accepting (`tarefa`). The one who runs the app is
 // ops/pipeline/open-app.mjs; the one that shows it to the browser, apps-port.mjs. The routes belong to pipeline.mjs (/api/esteira/app*), with
 // the owner, CSRF and origin gate of server.mjs.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { lerCliente } from "../../ops/common/client.mjs";
-import { raizDoMotor } from "../../ops/common/roots.mjs";
 import { erro } from "../../ops/common/util.mjs";
 import { pastaDeRepos, pastaDoRepo } from "../../ops/claude-code/repos.mjs";
 import { guardarPedido, guardarReceita, pedidoDoRepo, prParaAbrir, receitaDaTarefa, receitaDoRepo } from "../../ops/pipeline/app-recipe.mjs";
@@ -14,19 +13,15 @@ import { ehOBrain } from "../../ops/pipeline/config.mjs";
 import { SEM_RECEITA, criarAbridor } from "../../ops/pipeline/open-app.mjs";
 import { commitDaPR } from "../../ops/pipeline/verification.mjs";
 import { criarPortaDosApps } from "./apps-port.mjs";
+import { guideAddress } from "./guide.mjs";
 import { matarClaudeOrfao } from "./resume-chat.mjs";
 
 export const ROTAS_POST_DO_APP = Object.freeze(["/api/esteira/app/abrir", "/api/esteira/app/entrar", "/api/esteira/app/parar", "/api/esteira/app/pedir"]);
 const NOME_DE_HOST = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
 const PROCURAR_DE_NOVO_MS = 5 * 60_000, MAX_SAIDA_NA_NOTA = 3000;
 const NAO_ACHEI = "Card não encontrado.";
-// The guide lives in the repo this installation came from: the address is that of the server installer, in one place only. Without it, the sentence goes without link.
 const GUIAS = { pt: "docs/docker.md#abrir-os-apps-que-o-desenvolvedor-faz", en: "docs/en/docker.md#open-the-apps-the-developer-builds" };
-let repoDoGuia;
-export function guiaDosApps(idioma) {
-  if (repoDoGuia === undefined) try { repoDoGuia = /^REPO=(https:\/\/github\.com\/[\w.-]+\/[\w.-]+?)(?:\.git)?$/m.exec(readFileSync(join(raizDoMotor(), "ops", "install-vps.sh"), "utf8"))?.[1] ?? null; } catch { repoDoGuia = null; }
-  return repoDoGuia && `${repoDoGuia}/blob/main/${GUIAS[idioma] ?? GUIAS.pt}`;
-}
+export const guiaDosApps = (idioma) => guideAddress(GUIAS, idioma);
 
 /**
  * `abridor`: criarAbridor. `porta`: criarPortaDosApps. `escutar()`: opens the apps port, if not already open. `estadoDe(conversation)`: the

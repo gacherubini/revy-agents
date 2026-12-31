@@ -25,7 +25,7 @@ import { gravarSilencio } from '../../ops/operations/silence.mjs';
 import { listarCards } from '../../ops/pipeline/cards.mjs';
 import { snapshot } from './state.mjs';
 import { readBackup } from '../../ops/operations/backup-control.mjs';
-import { BACKUP_POST_ROUTES, writeBackup } from './backup.mjs';
+import { BACKUP_POST_ROUTES, backupGuides, writeBackup } from './backup.mjs';
 import { ROW_PREFIX, blockForScreen, openSourceBlock, ownersGithub, removeAgentKey, routineRows, saveAgentKey, stateOfSwitch, openSourceOn } from './open-source-screen.mjs';
 import { acaoRotina, canalDaRotina, estadoEventos, estadoRotinas, nomeDaRotina, rotinasLigado } from './routines-screen.mjs';
 import { monitor } from './monitor.mjs';
@@ -1157,7 +1157,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
           if (caminho === '/api/backup') {
             if (!ehDono()) throw erro(403,'Só o dono.');
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,{...readBackup(backupOptions),noPassword:semSenhaDe(eu()),csrf});
+            return json(200,{...readBackup(backupOptions),guides:backupGuides(idioma()),noPassword:semSenhaDe(eu()),csrf});
           }
           if (caminho === '/api/rotinas' && rotinasLigado(raiz)) { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const quando = agora(); const estado = estadoRotinas(raiz,{agora:quando,fila}); const eventos = await estadoEventos(raiz,{fila,agora:quando}); return json(200,{...estado,eventos:[...eventos,...routineRows(raiz)],csrf}); }
           // The scheduled task sheet: the request and destinations do not go in /api/estado, only here, for the signed-in owner.

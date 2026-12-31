@@ -17,6 +17,7 @@ const ABAS = [
   ['geral', tx('Geral'), 'ajustes', 'azul', false], ['notificacoes', tx('Notificações'), 'sino', 'laranja', false],
   ['computador', tx('Neste computador'), 'pc', 'verde', false], ['modelos', tx('Modelos'), 'modelo', 'roxo', true], ['agentes', tx('Agentes'), 'agentes', 'coral', true],
   ['skills', tx('Skills'), 'skill', 'ciano', true],
+  ['backup', tx('Backup'), 'backup', 'rosa', true],
   ['atualizacoes', tx('Atualizações'), 'volta', 'amarelo', true],
 ];
 const S = { dados: null, perfil: null };
@@ -166,6 +167,12 @@ async function skills(lugar) {
   await montarSkills(lugar, S.dados);
 }
 
+// ---- Backup ----
+async function backup(lugar) {
+  const { mountBackup } = await import('/settings-backup.mjs');
+  await mountBackup(lugar);
+}
+
 // ---- Updates ----
 async function atualizacoes(lugar) {
   const app = window.revyApp?.atualizacao;
@@ -226,7 +233,7 @@ function paintVersion(r) {
     + (after ? `<p>${esc(after)}</p>` : '');
 }
 
-const PAINEIS = { geral, notificacoes: avisos, computador, modelos, agentes, skills, atualizacoes };
+const PAINEIS = { geral, notificacoes: avisos, computador, modelos, agentes, skills, backup, atualizacoes };
 let vez = 0;
 function pintar() {
   if (foiParaOMonitor()) return;
@@ -261,7 +268,7 @@ $('aj-painel').addEventListener('change', async (e) => {
   }
 });
 $('aj-painel').addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-a]'); if (!b || b.closest('.aj-folha[data-aba="skills"]')) return;
+  const b = e.target.closest('[data-a]'); if (!b || b.closest('.aj-folha:is([data-aba="skills"],[data-aba="backup"])')) return;
   const a = b.dataset.a, ligada = b.getAttribute('aria-checked') === 'true';
   if (a === 'sons') { definirSons(!ligada); b.setAttribute('aria-checked', String(sonsLigados())); if (sonsLigados()) exemplo(); }
   else if (a === 'silencio') { await gravarSilencio({ ligado: !ligada }); $('aj-silencio')?.querySelector('[data-a="silencio"]').focus(); }

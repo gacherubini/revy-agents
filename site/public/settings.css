@@ -4,6 +4,8 @@
 .aj-pagina{--t-azul:#1F4FA8;--t-laranja:#A05208;--t-roxo:#7C2C8C;--t-coral:#B44A12;--t-verde:#1B6A3F;--t-ciano:#0E6680;--t-rosa:#9A2B6F;--t-amarelo:#7D5A00;--campo:var(--raised);
   gap:0;padding:0 0 0 var(--sb-ocupa);font-size:.9375rem;line-height:1.45;font-weight:500}
 :root:not([data-theme=light]) .aj-pagina{--t-azul:#9EBFFF;--t-laranja:#FFB566;--t-roxo:#CDAAF8;--t-coral:#FF9D7C;--t-verde:#8FDBA9;--t-ciano:#93D9EE;--t-rosa:#F3B0E0;--t-amarelo:#FFD451}
+/* The shell keeps 88px at the foot of windows up to 1300px for a button this page lacks: without this, a cut card. */
+@media(min-width:761px) and (max-width:1300px){.editor-page.aj-pagina:not(:has(.conversa-workspace)){padding-bottom:0}}
 .aj{flex:1;min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable}
 .aj-miolo{width:min(100% - 112px,1120px);margin:0 auto;padding:32px 0;display:grid;gap:24px}
 .aj-cabeca{display:flex;align-items:center;min-height:44px}
@@ -247,6 +249,58 @@ a.aj-estado{text-decoration:none;min-height:40px}a.aj-estado:hover{text-decorati
 .aj-escolhe[aria-pressed=true]{border-color:var(--text);color:var(--text);background:var(--hover)}
 .aj-escolhe[aria-pressed=true]::after{content:"";position:absolute;top:6px;right:6px;width:18px;height:18px;border-radius:50%;background:var(--text) linear-gradient(var(--surface),var(--surface)) center/0 0 no-repeat}
 .aj-escolhe[aria-pressed=true]::before{content:"";position:absolute;z-index:1;top:10px;right:12px;width:4px;height:8px;border:solid var(--surface);border-width:0 2px 2px 0;transform:rotate(45deg)}
+/* Backup (settings-backup.mjs): the warning, the last copy, the three places with their forms, and the window of the password and the key. */
+.aj-folha>div:is(#bk-aviso,#bk-copia,#bk-onde,#bk-chave):empty{display:none}
+.bk-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.bk-osso{gap:7px}
+.bk-aviso{--cor:var(--warn);display:flex;align-items:center;gap:16px;padding:16px 24px;border:1px solid var(--cor);border-radius:20px;background:color-mix(in srgb,var(--cor) 12%,var(--surface))}
+.bk-aviso.erro{--cor:var(--error)}
+.bk-aviso>.aj-i{width:24px;height:24px;margin:0 8px;color:var(--cor)}
+.bk-aviso .aj-txt>span{color:var(--text)}
+.bk-copia>header{flex-wrap:nowrap;padding:12px 0}
+.bk-copia .aj-linha{min-height:68px}
+.bk-quando{display:flex;flex-wrap:wrap;gap:0 12px;font-size:.9375rem;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.bk-quando b{font-weight:650;color:var(--text)}
+.bk-copia [aria-disabled=true]{color:var(--text-muted);cursor:progress}
+.bk-tag{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:8px;background:var(--campo);color:var(--text-muted);font-size:.8125rem;font-weight:650;vertical-align:1px}
+.bk-item+.bk-item{border-top:1px solid var(--line)}
+.bk-item .aj-linha{box-sizing:border-box;border-bottom:0;cursor:pointer}
+.bk-item .aj-linha:hover b{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.bk-uso{flex:none;font-size:.875rem;font-weight:600;color:var(--text-muted)}
+.bk-radio{appearance:none;box-sizing:border-box;flex:none;display:grid;place-items:center;width:22px;height:22px;margin:0;border:2px solid var(--text-muted);border-radius:50%;cursor:pointer}
+.bk-radio:checked{border-color:var(--accent);background:var(--accent)}
+.bk-radio:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.bk-dentro{display:grid;gap:16px;margin:0;padding:0 0 24px 56px}
+.bk-dentro p{margin:0;font-size:.875rem;color:var(--text-muted);text-wrap:pretty;max-width:68ch}
+.bk-dentro p a,.bk-pe a{color:var(--text);text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.bk-campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.bk-campo{display:grid;gap:6px;align-content:start;min-width:0}
+.bk-campo.toda{grid-column:1/-1}
+.bk-campo label{font-size:.875rem;font-weight:650}
+.bk-campo label span{font-weight:500;color:var(--text-muted)}
+.bk-campo input{box-sizing:border-box;width:100%;min-width:0;height:44px;padding:0 14px;border:0;border-radius:12px;background:var(--campo);color:var(--text);font:500 .9375rem Manrope,system-ui,sans-serif;text-overflow:ellipsis}
+.bk-campo input::placeholder{color:var(--text-muted);opacity:1}
+.bk-campo input[aria-invalid=true]{box-shadow:inset 0 0 0 1.5px var(--error)}
+.bk-campo small{font-size:.8125rem;color:var(--text-muted)}
+.bk-junto{display:flex;gap:8px}
+.bk-junto input{flex:1}
+.bk-dentro .bk-erro,.bk-janela .bk-erro{margin:0;font-size:.875rem;font-weight:600;color:var(--error);text-wrap:pretty}
+.bk-acoes{display:flex;flex-wrap:wrap;gap:8px}
+.bk-dados{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 24px;margin:0;font-size:.875rem}
+.bk-dados dt{color:var(--text-muted)}
+.bk-dados dd{margin:0;overflow-wrap:anywhere}
+.bk-pe{margin:0;padding:16px 0 20px;border-top:1px solid var(--line);font-size:.875rem;color:var(--text-muted);text-wrap:pretty}
+.bk-vazio{padding:28px 0;display:grid;gap:16px;justify-items:start;color:var(--text-muted)}
+.bk-janela .cf-d-topo h2{font:600 1.375rem/1.2 Sora,Manrope,sans-serif;letter-spacing:-.025em}
+.bk-janela .cf-d-meio,.bk-janela form{display:grid;gap:16px}
+.bk-janela .cf-d-meio p{margin:0;text-wrap:pretty}
+.bk-janela .bk-campo input{height:52px;padding:0 16px;border:1px solid var(--line-forte);border-radius:14px;background:var(--bg);font-size:1rem}
+.bk-janela .bk-campo input[aria-invalid=true]{border-color:var(--error);box-shadow:none}
+.bk-janela .bk-campo input+label{margin-top:10px}
+.bk-janela [hidden],.bk-espera:empty{display:none}
+.bk-espera{display:flex;align-items:center;gap:10px;font-size:.875rem;color:var(--text-muted)}
+.bk-janela .cf-d-pe{gap:8px;padding-top:0}
+.bk-a-chave{display:block;padding:16px;border-radius:14px;background:var(--raised);font:500 1rem/1.6 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere;user-select:all}
 @media(max-width:760px){
   /* The margin is that of other pages on a phone (the shell gives the 60px top, for the menu button and bell). */
   .editor-page.aj-pagina{padding:60px 0 28px}
@@ -278,6 +332,11 @@ a.aj-estado{text-decoration:none;min-height:40px}a.aj-estado:hover{text-decorati
   #cc-adicionar span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#cc-adicionar{padding:0 12px}
   .aj .cc-conta{grid-template-columns:minmax(0,1fr) 44px;padding:14px}.cc-medidor,.cc-fora{grid-column:1/-1}.cc-mais{grid-row:1;grid-column:2}
   .cc-tres{grid-template-columns:minmax(0,1fr);padding:14px}
+  .bk-lugar{flex-wrap:wrap}.bk-lugar .aj-txt{flex:1 1 calc(100% - 52px)}.bk-lugar>.aj-estado{margin-left:52px}
+  .bk-item .aj-linha{flex-wrap:wrap}.bk-item .aj-txt{flex:1 1 0}.bk-uso{order:1;flex:1 1 100%;margin:-8px 0 0 52px}
+  .bk-aviso{flex-wrap:wrap;gap:12px;padding:16px}.bk-aviso>.aj-i{margin:0}.bk-aviso .aj-txt{flex:1 1 calc(100% - 36px)}.bk-aviso .aj-botao{flex:1 1 100%}
+  .bk-dentro{padding-left:0}.bk-dados{column-gap:16px}.bk-campos{grid-template-columns:minmax(0,1fr)}.bk-junto{flex-wrap:wrap}.bk-junto>*{flex:1 1 100%}.bk-junto input{flex-basis:100%}
+  .bk-chave-linha{flex-wrap:wrap}.bk-chave-linha .aj-txt{flex:1 1 calc(100% - 52px)}.bk-chave-linha>.aj-botao{margin-left:52px}
   .voz-janela{padding:8px 16px 16px}.voz-linha{grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 0}
 }
 @media(max-width:760px){
