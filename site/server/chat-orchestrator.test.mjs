@@ -54,6 +54,8 @@ comBanco("terminal on by default: the owner's message runs with the free shell a
   assert.equal(o.livre, true);
   for (const x of ["Bash", "mcp__tarefas__*"]) assert.ok(o.settings.permissions.allow.includes(x), x);
   assert.ok(o.sistema.includes(REGRA_DO_CHAT_COM_TERMINAL));
+  // A command that waits holds the whole conversation: the dashboard wakes the agent instead (wake-up.mjs).
+  assert.match(o.sistema, /Nunca fique esperando dentro de uma resposta .*o painel te acorda/);
   assert.deepEqual((await cardsDaOrigem(banco, CHAT, { pessoa: "ana" })).map((c) => c.titulo), ["arruma o login"]);
 });
 
