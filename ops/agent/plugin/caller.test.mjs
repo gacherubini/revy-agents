@@ -11,6 +11,7 @@ import { raizDoMotor } from "../../common/roots.mjs";
 import { CAMPO, quemChamou } from "../caller.mjs";
 import { pastaDasDelegacoes, sessaoDaDelegacao } from "../delegation.mjs";
 import { teamServer } from "../openclaw-names.mjs";
+import { createTeamAccess } from "../../connections/team-access.mjs";
 
 const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agent", "plugin", "index.js")).href;
 const CONVERSA = "3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -86,6 +87,7 @@ test("a connection the team uses: each person only passes on their own server, a
     const team = { login: "oauth", url: "https://system.test/mcp", tools: ["list"], equipe: true };
     writeFileSync(join(ws, "config", "integracoes.json"), JSON.stringify({ hours: team, github: team }));
     writeFileSync(join(ws, "config", "projetos-agentes.json"), JSON.stringify({ zelador: [] }));
+    for (const connection of ["hours", "github"]) createTeamAccess({ root: ws }).save({ person: "bia", connection, grant: { url: team.url, bearer: "made-up" } });
     spawnSync("git", ["init", "-q", ws]); spawnSync("git", ["-C", ws, "remote", "add", "origin", "git@github.com:ana/brain.git"]);
   };
   const de = (agentId) => ({ agentId, sessionKey: `agent:${agentId}:explicit:${CONVERSA}`, sessionId: CONVERSA, runId: agentId });

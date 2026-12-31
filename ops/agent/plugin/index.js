@@ -377,6 +377,31 @@ export default {
       return undefined;
     });
 
+    // A connection the team uses, called by someone who has not signed in with their own account (ops/connections/team-conversation.mjs): the link goes
+    // to their private chat, and the call stops here, before the approval: the owner gets no card for what cannot run yet.
+    const teamLogin = modulo("connections/team-conversation.mjs").then((m) => m.createTeamConversation({ root: WORKSPACE, log: (texto) => api.logger?.warn?.(`brain-tetos: ${texto}`) }));
+    teamLogin.catch((erro) => api.logger?.error?.(`brain-tetos: login da equipe desligado, ops/connections/team-conversation.mjs não carregou: ${erro?.message}`));
+    api.on("before_tool_call", async (ev = {}, ctx = {}) => {
+      if (!/^team-.+__/i.test(String(ev.toolName ?? ""))) return undefined;
+      let motivo;
+      try { motivo = await (await teamLogin).missingLogin({ entry: String(ctx.agentId ?? ""), sessionKey: semPessoa(ctx) ? null : ctx.sessionKey, session: sessao(ctx), toolName: ev.toolName }); } catch (erro) {
+        api.logger?.warn?.(`brain-tetos: login da equipe não foi conferido: ${erro?.message}`);
+        motivo = "Não consegui conferir se esta pessoa entrou neste sistema com a própria conta, então não fiz.";
+      }
+      if (!motivo) return undefined;
+      marcarBarrado(ctx, ev);
+      return { block: true, blockReason: motivo };
+    });
+    // The confirmation of that login: read and answered before the model and before the dashboard takes the owner's message (priority 100), because
+    // a code sent from the wrong chat has to be refused there too.
+    api.on("before_agent_reply", async (ev = {}, ctx = {}) => {
+      if (semPessoa(ctx)) return undefined;
+      try {
+        const texto = await (await teamLogin).confirm({ entry: String(ctx.agentId ?? ""), sessionKey: ctx.sessionKey, text: ev.cleanedBody });
+        return texto ? { handled: true, reply: { text: texto } } : undefined;
+      } catch (erro) { api.logger?.warn?.(`brain-tetos: a confirmação do login não foi lida: ${erro?.message}`); return undefined; }
+    }, { priority: 110 });
+
     // For the delegated agent: where Revy's conversation came from (ops/agent/delegation.mjs). Without the module, the request goes on as dashboard.
     const delegacao = modulo("agent/delegation.mjs").catch(() => null);
     const aprovacao = Promise.all([modulo("approval/approval.mjs"), modulo("common/database.mjs"), modulo("approval/routines.mjs"), modulo("approval/crons.mjs"), modulo("people/person.mjs"), modulo("operations/push.mjs"), modulo("company/signals.mjs"), modulo("company/learning.mjs"), modulo("company/brain.mjs"), modulo("skills/scripts-execution.mjs"), modulo("agent/agents.mjs"), modulo("agent/helpers.mjs"), modulo("approval/autonomy.mjs"), modulo("approval/autonomy-database.mjs")])

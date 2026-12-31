@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { ehLeituraComposio, ehEscritaComposio } from "../approval/approval.mjs";
 import { arquivoIntegracoes } from "../common/paths.mjs";
+import { teamServer } from "../agent/openclaw-names.mjs";
 import { lerCatalogo } from "./composio-catalog.mjs";
 import { ehObjeto as objeto } from "../common/util.mjs";
 
@@ -92,6 +93,13 @@ export function validarIntegracoes(integracoes) {
 
 // The names of the connections the team uses, straight from the file: the permission lock asks on every call.
 export const teamConnections = (raiz) => Object.entries(lerIntegracoes(raiz)).filter(([, i]) => i?.equipe === true).map(([nome]) => nome);
+
+/** Whose server is this (teamServer), among `people`: { person, connection, system }, with the name the owner gave the system, or null. */
+export function teamConnectionOf(raiz, server, people) {
+  const todas = lerIntegracoes(raiz), asked = server.toLowerCase();
+  for (const connection of teamConnections(raiz)) for (const person of people) if (teamServer(person, connection) === asked) return { person, connection, system: todas[connection].nome ?? connection };
+  return null;
+}
 
 // The Composio tool list = what the owner already had connected + everything discovery found of each app (read and write;
 // writes still ask for the "yes"). Pure. Executor and COMPOSIO_* stay out by the same validator rule.

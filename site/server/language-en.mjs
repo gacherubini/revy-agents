@@ -1558,4 +1558,10 @@ export default {
   "Este link não vale mais": "This link no longer works",
   "Ele já foi usado, venceu ou foi trocado por um mais novo.": "It was already used, it expired, or a newer one replaced it.",
   "Para receber outro, peça de novo na sua conversa com a Revy.": "To get another one, ask again in your chat with Revy.",
+  // The team's login in the conversation (ops/connections/team-conversation.mjs).
+  "Para usar o {0} aqui, entre com a sua conta: {1}": "To use {0} here, sign in with your account: {1}",
+  "O link é só seu, funciona uma vez e vale 10 minutos. No fim, volte para esta conversa e envie a mensagem que vai aparecer pronta.": "The link is only yours, works once and lasts 10 minutes. At the end, come back to this chat and send the message that will be ready for you.",
+  "Pronto, a sua conta do {0} está ligada. Pode pedir de novo.": "Done, your {0} account is connected. You can ask again.",
+  "Esta confirmação não vale, e nenhuma conta foi ligada. Peça de novo o que você queria para receber outro link.": "This confirmation isn't valid, and no account was connected. Ask again for what you wanted to get another link.",
+  "Não consegui ligar a conta agora. Envie a mensagem de novo daqui a pouco.": "I couldn't connect the account now. Send the message again in a little while.",
 };

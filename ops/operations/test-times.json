@@ -14,6 +14,7 @@
   "ops/agent/plugin/offer.test.mjs": 131,
   "ops/agent/plugin/question-shown.test.mjs": 17,
   "ops/agent/plugin/roots.test.mjs": 3,
+  "ops/agent/plugin/team-login.test.mjs": 2,
   "ops/agent/plugin/trace.test.mjs": 26,
   "ops/agent/plugin/turns.test.mjs": 11,
   "ops/agent/plugin/voice.test.mjs": 3,

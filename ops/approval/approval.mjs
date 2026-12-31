@@ -14,13 +14,15 @@
 // registroEmMemoria (tests). Everything is asynchronous; the gateway hooks already are.
 import { createHash, randomBytes } from "node:crypto";
 import { agenteDaEntrada, pessoaDaEntrada } from "../agent/agents.mjs";
-import { donoDe } from "../people/person.mjs";
+import { donoDe, lerPessoas } from "../people/person.mjs";
+import { teamConnectionOf } from "../connections/integrations.mjs";
 import { ENVIO_WHATSAPP } from "../connections/personal-whatsapp/common.mjs";
 import { cartaoDoEnvio } from "../connections/personal-whatsapp/send.mjs";
 import { MAX_COMMENT_TEXT, REVIEW_CURRENT_MS, REVIEW_LIFETIME_MS, reviewEvent } from "../routines/constants.mjs";
 import { lerEscolha, limpo, responderNoCanal, escolhas as escolhasDoSim } from "./approval-choice.mjs";
 import { YES_WORDS } from "../channel/card-proposal.mjs";
 import { destroysSomething, linhasDoDestino, semSegredo, touchedItem } from "./card-recipients.mjs";
+import { raizDoWorkspace } from "../common/roots.mjs";
 import { noFuso, fuso } from "../common/timezone.mjs";
 import { locale, noIdiomaDe, tx, txFrase } from "../common/text.mjs";
 
@@ -80,7 +82,17 @@ const SEGREDO = /token|secret|senha|password|auth|cookie|key|credential/i;
 
 const corta = (v, n) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
+// A connection the team uses has a server per person (teamServer): the card shows the name the owner gave the system.
+const TEAM_SERVER = /^team-(.+)-[0-9a-f]{10}$/i;
+function teamSystem(servidor) {
+  const [, connection] = TEAM_SERVER.exec(servidor) ?? [];
+  if (!connection) return null;
+  try { const raiz = raizDoWorkspace(); return teamConnectionOf(raiz, servidor, Object.keys(lerPessoas(raiz)))?.system ?? connection; } catch { return connection; }
+}
+
 function ondeDoMcp(servidor, tool) {
+  const system = teamSystem(servidor);
+  if (system) return corta(system, 40);
   const t = `${servidor} ${tool}`;
   if (/gmail/i.test(t)) return "Gmail";
   if (/calendar/i.test(t)) return "Google Agenda";
