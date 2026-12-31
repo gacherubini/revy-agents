@@ -107,12 +107,13 @@ previous folder stay there.
 
 In Docker the backups are in the `backups` volume. To keep them on another disk, in the engine's folder (the one with `compose.yml`):
 
-1. Create the folder and bring over the backups you already have:
+1. Create the folder and bring over the backups you already have. The last command is for Linux only: it gives the folder to Revy Agents'
+   user in the container.
 
    ```sh
    mkdir -p /mnt/hd/revy-backups
    docker compose cp revy:/backups/. /mnt/hd/revy-backups
-   sudo chown -R 1000:1000 /mnt/hd/revy-backups   # Linux only: it is Revy Agents' user in the container
+   sudo chown -R 1000:1000 /mnt/hd/revy-backups
    ```
 
 2. Create the file `compose.override.yml`. Don't change `compose.yml`: that can block updates.
@@ -144,12 +145,12 @@ Download the file from the service's website. Its name has the date and time: `o
 [Restore, or move to another computer](docker.md#restore-or-move-to-another-computer). The command puts everything in place.
 
 **The backup is from the app or an installation without Docker:** the commands below open it in an empty folder, on any computer with Git and
-[Node 24](https://nodejs.org/). On Mac and Linux:
+[Node 24](https://nodejs.org/). On Mac and Linux (at `read`, the terminal waits: paste the key and press Enter; nothing shows):
 
 ```sh
 git clone https://github.com/gacherubini/revy-agents.git
 cd revy-agents
-read -rs BACKUP_CHAVE   # paste the key and press Enter; nothing shows
+read -rs BACKUP_CHAVE
 export BACKUP_CHAVE
 node ops/operations/backup.mjs restaurar "$HOME/Downloads/<file>.tgz.gbb" "$HOME/revy-opened"
 ```

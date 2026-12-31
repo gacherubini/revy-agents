@@ -106,12 +106,13 @@ antes ficam lá.
 
 No Docker as cópias ficam no volume `backups`. Para guardá-las em outro disco, na pasta do motor (a do `compose.yml`):
 
-1. Crie a pasta e leve para ela as cópias que já existem:
+1. Crie a pasta e leve para ela as cópias que já existem. O último comando é só para Linux: dá a pasta ao usuário do Revy Agents no
+   container.
 
    ```sh
    mkdir -p /mnt/hd/revy-backups
    docker compose cp revy:/backups/. /mnt/hd/revy-backups
-   sudo chown -R 1000:1000 /mnt/hd/revy-backups   # só no Linux: é o usuário do Revy Agents no container
+   sudo chown -R 1000:1000 /mnt/hd/revy-backups
    ```
 
 2. Crie o arquivo `compose.override.yml`. Não mude o `compose.yml`: isso pode travar as atualizações.
@@ -143,12 +144,12 @@ Baixe o arquivo pelo site do serviço. O nome tem a data e a hora: `openclaw-...
 [Restaurar, ou mudar de computador](docker.md#restaurar-ou-mudar-de-computador). O comando põe tudo no lugar.
 
 **A cópia é do app ou de uma instalação sem Docker:** os comandos abaixo a abrem numa pasta vazia, em qualquer computador com Git e
-[Node 24](https://nodejs.org/). No Mac e no Linux:
+[Node 24](https://nodejs.org/). No Mac e no Linux (no `read`, o terminal espera: cole a chave e aperte Enter; nada aparece):
 
 ```sh
 git clone https://github.com/gacherubini/revy-agents.git
 cd revy-agents
-read -rs BACKUP_CHAVE   # cole a chave e aperte Enter; nada aparece
+read -rs BACKUP_CHAVE
 export BACKUP_CHAVE
 node ops/operations/backup.mjs restaurar "$HOME/Downloads/<arquivo>.tgz.gbb" "$HOME/revy-aberto"
 ```

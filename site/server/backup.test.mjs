@@ -271,3 +271,11 @@ test('the tab\'s links lead to a guide that exists, and to a title in it, in bot
     if (title) assert.ok(titles.includes(title), address);
   }
 });
+
+test('the guide\'s commands can be pasted into zsh, which takes a typed # as part of the command', () => {
+  for (const file of ['docs/backup.md', 'docs/en/backup.md']) {
+    const blocks = [...readFileSync(join(raizDoMotor(), file), 'utf8').matchAll(/^( *)```sh\n([\s\S]*?)^\1```$/gm)];
+    assert.ok(blocks.length >= 2, file);
+    for (const [, , commands] of blocks) assert.doesNotMatch(commands, /(^|\s)#/m, file);
+  }
+});
