@@ -12,6 +12,7 @@ import { fraseEm } from "../common/text.mjs";
 import { erro } from "../common/util.mjs";
 import { aprender } from "../company/preferences.mjs";
 import { evento, eventos, lerCard } from "./cards.mjs";
+import { GRANT_ACTIONS } from "./grant.mjs";
 import { fixBreak } from "./main-undo.mjs";
 import { ABRA_O_PLANO, planoDoDono } from "./owner-plan.mjs";
 import { opcaoDeCriar } from "./new-repo.mjs";
@@ -152,11 +153,14 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
     // What the text alone does not say: who the preference applies to, which part changes, and that the paused task moves again.
     const vai = { vale: c.acao === "lembrar" ? d.vale : null, parte: c.acao === "mudar" && card?.estado === "spec-para-aprovar" ? (d.etapa === "design" ? "tela" : "plano") : null,
       retoma: c.acao === "retomar" || (c.acao === "mudar" && card?.estado === "travou" && card.motivo === PARADO_PELO_DONO) };
+    // The tasks it is about, for the screen to show one per row, and what handing them over allows. Telegram reads `texto`.
+    const itens = d.cuidar ?? (d.envios && await Promise.all(d.envios.map(async ({ numero }) => ({ numero, titulo: soVisivel((await lerCard(banco, numero))?.titulo ?? "") }))));
     return {
       id: c.id, tipo: c.acao, numero: c.card, titulo: card ? soVisivel(card.titulo) : null, pergunta: diz(f.pergunta(c, vai)),
       texto: d.texto ?? null, ...vai,
       respostas: DA_DUVIDA.includes(c.acao) ? Object.entries(d.respostas).map(([pergunta, resposta]) => ({ pergunta, resposta })) : [],
       tarefas: (d.tarefas ?? []).map((t) => ({ titulo: t.titulo, pedido: t.pedido, repo: t.repo ?? null, modo: t.nivel ?? null })),
+      ...(itens && { itens: itens.map(({ numero, titulo }) => ({ numero, titulo })) }), ...(c.acao === "cuidar-tarefas" && { pode: GRANT_ACTIONS }),
       ...(DA_MAIN.includes(c.acao) && { entrou: d.entrou }), // the break card (chat-tasks.mjs) shows it under its own merge
       sim: diz(f.sim), nao: diz(NAO), quando: c.criada, vence: new Date(new Date(c.criada).getTime() + VALE_MS),
     };

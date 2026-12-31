@@ -90,7 +90,7 @@
 .cv-msg.user.com-tarefa{flex-wrap:wrap}
 .ch-de{flex:1 0 100%;margin:0 4px calc(4*var(--p));color:var(--muted);font-size:calc(14.5*var(--p));line-height:1.35;text-align:right;overflow-wrap:anywhere}
 
-/* the open request, one at a time, and what is running: the conversation goes on below them */
+/* what waits for the owner, and what is running: the conversation goes on below them */
 .ch-ponta{margin-bottom:calc(22*var(--p))}
 .ch-pede{width:min(calc(640*var(--p)),100%);box-sizing:border-box;margin:calc(22*var(--p)) 0 calc(10*var(--p));padding:calc(16*var(--p)) calc(20*var(--p)) calc(20*var(--p)) calc(22*var(--p));border:1px solid var(--line);border-radius:calc(18*var(--p));background:var(--surface);font-size:calc(16*var(--p));line-height:1.5}
 .ch-pede .ch-quem{margin-bottom:calc(10*var(--p))}
@@ -112,8 +112,11 @@
 .ch-respostas dt{color:var(--muted);font-size:calc(15*var(--p))}
 .ch-respostas dd{margin:0 0 calc(8*var(--p));font-weight:600}
 .ch-respostas :is(dt,dd){white-space:pre-wrap;overflow-wrap:anywhere}
-.ch-novas{display:grid;gap:calc(12*var(--p));margin:0 0 calc(18*var(--p));padding:0;list-style:none}
-.ch-novas li{display:grid;gap:1px;min-width:0;overflow-wrap:anywhere}
+.ch-pede :is(.ch-linhas,.ch-novas){display:block;margin:0 0 calc(14*var(--p));padding:0;border-top:1px solid var(--line);list-style:none}
+.ch-pede :is(.ch-linhas,.ch-novas) li{display:grid;align-content:center;gap:1px;min-width:0;min-height:44px;padding:calc(4*var(--p)) 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.editor-page .ch-linhas .ch-alvo{display:flex;align-items:baseline;gap:calc(10*var(--p));min-height:44px;padding:calc(9*var(--p)) 0;color:var(--ink);font-size:calc(16*var(--p));font-weight:550}
+.ch-linhas .tf-num{flex:none;order:-1;min-width:calc(34*var(--p));margin:0;font-size:calc(14*var(--p));font-variant-numeric:tabular-nums}
+.ch-pede .ch-pode-fazer{margin:0 0 calc(16*var(--p));color:var(--ink)}
 .ch-novas b{font-weight:600}
 .ch-pede small{color:var(--muted);font-size:calc(14.5*var(--p))}
 .ch-novas small:empty{display:none}
@@ -150,7 +153,64 @@
 .editor-page .ch-bt.quieto:hover{background:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .editor-page .ch-bt:focus-visible{border-radius:99px}
 .editor-page .ch-bt:disabled{cursor:default;opacity:.45}
-.ch-pede.indo :is(.ch-bt,.ch-opcao){pointer-events:none;opacity:.55}
+.editor-page .ch-opcao:disabled{cursor:default;opacity:.55}
+.ch-dita{padding:calc(10*var(--p)) calc(16*var(--p));border-radius:calc(12*var(--p));background:var(--raised)}
+.ch-opcoes+.ch-dita{margin-top:calc(12*var(--p))}
+.ch-pane>.ch-acoes+.ch-passo,.ch-pane>.ch-escreve+.ch-passo{margin-top:calc(22*var(--p))}
+.ch-pede .ch-aviso{flex:1 0 100%;margin:calc(4*var(--p)) 0 0;font-size:calc(14.5*var(--p));line-height:1.45}
+.ch-pede .ch-aviso:is(.failed,.waiting){color:var(--ink)}
+/* several confirmations: the cancels are ticked, the rest each with its own buttons */
+.ch-conf+.ch-conf{margin-top:calc(20*var(--p));padding-top:calc(18*var(--p));border-top:1px solid var(--line)}
+.ch-conf>.ch-estado{margin-top:calc(8*var(--p))}
+.ch-marcas{margin:0 0 calc(14*var(--p));padding:0;list-style:none}
+.ch-marcas li{display:flex;align-items:center;gap:calc(14*var(--p));min-height:44px;border-bottom:1px solid var(--line)}
+.ch-marcas label{flex:1;display:flex;align-items:center;gap:calc(10*var(--p));min-width:0;min-height:44px;cursor:pointer}
+.ch-marcas input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--ink)}
+.ch-marcas input:disabled{opacity:.6}
+.ch-marcas .ch-nome{flex:0 1 auto}
+.ch-marcas .ch-estado{flex:none}
+.ch-pede .ch-marcas+p{margin:0 0 calc(14*var(--p))}
+.ch-lugar>.ch-pede{margin-top:0}
+
+/* the foot: how the send is going, on a row that never changes height, and Next always in the same place */
+.ch-pe{display:flex;align-items:center;gap:calc(12*var(--p));min-height:44px;margin-top:calc(12*var(--p))}
+.ch-estado{position:relative;display:flex;align-items:center;gap:calc(9*var(--p));flex:1;min-width:0;height:calc(38*var(--p));color:var(--muted);font-size:calc(14.5*var(--p));line-height:1.3}
+.ch-estado>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-estado.failed>span{color:var(--ink)}
+.editor-page .ch-estado .ch-bt{flex:none;min-height:calc(34*var(--p));padding:0 calc(14*var(--p));font-size:calc(14*var(--p))}
+.ch-prazo{position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px;background:var(--muted);transform-origin:left;animation:ch-prazo 5s linear both}
+@keyframes ch-prazo{to{transform:scaleX(0)}}
+.ch-sinal{flex:none;box-sizing:border-box;display:grid;place-items:center;width:calc(16*var(--p));height:calc(16*var(--p));border-radius:50%;font:700 calc(11*var(--p))/1 var(--font-body)}
+.ch-sinal.waiting::before{content:"";width:calc(8*var(--p));height:calc(8*var(--p));border-radius:50%;background:var(--warn)}
+.ch-sinal.held{border:2px solid var(--muted)}
+.ch-sinal.sending{border:2px solid var(--line-forte);border-top-color:var(--ink);animation:ch-gira .8s linear infinite}
+.ch-sinal.sent{background:var(--ok)}
+.ch-sinal.sent::before{content:"";width:calc(4*var(--p));height:calc(7.5*var(--p));border:solid var(--bg);border-width:0 2px 2px 0;translate:0 -8%;rotate:42deg}
+.ch-sinal.failed{background:var(--error);color:#000}.ch-sinal.failed::before{content:"!"}
+.ch-sinal.gone::before{content:"";width:calc(10*var(--p));height:2px;border-radius:2px;background:var(--muted)}
+
+/* more than one waiting: the list on the left, the request on the right. The height is fixed, so a long one scrolls inside and nothing else moves */
+.ch-pede.em-lista{display:grid;grid-template-columns:calc(288*var(--p)) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;width:min(calc(960*var(--p)),100%);height:min(calc(480*var(--p)),72vh);padding:0;overflow:hidden}
+.em-lista::before{display:none}
+.ch-lista{grid-row:1/3;display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--line)}
+.ch-lista-topo{flex:none;display:flex;align-items:center;justify-content:space-between;gap:calc(4*var(--p)) calc(10*var(--p));min-height:calc(48*var(--p));padding:0 calc(16*var(--p)) 0 calc(18*var(--p));color:var(--muted);font-size:calc(14*var(--p));line-height:1.25}
+.editor-page .ch-lista-topo .ch-bt{font-size:calc(14*var(--p))}
+.ch-abas{flex:1;min-height:0;padding:0 calc(8*var(--p)) calc(8*var(--p));overflow:auto;overscroll-behavior:contain}
+.editor-page .ch-aba{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;gap:calc(2*var(--p)) calc(10*var(--p));width:100%;min-height:calc(56*var(--p));padding:calc(6*var(--p)) calc(10*var(--p));border:0;border-radius:calc(12*var(--p));background:none;color:var(--ink);font-size:calc(15*var(--p));font-weight:400;text-align:left}
+.editor-page .ch-aba:hover{background:var(--hover)}
+.editor-page .ch-aba.aberta{background:var(--raised)}
+.editor-page .ch-aba:focus-visible{border-radius:calc(12*var(--p));outline-offset:-2px}
+.ch-aba-nome{display:flex;align-items:baseline;gap:calc(8*var(--p));min-width:0}
+.ch-aba .tf-num{flex:none;order:-1;font-size:calc(14*var(--p))}
+.ch-aba .ch-nome{font-weight:550}.ch-aba:is(.aberta,.nova) .ch-nome{font-weight:650}
+.ch-aba small{min-width:0;overflow:hidden;color:var(--muted);font-size:calc(14*var(--p));text-overflow:ellipsis;white-space:nowrap}
+.ch-aba .ch-sinal{grid-area:1/2/3/3;align-self:center}
+.em-lista .ch-pane{min-width:0;min-height:0;padding:calc(18*var(--p)) calc(22*var(--p)) 0;overflow:auto}
+/* The buttons stay in sight while the content scrolls, except after a text that must be read first (.por-extenso). */
+.em-lista .ch-pane:not(.por-extenso)>:is(.ch-acoes,.ch-escreve):last-of-type{position:sticky;bottom:0;padding-block:calc(8*var(--p));background:var(--surface)}
+.em-lista .ch-pane::after{content:"";display:block;height:calc(10*var(--p))}
+.em-lista .ch-pe{margin:0 calc(22*var(--p));padding:calc(9*var(--p)) 0;border-top:1px solid var(--line)}
+.editor-page .ch-pe>.ch-bt{flex:none;min-width:calc(112*var(--p))}.editor-page .ch-pe>.ch-bt.quieto{min-width:0}
 .editor-page .ch-outro{display:flex;align-items:center;gap:7px;min-height:calc(36*var(--p));margin-left:2px;padding:0;border:0;background:none;color:var(--muted);font-size:calc(15*var(--p));font-weight:450}
 .editor-page .ch-outro:hover{background:none;color:var(--ink)}
 .ch-recado{display:flex;align-items:center;justify-content:space-between;gap:calc(10*var(--p));width:min(calc(640*var(--p)),100%);box-sizing:border-box;margin:calc(18*var(--p)) 0 0;padding:calc(6*var(--p)) calc(6*var(--p)) calc(6*var(--p)) calc(18*var(--p));border:1px solid var(--line);border-radius:calc(14*var(--p));color:var(--ink);font-size:calc(15*var(--p));line-height:1.45}
@@ -158,6 +218,23 @@
 .editor-page .ch-x{flex:none;display:grid;place-items:center;width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:8px;background:none;color:var(--muted)}
 .editor-page .ch-x:hover{background:var(--hover);color:var(--ink)}
 .ch-x svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+
+/* Without room for the two columns, the list becomes a strip of numbers. By the panel's own width, in its letter size: the sidebar takes room too. */
+.ch-lugar{container-type:inline-size;font-size:calc(16*var(--p))}
+@container (max-width:44em){
+  .ch-pede.em-lista{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;height:min(calc(600*var(--p)),76vh)}
+  .ch-lista{grid-row:auto;border-right:0;border-bottom:1px solid var(--line)}
+  .ch-lista-topo{min-height:44px;padding-inline:calc(16*var(--p))}
+  .ch-abas{display:flex;gap:calc(6*var(--p));padding:0 calc(12*var(--p)) calc(10*var(--p))}
+  .editor-page .ch-aba{flex:none;display:flex;align-items:center;gap:calc(6*var(--p));width:auto;min-height:44px;padding:0 calc(12*var(--p));border:1px solid var(--line);border-radius:99px}
+  .editor-page .ch-aba.aberta{border-color:var(--ink)}
+  .editor-page .ch-aba:focus-visible{border-radius:99px}
+  .ch-aba small,.ch-aba:not(.grupo) .ch-nome{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .em-lista .ch-pane{padding:calc(14*var(--p)) calc(16*var(--p)) 0}
+  .em-lista .ch-pe{flex-wrap:wrap;gap:0;margin:0 calc(16*var(--p));padding:calc(4*var(--p)) 0 calc(10*var(--p))}
+  .em-lista .ch-pe .ch-estado{flex:1 0 100%;height:44px}
+  .editor-page .em-lista .ch-pe>.ch-bt{flex:1}
+}
 
 /* what is running: a line that opens the list */
 .ch-anda{margin:calc(16*var(--p)) 0 calc(6*var(--p));color:var(--muted);font-size:calc(16*var(--p));line-height:1.4}
@@ -283,6 +360,7 @@
   .editor-page .com-tarefas .cv-topo h1{margin-left:0;font-size:15px}
   .editor-page .ch-ct{flex:1 1 100%}
   .ch-pede{padding:calc(14*var(--p)) calc(16*var(--p)) calc(16*var(--p)) calc(18*var(--p))}
+  .editor-page .ch-estado .ch-bt{min-height:36px}
   .ch-pede h4{font-size:calc(18*var(--p))}
   .ch-pede .ch-quem{flex-wrap:wrap}
   .ch-pede .ch-quem b+.ch-alvo{flex:1 0 100%;margin:0}
@@ -308,4 +386,4 @@
 }
 /* Without room for the name beside the Board: it stays only for the screen reader, as in every agent's chat on a phone. */
 @media (max-width:359px){.editor-page .com-tarefas .cv-topo h1{position:absolute;width:1px;height:1px;clip-path:inset(50%)}}
-@media (prefers-reduced-motion:reduce){.ap-passos li.agora::before{animation:none}.ap-barra i{transition:none}.ch-ponta summary svg,.ch-ct::before,.ch-pede::before{transition:none}.ch-anel{animation:none}}
+@media (prefers-reduced-motion:reduce){.ap-passos li.agora::before{animation:none}.ap-barra i{transition:none}.ch-ponta summary svg,.ch-ct::before,.ch-pede::before{transition:none}.ch-anel,.ch-sinal.sending{animation:none}.ch-prazo{display:none}}
