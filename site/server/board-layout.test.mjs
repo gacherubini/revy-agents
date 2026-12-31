@@ -71,6 +71,21 @@ test('Claude Code (DeepSeek) card says model and no account; Claude Code one kee
   assert.equal(estado.erros, undefined);
 });
 
+test('task number: every card shows #N read as "Tarefa N", outside the title, never cut by a long title', sem, async (t) => {
+  const longo = 'Trocar o checkout inteiro por um fluxo de uma página com cupom, frete e entrada pelo Google '.repeat(3);
+  const cards = [card(48, 'fazendo', { titulo: longo, repo: 'gustavocardoso/um-repositorio-de-nome-muito-comprido-mesmo', conta: 'uma-conta-de-nome-comprido' }), card(49, 'na-fila')];
+  const { p, estado } = await abrir(t, { cards });
+  for (const largura of [1440, 390]) {
+    await p.setViewportSize({ width: largura, height: 844 });
+    const vistos = await p.locator('#colunas a.card').evaluateAll((l) => l.map((c) => {
+      const num = c.querySelector('.num'), r = num?.getBoundingClientRect(), card = c.getBoundingClientRect();
+      return { n: c.dataset.numero, texto: num?.textContent, lido: num?.getAttribute('aria-label'), noTitulo: Boolean(c.querySelector('.titulo .num')), inteiro: Boolean(r) && r.width > 0 && num.scrollWidth <= Math.ceil(r.width) && r.right <= card.right };
+    }));
+    assert.deepEqual(vistos.sort((a, b) => a.n - b.n), [{ n: '48', texto: '#48', lido: 'Tarefa 48', noTitulo: false, inteiro: true }, { n: '49', texto: '#49', lido: 'Tarefa 49', noTitulo: false, inteiro: true }], `${largura}`);
+  }
+  assert.equal(estado.erros, undefined);
+});
+
 const naColuna = (p, id) => p.locator(`[data-coluna="${id}"] .card .titulo`).allTextContents();
 
 test('three columns in order; each card in own, state in words and stuck reason', sem, async (t) => {
@@ -176,6 +191,19 @@ test('symmetric lanes: same width and height, near window end, page does not scr
   const titulos = await p.locator('#colunas .coluna h2').evaluateAll((l) => l.map((n) => { const s = getComputedStyle(n); return [s.fontSize, s.fontWeight, s.color].join('|'); }));
   assert.equal(new Set(titulos).size, 1, 'mesmo peso e cor de título');
   assert.equal(await p.locator('[data-coluna="voce"] .card').first().evaluate((n) => getComputedStyle(n).backgroundColor !== getComputedStyle(n.parentElement).backgroundColor), true, 'card destaca da raia');
+});
+
+test('With you grows with its cards: no scroll inside, the page reaches the last; other lanes keep pace and scroll inside', sem, async (t) => {
+  const espera = Array.from({ length: 6 }, (_, i) => card(40 + i, 'pr-pronta', { etapa: 'pr', titulo: `Pronto ${i}` }));
+  const { p } = await abrir(t, { cards: [...espera, ...Array.from({ length: 14 }, (_, i) => card(60 + i, 'na-fila', { titulo: `Fila ${i}` }))] });
+  await p.setViewportSize({ width: 1280, height: 800 });
+  const voce = p.locator('[data-coluna="voce"]'), fila = p.locator('[data-coluna="fila"]');
+  assert.equal(await voce.evaluate((n) => n.scrollHeight - n.clientHeight), 0);
+  assert.equal(await voce.locator('h2 .n').textContent().then((x) => x.replace(/\D/g, '')), '6');
+  const [hv, hf] = await Promise.all([voce, fila].map((l) => l.evaluate((n) => Math.round(n.getBoundingClientRect().height))));
+  assert.ok(hv > 800 - 56, `With you ${hv}`); assert.equal(hf, hv); assert.ok(await fila.evaluate((n) => n.scrollHeight > n.clientHeight));
+  const ultimo = await voce.locator('.card').last().evaluate((n) => { scrollTo(0, document.scrollingElement.scrollHeight); const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+  assert.equal(ultimo, true);
 });
 
 test('many cards: scrolls inside lane, fixed title, reread keeps scroll', sem, async (t) => {

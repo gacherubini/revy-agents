@@ -8,6 +8,15 @@ import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 const item = (id, extra = {}) => ({ id, titulo: `PR ${id}`, ...extra });
 
 const cases = {
+  "rodando lists what is running now, for the desktop app to ask before restarting": async (f) => {
+    await f.registrar("r1", [item("a"), item("b")], { estado: "fila", agora: 1 });
+    await f.registrar("r2", [item("c")], { estado: "fila", agora: 1 });
+    assert.deepEqual(await f.rodando(), []);
+    await f.tomar("r1", "a", 5);
+    await f.tomar("r2", "c", 6);
+    await f.concluir("r2", "c", { estado: "feito", agora: 7 });
+    assert.deepEqual(await f.rodando(), [{ rotina: "r1", item: "a", comecou: 5 }]);
+  },
   "anotarEntrega junta campos em dados.entrega e proximo devolve": async (f) => {
     await f.registrar("r1", [item("a", { x: 1 })], { estado: "fila", agora: 1 });
     assert.equal(await f.anotarEntrega("r1", "a", { manual: true }), true);

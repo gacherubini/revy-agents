@@ -1,0 +1,180 @@
+# The Release button: Actions > release > Run workflow, on a computer or in the GitHub mobile app. It makes a commit of main the
+# public version by creating or moving the `estavel` tag, which installed engines follow. The owner's server follows main and
+# doesn't wait for this. Nothing else moves `estavel`: no schedule, no push.
+#
+# ops/operations/release.mjs decides: the commit must be on main, with a green `tests` run (testes.yml) of that exact commit,
+# and newer than the current `estavel` (installs never go back past a database migration). Any refusal is written in the run
+# summary. GitHub only lets people with write access run this.
+#
+# When the desktop app changed since its last published version (desktop/, or the root package.json / package-lock.json), the
+# same press publishes a new app first:
+#   1. bumps desktop/package.json on a branch made from the chosen commit, opens a pull request, starts the tests on it
+#      (a pull request opened by GITHUB_TOKEN starts no workflow by itself), waits for green and merges it with a merge commit,
+#      so main keeps its rules and the bump commit stays in its history. A version not published yet (a failed press) is
+#      reused, with no new bump;
+#   2. tags that commit desktop-v<version> and starts desktop-release on that tag (a tag pushed by GITHUB_TOKEN wouldn't);
+#   3. moves `estavel` to it only after desktop-release published the app. If anything fails, `estavel` stays where it was.
+#
+# Once `estavel` points at the commit (moved now, or already there), the `site` job publishes landing/ from that exact commit
+# through site-publico.yml. A refusal or a failure before the tag moved leaves the site alone. A failed site doesn't undo the
+# release: the summary says so, and pressing Release again on the same commit publishes only the site.
+#
+# Secrets: RELEASES_TOKEN, the same one desktop-release uses, to see which app version is published; CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID, passed only to the site.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit of main to release (empty = the latest one)
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  INSTALLERS_REPO: gacherubini/revy-releases
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # Tests on the bump (up to 45 min) plus desktop-release (up to 90 min).
+    timeout-minutes: 150
+    outputs:
+      moved: ${{ steps.move.outputs.moved }}
+      sha: ${{ steps.app.outputs.sha || steps.decide.outputs.sha }}
+      action: ${{ steps.decide.outputs.action }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, fetch-depth: 0, fetch-tags: true }
+      - id: decide
+        name: Check the commit
+        env:
+          RELEASE_COMMIT: ${{ inputs.commit }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "${RELEASES_TOKEN}" ]; then
+            msg="Not released: the RELEASES_TOKEN secret is missing, so Release can't tell which app version is published."
+            echo "${msg}" >> "$GITHUB_STEP_SUMMARY"; echo "::error::${msg}"; exit 1
+          fi
+          node ops/operations/release.mjs
+      - id: app
+        name: Publish the desktop app
+        if: steps.decide.outputs.action == 'release-app-then-move-tag'
+        env:
+          SHA: ${{ steps.decide.outputs.sha }}
+          VERSION: ${{ steps.decide.outputs.version }}
+          BUMP: ${{ steps.decide.outputs.bump }}
+          RUNS: ${{ github.server_url }}/${{ github.repository }}/actions/runs
+        run: |
+          set -euo pipefail
+          fail() { echo "Not released: $1 The public version didn't change." >> "$GITHUB_STEP_SUMMARY"; echo "::error::$1"; exit 1; }
+          # Starts workflow $1 on ref $2 (more inputs after), waits up to $WAIT for it to end, and prints its run id.
+          start_and_wait() {
+            local wf=$1 ref=$2 since id=""; shift 2
+            since=$(date -u -d '-30 sec' +%Y-%m-%dT%H:%M:%SZ)
+            gh workflow run "$wf" --ref "$ref" "$@" >&2
+            for _ in $(seq 30); do
+              sleep 10
+              id=$(gh run list --workflow "$wf" --branch "$ref" --event workflow_dispatch --limit 10 --json databaseId,createdAt \
+                -q "[.[] | select(.createdAt >= \"${since}\")][0].databaseId // empty")
+              [ -n "$id" ] && break
+            done
+            [ -n "$id" ] || return 1
+            timeout "$WAIT" gh run watch "$id" --interval 60 >/dev/null 2>&1 || true
+            echo "$id"
+          }
+          conclusion() { gh run view "$1" --json conclusion -q .conclusion; }
+          tag="desktop-v${VERSION}"
+          if [ "${BUMP}" = true ]; then
+            branch="release/${tag}"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -q --detach "$SHA"
+            (cd desktop && npm version "$VERSION" --no-git-tag-version --ignore-scripts >/dev/null)
+            git commit -qam "Bump the desktop app to ${VERSION}"
+            SHA=$(git rev-parse HEAD)
+            # Forced: a branch left by a press that stopped midway gets the same bump again.
+            git push -qf origin "HEAD:refs/heads/${branch}"
+            # Only an open pull request counts: an old closed one for the same branch must not stand in for it.
+            open_pr() { gh pr list --head "$branch" --state open --json number -q '.[0].number // empty'; }
+            [ -n "$(open_pr)" ] || gh pr create --base main --head "$branch" \
+              --title "Bump the desktop app to ${VERSION}" --body "Opened by the Release workflow (${RUNS}/${GITHUB_RUN_ID}), which merges it once tests pass."
+            pr=$(open_pr)
+            [ -n "$pr" ] || fail "The pull request for the app version bump wasn't opened."
+            id=$(WAIT=45m start_and_wait testes.yml "$branch") || fail "The tests on the app version bump didn't start."
+            [ "$(conclusion "$id")" = success ] || fail "The tests on the app version bump didn't pass: ${RUNS}/${id}"
+            merged=""
+            for _ in 1 2 3; do gh pr merge "$pr" --merge && { merged=1; break; }; sleep 20; done
+            [ -n "$merged" ] || fail "GitHub refused to merge the app version bump pull request. Check the rules of main."
+            git fetch -q origin main
+            git merge-base --is-ancestor "$SHA" origin/main || fail "The app version bump isn't in main's history after the merge."
+            git push -q origin --delete "$branch" || true
+          fi
+          # Forced: a press whose app build failed left this tag on an older commit with the same version.
+          git push -qf origin "${SHA}:refs/tags/${tag}"
+          id=$(WAIT=90m start_and_wait desktop-release.yml "$tag" -f publicar=true) || fail "desktop-release didn't start."
+          [ "$(conclusion "$id")" = success ] || fail "The app ${VERSION} wasn't published: ${RUNS}/${id}. When that run ends green (rerun its failed jobs if needed), press Release again."
+          echo "App ${VERSION} published: ${RUNS}/${id}" >> "$GITHUB_STEP_SUMMARY"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+      - name: Move estavel
+        id: move
+        if: steps.decide.outputs.action == 'move-tag' || steps.decide.outputs.action == 'release-app-then-move-tag'
+        env:
+          SHA: ${{ steps.app.outputs.sha || steps.decide.outputs.sha }}
+        run: |
+          git push -f origin "${SHA}:refs/tags/estavel"
+          echo "moved=true" >> "$GITHUB_OUTPUT"
+          echo "Done: \`estavel\` now points at ${SHA}." >> "$GITHUB_STEP_SUMMARY"
+
+  # The site has its own queue (site-publico), so the two queues can't deadlock. But this job runs inside the
+  # Release run, so the run holds the release queue until the upload ends: a later Release press waits for it.
+  site:
+    needs: release
+    if: contains(fromJSON('["move-tag", "release-app-then-move-tag", "already-released"]'), needs.release.outputs.action)
+    permissions:
+      contents: read
+    uses: ./.github/workflows/site-publico.yml
+    with:
+      ref: ${{ needs.release.outputs.sha }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  summary:
+    needs: [release, site]
+    if: always() && needs.release.result == 'success'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - env:
+          SHA: ${{ needs.release.outputs.sha }}
+          SITE: ${{ needs.site.result }}
+        run: |
+          if [ "${SITE}" = success ]; then
+            echo "Public site published from ${SHA}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            msg="The public site was not published (${SITE}) and stayed on the previous version. The app and the engine are released. To publish it: Actions > Public site > Run workflow, with commit ${SHA}, or press Release again on the same commit."
+            echo "${msg}" >> "$GITHUB_STEP_SUMMARY"; echo "::warning::${msg}"
+          fi
+
+  # A tag pushed with GITHUB_TOKEN starts no workflow, so engine-package's own tag trigger never fires from here: call it.
+  light-package:
+    needs: release
+    if: needs.release.outputs.moved == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/engine-package.yml
+    with:
+      channel: estavel
+    secrets: inherit

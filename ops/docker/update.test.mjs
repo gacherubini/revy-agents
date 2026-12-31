@@ -23,7 +23,8 @@ esac
 exit 0
 `;
 
-function scenario(t, { imagem = PUBLISHED, baixada = "nova", parada = "", falha = "", saude = "healthy", idioma = "pt" } = {}) {
+// `estavel`: the commit the owner released ("um", "dois", or null for none yet). The install starts on "um".
+function scenario(t, { imagem = PUBLISHED, baixada = "nova", parada = "", falha = "", saude = "healthy", idioma = "pt", estavel = "dois" } = {}) {
   const base = mkdtempSync(join(tmpdir(), "atualizar-"));
   t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const origin = join(base, "origem"), motor = join(base, "motor da pessoa"), bin = join(base, "bin"), notes = join(base, "anotado");
@@ -40,8 +41,10 @@ function scenario(t, { imagem = PUBLISHED, baixada = "nova", parada = "", falha 
   if (idioma) writeFileSync(join(motor, ".env"), `REVY_IDIOMA=${idioma}\n`);
   writeFileSync(join(origin, "compose.yml"), "versao 2\n");
   git(origin, "commit", "-qam", "dois");
+  if (estavel) git(origin, "tag", "estavel", estavel === "um" ? "main~1" : "main");
   return {
-    motor,
+    motor, origin, git,
+    head: () => spawnSync("git", ["rev-parse", "HEAD"], { cwd: motor, env, encoding: "utf8" }).stdout.trim(),
     built: () => readFileSync(`${notes}.commit`, "utf8").trim(),
     published: () => spawnSync("git", ["log", "-1", "--format=%H %cI"], { cwd: origin, env, encoding: "utf8" }).stdout.trim(),
     compose: () => readFileSync(join(motor, "compose.yml"), "utf8").trim(),
@@ -131,6 +134,55 @@ test("hand-changed engine file: stops and says, without losing change", (t) => {
   assert.match(r.saida, /git status/);
 });
 
+test("behind the public version, with main further ahead: moves onto estavel, not past it", (t) => {
+  const c = scenario(t, { imagem: "revy:local" });
+  const tag = c.published();
+  writeFileSync(join(c.origin, "compose.yml"), "versao 3\n"); c.git(c.origin, "commit", "-qam", "tres");
+  const r = c.rodar();
+  assert.equal(r.status, 0, r.saida);
+  assert.equal(c.compose(), "versao 2"); assert.equal(c.built(), tag);
+  assert.deepEqual(r.mudou, ["compose build -q", BACKUP, START, "image rm sha256:velha"]);
+});
+
+test("already on the public version: code stays, a changed image still comes", (t) => {
+  const c = scenario(t, { estavel: "um" }), r = c.rodar();
+  assert.equal(r.status, 0, r.saida);
+  assert.equal(c.compose(), "versao 1");
+  assert.deepEqual(r.mudou, ["compose pull -q", BACKUP, START, "image rm sha256:velha"]);
+});
+
+test("install made from a newer main: stays, says it is ahead, and still applies a changed image", (t) => {
+  const c = scenario(t, { estavel: "um" });
+  c.git(c.motor, "pull", "-q", "--ff-only");
+  const before = c.head(), r = c.rodar();
+  assert.equal(r.status, 0, r.saida);
+  assert.equal(c.head(), before); assert.equal(c.compose(), "versao 2");
+  assert.deepEqual(r.mudou, ["compose pull -q", BACKUP, START, "image rm sha256:velha"]);
+  assert.match(r.saida, /à frente da versão pública/);
+  const en = scenario(t, { estavel: "um", idioma: null });
+  en.git(en.motor, "pull", "-q", "--ff-only");
+  assert.match(en.rodar().saida, /ahead of the public version; it will follow it once the public version catches up/);
+});
+
+test("no public version yet: says so and changes nothing", (t) => {
+  const c = scenario(t, { estavel: null }), r = c.rodar();
+  assert.equal(r.status, 0, r.saida);
+  assert.deepEqual(r.mudou, []);
+  assert.equal(c.compose(), "versao 1");
+  assert.match(r.saida, /ainda não há uma versão pública/);
+  assert.match(scenario(t, { estavel: null, idioma: null }).rodar().saida, /no public version released yet/);
+});
+
+test("install diverged from the public version: stops at git status, nothing changed", (t) => {
+  const c = scenario(t);
+  c.git(c.motor, "commit", "-q", "--allow-empty", "-m", "minha");
+  const before = c.head(), r = c.rodar();
+  assert.notEqual(r.status, 0);
+  assert.deepEqual(r.mudou, []);
+  assert.equal(c.head(), before);
+  assert.match(r.saida, /git status/);
+});
+
 test("new version did not stay up: warns with error and keeps old image", (t) => {
   const r = scenario(t, { falha: "compose up" }).rodar();
   assert.notEqual(r.status, 0);
@@ -161,7 +213,7 @@ const MOCK = [
   'else if (command === "inspect -f {{.State.Health.Status}} c1") console.log("healthy");',
 ].join("\n");
 
-function windowsScenario(t, { image = PS_PUBLIC_IMAGE, downloaded = "nova", failure = "" } = {}) {
+function windowsScenario(t, { image = PS_PUBLIC_IMAGE, downloaded = "nova", failure = "", stable = "two" } = {}) {
   const base = mkdtempSync(join(tmpdir(), "revy-update-"));
   t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   const source = join(base, "source"), engine = join(base, "engine with spaces"), bin = join(base, "bin");
@@ -193,7 +245,12 @@ function windowsScenario(t, { image = PS_PUBLIC_IMAGE, downloaded = "nova", fail
   writeFileSync(join(engine, ".env"), "REVY_IDIOMA=en\n");
   writeFileSync(join(source, "compose.yml"), "version two\n");
   git(source, "commit", "-qam", "two");
+  if (stable) git(source, "tag", "estavel", stable === "one" ? "main~1" : "main");
+  const read = (...args) => spawnSync("git", args, { cwd: engine, env, encoding: "utf8", windowsHide: true }).stdout.trim();
   return {
+    engine, source, git,
+    head: () => read("rev-parse", "HEAD"),
+    compose: () => readFileSync(join(engine, "compose.yml"), "utf8").trim(),
     run() {
       const result = spawnSync(POWERSHELL, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(engine, "ops", "docker", "update.ps1")], {
         cwd: base, env, encoding: "utf8", windowsHide: true,
@@ -238,4 +295,44 @@ test("Windows PowerShell updater: image cleanup failure does not invalidate a su
   assert.equal(result.status, 0, result.output);
   assert.deepEqual(result.calls, ["compose pull -q", PS_BACKUP, PS_UP, "image rm sha256:velha"]);
   assert.match(result.output, /Revy Agents updated/);
+});
+
+test("Windows PowerShell updater: behind estavel moves onto it, not past it", { skip: PS_WINDOWS_ONLY }, (t) => {
+  const c = windowsScenario(t);
+  writeFileSync(join(c.source, "compose.yml"), "version three\n"); c.git(c.source, "commit", "-qam", "three");
+  const result = c.run();
+  assert.equal(result.status, 0, result.output);
+  assert.equal(c.compose(), "version two");
+  assert.deepEqual(result.calls, ["compose pull -q", PS_BACKUP, PS_UP, "image rm sha256:velha"]);
+});
+
+test("Windows PowerShell updater: ahead of estavel stays, says so and still applies a changed image", { skip: PS_WINDOWS_ONLY }, (t) => {
+  const c = windowsScenario(t, { stable: "one" });
+  c.git(c.engine, "pull", "-q", "--ff-only");
+  const before = c.head(), result = c.run();
+  assert.equal(result.status, 0, result.output);
+  assert.equal(c.head(), before);
+  assert.deepEqual(result.calls, ["compose pull -q", PS_BACKUP, PS_UP, "image rm sha256:velha"]);
+  assert.match(result.output, /ahead of the public version; it will follow it once the public version catches up/);
+});
+
+test("Windows PowerShell updater: no public version yet changes nothing", { skip: PS_WINDOWS_ONLY }, (t) => {
+  const c = windowsScenario(t, { stable: null }), result = c.run();
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(result.calls, []);
+  assert.equal(c.compose(), "version one");
+  assert.match(result.output, /no public version released yet/);
+});
+
+test("Windows PowerShell updater: diverged or hand-edited install stops at git status", { skip: PS_WINDOWS_ONLY }, (t) => {
+  const diverged = windowsScenario(t);
+  diverged.git(diverged.engine, "commit", "-q", "--allow-empty", "-m", "mine");
+  const before = diverged.head(), a = diverged.run();
+  assert.equal(a.status, 1, a.output); assert.deepEqual(a.calls, []); assert.equal(diverged.head(), before);
+  assert.match(a.output, /git status/);
+  const edited = windowsScenario(t);
+  writeFileSync(join(edited.engine, "compose.yml"), "my version\n");
+  const b = edited.run();
+  assert.equal(b.status, 1, b.output); assert.deepEqual(b.calls, []); assert.equal(edited.compose(), "my version");
+  assert.match(b.output, /git status/);
 });

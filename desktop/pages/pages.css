@@ -92,16 +92,24 @@ li.feito .marca::after { width: 4px; height: 8px; border-radius: 0; border: soli
 @keyframes pulso { 50% { opacity: .35; } }
 @keyframes marcou { from { opacity: 0; transform: translateY(-1px) rotate(45deg) scale(.4); } }
 body.preparo { overflow-y: auto; }
+/* ---- what the Developer still needs (developer.html): the same steps, the open one with its button ---- */
+ol.passos li { grid-template-columns: 22px 1fr auto; padding-bottom: 18px; }
+ol.passos .nome { grid-column: 2; }
+ol.passos .detalhe { grid-row: 2; }
+ol.passos .trocar { grid-row: 1; grid-column: 3; font-size: 13px; }
+ol.passos .passo { grid-column: 2 / -1; min-width: 0; padding: 6px 0 4px; }
+ol.passos .passo > p { margin-bottom: 14px; font-size: 14px; }
+ol.passos .passo > .msg { margin: 10px 0 0; font-size: 13px; }
+ol.passos .msg:empty { display: none; }
+ol.passos .trilho { margin: 4px 0 16px; }
+.fim { margin-top: 26px; }
+h1:focus { outline: none; }
 @media (max-height: 600px) { body.preparo { place-items: start center; } body.preparo main { padding: 24px 0; } }
 @media (prefers-reduced-motion: reduce) {
   .trilho .cabeca span, li.agora .marca::after, li.feito .marca::after { animation: none; }
   ol.etapas li, ol.etapas li::after { transition: none; }
 }
-section.bloco { border-top: 1px solid var(--borda); padding-top: 22px; margin-top: 22px; }
-section.bloco h2 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
-ol.guia { margin: 0 0 16px; padding-left: 20px; color: var(--fraco); }
-ol.guia li { margin-bottom: 4px; }
-ol.guia a, p a { color: var(--texto); }
+p a { color: var(--texto); }
 .msg { margin: 10px 0 0; min-height: 1.5em; font-size: 13px; }
 .msg.erro { color: var(--erro); }
 .msg.ok { color: var(--texto); }
@@ -120,4 +128,6 @@ label.opcao strong { display: block; color: var(--texto); font-size: 14px; font-
 @media (min-width: 900px) {
   body { padding-left: 46vw; }
   body::before { content: ""; position: fixed; inset: 0 auto 0 0; width: 46vw; background: url(assets/entrance.webp) 50% 100% / 100% auto no-repeat; mask-image: linear-gradient(transparent 4%, #000 50%); }
+  body.sozinho { padding-left: 0; }
+  body.sozinho::before { content: none; }
 }

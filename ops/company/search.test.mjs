@@ -246,6 +246,7 @@ test("buscar: finds a word that is only at the end of a long file, and says wher
   assert.equal(await find("ornitorrinco"), "- Resources/longo.docx: multa por ornitorrinco");
   assert.equal(await find("capivara"), "- Resources/longo.pptx (slide 80): multa por capivara");
   assert.equal(await find("suricato"), "- Resources/contrato.pdf (página 80): multa por suricato");
+  assert.equal(await readDocument({ raiz: r, pessoa: "ana", caminho: "Resources/contrato.pdf", page: 80 }), "--- página 80 ---\nmulta por suricato");
   assert.equal(await find("tamandua"), "- Resources/longo.csv (linha 9001): 9001,tamandua");
   assert.match(await find("axolote"), /^- Resources\/uma-linha\.txt \(linha 1\): .*axolote no fim$/);
   assert.match(await find("quokka"), /\(linha 1\): ….*quokka no meio.*…$/);
@@ -261,6 +262,7 @@ test("buscar: finds row 3,000 of a spreadsheet and counts blank rows as the shee
   assert.match(await find("vendas zebrafish"), /linha 3000\): zebrafish 12$/); // the name of the sheet counts
   assert.match(await find("capivara"), /\(planilha Vendas, linha 3003\): capivara$/);
   assert.match(await find("tamandua"), /\(planilha Vendas, linha 90000\): tamandua$/);
+  assert.equal(await readDocument({ raiz: r, pessoa: "ana", caminho: "Resources/vendas.xlsx", sheet: "Vendas", row: 3000 }), "[planilha Vendas, a partir da linha 3000]\nzebrafish\t\t12\ncapivara\ntamandua");
   assert.match(await readDocument({ raiz: r, pessoa: "ana", caminho: "Resources/vendas.xlsx" }), /vieram 2000 linhas de 3002/);
 });
 
@@ -375,4 +377,42 @@ test("index: a restored backup, which has no pieces, answers and builds them aga
   assert.match(await find("item"), /Spaces\/longo\.md/);
   assert.equal((await atualizarIndice({ raiz: r, banco, cabeca: "aaa" })).pulado, false);
   assert.match(await find("zebrafish"), /linha 9001/);
+});
+
+
+test("bilingual search ignores English stop words, stems plurals and preserves Portuguese results", { skip: semBanco }, async (t) => {
+  const { banco, r, find } = await indexed(t, {
+    "Resources/refunds.md": "A refund policy covers returned orders.",
+    "Resources/distractor.md": "What is our shipping schedule?",
+    "Resources/mixed.md": "Our policies cover refunds. A reunião acontece de manhã.",
+  });
+  const english = await find("what is our refund policy");
+  assert.match(english.split("\n")[0], /Resources\/(refunds|mixed)\.md/);
+  assert.doesNotMatch(english, /distractor/);
+  assert.match(await find("refunds policies"), /Resources\/refunds\.md/);
+  assert.match(await find("reuniões de manhã"), /Resources\/mixed\.md/);
+  assert.equal((await find("refunds")).split("\n").filter((line) => line.includes("Resources/mixed.md")).length, 1);
+  await conversa(banco, ID1, "ana", "Refunds", "A refund policy covers returned orders.");
+  await conversa(banco, ID2, "bia", "Private", "A refund policy covers returned orders.");
+  const chats = await buscar({ raiz: r, pessoa: "ana", abrirBanco: async () => banco, texto: "what is the refund policy", onde: "conversas" });
+  assert.match(chats, /Refunds/);
+  assert.doesNotMatch(chats, /Private/);
+});
+
+test("English migration backfills indexed pieces and messages without reindexing", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t);
+  const before = mkdtempSync(join(tmpdir(), "migrations-en-"));
+  t.after(() => rmSync(before, { recursive: true, force: true }));
+  for (const name of readdirSync(MIGRACOES).filter((name) => name < "049")) copyFileSync(join(MIGRACOES, name), join(before, name));
+  await migrar(banco, before);
+  const r = raiz();
+  await banco.consultar("insert into search_pieces (path, piece, signature, text, words) values ($1, 0, 'old', $2, to_tsvector('portuguese', $2))", ["Spaces/refunds.md", "The refund policy"]);
+  await banco.consultar("insert into search_state(head) values ('old')");
+  await conversa(banco, ID1, "ana", "Orders", "The refund policy");
+  await migrar(banco);
+  assert.equal((await banco.consultar("select head from search_state")).rows[0].head, "old");
+  for (const onde of ["empresa", "conversas"]) {
+    const result = await buscar({ raiz: r, pessoa: "ana", abrirBanco: async () => banco, texto: "what is the refund policy", onde });
+    assert.match(result, /refund policy/);
+  }
 });

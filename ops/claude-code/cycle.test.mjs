@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { criarCiclo, argumentosDoPushNaPadrao, portaoPadrao } from './cycle.mjs';
@@ -43,6 +43,16 @@ test('brain: worktree in .claude/worktrees from current branch, links hidden fro
   cl.iniciou(CONVERSA);
   const q = await cl.preparar({ conversa: CONVERSA });
   assert.equal(q.cwd, p.cwd); assert.equal(q.primeira, false);
+});
+
+test('the clone is reached through a link (a Mac temporary folder, a home on another disk): the worktree is still of that clone', async (t) => {
+  const c = tudo(t), link = join(c.tmp, 'link');
+  try { symlinkSync(c.tmp, link, 'junction'); } catch { return t.skip('no links here'); }
+  const cl = ciclo({ raiz: join(link, 'brain'), reposDir: join(link, 'repos') }, { portao: verde });
+  const p = await cl.preparar({ conversa: CONVERSA, titulo: 'through a link' });
+  skill(p.cwd, 'nova', 'x\n');
+  await cl.fechar({ conversa: CONVERSA });
+  assert.equal(git(p.cwd, 'show', '--name-only', '--format=', p.branch), 'Skills/nova/SKILL.md');
 });
 
 // The Playwright MCP resolves `filename` against the client root (worktree); the cycle keeps the image out of the commit.
@@ -998,9 +1008,12 @@ test('mandarNaPadrao: gustavocardoso/x → origin main gets commit and PR is clo
   const url = 'https://github.com/gustavocardoso/crm/pull/3';
   const { origem, cl, gh } = entrega(t, { lista: `${url}\n` });
   const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
+  const mainAntes = git(origem, 'rev-parse', 'main');
   writeFileSync(join(p.cwd, 'm.txt'), '1\n');
   const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gustavocardoso'], orgsBarradas: ['AcmeLabs'] } }, resumo: 'Add m' });
   assert.equal(r.main, 'main'); assert.equal(r.commit, git(origem, 'rev-parse', '--short=7', 'main'));
+  // What main was before the push: the main watch compares the checks with it (main-watch.mjs).
+  assert.equal(r.antes, mainAntes);
   assert.equal(r.commitInteiro, git(origem, 'rev-parse', 'main')); assert.equal(r.commitInteiro.length, 40);
   assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('m.txt'));
   const [fechar] = comando(gh, 'pr', 'close');
@@ -1104,6 +1117,26 @@ test('bringBranch: what GitHub added to the PR branch comes in and the push goes
   assert.ok((await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' })).pr);
 });
 
+test('joinedSince: only the document that conflicted differs from what git joins; an extra change shows, and without main there is no answer', async (t) => {
+  const { origem, cl } = entrega(t), tmp = join(origem, '..');
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'guide é.md'), 'card\n'); writeFileSync(join(p.cwd, 'a.mjs'), 'card\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add guide' });
+  const desde = git(p.cwd, 'rev-parse', 'HEAD'), read = (since = desde) => cl.joinedSince({ conversa: CONVERSA, desde: since });
+  assert.equal(await read(), null, 'main did not come in');
+  const outro = join(tmp, 'outro'); git(tmp, 'clone', '-q', origem, outro);
+  writeFileSync(join(outro, 'guide é.md'), 'main\n'); writeFileSync(join(outro, 'b.mjs'), 'main\n'); git(outro, 'add', '-A');
+  git(outro, '-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-q', '-m', 'guide'); git(outro, 'push', '-q', 'origin', 'HEAD:main');
+  assert.equal(await read(), null, 'main moved, the card did not join it');
+  assert.deepEqual((await cl.trazerPadrao({ conversa: CONVERSA })).conflitos, ['guide é.md']);
+  writeFileSync(join(p.cwd, 'guide é.md'), 'card\nmain\n');
+  assert.equal((await cl.commitarCard({ conversa: CONVERSA, resumo: 'Join' })).mudou, true);
+  assert.deepEqual(await read(), { conflicts: ['guide é.md'], changed: ['guide é.md'] });
+  for (const bad of [null, '', 'HEAD', '--output=x', 'd'.repeat(40)]) assert.equal(await read(bad), null, String(bad));
+  writeFileSync(join(p.cwd, 'b.mjs'), 'changed by Dev\n'); await cl.commitarCard({ conversa: CONVERSA, resumo: 'More' });
+  assert.deepEqual(await read(), { conflicts: ['guide é.md'], changed: ['b.mjs', 'guide é.md'] });
+});
+
 test('conflitoComPadrao: merges clean, conflicts, main out of reach; nothing changes in the card folder, and it holds without the worktree', async (t) => {
   const { origem, cl } = entrega(t), tmp = join(origem, '..');
   const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
@@ -1192,6 +1225,53 @@ test('mandarNaPadrao: refused after main moved, the card goes back to the commit
   assert.ok((await cl.entregarCard({ conversa: CONVERSA, titulo: 'card', corpo: 'x' })).pr);
   assert.equal((await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: CLIENTE_DA_MAIN })).main, 'main');
   assert.equal(git(origem, 'show', 'main:m.txt'), '2'); assert.equal(git(origem, 'show', 'main:n.txt'), 'n');
+});
+
+// GitHub's own words, in branch protection and in rulesets.
+const PROTECTED = ['remote: error: GH006: Protected branch update failed for refs/heads/main.', 'remote: error: GH013: Repository rule violations found for refs/heads/main.'];
+async function sendToProtectedMain(t, { merge = { status: 0, stdout: '', stderr: '' }, view = { state: 'MERGED', mergeCommit: { oid: 'a'.repeat(40) } }, methods = {}, open = true, words = PROTECTED[0] } = {}) {
+  const { origem, cl, c, gh } = entrega(t, { saida: {
+    'pr merge': merge, 'pr view': { status: 0, stdout: JSON.stringify(view), stderr: '' }, 'repo view': { status: 0, stdout: JSON.stringify(methods), stderr: '' },
+  } });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m' });
+  if (open) await cl.entregarCard({ conversa: CONVERSA, titulo: 'card', corpo: 'x' });
+  const tested = git(p.cwd, 'rev-parse', 'HEAD'), other = join(c.tmp, 'other-main');
+  git(c.tmp, 'clone', '-q', origem, other); git(other, 'config', 'user.email', 'o@x.invalid'); git(other, 'config', 'user.name', 'o'); git(other, 'config', 'commit.gpgsign', 'false');
+  writeFileSync(join(other, 'n.txt'), 'n\n'); git(other, 'add', '-A'); git(other, 'commit', '-q', '-m', 'main moves'); git(other, 'push', '-q', 'origin', 'main');
+  const main = git(origem, 'rev-parse', 'main');
+  writeFileSync(join(origem, 'hooks', 'pre-receive'), `#!/bin/sh\nwhile read o n ref; do\n  if [ "$ref" = "refs/heads/main" ]; then echo "${words}" >&2; exit 1; fi\ndone\nexit 0\n`, { mode: 0o755 });
+  const sent = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gustavocardoso'], orgsBarradas: [] } } });
+  assert.equal(git(p.cwd, 'rev-parse', 'HEAD'), tested, 'the card stays on the commit of its PR');
+  return { sent, gh, tested, main };
+}
+
+test('mandarNaPadrao: a protected main takes the card through its PR, at the commit that was tested', async (t) => {
+  for (const words of PROTECTED) {
+    const { sent, gh, tested, main } = await sendToProtectedMain(t, { words, methods: { squashMergeAllowed: true, mergeCommitAllowed: true, rebaseMergeAllowed: true } });
+    assert.deepEqual(sent, { main: 'main', commit: 'a'.repeat(7), antes: main, commitInteiro: 'a'.repeat(40) });
+    assert.deepEqual(comando(gh, 'pr', 'merge'), [['pr', 'merge', URL_PR, '--repo', 'gustavocardoso/crm', '--squash', '--match-head-commit', tested]]);
+    assert.equal(comando(gh, 'pr', 'close').length, 0);
+  }
+});
+
+test('mandarNaPadrao: on a protected main, the way to merge is one the repo allows', async (t) => {
+  for (const [methods, flag] of [[{ squashMergeAllowed: false, mergeCommitAllowed: true, rebaseMergeAllowed: true }, '--merge'], [{ squashMergeAllowed: false, mergeCommitAllowed: false, rebaseMergeAllowed: true }, '--rebase'], [{}, '--squash']]) {
+    const { gh } = await sendToProtectedMain(t, { methods });
+    assert.equal(comando(gh, 'pr', 'merge')[0][5], flag);
+  }
+});
+
+test('mandarNaPadrao: a protected main that also refuses the PR gives the reason, and a merge whose answer got lost still counts', async (t) => {
+  const merge = { status: 1, stdout: '', stderr: 'X Pull request is not mergeable: the base branch policy prohibits the merge.' };
+  const refused = (await sendToProtectedMain(t, { merge, view: { state: 'OPEN', mergeCommit: null } })).sent;
+  assert.match(refused.erro, /^Não enviei para a main: .*base branch policy prohibits the merge/); assert.equal(refused.main, undefined);
+  // A merge queue: gh ends well, and the PR is still open.
+  assert.match((await sendToProtectedMain(t, { view: { state: 'OPEN', mergeCommit: null } })).sent.erro, /ainda não juntou a PR/);
+  assert.equal((await sendToProtectedMain(t, { merge })).sent.commitInteiro, 'a'.repeat(40));
+  const none = await sendToProtectedMain(t, { open: false });
+  assert.match(none.sent.erro, /protegida/); assert.equal(comando(none.gh, 'pr', 'merge').length, 0);
 });
 
 test('entregarCard on brain: uses brain origin, without gate or merge', async (t) => {
@@ -1301,7 +1381,7 @@ test('entregarCard: worktree 7-day cleanup removed returns from branch, and PR o
   assert.deepEqual(await cl.limparParadas(), [p.cwd]);
   const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' });
   assert.equal(r.pr, URL_PR, r.erro);
-  assert.match(git(origem, 'ls-tree', '--name-only', p.branch), /m\.txt/);
+  assert.match(git(origem, 'ls-tree', '--name-only', 'task-7'), /m\.txt/); // the card branch takes task-<card> on its first push
   assert.match((await cl.entregarCard({ conversa: '99999999-8a52-4b7e-9d3a-1c2b3a4d5e6f', titulo: 'x', corpo: '' })).erro, /worktree/);
 });
 

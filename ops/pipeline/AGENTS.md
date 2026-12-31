@@ -21,7 +21,16 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `stages.mjs`: ordem das etapas (`seguinte`), skills de cada uma (`SKILLS_DA_ETAPA`, `skillsDaEtapa` pelo nível), o pedido
   (`pedidoDaEtapa`), a rodada anterior de cada conferência (`rodadaAnterior`) e quando uma etapa está pronta. Funções puras.
   `lerQa` e `lerReview` aceitam deslize de formato: print com `*` casa com os de `prints/`, citado que não existe é ignorado;
-  linha do Review ou da Segurança fora do formato vira achado (bloqueante se diz blocking), sem marcador continua o anterior.
+  o relatório do Review e da Segurança tem os achados em `## Findings` (e `## Security findings`) e o que foi conferido e está certo em
+  `## Checked`, que fica no relatório mas nunca vira achado. Fora do formato, linha que afirma bloqueio (blocking, bloqueante, bloqueia) vira
+  achado bloqueante em qualquer lugar; frase que nega ("No blocking findings", "nada bloqueante", "não bloqueia") nunca bloqueia. Linha com
+  marcador só vira achado pequeno se começa com número ou peso; sem isso é relato. Sem marcador, continua o achado anterior. No formato
+  antigo, sem `## Checked`, depois de `None.` ou de uma linha que abre o conferido (terminada em `:`) o resto é relato, menos achado no
+  formato ou linha que afirma bloqueio; sob uma linha sem marcador que nega bloqueio (depois de `None.`, ou terminada em `:`) ou que,
+  depois de `None.`, nega achado ("no open findings", "não tinha achado aberto"), item
+  de lista que fala da própria leitura (só frases da leitura: "is read as", "counts as", "continua sendo lida", "vira achado", "é descartado",
+  "afirma bloqueio"; nunca uma palavra comum como "still", "test", "line" ou "item") só conta com número ou peso; item que diz que um caso
+  concreto bloqueia ("This one is blocking: the login still accepts any password") continua bloqueante. Na dúvida, bloqueia. Os textos reais que provam isso estão em `fixtures/reviews/`.
 - `verification.mjs`: `oQueFalta` diz, pelos eventos e pelo diff desde cada fecho, quais conferências (Review, Segurança, QA) ainda precisam
   rodar antes da PR deste commit; `alcanca` diz se um diff atinge o que uma conferência olhou. Na dúvida, repete.
 - `resources.mjs`: a memória livre agora (`medirRecursos`: MemAvailable e cgroup no Linux, vm_stat no macOS) e se cabem mais processos (`cabeMais`); com `{ cpu: true }`,
@@ -31,7 +40,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `heavy-turn.mjs`: a vez pesada, uma fila só por instalação para testes e navegador (`criarVezPesada`: `pedir`, `review`, `situacao`, `largar`), as frases da
   espera (`FRASE_DA_ESPERA`) e o diário dela (`criarDiarioDaVez`). Não conhece banco, processo nem tela.
 - `capacity.mjs`: liga as duas ao painel (`criarCapacidade`): uma vez pesada e um conjunto de vagas para o processo inteiro, com a mesma medida.
-- `place.mjs`: se há memória agora para mais um card (`cabeOutroCard`) e quais mexem nos mesmos arquivos (`arquivosDoPlano`, `arquivoEmComum`). Funções puras.
+- `place.mjs`: se há memória agora para mais um card (`cabeOutroCard`) e por que um espera (`ESPERA`). Funções puras.
 - `level.mjs`: o nível do card (`rapida`, `normal`, `cuidadosa`; sem nível vale `normal`), `enxuto` (sem Produto nem Design),
   `sensiveis` (os caminhos que obrigam `cuidadosa`, mais os prefixos de `esteira.sensivel` em `config/cliente.json`) e `podeTrocarNivel`. Funções puras.
   `old-names.mjs` traduz o prefixo que ainda cita uma pasta ou um arquivo com o nome antigo, em português.
@@ -45,8 +54,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `brakes.mjs`: `avaliarVolta` decide se o card segue, passa ou trava (mesma falha, sem progresso, número de voltas).
 - `check.mjs`: roda o comando de checagem do repo depois de cada volta do Dev, com teto de tempo. O ambiente é uma lista fechada; do `.env` só entra
   `BRAIN_DB_URL_TESTE` (`bancoDaChecagem`), se o código do card fala dela, no comando dos testes e nunca no preparo; a rodada na branch padrão recebe o mesmo. Os testes pulados são contados (`pulados`): não provam nada.
-  Instalação e testes têm juntos 20 minutos, ou os da linha `Test time limit: 40` no `INSTRUCOES.md` do projeto (`testMinutes`, `folder.mjs`, de 1 a 240). Passou disso, volta `semTempo`: o card
-  trava com o limite e as últimas linhas, não volta ao Dev nem se compara com a main. Com o limite aumentado, a rodada na main usa o mesmo; sem isso, 10 minutos. O portão do brain tem os limites dele e volta igual.
+  Instalação e testes têm juntos 20 minutos, ou os da linha `Test time limit: 40` no `INSTRUCOES.md` do projeto (`testMinutes`, `folder.mjs`, de 1 a 240). Passou disso, volta `semTempo` com
+  o que ainda rodava (`stillRunning`). Teste que não termina vai para o Dev achar e arrumar, mesmo que não seja do card; se ele fecha sem mudar nada, ou no limite da mesma falha, o card trava com o
+  limite e as últimas linhas. A instalação que não terminou trava direto. Nada disso se compara com a main. Com o limite aumentado, a rodada na main usa o mesmo; sem isso, 10 minutos. O portão do brain tem os limites dele e volta igual.
 - `folder.mjs`: pasta de trabalho do card em `estado/esteira/<numero>/` (fora do git); spec e decisões vão para o workspace, com a linha de cada pasta no `_indice.md` no mesmo commit.
   `limpar` apaga a pasta 7 dias depois do fim do card, menos os vídeos entregues, que saem aos 30 dias.
 - `videos.mjs`: a única regra do que é vídeo entregue: `.mp4` de nome simples direto em `videos/`, na pasta do card, sem link simbólico.
@@ -74,6 +84,20 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `confirmations.mjs`: o que o chat propõe e só o dono confirma (tabela `esteira_confirmacoes`): grava, mostra (`abertas`), confere se ainda vale
   e cumpre pelas rotas da tela (`decidir`). A tela confirma em `POST /api/esteira/confirmacao { id, sim, conversa }`
   (a conversa aberta tem de ser a da confirmação); o Telegram, no botão (`lerCodigo`).
+- `grant.mjs`: the owner hands named tasks of a chat to the agent until they end (table `chat_grants`, tool `tarefa_cuidar`). The numbers
+  come only from the owner's message of the turn; a vague request becomes the `cuidar-tarefas` confirmation. `canAct` says whether an action
+  on a task is the agent's; cancel, remember and the public release never are. Ends when its tasks end, on `POST /api/esteira/chat/cuidando/parar`
+  or when the owner's whole message is "para"/"stop". The screen reads `GET /api/esteira/chat/cuidando?conversa=`.
+  Inside it the chat tools approve the plan (with the version the agent read), answer, ask for a change and send to main themselves, by the
+  same routes as the owner's tap (`confirmacoes.fazer`, `/api/esteira/main`), and each needs a `motivo`, written as a `decided` event.
+  Creating a repo, undoing, and changing what the owner paused stay the owner's.
+- `wake-up.mjs`: wakes the chat agent for its granted tasks (table `chat_wakeups`). Every 30 s the server reads only the new events of those
+  tasks (`chat_grants.seen`, no model) and queues one row per chat; the row runs as a turn in the same chat with a server-written text and no
+  owner speech (`paraOTurno({ acordar })`). Busy chat: waits. Restart midway: a note, never twice. Model limit: again at the reset. Spending
+  cap: the grant pauses (`paused`) until the owner names the tasks again. When all tasks end, one last wake-up asks for the summary.
+  Inside a grant the agent sends one task per call, and `mainHold` refuses the next while a granted merge has no green `main-watch-end`
+  or main went red after it. The same `volta` origin 3 times on a task since it was handed over, or a send refused for a blocking finding,
+  puts the task in `chat_grants.held` (event `grant-held`): from then on every decision on it is the owner's button again.
 - `plan.mjs`: a lista única do que é o plano na pasta do card (`ARQUIVOS_DO_PLANO` e `anexos/`). O pedido da etapa tira dela os caminhos, e a
   confirmação marca os mesmos arquivos.
 - `owner-plan.mjs`: o que o dono aprova, inteiro (`planoDoDono`): título, pedido com a origem, arquivos, anexos, instruções do projeto, o que ele
@@ -85,6 +109,10 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   troca de etapa não muda) e avisos (`avisosDoCard`). Funções puras.
 - `open-app.mjs`: o botão "Abrir o app" do card que entrou na main (`criarAbridor`). Um checkout por repo em `estado/apps/<dono>__<nome>/codigo`,
   na ponta da branch padrão; `preparo` quando o commit mudou, `comando` numa porta livre em 127.0.0.1. Pede memória a `resources.mjs`.
+  Na PR pronta (`pr`), abre a versão da tarefa: a ponta da PR no GitHub, em `estado/apps/<dono>__<nome>/tarefa/codigo`, de um card por vez.
+  Sem alcançar a PR não abre nada, para uma versão velha não passar pela nova. Dados e armazenamento do navegador são outros que os da main.
+- `link/home-apps.mjs`: o mesmo botão, do card que rodou no computador da pessoa (`look.app.*`). O app e o endereço que o abre ficam lá, e é
+  aquele computador que abre o navegador; o painel só pede e mostra o estado, que sobe em `alive`.
 - `app-recipe.mjs`: a receita (`app.json`), do QA (`pedirReceita`) ao arquivo por repo (`guardarReceita`, no merge). `validarReceita` é a
   fronteira: o arquivo veio de um agente. Sem receita, `detectarReceita` só reconhece `index.html` e o `dev`/`start` do package.json;
   o `index.html` sai por `serve-folder.mjs`.
@@ -140,7 +168,11 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Os testes de `pipeline.mjs` ficam em `esteira-<tema>.test.mjs`, um arquivo por tema para rodarem lado a lado; o começo do nome é o que faz a checagem
   achá-los. O que mais de um usa fica em `ops/tests/whole-pipeline.mjs`.
 - Relevante é o `blocking` do relatório: o que atrapalha no uso ou é grave, com ou sem critério de aceite (`RELEVANTE`, `stages.mjs`); na Segurança,
-  só a falha com caminho concreto. Ele volta ao Dev sem perguntar, com os pequenos abertos junto, até passar ou bater nos freios. Só com pequenos, não há volta.
+  só a falha com caminho concreto. Só conta o que `lerReview` tira de `## Findings` ou `## Security findings`: o relato de `## Checked`, e
+  a frase que nega bloqueio, não contam, não ganham botão e não voltam ao Dev. Ele volta ao Dev sem perguntar, com os pequenos abertos junto, até passar ou bater nos freios. Só com pequenos, não há volta.
+  Se o Dev volta dessa devolução sem mudar o código e a checagem passa, o freio não trava por essa volta: o lado que bloqueou
+  confere de novo o mesmo código, uma vez por commit (evento `reconferir`, `reconferencia` em `verification.mjs`), com os achados e a última fala do Dev.
+  Sem bloqueante, o card segue e o dono vê que o achado não foi confirmado; com bloqueante, volta ao Dev e os freios valem.
 - Achado pequeno que sobra na PR pronta (`sobrasDaPR`: os não bloqueantes do commit da PR, gravado no evento `pr`, menos os descartados)
   pergunta ao dono, com a lista e uma recomendação (`sobras.itens`): "Mandar na main" (a ida de sempre) ou "Resolver" (`arrumarSobras`, `POST /api/esteira/arrumar { numero, commit }`).
   Resolver é a volta das sobras (`soLeves`): só sai de `pr-pronta` no commit que ele viu (409 se não), uma vez, não conta nos freios e atualiza a
@@ -155,6 +187,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   que o dono viu, nenhum relevante aberto, sem conflito com a main e testes verdes (ou repo sem testes). Recusa é 409 com a frase; conflito devolve o card. A tela usa a
   última leitura do vigia (evento `leitura-pr`, `situacaoDaPR`), que só vale para aquele commit. O que não deu para ler nunca libera: `lida`
   é false sem leitura deste commit, e `aceitaMain` diz se o repo tem envio direto; com os dois a tela explica por que o botão não está ali.
+  When GitHub protects main and refuses the push, the card goes in through its PR, at the tested commit (`mergeCardPR`, `ops/claude-code/cycle.mjs`).
 - Sem testes é o repo sem workflow ativo, ou nenhum run 10 min depois do envio do commit (`ESPERA_DOS_TESTES`). Contam os runs do GitHub Actions e
   os checks e status que outros serviços põem no commit (sem Actions, o repo tem testes se a branch padrão tiver algum). Check de fora que falha
   volta direto ao Dev: não há rerun nem log por aqui. Só check de fora verde, num repo com workflow ativo, espera os mesmos 10 min pelo Actions (`temWorkflows`).
@@ -162,8 +195,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   O envio também é recusado se a pasta do card tem algo além do commit conferido (`ciclo.soOCommit`). Envio que falha devolve a branch do card a esse commit.
 - Conflito com a main (`ciclo.conflitoComPadrao`, que só pergunta) é conferido antes de abrir ou atualizar a PR, a cada leitura do vigia e no toque, sempre antes dos testes.
   Havendo, o card volta sozinho ao Dev (`devolverConflito`), sem os achados abertos. Versão nova da main não conta nos freios nem os zera; o mesmo conflito que
-  continua conta (`conflitoDeNovo`). O começo do Dev que juntou leva `juntou`: depois dele, as conferências ligadas rodam de novo e a revisão lê o diff inteiro contra a main nova.
-- O card que a fila segura diz por quê no `motivo` (`ESPERA` e `motivoDaEspera`, `place.mjs`); motivo novo de espera entra lá, com a frase em inglês.
+  continua conta (`conflitoDeNovo`). O começo do Dev que juntou leva `juntou`: depois dele, as conferências ligadas rodam de novo e a revisão lê o diff inteiro contra a main nova. Only documents (`.md`) in conflict, and the rest equal to what git joins by itself (`ciclo.joinedSince`): the checks that passed are written again for the new commit (`stillHold`, `carried` says the old one) and only the tests run.
+- O card que a fila segura diz por quê no `motivo` (`ESPERA`, `place.mjs`); motivo novo de espera entra lá, com a frase em inglês.
   Frase que muda continua reconhecida por `ehEspera`: há card esperando com a antiga no banco.
 - **Vez pesada**: ocupam a vez a checagem (com o portão do brain), o QA inteiro, a foto do Design e os testes e o navegador da sessão do Dev
   (`heavy-hook.mjs`, em `ops/claude-code/`). Escrever código, Review, Segurança, commit e PR não. Vale a ordem de chegada; só a foto do Design passa na frente. A primeira
@@ -171,7 +204,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - What takes one of the computer's places (`occupies`, `pipeline.mjs`): a background card, until it asks for the heavy turn with no `claude` open (`noPlace`). It takes one again
   when a stage opens (`conferirVaga`); one that goes on in its own place is not refused. On a computer that takes 1 card, every live card has a place. QA gets the heavy turn,
   a place and a `claude` slot together (`fits`); without them it waits as `lugar`, and the turn goes to the next one that can use it. New cards leave places for the QAs that may get
-  the turn next (`keptForQa`). A stage that has to reopen and finds no `claude` slot waits in the queue and keeps its notice (`reopen`). Live cards stop at twice the number of places. `freios.processos` counts every live card. Tests ended with every place taken: the card waits in the queue for its
+  the turn next (`keptForQa`). A stage that has to reopen and finds no `claude` slot waits in the queue and keeps its notice (`reopen`). Live cards stop at twice the number of places. Tests ended with every place taken: the card waits in the queue for its
   next stage, and who has not started does not touch its files first.
 - **Last check on GitHub** (`lastCheck` in `pipeline.mjs`). Each repository's choice is in the agent's `esteira.github`, off by default. With it on, the last batch runs no test here:
   its `checagem` event is `{ ok: true, deferred: true }`, which means "Dev closed", never "tested". What ran is in `last-check` (`lastTested`). After the review and before QA, the code goes up in a
@@ -201,11 +234,11 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   `na-fila` com o motivo (`esperaOLogin`), até uma etapa passar nela, o Retomar do dono ou o login voltar.
 - Segundo plano (`despacharFila`): o primeiro card da fila parte como sempre; outro só com folga agora (memória, CPU, uma vaga de `claude` para o chat)
   e dentro do que o computador aguenta (`limitesDaMaquina`): cresce com a memória, e sem medida é 1. A CPU só conta para a vez pesada: escrever código não
-  precisa dela. `freios.processos` é o teto de cards escrito à mão, sem padrão; um 3 gravado é o padrão antigo e vale como sem escolha. A revisão com os
+  precisa dela. Quem decide é só o computador: um `processos` antigo nos freios é ignorado (`validarEsteira`). A revisão com os
   dois lados juntos é um card só, mas usa duas vagas de `claude`.
   A etapa com o dono não disputa essas vagas.
-- A ordem é a do número do card, ou a que o dono escolheu (`reordenar`). Quem espera folga não é ultrapassado (`cheio`); quem espera um card que mexe no mesmo arquivo do mesmo repo fica em
-  `na-fila` com o motivo de `motivoDaEspera`, e quem mexe no arquivo dele espera atrás (`parados`). Entre a última conferência e a reserva não há await.
+- A ordem é a do número do card, ou a que o dono escolheu (`reordenar`). Quem espera folga não é ultrapassado (`cheio`). Cards que mexem no mesmo arquivo andam juntos, cada um na
+  sua worktree: o que bater de verdade volta ao Dev como conflito com a main. Entre a última conferência e a reserva não há await.
 - Ordem: Dev, checagem, revisão (Review e Segurança juntas), QA, PR. A revisão é uma rodada só (`iniciarRevisao`): um `despacho`, uma entrada em
   `vivas` (o segundo lado em `entrada.par`), um Parar para os dois. Sem vaga, processo ou memória para dois (`cabemDois`), um roda depois do outro.
 - Cada lado grava o resultado assim que fecha (evento `review`/`seguranca`, ou `reprovou`), com o `commit` que olhou. Queda, limite, Parar ou
@@ -223,7 +256,7 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   `donosMain` e `orgsBarradas` (`config/cliente.json`) valem só para "Mandar na main".
 - Todo repo de card roda os próprios scripts e o `.claude/` dele (hooks, permissões, skills), de qualquer conta (decisão do dono, 24 dez 2026): só entra em card
   o repo em que o `gh` do servidor escreve (`conferirRepo`). Card antes do plano aprovado (`soNaPasta`) segue sem as settings do repo.
-- O `claude` roda pelo `ops/claude-code/` (assinatura, nunca chave de API). A esteira nunca faz merge. A PR pronta ainda volta ao Dev pelo vigia (CI vermelho, comentário); os freios só zeram na primeira PR e no Retomar.
+- O `claude` roda pelo `ops/claude-code/` (assinatura, nunca chave de API). The pipeline never merges on its own: the only exception is the send to main the owner releases in the chat, through `tarefa_mandar_na_main`, which goes through `mandarNaMain` with the same checks as the "Mandar na main" button. A PR pronta ainda volta ao Dev pelo vigia (CI vermelho, comentário); os freios só zeram na primeira PR e no Retomar.
 - Comentário de terceiro na PR só entra num pedido de etapa depois do [Atender] do dono, que só vale com o card em `pr-pronta`. O vigia nunca comenta no GitHub.
 - Pergunta sem resposta expira em 30 min (`PRAZO_DA_PERGUNTA`). Em segundo plano (Dev, QA), ela vai ao Telegram na hora e, no prazo, a esteira
   segue com a opção recomendada, se cada pergunta tem exatamente uma (`recomendadas`); senão o card trava e o dono reabre a etapa com Retomar.

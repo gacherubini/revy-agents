@@ -1,14 +1,17 @@
-// The "Open the app" of a card that entered main: brings main's code, prepares it, starts the app and says when it answers. One app at a time in the
-// installation. Who shows the app to the browser is site/server/apps-port.mjs; here it only listens on loopback, on a port the dashboard picks.
+// The "Open the app" of a card: brings the code, prepares it, starts the app and says when it answers. The code is main's, or, with `pr`, that of the
+// card's ready PR, for the owner to try before accepting. One app at a time in the installation. Who shows the app to the browser is
+// site/server/apps-port.mjs; here it only listens on loopback, on a port the dashboard picks.
 //
 // What runs is code the model wrote, as in the card tests (check.mjs), and with the same fences: allowlisted environment, without
 // key or database address; on Linux with systemd, its own scope with a memory cap; outside it, a process group. The checkout belongs
-// only to this app (estado/apps/<repo>/codigo): the data it writes stays between one opening and the next, and nothing goes back to the repo.
+// only to this app (estado/apps/<repo>/codigo): the data it writes stays between one opening and the next, and nothing goes back to the repo. The PR's has
+// its own (estado/apps/<repo>/tarefa/codigo), of one card at a time: what is saved while trying never reaches the data of main's.
 //
 // An open app does not count as work in progress (`ocupacao`): the deploy does not wait for it, and it closes with the dashboard.
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { request } from "node:http";
 import { connect, createServer } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -36,6 +39,9 @@ export const LIMITES = Object.freeze({ buscar: 2 * 60_000, preparar: 10 * 60_000
 // What belongs to the computer, not the app: asking the Developer would not solve it.
 const SEM_CONSERTO = new Set(["memoria", "internet", "disco", "baixar", "ferramenta"]);
 const MAX_SAIDA = 8000, LER_POR_VEZ = 512 * 1024, FOLGA_MS = 100;
+// Where the checkout keeps the PR's head. And the refusal of an app nobody taught how to open, for whoever asked from another computer.
+const DA_PR = "refs/revy/pr";
+export const SEM_RECEITA = "sem-receita";
 const SERVIR_PASTA = fileURLToPath(new URL("./serve-folder.mjs", import.meta.url));
 const SEM_REDE = /\b(?:ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT)\b|Temporary failure in name resolution|Could not resolve host/;
 const SEM_DISCO = /\bENOSPC\b|no space left on device/i;
@@ -185,13 +191,15 @@ export function criarAbridor({
 }) {
   const limites = { ...LIMITES, ...outros };
   const registro = arquivoDoAberto(raiz);
-  const erros = new Map(); // repo key -> { numero, motivo, detalhe, saida, em }
+  const erros = new Map(); // lugarDe -> { numero, motivo, detalhe, saida, em }
   let atual = null, trava = Promise.resolve(), encerrado = false;
   const emOrdem = (fazer) => { const r = trava.then(fazer); trava = r.catch(() => {}); return r; };
 
-  const arquivoDeEstado = (repo) => join(pastaDoApp(raiz, repo), "estado.json");
-  const lerEstado = (repo) => { const e = lerJson(arquivoDeEstado(repo)); return ehObjeto(e) ? e : {}; };
-  const mudarEstado = (repo, campos) => gravarAtomico(arquivoDeEstado(repo), `${JSON.stringify({ ...lerEstado(repo), ...campos })}\n`, 0o600);
+  // `base`: the folder of this version of the app, with its checkout and what is known of it.
+  const lerEstado = (base) => { const e = lerJson(join(base, "estado.json")); return ehObjeto(e) ? e : {}; };
+  const mudarEstado = (base, campos) => gravarAtomico(join(base, "estado.json"), `${JSON.stringify({ ...lerEstado(base), ...campos })}\n`, 0o600);
+  // Each version is another app: its own error, its own data, and its own storage in the browser (apps-port.mjs, `chave`).
+  const lugarDe = (repo, numero, tarefa) => { const chave = chaveDoRepo(repo); return tarefa ? `${chave}#${numero}` : chave; };
 
   const gitEm = (sinal) => (cwd, args, extra = {}, { rede = false } = {}) => executar("git", [...TRAVAS_GIT, ...(rede ? [] : ["-c", "credential.helper="]), ...args], {
     cwd, ambiente: ambienteGit({ GIT_TERMINAL_PROMPT: "0", GIT_LFS_SKIP_SMUDGE: "1", ...extra }), tempo: rede ? limites.buscar : 60_000, sinal,
@@ -204,9 +212,18 @@ export function criarAbridor({
   }
   const conferir = (v) => { if (v.controle.signal.aborted) throw new Falha("cancelado"); };
 
-  // The code at the tip of main. Without internet, what is already in the folder counts.
+  // The head of the card's PR as it is on GitHub now. Without reaching it nothing opens: an older version would pass for this one.
+  async function trazerDaPR(v, git, codigo) {
+    const de = v.pr.slug.toLowerCase() === v.repo.toLowerCase() ? "origin" : `https://github.com/${v.pr.slug}.git`;
+    const r = await git(codigo, ["fetch", "--no-tags", de, `+refs/pull/${v.pr.numero}/head:${DA_PR}`], {}, { rede: true });
+    conferir(v);
+    if (r.status !== 0) throw new Falha(SEM_DISCO.test(r.stderr) ? "disco" : "baixar", { saida: r.stderr });
+  }
+  // The code at the tip of main, or of the PR. Main without internet: what is already in the folder counts.
   async function trazerCodigo(v) {
-    const base = pastaDoApp(raiz, v.repo), codigo = join(base, "codigo"), tinha = existsSync(join(codigo, ".git")), git = gitEm(v.controle.signal);
+    // The folder of the PR version is of one card: what another one left there is not this one's.
+    if (v.pr && lerEstado(v.base).numero !== v.numero) { await rm(v.base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); mudarEstado(v.base, { numero: v.numero }); }
+    const { base } = v, codigo = join(base, "codigo"), tinha = existsSync(join(codigo, ".git")), git = gitEm(v.controle.signal);
     mkdirSync(base, { recursive: true });
     try { await clonar({ repo: v.repo, base, sinal: v.controle.signal }); }
     catch (e) { conferir(v); throw new Falha(SEM_DISCO.test(e.message) ? "disco" : "baixar", { saida: e.message }); }
@@ -215,7 +232,8 @@ export function criarAbridor({
     conferir(v);
     const padrao = await acharPadrao(git, codigo, { rede: buscou });
     const commitDe = async (ref) => { const r = await git(codigo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]); return r.status === 0 ? r.stdout.trim() : null; };
-    const alvo = await commitDe(`refs/remotes/origin/${padrao}`), antes = await commitDe("HEAD");
+    if (v.pr) await trazerDaPR(v, git, codigo);
+    const alvo = await commitDe(v.pr ? DA_PR : `refs/remotes/origin/${padrao}`), antes = await commitDe("HEAD");
     if (!alvo && !antes) throw new Falha("baixar", { saida: "O repo não tem nenhum commit." });
     if (alvo && alvo !== antes) {
       const trocar = () => git(codigo, ["checkout", "--quiet", "--detach", "--force", alvo]);
@@ -297,15 +315,15 @@ export function criarAbridor({
     const { codigo, commit } = await trazerCodigo(v);
     if (v.receita.detectada) v.receita = detectarReceita(codigo) ?? v.receita; // what is in the code now, not on the card's day
     v.porta = await portaLivre([8787, 18789, 6080, ...portasFora()]);
-    const antes = lerEstado(v.repo).preparado, precisa = Boolean(v.receita.preparo) && (antes?.commit !== commit || antes?.preparo !== v.receita.preparo);
+    const antes = lerEstado(v.base).preparado, precisa = Boolean(v.receita.preparo) && (antes?.commit !== commit || antes?.preparo !== v.receita.preparo);
     v.vaiPreparar = precisa;
-    if (precisa) { mudarFase(v, "preparando"); await preparar(v, codigo); mudarEstado(v.repo, { preparado: { commit, preparo: v.receita.preparo } }); }
+    if (precisa) { mudarFase(v, "preparando"); await preparar(v, codigo); mudarEstado(v.base, { preparado: { commit, preparo: v.receita.preparo } }); }
     conferir(v); mudarFase(v, "ligando");
     subir(v, v.receita.estatico ? { direto: { bin: process.execPath, args: [SERVIR_PASTA] }, cwd: codigo } : { comando: comPorta(v.receita.comando, v), cwd: codigo });
     await esperarResponder(v);
     mudarFase(v, "aberto");
     v.ultimo = agora();
-    mudarEstado(v.repo, { tempos: { ...lerEstado(v.repo).tempos, ...v.gastos }, numero: v.numero });
+    mudarEstado(v.base, { tempos: { ...lerEstado(v.base).tempos, ...v.gastos }, numero: v.numero });
   }
 
   async function rodarVez(v) {
@@ -318,7 +336,7 @@ export function criarAbridor({
         if (!(e instanceof Falha)) console.error(`Abrir o app: ${v.repo}: ${e?.stack ?? e}`);
         let saida = "";
         try { saida = mascarar(semCores(e.saida), segredos()).trim(); } catch { /* without being able to mask, do not save */ }
-        erros.set(v.chave, { numero: v.numero, motivo: e instanceof Falha ? e.motivo : "parou", detalhe: e.detalhe ?? null, saida, em: agora() });
+        erros.set(v.lugar, { numero: v.numero, motivo: e instanceof Falha ? e.motivo : "parou", detalhe: e.detalhe ?? null, saida, em: agora() });
       }
     } finally {
       // Down before killing: no new request reaches an app that is exiting.
@@ -335,7 +353,7 @@ export function criarAbridor({
 
   // How much is left, from what each step took last time. Without a measure of a step still to come, there is no number to say.
   function andamento(v) {
-    const tempos = lerEstado(v.repo).tempos ?? {}, i = FASES.indexOf(v.fase), corrido = agora() - v.faseDesde;
+    const tempos = lerEstado(v.base).tempos ?? {}, i = FASES.indexOf(v.fase), corrido = agora() - v.faseDesde;
     const passos = FASES.filter((f) => f !== "preparando" || v.vaiPreparar || v.fase === f);
     let falta = 0, total = 0, sabe = true;
     for (const f of passos) {
@@ -349,24 +367,26 @@ export function criarAbridor({
     return { passo: Math.max(0, i), progresso: Math.min(0.97, sabe && total > 0 ? 1 - falta / total : noPasso / FASES.length), faltaS: sabe && falta > 0 ? Math.ceil(falta / 1000) : null };
   }
 
-  const erroDe = (repo, numero) => { const e = erros.get(chaveDoRepo(repo)); return e?.numero === numero ? e : null; };
+  const erroDe = (repo, numero, tarefa = false) => { const e = erros.get(lugarDe(repo, numero, tarefa)); return e?.numero === numero ? e : null; };
 
   return {
     /**
      * Starts opening and returns right away; whoever wants to know how it goes asks `situacao`. The other open app closes first. `nome`: the Host the
-     * app will be seen with (apps-port.mjs, `onde`); it is only open when it answers to that one.
+     * app will be seen with (apps-port.mjs, `onde`); it is only open when it answers to that one. `pr`: { slug, numero, commit } of the card's ready PR,
+     * to open its version instead of main's; `commit` is the one the dashboard shows now. `receita`: this version's, instead of the repo's.
      */
-    abrir: ({ repo, numero, nome = null }) => emOrdem(async () => {
-      const slug = repoValido(repo), chave = chaveDoRepo(slug);
+    abrir: ({ repo, numero, nome = null, pr = null, receita: dada = null }) => emOrdem(async () => {
+      const slug = repoValido(repo), chave = chaveDoRepo(slug), lugar = slug && lugarDe(slug, numero, Boolean(pr));
       if (!slug || encerrado) throw erro(409, "Não consegui abrir o app agora.");
       // Another card entered main later: opening again brings its code.
-      if (atual?.chave === chave && atual.numero === numero && !atual.controle.signal.aborted) return;
-      const receita = receitaDoRepo(raiz, slug);
-      if (!receita || receita.abre === false) throw erro(409, "Ainda não sei como abrir este app.");
+      if (atual?.lugar === lugar && atual.numero === numero && atual.pr?.commit === pr?.commit && !atual.controle.signal.aborted) return;
+      const receita = dada ?? receitaDoRepo(raiz, slug);
+      if (!receita || receita.abre === false) throw Object.assign(erro(409, "Ainda não sei como abrir este app."), { code: SEM_RECEITA });
       await fecharAtual();
-      erros.delete(chave);
-      const controle = new AbortController(), marca = randomUUID(), antes = lerEstado(slug);
-      const v = { id: randomUUID(), marca, chave, repo: slug, numero, nome, receita, controle, desde: agora(), fase: null, faseDesde: agora(), gastos: {}, porta: null, host: "127.0.0.1", ultimo: agora(), proc: null,
+      erros.delete(lugar);
+      const base = pr ? join(pastaDoApp(raiz, slug), "tarefa") : pastaDoApp(raiz, slug);
+      const controle = new AbortController(), marca = randomUUID(), antes = lerEstado(base);
+      const v = { id: randomUUID(), marca, chave, lugar, base, pr, repo: slug, numero, nome, receita, controle, desde: agora(), fase: null, faseDesde: agora(), gastos: {}, porta: null, host: "127.0.0.1", ultimo: agora(), proc: null,
         // Guess until the code arrives: a new card almost always brings a new commit.
         vaiPreparar: Boolean(receita.preparo) && antes.numero !== numero,
         cancelou: new Promise((ok) => controle.signal.addEventListener("abort", () => ok(null), { once: true })) };
@@ -375,17 +395,20 @@ export function criarAbridor({
     }),
     /** Closes this repo's app (or whichever is open, without `repo`). */
     parar: ({ repo } = {}) => (repo && atual?.chave !== chaveDoRepo(repo) ? Promise.resolve(false) : fecharAtual()),
-    /** How this repo's app, opened by this card, is doing: { estado: "abrindo" | "aberto" | "erro" | "pronto", ... }. Never carries the app's output. */
-    situacao(repo, numero) {
-      const chave = chaveDoRepo(repo), e = erroDe(repo, numero);
-      if (atual && atual.chave === chave && atual.numero === numero && !atual.controle.signal.aborted) return atual.fase === "aberto" ? { estado: "aberto", acesso: atual.receita.acesso } : { estado: "abrindo", ...andamento(atual) };
+    /**
+     * How this repo's app, opened by this card, is doing: { estado: "abrindo" | "aberto" | "erro" | "pronto", ... }. Never carries the app's output.
+     * `tarefa`: the version of its PR; open, it says the `prCommit` it was asked with.
+     */
+    situacao(repo, numero, tarefa = false) {
+      const e = erroDe(repo, numero, tarefa);
+      if (atual && atual.lugar === lugarDe(repo, numero, tarefa) && atual.numero === numero && !atual.controle.signal.aborted) return atual.fase === "aberto" ? { estado: "aberto", acesso: atual.receita.acesso, ...(atual.pr?.commit && { prCommit: atual.pr.commit }) } : { estado: "abrindo", ...andamento(atual) };
       if (e) return { estado: "erro", motivo: e.motivo, ...(e.detalhe && { detalhe: e.detalhe }), arrumar: !SEM_CONSERTO.has(e.motivo) };
       return { estado: "pronto" };
     },
     /** The output of the app that did not open, already masked: goes to the Developer as data. */
     erroDe,
     /** For the proxy: { id, host, porta, caminho } of the open app, or null. */
-    alvo: () => (atual?.fase === "aberto" && !atual.controle.signal.aborted ? { id: atual.id, chave: atual.chave, host: atual.host, porta: atual.porta, caminho: atual.receita.caminho } : null),
+    alvo: () => (atual?.fase === "aberto" && !atual.controle.signal.aborted ? { id: atual.id, chave: atual.lugar, host: atual.host, porta: atual.porta, caminho: atual.receita.caminho } : null),
     /** A request arrived: the 30 idle minutes count again. */
     tocar(id) { if (atual?.id === id) atual.ultimo = agora(); },
     /** On startup: the app the previous dashboard left alive (without systemd; the scopes already fell in pararEscoposOrfaos). */

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { bancoEmbutido, pastaDosBinarios } from "./database.mjs";
 import { tarDoSistema } from "./openclaw-prebuilt.mjs";
+import { primeiraLivre } from "../../ops/common/ports.mjs";
 
 const MOTOR = join(import.meta.dirname, "..", "..");
 const SCRIPT = join(import.meta.dirname, "task.mjs");
@@ -73,7 +74,7 @@ const MOTOR_COM_PG = existsSync(join(MOTOR, "node_modules", "pg")) ? MOTOR : joi
 const SEM_PG = !existsSync(join(pastaDosBinarios(), process.platform === "darwin" ? "pg_ctl" : "pg_ctl.exe")) ? "só no Windows e no Mac, com os binários do Postgres" : false;
 test("migrate: creates brain base and runs engine migrations on embedded Postgres", { skip: SEM_PG, timeout: 180_000 }, async (t) => {
   const pasta = mkdtempSync(join(tmpdir(), "revy-mig-"));
-  const porta = 56000 + Math.floor(Math.random() * 900);
+  const porta = await primeiraLivre(42000 + Math.floor(Math.random() * 6000));
   const banco = bancoEmbutido({ dados: join(pasta, "pg"), porta, senha: "abc123def456" });
   t.after(() => banco.parar());
   await banco.criarSeFalta();

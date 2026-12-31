@@ -40,13 +40,11 @@ function author({ role, resumo, rotina }, agent) {
   return resumo === true ? tx('Resumo da conversa anterior') : agent;
 }
 
-// `max`: how many messages the dashboard loads of each chat. With that many here, older ones may exist, and the file says so.
-export function chatToMarkdown({ title, messages, agent, max }) {
+export function chatToMarkdown({ title, messages, agent }) {
   const spoken = (messages ?? []).filter((m) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.texto === 'string');
   const parts = spoken.map((m) => [m, m.role === 'user' ? questionText(m) : answerText(m.texto)])
     .filter(([, text]) => text).map(([m, text]) => `## ${author(m, agent)}\n\n${text}`);
-  const notice = spoken.length >= max ? [`> ${tx`Só as últimas ${max} mensagens estão aqui. Se a conversa é mais longa, o começo ficou de fora.`}`] : [];
-  return `${[`# ${oneLine(title) || tx('Conversa')}`, ...notice, ...parts].join('\n\n')}\n`;
+  return `${[`# ${oneLine(title) || tx('Conversa')}`, ...parts].join('\n\n')}\n`;
 }
 
 // The title without what Windows, macOS or Linux refuse in a file name.

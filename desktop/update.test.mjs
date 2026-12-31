@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
-import { A_CADA_MS, PRIMEIRA_EM_MS, criarAtualizacao, fonteDaAtualizacao } from "./update.mjs";
+import { AFTER_FAILURE_MS, A_CADA_MS, PRIMEIRA_EM_MS, criarAtualizacao, fonteDaAtualizacao } from "./update.mjs";
 
 function relogio() {
   let agora = 0, seq = 0; const fila = new Map();
@@ -59,7 +59,7 @@ test("check error takes nothing down: goes to log, next goes on", async () => {
   const at = criarAtualizacao({ atualizador: a, env: {}, relogio: r, log: (l) => linhas.push(l) });
   assert.equal(a.feed, null);
   at.ligar();
-  await r.avancar(PRIMEIRA_EM_MS + A_CADA_MS);
+  await r.avancar(PRIMEIRA_EM_MS + AFTER_FAILURE_MS[0]);
   assert.equal(a.conferidas, 2);
   assert.ok(linhas.some((l) => /sem rede/.test(l)));
 });
@@ -90,4 +90,39 @@ test("check now: says whether found, already latest or error, and warns changes"
   a.emit("update-downloaded", { version: "2.0.0" });
   assert.equal(baixada.baixando, null);
   assert.equal(await baixada.conferir(), "nova");
+});
+
+test("the download failed: tries again in minutes, twice, and then goes back to every 4 h", async () => {
+  const r = relogio(), a = falso((x) => { x.emit("update-available", { version: "9.9.9" }); throw new Error("terminated"); });
+  const at = criarAtualizacao({ atualizador: a, env: {}, relogio: r });
+  at.ligar();
+  await r.avancar(PRIMEIRA_EM_MS); assert.equal(a.conferidas, 1);
+  await r.avancar(AFTER_FAILURE_MS[0]); assert.equal(a.conferidas, 2);
+  await r.avancar(AFTER_FAILURE_MS[1]); assert.equal(a.conferidas, 3);
+  await r.avancar(A_CADA_MS - 1); assert.equal(a.conferidas, 3);
+  await r.avancar(1); assert.equal(a.conferidas, 4);
+  at.desligar();
+});
+
+test("on Windows the download fails after the check ended: it is tried again in minutes too", async () => {
+  const r = relogio(), a = falso((x) => x.emit("update-available", { version: "9.9.9" }));
+  const at = criarAtualizacao({ atualizador: a, env: {}, relogio: r });
+  at.ligar();
+  await r.avancar(PRIMEIRA_EM_MS);
+  a.emit("error", new Error("net::ERR_CONNECTION_RESET"));
+  await r.avancar(AFTER_FAILURE_MS[0]); assert.equal(a.conferidas, 2);
+  at.desligar();
+});
+
+test("an updater with its own pace (the light one: every hour, every 10 min following main) is checked at that pace", async () => {
+  const r = relogio(); let every = 60 * 60_000;
+  const a = Object.assign(falso((x) => x.emit("update-not-available", {})), { everyMs: () => every });
+  const at = criarAtualizacao({ atualizador: a, env: {}, relogio: r });
+  at.ligar();
+  await r.avancar(PRIMEIRA_EM_MS); assert.equal(a.conferidas, 1);
+  await r.avancar(60 * 60_000); assert.equal(a.conferidas, 2);
+  every = 10 * 60_000;
+  await r.avancar(60 * 60_000); assert.equal(a.conferidas, 3, "the pace is read again after each check");
+  await r.avancar(10 * 60_000); assert.equal(a.conferidas, 4);
+  at.desligar();
 });

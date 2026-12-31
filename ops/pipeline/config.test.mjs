@@ -35,17 +35,18 @@ test("terminal: on without the key, so only the off is stored; a strange value i
   for (const terminal of [undefined, true]) assert.deepEqual(validarEsteira({ chat: true, terminal }), { ...ESTEIRA_PADRAO, chat: true });
   for (const terminal of [false, null, "true", "false", 0, 1, {}]) assert.deepEqual(validarEsteira({ chat: true, terminal }), { ...ESTEIRA_PADRAO, chat: true, terminal: false });
 });
-test("brakes out of range give 400; processes go up to 10", () => {
+test("brakes out of range give 400", () => {
   assert.throws(() => validarEsteira({ freios: { voltas: 0 } }), status400());
-  assert.throws(() => validarEsteira({ freios: { processos: 11 } }), status400());
+  assert.throws(() => validarEsteira({ freios: { voltas: 21 } }), status400());
   assert.throws(() => validarEsteira({ freios: { voltas: 1.5 } }), status400());
-  for (const processos of [1, 2, 4, 5, 10]) assert.equal(validarEsteira({ freios: { voltas: 20, processos } }).freios.processos, processos);
+  assert.throws(() => validarEsteira({ freios: { desconhecido: 2 } }), status400());
 });
-test("processes: no default, and the old 3 the save used to write reads as no choice", () => {
-  for (const freios of [undefined, {}, { processos: 3 }, { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 3 }]) {
-    const lido = validarEsteira({ freios });
-    assert.deepEqual(lido.freios, ESTEIRA_PADRAO.freios);
-    assert.equal("processos" in validarEsteira(lido).freios, false, "salvar o que foi lido não o traz de volta");
+test("an old processos brake of any value is ignored without error and does not come back", () => {
+  for (const processos of [0, 1, 2, 3, 11, "x"]) {
+    const lido = validarEsteira({ freios: { voltas: 7, processos } });
+    assert.equal(lido.freios.voltas, 7, String(processos));
+    assert.equal("processos" in lido.freios, false, String(processos));
+    assert.equal("processos" in validarEsteira(lido).freios, false, "saving what was read does not bring it back");
   }
 });
 test("ticketsJuntos: 1 to 6, only when written; default is 2 and does not enter saved block", () => {

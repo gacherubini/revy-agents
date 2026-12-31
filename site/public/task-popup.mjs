@@ -14,13 +14,12 @@
 import { comMarcas, locale, tx, txDado, txPergunta } from './language.mjs';
 import { esperaDaVez, esperaDoCard, fraseDasSobras, fraseDosAchados, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, urlDoCommit } from './pipeline-conversation.mjs';
 import { avisarEspera, motivoNaTela } from './turn-wait.mjs';
-import { anelHtml } from './waiting.mjs';
 import { tamanho } from './numbers.mjs';
 import { tempoEmPalavras } from './steps-rail.mjs';
 import { abrirVideo } from './video-player.mjs';
 import { tecnicoLigado } from './preferences.mjs';
 import { createTimeStrip } from './task-time-strip.mjs';
-import { abrirContas, abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, rosto, cssDaTarefa } from './task-actions.mjs';
+import { abrirContas, abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, numeroDaTarefa, ring, rosto, cssDaTarefa } from './task-actions.mjs';
 import { FECHADAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fotosDaTarefa, fraseDaTarefa, nomeDoModo, nomeDoPapel, nomesDosPapeis, papeisDaTarefa, perguntaCurta, prDaTarefa, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './task-shape.mjs';
 import { classeDoPapel } from './dev-team.mjs';
 import { linhaDaRecomendacao, linhasDoEnvio, listaDeAchados, oQueTrava, recomendacao } from './review-findings.mjs';
@@ -32,7 +31,7 @@ let comTeclado = false;
 if (typeof document !== 'undefined') { document.addEventListener('keydown', () => { comTeclado = true; }, true); document.addEventListener('pointerdown', () => { comTeclado = false; }, true); }
 
 let dialogo = null;
-let t = null; // the open task: { numero, opcoes, c, aba, falha, campo, rascunho, marcadas, erro, enviando, arquivos, relogio, vez }
+let t = null; // the open task: { numero, opcoes, c, aba, falha, campo, rascunho, marcadas, erro, enviando, tapped, sending, arquivos, relogio, vez }
 const partes = {}; // topo, faixa (o tempo), cabeca (trilha e números), abas, aba, pe
 
 function montar() {
@@ -112,19 +111,22 @@ async function reler() {
   }
   pintar();
   // With findings to read, a small screen opens at them; the numbers stay one scroll above.
-  if (abrindo && !esta.aba && (temSobras(esta.c) || esta.c.travando || esta.c.sozinho)) partes.meio.scrollTop = partes.abas.offsetTop - partes.meio.offsetTop;
-  if (!esta.falha?.sumiu) esta.relogio = setTimeout(() => { if (t === esta && !document.hidden && !esta.enviando) reler(); }, PERIODO);
+  if (abrindo && !esta.aba && (temSobras(esta.c) || esta.c.travando || esta.c.sozinho)) partes.meio.scrollTop = tabsAt();
+  if (!esta.falha?.sumiu && !esta.enviando) esta.relogio = setTimeout(() => reread(esta), PERIODO);
 }
-// One action at a time. Worked: screen rereads and the popup opener learns. Refused: the reason stays at foot, and screen rereads anyway.
+const reread = (esta) => { if (t === esta && !document.hidden && !esta.enviando) reler(); };
+// One action at a time: the tapped button spins and all lock, in the tab and at the foot, until the reread brings the task as it became (a task on the
+// person's computer takes seconds). Worked: screen rereads and the popup opener learns. Refused: the reason stays at foot, and screen rereads anyway.
 async function agir(rota, corpo = {}) {
   const esta = t; if (!esta || esta.enviando) return false;
-  esta.enviando = true; esta.erro = ''; esta.vez++; pintarPe();
+  esta.enviando = true; esta.sending = esta.tapped; esta.erro = ''; esta.vez++; pintar();
   let ok = false;
   try { const r = await mandar(rota, { numero: esta.numero, ...corpo }); ok = true; if (typeof r?.aviso === 'string') esta.erro = r.aviso; esta.campo = null; esta.rascunho.clear(); esta.marcadas.clear(); }
   catch (e) { esta.erro = e.message; }
-  esta.enviando = false;
   if (ok) { try { esta.opcoes.aoMudar?.(); } catch (e) { console.error(e); } }
   if (t === esta) { pintarPe(); await reler(); }
+  esta.enviando = false; esta.sending = null;
+  if (t === esta) { pintar(); if (!esta.falha?.sumiu) esta.relogio = setTimeout(() => reread(esta), PERIODO); }
   return ok;
 }
 
@@ -149,7 +151,12 @@ function campoDeTexto(chave, props) {
   n.value = escrito(chave);
   return n;
 }
-const botao = (texto, fazer, { cheio = false, k = texto, icone: qual = null, desligado = false, ...mais } = {}) => el('button', { class: `ta-bt${cheio ? ' cheio' : ''}`, 'data-k': k, disabled: t.enviando || desligado, ...mais, on: { click: fazer } }, qual && icone(qual), texto);
+function botao(texto, fazer, { cheio = false, k = texto, icone: qual = null, desligado = false, ...mais } = {}) {
+  const sending = t.enviando && t.sending === k;
+  // `tapped` lives only during the tap: `agir`, called inside it, takes it as the button that spins.
+  const click = (e) => { const esta = t; esta.tapped = k; try { fazer(e); } finally { esta.tapped = null; } };
+  return el('button', { class: `ta-bt${cheio ? ' cheio' : ''}`, 'data-k': k, disabled: t.enviando || desligado, ...(sending && { 'aria-busy': 'true' }), ...mais, on: { click } }, sending ? ring() : qual && icone(qual), texto);
+}
 function botaoConfirmado(texto, confirmar, fazer) {
   // The first tap asks and holds 5 s; a mid reread does not undo it.
   const armado = t.armado === texto, desarmar = () => { clearTimeout(t?.desarma); if (t?.armado === texto) { t.armado = null; pintarPe(); } };
@@ -190,6 +197,13 @@ function pintar() {
 const ossos = () => el('div', { class: 'ta-osso', 'aria-hidden': 'true' }, el('i'), el('i'), el('i'));
 const fechar = () => el('button', { class: 'ta-ico', 'data-k': 'fecha', 'aria-label': tx('Fechar'), title: tx('Fechar'), on: { click: fecharTarefa } }, icone('fecha'));
 
+// "See larger": the popup takes the window and goes straight to the tab; the strip and the numbers stay one scroll above. On a phone it already fills it.
+const larger = () => dialogo.classList.contains('grande');
+const sizeButton = () => el('button', { class: 'ta-ico ta-maior', 'data-k': 'maior', 'aria-label': larger() ? tx('Ver menor') : tx('Ver maior'), title: larger() ? tx('Ver menor') : tx('Ver maior'),
+  on: { click: () => { partes.meio.scrollTop = dialogo.classList.toggle('grande') ? tabsAt() : 0; pintarTopo(t.c); } } }, icone(larger() ? 'menor' : 'maior'));
+// Where the tabs begin in the scroll: not their own offsetTop, which moves while they stick.
+const tabsAt = () => partes.cabeca.offsetTop + partes.cabeca.offsetHeight - partes.meio.offsetTop + parseFloat(getComputedStyle(partes.abas).marginTop);
+
 function pintarTopo(c) {
   const papeis = temSobras(c) || c.travando ? ['reviewer'] : papeisDaTarefa(c), curta = perguntaCurta(c.acao), onde = ondeDoCard(c), frase = c.travando ? (c.travando.discorda ? tx('Falta a sua decisão') : tx('Travou num problema da revisão')) : fraseDaTarefa(c), vez = esperaDaVez(c);
   const travou = c.estado === 'travou' && !c.parado && c.motivo; // with `travando`, the Review tab says it whole
@@ -197,8 +211,10 @@ function pintarTopo(c) {
   const quem = el('span', { class: `ta-quem${vez ? ' na-vez' : ''}` }, papeis[0] && rosto(papeis[0], 28), papeis.length > 0 && el('b', {}, nomesDosPapeis(papeis)), vez ? motivoNaTela(vez.frase) : el('span', {}, (travou && !c.travando) || esperaDaConta ? c.progresso?.frase ?? '' : frase));
   const mais = t.completa && el('button', { class: 'ta-ico', 'data-k': 'mais', 'aria-label': tx('Opções'), title: tx('Opções'), 'aria-haspopup': 'menu', 'aria-expanded': 'false', on: { click: (e) => abrirMenu(e.currentTarget, itensDaTarefa(t.c, { agir, falar: falar(t.c) })) } }, icone('pontos'));
   const pede = travou ? !c.travando && c.motivo : curta?.pergunta;
-  trocar(partes.topo, [el('div', { class: 'ta-l1' }, quem, mais, fechar()), el('h2', { id: 'tarefa-titulo' }, c.titulo ?? ''),
+  trocar(partes.topo, [el('div', { class: 'ta-l1' }, quem, mais, sizeButton(), fechar()), el('div', { class: 'ta-tit' }, el('h2', { id: 'tarefa-titulo' }, c.titulo ?? ''), numeroDaTarefa(c.numero)),
     el('p', { class: 'ta-repo', title: onde.dica || null }, onde.texto && icone('github'), el('span', {}, onde.texto ?? tx('Onde: a escolher'))),
+    // The owner handed it to the chat agent (ops/pipeline/grant.mjs); gone when the grant ends.
+    c.cuidada && el('p', { class: 'ta-cuidada' }, el('span', { class: 'ta-vivo', 'aria-hidden': 'true' }), tx`Cuidada pelo agente desde ${new Date(c.cuidada.desde).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`),
     pede && el('p', { class: 'ta-pede', tabindex: pede.length > 240 ? '0' : null }, pede),
     avisoDaConta(c),
     ...(c.avisos ?? []).filter((a) => !a.interno).slice(0, 3).map((a) => el('p', { class: 'ta-aviso' }, a.texto)),
@@ -270,7 +286,8 @@ function pintarAbas(c) {
   partes.aba.dataset.aba = aba; partes.aba.setAttribute('aria-labelledby', `tarefa-aba-${aba}`);
   trocar(partes.aba, { duvida: abaDuvida, plano: abaPlano, tela: abaTela, fotos: abaFotos, videos: abaVideos, revisao: abaRevisao, arquivos: abaArquivos }[aba](c));
   if (aba === 'plano') mostrou(c);
-  if (mudou) partes.aba.scrollTop = 0;
+  // Another tab starts at its beginning, with the tabs where they were.
+  if (mudou) { partes.aba.scrollTop = 0; partes.meio.scrollTop = Math.min(partes.meio.scrollTop, tabsAt()); }
 }
 
 // The agent's questions, with its options and a field for another answer. What goes is the label as it wrote.
@@ -483,24 +500,11 @@ function acoesDoPe(c) {
   if (tipo === 'pr' || tipo === 'comentario') return [irAPr, campo(tx('Pedir ajuste'), 'ajuste'), main];
   return c.estado === 'feito' && pr ? [link(tx('Abrir a PR'), pr.url, { class: 'ta-bt', 'data-k': 'abrir-pr' })] : [];
 }
-// PR ready with an open small finding: the owner chooses between solving and sending. The advised button comes first. While the server does not answer, the
-// tapped button spins and both lock, until the reread brings the task as it became.
+// PR ready with an open small finding: the owner chooses between solving and sending. The advised button comes first.
 function faixaDasSobras(c) {
-  const esperar = async (qual, fazer) => {
-    const esta = t; if (esta.indo || esta.enviando) return;
-    esta.indo = qual;
-    try { await fazer(); } finally { esta.indo = null; if (t === esta) pintarPe(); }
-  };
-  const gira = (b, qual) => {
-    if (t.indo) b.disabled = true;
-    if (t.indo !== qual) return b;
-    const anel = document.createElement('template'); anel.innerHTML = anelHtml(18);
-    b.setAttribute('aria-busy', 'true'); b.prepend(anel.content.firstElementChild);
-    return b;
-  };
   const { commit, total, itens } = c.sobras, qual = recomendacao(itens);
-  const resolver = gira(botao(tx('Resolver'), () => esperar('arrumar', () => agir('arrumar', { commit })), { cheio: !c.podeMandarNaMain || (qual === 'resolver' && !t.armado), k: 'arrumar' }), 'arrumar');
-  const main = c.podeMandarNaMain && gira(botaoConfirmado(tx('Mandar na main'), tx('Confirmar: mandar na main?'), () => esperar('main', () => agir('main', { commit: c.prCommit }))), 'main');
+  const resolver = botao(tx('Resolver'), () => agir('arrumar', { commit }), { cheio: !c.podeMandarNaMain || (qual === 'resolver' && !t.armado), k: 'arrumar' });
+  const main = c.podeMandarNaMain && botaoConfirmado(tx('Mandar na main'), tx('Confirmar: mandar na main?'), () => agir('main', { commit: c.prCommit }));
   if (main && qual === 'mandar') main.classList.add('verde');
   return el('div', { class: 'ta-sobra' }, rosto('reviewer', 40), el('b', {}, fraseDasSobras(total)), el('div', {}, qual === 'mandar' ? [main, resolver] : [resolver, main]));
 }

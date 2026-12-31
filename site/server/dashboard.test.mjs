@@ -647,8 +647,10 @@ async function conversasFalsas() {
  // Real rename (validation and 404), over memory rows.
  const naMemoria={consultar:async(sql,[id,p,titulo])=>{const c=linhas.get(id); if(c?.pessoa!==p) return {rows:[]}; c.titulo=titulo; c.tituloProprio=true; return {rows:[{titulo}]};}};
  const nao=()=>Object.assign(new Error('Conversa não encontrada.'),{status:404});
- return {linhas,
-  listar:async p=>[...linhas.values()].filter(c=>c.pessoa===p&&!c.oculta).map(c=>({id:c.id,titulo:c.titulo,projeto:c.projeto??undefined,canal:c.canal,mensagens:c.mensagens})),
+ const pedidos=[];
+ return {linhas,pedidos,
+  pagina:async(p,id,opcoes)=>{pedidos.push({pagina:id,...opcoes}); const c=linhas.get(id); return c?.pessoa===p&&!c.oculta?{mensagens:c.mensagens.slice(-50),maisAntigas:c.mensagens.length>50,maisNovas:false}:null;},
+  listar:async(p,opcoes)=>(pedidos.push({listar:p,...opcoes}),[...linhas.values()]).filter(c=>c.pessoa===p&&!c.oculta).map(c=>({id:c.id,titulo:c.titulo,projeto:c.projeto??undefined,canal:c.canal,mensagens:c.mensagens})),
   salvar:async(p,e)=>{const c=validar(e),antes=linhas.get(c.id); if(antes&&(antes.pessoa!==p||antes.canal!=='painel')) throw nao(); linhas.set(c.id,{id:c.id,pessoa:p,canal:'painel',titulo:c.titulo,projeto:c.projeto,oculta:false,mensagens:c.linhas.map(l=>({...l.dados,role:l.papel,texto:l.texto}))}); return {id:c.id};},
   registrar:async(p,e)=>{const c=validar(e),antes=linhas.get(c.id); if(antes&&(antes.pessoa!==p||antes.canal!=='painel')) return null; const m=c.linhas.map(l=>({...l.dados,role:l.papel,texto:l.texto})); if(antes){antes.oculta=false;antes.mensagens.push(...m);} else linhas.set(c.id,{id:c.id,pessoa:p,canal:'painel',titulo:c.linhas[0]?.texto??'',projeto:c.projeto,oculta:false,mensagens:m}); return {id:c.id};},
   renomear:async(p,id,titulo)=>renomear(naMemoria,p,id,titulo),
@@ -686,6 +688,29 @@ test('conversations: each person lists, writes and hides only theirs; database o
  assert.equal((await post(bia,'/api/conversas/ocultar',{ids:[id]})).status,200); assert.equal(conversas.linhas.get(id).oculta,false);
  assert.deepEqual(await (await post(ana,'/api/conversas/ocultar',{ids:[id]})).json(),{ocultas:1});
  assert.deepEqual((await (await fetch(`${url}/api/conversas`,{headers:ana.headers})).json()).conversas,[]);
+});
+
+test('conversations: a page of messages only of the person\'s own conversation, not hidden; the light list has none', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true},bia:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const {definirSenha}=await import('../../ops/people/password.mjs'); definirSenha(raiz,'ana','senha-da-ana-123'); definirSenha(raiz,'bia','senha-da-bia-123');
+ const conversas=await conversasFalsas();
+ const {url,entrar}=await subir(t,raiz,undefined,undefined,{conversas});
+ const sessao=async(u,s)=>{const headers={cookie:(await entrar(u,s)).headers.get('set-cookie').split(';')[0]}; const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json(); return {headers,csrf};};
+ const ana=await sessao('ana','senha-da-ana-123'), bia=await sessao('bia','senha-da-bia-123');
+ const id='11111111-2222-3333-4444-555555555555', longa=Array.from({length:60},(_,i)=>({role:i%2?'assistant':'user',texto:`m${i}`}));
+ conversas.linhas.set(id,{id,pessoa:'ana',canal:'painel',titulo:'longa',oculta:false,mensagens:longa});
+ const ler=(quem,busca)=>fetch(`${url}/api/conversas/mensagens?${busca}`,{headers:quem?.headers});
+ assert.equal((await ler(null,`id=${id}`)).status,401);
+ const r=await ler(ana,`id=${id}`); assert.equal(r.status,200);
+ assert.deepEqual(await r.json(),{mensagens:longa.slice(-50),maisAntigas:true,maisNovas:false});
+ assert.equal((await ler(bia,`id=${id}`)).status,404);
+ assert.equal((await ler(ana,`id=${id}&antes=7`)).status,200);
+ assert.deepEqual(conversas.pedidos.filter(x=>x.pagina).at(-1),{pagina:id,antes:'7',depois:undefined,perto:undefined,limite:undefined});
+ assert.equal((await ler(ana,`id=${id}&antes=7&limite=100`)).status,200);
+ assert.equal(conversas.pedidos.filter(x=>x.pagina).at(-1).limite,'100');
+ conversas.linhas.get(id).oculta=true; assert.equal((await ler(ana,`id=${id}`)).status,404);
+ await fetch(`${url}/api/conversas?leve=1`,{headers:ana.headers});
+ assert.equal(conversas.pedidos.filter(x=>x.listar).at(-1).semMensagens,true);
 });
 
 // Only owner enters dashboard (password.mjs); other owner does not rename conversation not theirs.

@@ -89,8 +89,9 @@ export function guardarNavegacao(conteudo, { origem, abrirFora, janelaNova = {} 
 }
 
 // Microphone, notices and rest the browser would ask: Electron grants all to any page if nobody answers. Only dashboard
-// gets it, and not even it opens computer programs (openExternal).
+// gets it, and not even it opens computer programs (openExternal). The app's own screens (file:) only copy: the GitHub code.
 export function permissaoDaPagina(permissao, { url, principal }, origem) {
+  if (permissao === "clipboard-sanitized-write" && principal === true && String(url).startsWith("file:")) return true;
   return permissao !== "openExternal" && principal === true && naOrigemDoPainel(url, origem);
 }
 

@@ -162,7 +162,11 @@ function normalizador(raiz) {
   const segredos = Object.entries(SEGREDOS).sort((a, b) => b[1].length - a[1].length);
   const usuario = `como o usuário ${userInfo().username}`;
   const texto = (s) => {
-    let r = s.replace(CAMINHO_TEMPORARIO, '<temporaria>');
+    // The fake installation and tmpdir first: when the run has its own TMPDIR (revy-<pid>-xxxxxx), both live inside it and would turn
+    // into <temporaria>. A stage's own folder below it still reads <tmp>/revy-..., which the pattern below takes.
+    let r = s;
+    for (const [de, para] of trocas) if (/<(?:raiz|tmp)>$/.test(para)) r = r.split(de).join(para);
+    r = r.replace(CAMINHO_TEMPORARIO, '<temporaria>');
     for (const [nome, valor] of segredos) r = r.split(valor).join(`<segredo:${nome}>`);
     for (const [de, para] of trocas) r = r.split(de).join(para);
     // Rest of path after a marker goes with forward slash (on Windows join uses \).

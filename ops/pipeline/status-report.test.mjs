@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TEXTOS, duracao, relatoDoCard } from "./status-report.mjs";
+import { hora, dia } from "./voice.mjs";
 
 const MIN = 60_000, ZERO = Date.parse("2026-12-23T10:00:00Z"), em = (min) => new Date(ZERO + min * MIN);
 const card = (mais = {}) => ({ numero: 12, criado: em(0), atualizado: em(0), estado: "fazendo", etapa: "qa", motivo: null, ...mais });
@@ -40,4 +41,14 @@ test("in English: same keys, and no Portuguese word", () => {
   assert.deepEqual(forma(TEXTOS.en), forma(TEXTOS.pt));
   const r = relato({}, HISTORIA, { idioma: "en", etapas: [{ etapa: "dev", ms: 25 * MIN }, { etapa: "qa", ms: 1000 }], modo: { nivel: "cuidadosa", motivo: null } });
   assert.deepEqual([r.situacao, r.ha, r.etapa_atual, r.vez, r.trabalho_por_etapa, r.modo.nivel, r.devolvida.ultimas[0].por], ["running now", "15 min", "tests (QA)", "time number 2 in this stage", ["code (Dev): 25 min", "tests (QA): less than 1 min"], "careful", "QA"]);
+});
+
+test("temporary failure status reports retry time in both languages", () => {
+  const waiting = { estado: "na-fila", motivo: "falha temporária", retomarEm: em(95) };
+  assert.equal(relato(waiting).situacao, `na fila: tentando de novo às ${hora(em(95))}`);
+  assert.equal(relato(waiting, HISTORIA, { idioma: "en" }).situacao, `in the queue: trying again at ${hora(em(95))}`);
+  const tomorrow = new Date(+em(95) + 24 * 60 * 60_000);
+  assert.equal(relato({ ...waiting, retomarEm: tomorrow }).situacao, `na fila: tentando de novo em ${dia(tomorrow)} às ${hora(tomorrow)}`);
+  assert.equal(relato({ ...waiting, retomarEm: tomorrow }, HISTORIA, { idioma: "en" }).situacao, `in the queue: trying again on ${dia(tomorrow).split("/").reverse().join("/")} at ${hora(tomorrow)}`);
+  assert.equal(relato(waiting, HISTORIA, { agora: +em(95) }).situacao, "na fila, esperando vaga");
 });

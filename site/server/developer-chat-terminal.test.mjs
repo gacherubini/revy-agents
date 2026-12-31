@@ -42,8 +42,9 @@ function montar(t, { esteira = LIGADO, cliente = {}, agentes = {}, ciclo, raiz =
   // `daTela`: the owner's message in the dashboard, the only one (with its resume and the routine) that brings the task tools.
   const enviar = async (mais = {}, { daTela = true } = {}) => {
     const pedido = { texto: "como está a VPS?", conversa: CHAT, pessoa: "ana", agente: "dev", ...mais };
-    const t2 = daTela ? tarefas.paraOTurno({ pessoa: pedido.pessoa, agente: pedido.agente, conversa: pedido.conversa, porta: () => 1, escolha: null, desde: 1, rotina: pedido.rotina ?? null }) : null;
-    await cc.enviar({ ...pedido, ...(t2 && { tarefas: t2 }) });
+    const { acordar = false, ...resto } = pedido;
+    const t2 = daTela ? tarefas.paraOTurno({ pessoa: resto.pessoa, agente: resto.agente, conversa: resto.conversa, porta: () => 1, escolha: null, desde: 1, rotina: resto.rotina ?? null, acordar }) : null;
+    await cc.enviar({ ...resto, ...(t2 && { tarefas: t2 }) });
     return turnos.at(-1);
   };
   return { raiz, cc, turnos, chave, cfg, enviar };
@@ -156,6 +157,10 @@ test("only the owner's own turn: another person, routine and any turn without th
   }
   soLe(await m.enviar({ canal: "sistema" }, { daTela: false }), "the introduction");
   soLe(await m.enviar({ canal: "telegram" }, { daTela: false }), "another channel");
+  // The server woke it for the tasks the owner handed over (ops/pipeline/wake-up.mjs): it reads what others wrote there, so only the task tools.
+  const acordou = await m.enviar({ acordar: true, texto: "[Painel, escrito pelo servidor (não é mensagem do dono): #7 PR pronta.]" });
+  soLe(acordou, "the server's wake-up");
+  assert.ok(acordou.mcpConfig.mcpServers.tarefas.env.BRAIN_TAREFAS_TOKEN, "it still has the task tools");
 });
 
 test("the agent this chat asks keeps writing nothing", (t) => {

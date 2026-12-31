@@ -29,6 +29,7 @@
     <!-- The open agent's conversation list: rail.js puts it in the sidebar, below the agent (mostrarConversas). -->
     <div id="cv-hist" class="sb-convs-caixa" hidden>
       <ul id="historico" class="hist-lista sb-convs"><li class="hist-esqueleto" aria-hidden="true"></li><li class="hist-esqueleto" aria-hidden="true"></li><li class="hist-esqueleto" aria-hidden="true"></li></ul>
+      <button id="hist-older" class="sb-mais" type="button" aria-controls="historico" hidden>Carregar mais antigas</button>
       <button id="hist-mais" class="sb-mais" type="button" aria-controls="historico" aria-expanded="false" hidden>Ver mais</button>
       <span id="hist-conta" class="visually-hidden"></span>
     </div>
@@ -91,6 +92,7 @@
             <span id="contexto-texto" class="cv-contexto-texto"></span>
           </div>
         </div>
+        <div id="espera-limite" class="cv-espera" role="status" hidden></div>
         <form id="chat-form" class="cv-composer">
           <ul id="anexos" class="cv-anexos-previa" aria-label="Anexos" hidden></ul>
           <ul id="slash" class="slash" role="listbox" aria-label="Skills" hidden></ul>
@@ -125,6 +127,11 @@
                   <p class="cv-menu-titulo"><span id="titulo-contas">Conta</span> <span id="idade-contas" class="cv-menu-idade"></span></p>
                   <div id="lista-contas" class="cv-menu-contas" role="radiogroup" aria-labelledby="titulo-contas"></div>
                 </div></div></div>
+                <div id="computer-account" class="cv-menu-conta" hidden>
+                  <p class="cv-menu-titulo"><span id="computer-account-title"></span> <span id="computer-account-where" class="cv-menu-idade"></span></p>
+                  <div id="computer-account-line" class="cv-menu-contas"></div>
+                  <p id="computer-account-warning" class="cv-conta-alerta" role="status" hidden></p>
+                </div>
                 <p id="cc-estado" class="cv-cc-estado" role="status" hidden><i aria-hidden="true"></i><span></span></p>
                 <p class="cv-menu-nota" id="nota-modelo"></p>
                 <div class="cv-modelo-estado" hidden>

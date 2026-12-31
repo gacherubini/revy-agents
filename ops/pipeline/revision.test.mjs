@@ -1,6 +1,6 @@
 // Card review: Review and Security together, read only, each in own process, with one's result safe from the other.
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { evento, eventos } from "./cards.mjs";
 import { achadosQueTravam, corpoDaPR } from "./pipeline.mjs";
@@ -117,6 +117,21 @@ comBanco("Review rereading for Security finds a serious failure: back to Dev as 
   assert.deepEqual(await m.sobras(c), []);
 });
 
+// Real reports: task 49 only listed what it checked, task 55 wrote "No blocking findings" under two small findings.
+const REAL = (nome) => readFileSync(new URL(`./fixtures/reviews/${nome}`, import.meta.url), "utf8");
+comBanco("real reports: what was checked is no finding, and 'No blocking findings' does not send the card back to Dev", async (t, banco) => {
+  for (const [review, seguranca, sobra] of [["49-review.md", "49-seguranca.md", []], ["55-review-volta-1.md", "55-seguranca.md", ["R1", "R2"]]]) {
+    const m = montar(t, banco, { rodar: { review: () => fala(REAL(review)), seguranca: () => fala(REAL(seguranca)) } });
+    const c = await m.card();
+    await m.rodada();
+    assert.equal((await m.ler(c)).estado, "pr-pronta", review);
+    assert.equal((await m.tipos(c, "volta")).length, 0, review);
+    if (!sobra.length) assert.equal((await m.tipos(c, "pergunta")).length, 0, `${review}: nothing left, no question to the owner`);
+    assert.deepEqual(await m.sobras(c), sobra, review);
+    assert.match(m.arquivo(c, "review.md"), /Checked against the spec|R5:/, `${review}: the saved report keeps what was checked`);
+  }
+});
+
 comBanco("line for the owner: saved apart from the finding, and out of the PR and of the Dev request", async (t, banco) => {
   const m = montar(t, banco, { rodar: { review: () => fala(`## Findings\n${LEVE("R1")}\n  For the owner [skip]: O nome ficou confuso. | Ninguém\u200b percebe no uso.`) } });
   const c = await m.card();
@@ -162,8 +177,8 @@ comBanco("only Security fails and fix is style only: it and Review check; with R
   assert.deepEqual([m.etapas().filter((e) => e === "review").length, m.etapas().filter((e) => e === "seguranca").length], [2, 2]);
 });
 
-comBanco("without memory, slot or process slack: one after other, same result", async (t, banco) => {
-  for (const [nome, extra] of [["memória", { recursos: async () => ({ livre: 2 * GB, total: 8 * GB }) }], ["sem medida", { recursos: async () => null }], ["vaga", { vagas: criarVagas({ maximo: 1 }) }], ["freio", { freios: { processos: 1 } }]]) {
+comBanco("without memory or slot slack: one after other, same result", async (t, banco) => {
+  for (const [nome, extra] of [["memória", { recursos: async () => ({ livre: 2 * GB, total: 8 * GB }) }], ["sem medida", { recursos: async () => null }], ["vaga", { vagas: criarVagas({ maximo: 1 }) }]]) {
     const m = montar(t, banco, { ...extra, rodar: { review: () => fala(achado("R1")), seguranca: () => fala(achado("S1")) } });
     const c = await m.card();
     await m.rodada();
@@ -456,4 +471,97 @@ comBanco("Dev disagrees with the review: the finding in the owner's words and th
   assert.match(m.chamadas.filter((x) => x.etapa === "dev")[1].texto, /Discordo de <número[^\n]*o motivo vai na língua do dono/);
   const r = await travam(m, banco, c);
   assert.deepEqual([r.discorda, r.itens.map((i) => [i.dono.texto, i.porque])], [true, [["O total sai errado quando há devolução.", "o pedido inclui a devolução"]]]);
+});
+
+
+// Dev comes back from a blocking review without changing the code: the side that blocked checks the same code once more, with what Dev said.
+const SEM_MUDAR = "Não havia o que mudar: o arquivo vazio já é tratado em src/a.mjs:3.";
+const devSemMudar = (m, desde = 2) => (o, n) => { if (n >= desde) { m.git.mudou = false; return fala(SEM_MUDAR); } return fala("feito"); };
+const daEtapa = (m, etapa) => m.chamadas.filter((x) => x.etapa === etapa);
+const naoConfirmou = async (m, c, re) => [(await m.tipos(c, "aviso")).some((a) => re.test(a.texto)), (await m.tipos(c, "andamento")).some((a) => re.test(a.texto))];
+const tresRodadas = async (m) => { for (let i = 0; i < 3; i++) await m.rodada(); };
+
+comBanco("Dev back without change after a block: the reviewer checks again with what Dev said and, not confirming, the card goes on with a notice", async (t, banco) => {
+  const voltasNaRevisao = [];
+  const review = async (o, n) => { voltasNaRevisao.push((await m.ler(o.card)).volta); return fala(n === 1 ? achado("R1", "src/a.mjs:1", "falta tratar o arquivo vazio") : NADA); };
+  const m = montar(t, banco, { etapas: { seguranca: false }, rodar: { dev: (o, n) => devSemMudar(m)(o, n), review } });
+  const c = await m.card();
+  await tresRodadas(m);
+  const v = await m.ler(c);
+  assert.equal(v.estado, "pr-pronta");
+  assert.deepEqual(voltasNaRevisao, [0, 1], "the second look is not a loop: it sees only the review's return");
+  assert.equal((await m.tipos(c, "volta")).length, 1);
+  assert.equal(v.volta, 0, "reaching the PR resets the brakes, as always");
+  assert.equal((await m.tipos(c, "freio")).length, 0);
+  const segunda = daEtapa(m, "review")[1].texto;
+  assert.match(segunda, /- R1 src\/a\.mjs:1 — falta tratar o arquivo vazio/);
+  assert.ok(segunda.includes(SEM_MUDAR), "the reviewer reads what Dev said");
+  assert.deepEqual(await naoConfirmou(m, c, /^A revisão não confirmou o achado R1\. Segui como aprovado\.$/), [true, true], "notice on the card and in the conversation");
+  assert.equal(daEtapa(m, "qa").length, 1);
+});
+
+comBanco("Dev back without change after Security blocked: only Security checks again and, not confirming, the card goes on", async (t, banco) => {
+  const m = montar(t, banco, { rodar: { dev: (o, n) => devSemMudar(m)(o, n), seguranca: (o, n) => fala(n === 1 ? achado("S1", "src/b.mjs:9", "comando montado com a entrada") : NADA) } });
+  const c = await m.card();
+  await tresRodadas(m);
+  assert.equal((await m.ler(c)).estado, "pr-pronta");
+  assert.equal(daEtapa(m, "review").length, 1, "Review passed this code already");
+  const segunda = daEtapa(m, "seguranca")[1].texto;
+  assert.match(segunda, /- S1 src\/b\.mjs:9 — comando montado com a entrada/);
+  assert.ok(segunda.includes(SEM_MUDAR));
+  assert.deepEqual(await naoConfirmou(m, c, /^A conferência de segurança não confirmou o achado S1\. Segui como aprovado\.$/), [true, true]);
+});
+
+comBanco("Dev back without change after Review blocked for Security: Review checks the Security finding again", async (t, banco) => {
+  const m = montar(t, banco, { rodar: {
+    dev: (o, n) => devSemMudar(m, 3)(o, n),
+    review: (o, n) => fala(n === 1 ? achado("R1") : `## Findings\nNone.\n\n## Security findings\n${n === 2 ? "- S1 [blocking] src/e.mjs:5 — comando montado com a entrada" : "None."}`),
+  } });
+  const c = await m.card();
+  for (let i = 0; i < 4; i++) await m.rodada();
+  assert.equal((await m.ler(c)).estado, "pr-pronta");
+  const terceira = daEtapa(m, "review")[2].texto;
+  assert.match(terceira, /- S1 src\/e\.mjs:5 — comando montado com a entrada/);
+  assert.ok(terceira.includes(SEM_MUDAR));
+  assert.deepEqual(await naoConfirmou(m, c, /^A revisão não confirmou o achado S1\. Segui como aprovado\.$/), [true, true]);
+});
+
+comBanco("the reviewer confirms the finding: back to Dev as before, and Dev back again without change stops the card without a third look", async (t, banco) => {
+  const m = montar(t, banco, { etapas: { seguranca: false }, rodar: { dev: (o, n) => devSemMudar(m)(o, n), review: () => fala(achado("R1")) } });
+  const c = await m.card();
+  await tresRodadas(m);
+  const v = await m.ler(c);
+  assert.deepEqual([v.estado, v.motivo], ["travou", "2 voltas sem mudar nada"]);
+  assert.equal(daEtapa(m, "review").length, 2);
+  assert.equal((await m.tipos(c, "volta")).length, 2);
+  assert.deepEqual(await naoConfirmou(m, c, /não confirmou/), [false, false]);
+});
+
+comBanco("the second look comes back without a report: never an approval", async (t, banco) => {
+  const m = montar(t, banco, { etapas: { seguranca: false }, rodar: { dev: (o, n) => devSemMudar(m)(o, n), review: (o, n) => fala(n === 1 ? achado("R1") : "Olhei de novo.") } });
+  const c = await m.card();
+  await tresRodadas(m);
+  const v = await m.ler(c);
+  assert.equal(v.estado, "travou");
+  assert.match(v.motivo, /não fechou duas vezes/);
+  assert.equal(daEtapa(m, "qa").length, 0);
+  assert.equal(m.entregas.length, 0);
+});
+
+comBanco("Stop in the middle of the second look: Resume goes back to it, with the finding and what Dev said", async (t, banco) => {
+  const m = montar(t, banco, { etapas: { seguranca: false }, rodar: { dev: (o, n) => devSemMudar(m)(o, n), review: async (o, n) => { if (n === 1) return fala(achado("R1")); if (n === 2) await nunca(); return fala(NADA); } } });
+  const c = await m.card();
+  await m.rodada();
+  await m.esteira.tique();
+  await ate(() => daEtapa(m, "review").length === 2);
+  await m.esteira.parar(c.numero);
+  await m.esteira.ocioso();
+  assert.equal((await m.ler(c)).estado, "travou");
+  await m.esteira.retomar({ numero: c.numero });
+  await m.rodada();
+  const v = await m.ler(c);
+  assert.equal(v.estado, "pr-pronta");
+  assert.equal(daEtapa(m, "dev").length, 2, "Resume does not send it back to Dev");
+  assert.ok(daEtapa(m, "review").at(-1).texto.includes(SEM_MUDAR), "the same look resumes");
+  assert.deepEqual(await naoConfirmou(m, c, /não confirmou o achado R1/), [true, true]);
 });

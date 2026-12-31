@@ -14,7 +14,7 @@
 //    git, and the server only commits what it may write.
 //  - full access always (owner's decision, 19 Dec 2026): every conversation writes and the server commits and pushes; there is
 //    no more read-only mode or "Unlock writing" switch. Approval of external systems remains in the hooks.
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { TRAVAS_GIT, ambienteGit } from "./safe-git.mjs";
 import { cabeNo, padroesDoRecorte, podeGravar, porGitVazio, veDoRecorte } from "./project-subset.mjs";
@@ -52,8 +52,15 @@ const GH_SEM_LOGIN = "O GitHub CLI (gh) deste computador está sem login. Rode `
 const MAX_NOVOS = 20;
 // Never push to these (case-insensitive), nor to the repo default, nor to what GitHub marks as protected.
 const PROTEGIDAS = ["main", "master", "develop", "trunk"];
-// Local branch of a conversation: the old claude/<8 hex> or <client's prefixoBranch>/<subject>-<8 hex>.
-const LOCAL = /^(?:claude\/[0-9a-f]{8}|[a-z0-9][a-z0-9-]*\/[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+// Local branch of a conversation: the old claude/<8 hex>, <client's prefixoBranch>/<subject>-<8 hex>, or a card task's short name
+// without a slash (NOME_CURTO). A protected name is never a conversation branch.
+const NOME_CURTO = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const LOCAL = /^(?:claude\/[0-9a-f]{8}|[a-z0-9][a-z0-9-]*\/[a-z0-9]+(?:-[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const ehProtegida = (nome, padrao, protegidas = []) => {
+  const baixa = String(nome).toLowerCase();
+  return PROTEGIDAS.includes(baixa) || baixa === String(padrao ?? "").toLowerCase() || protegidas.some((p) => String(p).toLowerCase() === baixa);
+};
+const localValida = (local, padrao) => LOCAL.test(String(local)) && !ehProtegida(local, padrao);
 // Acceptable remote branch name: no ":" (refspec), no "..", no space, not starting with "-" or "refs/".
 const REMOTA = /^(?!-)(?!refs\/)(?!.*\.\.)(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]+$/;
 
@@ -101,19 +108,20 @@ export function destinoDoRemoto(urlFetch, urlPush, esperado = null, { qualquerDo
 // may have written). `remota` is the conversation branch itself or the head of an existing PR of the owner. Never --force.
 // `destino`: origin, or the read-only repo's explicit URL.
 export function argumentosDoPush({ local, remota, padrao, protegidas = [], destino = "origin" }) {
-  if (!LOCAL.test(String(local))) throw new Error(`branch local inválida: ${local}`);
+  if (!localValida(local, padrao)) throw new Error(`branch local inválida: ${local}`);
   if (!REMOTA.test(String(remota))) throw new Error(`branch remota inválida: ${remota}`);
-  const baixa = String(remota).toLowerCase();
-  if (PROTEGIDAS.includes(baixa) || baixa === String(padrao ?? "").toLowerCase() || protegidas.some((p) => String(p).toLowerCase() === baixa)) throw new Error(`branch protegida: ${remota}`);
+  if (ehProtegida(remota, padrao, protegidas)) throw new Error(`branch protegida: ${remota}`);
   return ["push", "--no-verify", "-u", destino, `refs/heads/${local}:refs/heads/${remota}`];
 }
 // Push of the conversation branch straight to the default branch of a personal repo: explicit refspec, never --force.
 export function argumentosDoPushNaPadrao({ local, padrao, destino = "origin" }) {
-  if (!LOCAL.test(String(local))) throw new Error(`branch local inválida: ${local}`);
+  if (!localValida(local, padrao)) throw new Error(`branch local inválida: ${local}`);
   if (!REMOTA.test(String(padrao))) throw new Error(`branch remota inválida: ${padrao}`);
   return ["push", "--no-verify", destino, `refs/heads/${local}:refs/heads/${padrao}`];
 }
 const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
+// GitHub refusing a push because of a rule of the branch (branch protection or ruleset), not because of the commits themselves.
+const PROTECTED_BRANCH = /GH006|GH013|protected branch|repository rule violations/i;
 const caminhosDoGit = (saida) => saida.split("\0").filter(Boolean);
 
 // Brain gate: the same as `npm run skills:lint`, `npm run skills:teste` and `npm test`, called directly by node (npm.cmd does not run without a shell
@@ -257,12 +265,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // A worktree's .git is a FILE inside the working folder, where the model writes (final sandbox review, C1).
   // The server never follows it: the gitdir comes from the main clone, and every git in the worktree goes with GIT_DIR/GIT_WORK_TREE.
   const barra = (x) => String(x).replace(/\\/g, "/").replace(/\/+$/, "");
+  // git writes the real path, and the folder may be reached through a link (a Mac's temporary folder, a home on another disk). Only the folder is
+  // followed, never the `.git` inside it.
+  const realPath = (folder) => { try { return barra(realpathSync(folder)); } catch { return barra(folder); } };
+  const realFolder = (dotGit) => realPath(dirname(resolve(dotGit)));
   async function gitdirDa(principal, wt) {
     const comum = resolve(principal, await exigir(principal, ["rev-parse", "--git-common-dir"]));
     const dir = join(comum, "worktrees", basename(wt));
     let aponta = "";
     try { aponta = readFileSync(join(dir, "gitdir"), "utf8").trim(); } catch { /* it is not a worktree of this clone */ }
-    if (!aponta || barra(resolve(aponta)) !== barra(resolve(join(wt, ".git")))) throw new Error(`a worktree ${wt} não é do clone ${principal}`);
+    if (!aponta || basename(aponta) !== ".git" || realFolder(aponta) !== realFolder(join(wt, ".git"))) throw new Error(`a worktree ${wt} não é do clone ${principal}`);
     return barra(dir);
   }
   const ponteiro = (e) => join(e.worktree, ".git");
@@ -280,7 +292,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     // lstat first: a FIFO would freeze the whole dashboard on open, and a link to /dev/zero would fill memory (final review, I7).
     try { const f = ponteiro(e), s = lstatSync(f); if (s.isFile() && s.size < 4096) atual = readFileSync(f, "utf8").trim(); } catch { /* gone */ }
     const m = /^gitdir:\s*(.+)$/.exec(atual);
-    if (!m || barra(resolve(e.worktree, m[1])) !== barra(e.gitdir)) throw new Error("o .git da worktree foi alterado: nada foi commitado nem empurrado.");
+    if (!m || realPath(resolve(e.worktree, m[1])) !== realPath(e.gitdir)) throw new Error("o .git da worktree foi alterado: nada foi commitado nem empurrado.");
   }
   const naWorktree = (e) => ({ GIT_DIR: e.gitdir, GIT_WORK_TREE: e.worktree });
   // Restricted agent conversation: the server's git does not enter a repo it created in the worktree (its config would run a command
@@ -373,7 +385,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // `terminal`: this turn is of the tasks chat with the free shell. `terminalMudou` tells the caller that the session already started in the other way.
   // `soPR` (the agent with the tasks chat): what changes in a repo goes to a draft PR, never straight to main. It stays in the conversation, so work
   // still pending does not go to main when the chat is turned off.
-  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null, slug = null, etapa = null, restrito = null, terminal = false, soPR = false }) {
+  // `nomeBranch` (card only): the short English name the Grill chose, already cleaned. The branch takes it before its first push (nomearTarefa).
+  async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null, slug = null, etapa = null, restrito = null, terminal = false, soPR = false, nomeBranch = null }) {
     const id = idCurto(conversa);
     let e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora(), titulo: String(titulo).replace(/\s+/g, " ").trim().slice(0, 70) };
     if (e.nome !== undefined && repo && e.nome !== repo.nome) repo = { nome: e.nome, repoTravado: e.repoTravado }; // the repo stays fixed in the conversation
@@ -382,6 +395,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const esperado = repo?.slug ?? slug;
     if (esperado && !e.slug) e.slug = esperado;
     if (card != null) e.card = card;
+    if (card != null && NOME_CURTO.test(String(nomeBranch ?? ""))) e.nomeBranch = nomeBranch;
     if (etapa) e.etapa = etapa;
     if (!e.titulo) e.titulo = String(titulo).replace(/\s+/g, " ").trim().slice(0, 70);
     if (typeof e.pr === "string") { e.prAberta = e.pr; delete e.pr; } // old state: e.pr was the draft PR link
@@ -726,6 +740,30 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return { ok: true, slug: d.slug };
   }
 
+  // Card task that GitHub has never seen (no PR, no remote branch, its branch not on origin): before the first push the local branch takes
+  // [<prefixoBranch>/]<Grill name>, or task-<card> without one, with -2, -3... while the name is taken or protected. The prefix only goes in
+  // when the client chose one other than the default "claude". Any doubt or failure keeps the name it has: never forces, never deletes a branch.
+  async function nomearTarefa(e, slug) {
+    if (e.card == null || e.branchRemota || e.pr || e.prAberta) return;
+    const nomes = (r, tirar) => (r.status === 0 ? r.stdout.split("\n").map((l) => l.trim().replace(tirar, "")).filter(Boolean) : []);
+    const lsr = await gitWt(e, ["ls-remote", "--heads", "origin"], {}, { rede: true });
+    if (lsr.status !== 0) { console.error(`Claude Code: a branch ${e.branch} fica com o nome que tem, não consegui ler o origin: ${fim(lsr.stderr, 200)}`); return; }
+    const noOrigin = nomes(lsr, /^\S+\s+refs\/heads\//);
+    if (noOrigin.includes(e.branch)) return;
+    const tomadas = new Set([...noOrigin, ...nomes(await gitWt(e, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"]), /^refs\/(?:heads\/|remotes\/[^/]+\/)/)]);
+    tomadas.delete(e.branch); // its own name: already renamed on an earlier push that did not reach GitHub
+    const protegidas = slug ? nomes(await gh(["api", `repos/${slug}/branches?protected=true&per_page=100`, "--jq", ".[].name"], { cwd: e.principal, ambiente: GH }), /^$/) : [];
+    const prefixo = lerCliente(raiz).prefixoBranch;
+    const base = `${prefixo && prefixo !== "claude" ? `${prefixo}/` : ""}${e.nomeBranch ?? `task-${e.card}`}`;
+    let nome = base;
+    for (let n = 2; tomadas.has(nome) || ehProtegida(nome, e.padrao, protegidas); n++) nome = `${base}-${n}`;
+    if (nome === e.branch) return;
+    if (!localValida(nome, e.padrao)) { console.error(`Claude Code: a branch ${e.branch} fica com o nome que tem, ${nome} não é um nome válido.`); return; }
+    const m = await gitWt(e, ["branch", "-m", e.branch, nome]);
+    if (m.status !== 0) { console.error(`Claude Code: a branch ${e.branch} fica com o nome que tem, não consegui renomear para ${nome}: ${fim(m.stderr, 200)}`); return; }
+    e.branch = nome; gravar(e);
+  }
+
   // `entrega` (pipeline cards): PR ready for review (without --draft), with the card title and body; a PR already open for the head is
   // reused and only has its body updated. With `entrega.draft` it opens as a draft, and one already open only gets the push. Without `entrega`, the usual draft PR.
   async function abrirOuAtualizarPR(wt, e, resumo, entrega = null) {
@@ -747,6 +785,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       const c = await conferir({ slug: repo, numero: e.pr.numero, executar });
       if (!c.ok) return { erro: `Não empurrei: ${c.motivo}.` };
     }
+    if (!ub) try { await nomearTarefa(e, repo); } catch (x) { console.error(`Claude Code: a branch ${e.branch} fica com o nome que tem: ${x?.message ?? x}`); }
     const remota = e.branchRemota ?? e.branch;
     let args;
     try { args = argumentosDoPush({ local: e.branch, remota, padrao: e.padrao, destino: ub ? (urlRepoTravado ?? urlSoLeitura(repo)) : "origin" }); } catch (x) { return { erro: `Não empurrei (${x.message}).` }; }
@@ -793,7 +832,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (!e.padrao) return volta("não sei qual é a branch padrão deste repo");
     const alvo = `origin/${e.padrao}`;
     await git(e.principal, ["fetch", "origin"], {}, { rede: true });
-    if ((await git(e.principal, ["rev-parse", "--verify", "--quiet", alvo])).status !== 0) return volta(`não achei a branch padrão ${e.padrao} no GitHub`);
+    const padraoAntes = await git(e.principal, ["rev-parse", "--verify", "--quiet", alvo]);
+    if (padraoAntes.status !== 0) return volta(`não achei a branch padrão ${e.padrao} no GitHub`);
     const atras = Number((await gitWt(e, ["rev-list", "--count", `HEAD..${alvo}`])).stdout.trim()) || 0;
     if (atras > 0) {
       const rb = await gitWt(e, ["rebase", alvo], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
@@ -816,11 +856,15 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const lfs = await subirLfs(gitWt, e);
     if (lfs) return { erro: lfs };
     const p = await gitWt(e, args, {}, { rede: true });
-    if (p.status !== 0) return volta(`o GitHub recusou o push na ${e.padrao}: ${fim(p.stderr, 200)}`);
+    if (p.status !== 0) {
+      const r = await volta(`o GitHub recusou o push na ${e.padrao}: ${fim(p.stderr, 200)}`);
+      return semPR && PROTECTED_BRANCH.test(p.stderr) ? { ...r, protectedBranch: true, antes: padraoAntes.stdout.trim() } : r;
+    }
     await git(e.principal, ["fetch", "origin"], {}, { rede: true });
     e.base = alvo; gravar(e);
     const commit = (await exigirWt(e, ["rev-parse", "--short=7", "HEAD"])).trim();
-    return { main: e.padrao, commit };
+    // `antes`: main before the push, which never forces; the main watch compares the checks with it.
+    return { main: e.padrao, commit, antes: padraoAntes.stdout.trim() };
   }
 
   // Pipeline cards (Developer). Claude never pushes: the server is the one who pushes and opens the PR.
@@ -999,6 +1043,23 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch { return null; }
   }
 
+  // The card joined main after commit `desde`: how far HEAD is from what git alone makes of the two. { conflicts: files git could not join, changed: files where
+  // HEAD differs from git's own result }. null if it could not be known, or main did not come in since then.
+  async function joinedSince({ conversa, desde }) {
+    const e = ler(conversa);
+    if (!e?.worktree || !e.padrao || !/^[0-9a-f]{7,64}$/.test(desde ?? "")) return null;
+    try {
+      conferirPonteiro(e);
+      // The main version in the branch, whichever it was when Dev joined it.
+      const main = (await exigirWt(e, ["merge-base", "HEAD", `refs/remotes/origin/${e.padrao}`])).trim();
+      if ((await gitWt(e, ["merge-base", "--is-ancestor", desde, "HEAD"])).status !== 0 || (await gitWt(e, ["merge-base", "--is-ancestor", main, desde])).status !== 1) return null;
+      const m = await gitWt(e, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", desde, main]);
+      if (m.status !== 0 && m.status !== 1) return null;
+      const [tree, ...conflicts] = m.stdout.split("\0").map((x) => x.trim()).filter(Boolean);
+      return { conflicts, changed: (await exigirWt(e, ["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", tree, "HEAD"])).split("\0").filter(Boolean) };
+    } catch { return null; }
+  }
+
   // The card diff written to `arquivo`, for whoever reviews without a terminal: the per-file summary and the patch, from commit `desde` (or from where
   // the card left the default branch) to HEAD. No external diff or textconv: both run a program the repo chooses.
   async function diffDoCard({ conversa, desde = null, arquivo }) {
@@ -1050,8 +1111,32 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (r.status !== 0) console.error(`Claude Code: a branch ${e.branch} não voltou ao commit ${commit} depois do envio recusado: ${fim(r.stderr, 200)}`);
   }
 
+  async function cardPR(e, slug) {
+    const pr = e.pr?.url ?? e.prAberta;
+    if (pr) return pr;
+    const l = await gh(["pr", "list", "--repo", slug, "--head", e.branchRemota ?? e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
+    return l.status === 0 && l.stdout.trim() ? l.stdout.trim() : null;
+  }
+
+  // Main only takes a commit its checks passed on, and the rebase before the push makes a new one. The PR has the tested commit: GitHub merges it.
+  async function mergeCardPR(e, slug, { commit, antes }) {
+    const no = (motivo) => ({ erro: `Não enviei para a ${e.padrao}: ${motivo}.` });
+    const pr = await cardPR(e, slug);
+    if (!pr) return no("a branch é protegida no GitHub e este card não tem uma PR aberta");
+    const v = await gh(["repo", "view", slug, "--json", "squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed"], { cwd: e.principal, ambiente: GH });
+    let pode = {};
+    try { if (v.status === 0) pode = JSON.parse(v.stdout); } catch { /* GitHub itself refuses a way the repo does not allow */ }
+    const como = pode.squashMergeAllowed !== false ? "--squash" : pode.mergeCommitAllowed !== false ? "--merge" : "--rebase";
+    const m = await gh(["pr", "merge", pr, "--repo", slug, como, "--match-head-commit", commit], { cwd: e.principal, ambiente: GH });
+    // What counts is how the PR ended: the answer may get lost, and a merge queue answers before merging.
+    const junto = (await estadoDaPR(pr)) === "mergeada" ? await mergeDaPR(pr) : null;
+    if (!junto) return no(m.status === 0 ? "o GitHub ainda não juntou a PR. Quando juntar, este card termina sozinho" : `o GitHub não juntou a PR: ${fim(m.stderr || m.stdout, 300).replace(/\.$/, "")}`);
+    await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+    return { main: e.padrao, commit: junto.commit.slice(0, 7), antes, commitInteiro: junto.commit };
+  }
+
   // The card's "Send to main": only a released owner's repo (cliente.esteira) and never a read-only repo. No fallback to draft PR:
-  // any obstacle comes back as { erro }. Once pushed, the card PR is closed with a comment.
+  // any obstacle comes back as { erro }. Once pushed, the card PR is closed with a comment. A protected main takes the PR instead of the push.
   async function mandarNaPadrao({ conversa, cliente, resumo = "" }) {
     const RECUSA = { erro: "Este repo não aceita envio direto na main." };
     let e = ler(conversa);
@@ -1068,14 +1153,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       let enviado;
       try { enviado = await enviarNaPadrao(e, resumo, { semPR: true }); }
       catch (x) { enviado = { erro: String(x?.message ?? x) }; }
-      if (enviado.erro) { await voltarAoCommit(e, antes); return enviado; }
+      if (enviado.erro) {
+        await voltarAoCommit(e, antes);
+        const { protectedBranch, antes: main, ...recusa } = enviado;
+        return protectedBranch ? await mergeCardPR(e, slug, { commit: antes, antes: main }) : recusa;
+      }
       // The whole commit (40 characters) is what the deploy watchdog compares with what the VPS has already pulled.
       const r = { ...enviado, commitInteiro: (await exigirWt(e, ["rev-parse", "HEAD"])).trim() };
-      let pr = e.pr?.url ?? e.prAberta;
-      if (!pr) {
-        const l = await gh(["pr", "list", "--repo", slug, "--head", e.branchRemota ?? e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
-        if (l.status === 0 && l.stdout.trim()) pr = l.stdout.trim();
-      }
+      const pr = await cardPR(e, slug);
       if (pr) {
         const f = await gh(["pr", "close", pr, "--repo", slug, "--comment", `Merged by push to ${e.padrao}.`], { cwd: e.principal, ambiente: GH });
         // With its commits on main, GitHub has already marked it merged, and close refuses. It is only a failure if it stayed open.
@@ -1292,5 +1377,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turn stopped by the button: the flag stays in the state until the conversation's next message reads it (and erases it).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, bringBranch, conflitoComPadrao, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, bringBranch, conflitoComPadrao, joinedSince, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
 }

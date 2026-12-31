@@ -173,6 +173,24 @@ com("main moves with the PR ready: review, QA and tests again on the new commit;
   assert.equal((await mandar(m, banco, c.numero)).estado, "feito");
 });
 
+for (const [what, changed, stages] of [["the PR is ready again, with no review or QA", ["README.md"], ["dev"]], ["a code change brings both back", ["README.md", "src/a.mjs"], ["dev", "review", "qa"]]])
+  com(`conflict only in documents with the PR ready: Dev joins, the tests run and ${what}`, async (t, banco) => {
+    const asked = [], x = comMain(t, banco, { gh: verde("c0ffee"), etapas: { review: true, qa: true },
+      ciclo: { trazerPadrao: async () => ({ conflitos: x.j.agora.arquivos ?? [] }), joinedSince: async (o) => { asked.push(o.desde); return { conflicts: ["README.md"], changed }; } },
+      rodar: { review: () => relata(REVIEW("- R1 [non-blocking] src/a.mjs:7 — nome ruim")), dev: () => { if (x.j.agora.estado === "conflito") juntando(x.m, x.j); } } }), { m, j } = x;
+    const c = await cardEm(m, banco), checks = async () => (await tipos(banco, c.numero, "checagem")).length;
+    await rodada(m); assert.equal((await lerCard(banco, c.numero)).estado, "pr-pronta"); assert.deepEqual(asked, [], "without a conflict nothing is asked");
+    const old = m.git.cabeca, green = await checks(); j.agora = CONFLITO("m2", "README.md"); m.git.entre = ["README.md"];
+    await m.esteira.vigiarPRs(Date.now() + 6 * MIN); assert.equal((await lerCard(banco, c.numero)).estado, "na-fila");
+    const before = m.chamadas.length;
+    for (let i = 0; i < 3 && (await lerCard(banco, c.numero)).estado !== "pr-pronta"; i++) await rodada(m);
+    assert.deepEqual(m.chamadas.slice(before).map((o) => o.etapa), stages); assert.equal((await lerCard(banco, c.numero)).estado, "pr-pronta");
+    assert.ok(await checks() > green, "the tests ran on the new commit"); assert.notEqual(m.git.cabeca, old);
+    const review = (await tipos(banco, c.numero, "review")).at(-1).dados;
+    assert.deepEqual([review.commit, review.achados[0].id, review.carried], [m.git.cabeca, "R1", stages.length === 1 ? old : undefined]);
+    assert.equal((await linhas(banco, c.numero)).some((l) => l.startsWith("O conflito foi só em documentação.")), stages.length === 1);
+  });
+
 com("main conflicts in more versions than the round limit, all solved: does not get stuck and the brakes stay as they were", async (t, banco) => {
   let n = 0;
   const x = comMain(t, banco, { gh: verde("c0ffee"), ciclo: { trazerPadrao: async () => ({ conflitos: x.j.agora.arquivos ?? [] }) },

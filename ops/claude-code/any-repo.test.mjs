@@ -44,7 +44,7 @@ test("empty repo: server creates first commit on default branch and card reaches
   assert.equal(r.pr, "https://github.com/acme/app/pull/1");
   const criar = m.gh.find((a) => a[1] === "create");
   assert.equal(criar[criar.indexOf("--base") + 1], "trunk");
-  assert.equal(git(m.origem, "rev-list", "--count", `trunk..${p.branch}`), "1");
+  assert.equal(git(m.origem, "rev-list", "--count", "trunk..task-1"), "1"); // the card branch takes task-<card> on its first push
   assert.equal(git(m.origem, "rev-list", "--count", "trunk"), "1", "o trabalho não foi para a padrão");
 });
 test("empty repo without write permission: nothing sent and error says why", async (t) => {
@@ -104,8 +104,8 @@ test("Git LFS: large file comes whole, new one uploads before PR and commit keep
   assert.equal(readFileSync(join(p.cwd, "g.bin"), "utf8"), "conteudo grande"); assert.equal(git(p.cwd, "status", "--porcelain"), "");
   gravar(p.cwd, { "novo.bin": "outro grande" });
   assert.ok((await m.ciclo.entregarCard({ conversa: CONVERSA, titulo: "Add bin", corpo: "x" })).pr);
-  assert.match(git(m.origem, "show", `${p.branch}:novo.bin`), /^version https:\/\/git-lfs/);
-  const oid = /sha256:(\w+)/.exec(git(m.origem, "show", `${p.branch}:novo.bin`))[1];
+  assert.match(git(m.origem, "show", "task-1:novo.bin"), /^version https:\/\/git-lfs/);
+  const oid = /sha256:(\w+)/.exec(git(m.origem, "show", "task-1:novo.bin"))[1];
   assert.ok(existsSync(join(m.origem, "lfs", "objects", oid.slice(0, 2), oid.slice(2, 4), oid)));
 });
 

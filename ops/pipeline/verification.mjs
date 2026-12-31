@@ -60,6 +60,20 @@ export async function oQueFalta({ card, lidos, ligadas, cabeca = null, spec = ""
   return { revisao: DA_REVISAO.filter((e) => falta.includes(e)), reprovados, qa: falta.includes("qa") };
 }
 
+// Checks that passed before the card joined main and still hold: the conflict was only in documents, and everything else is exactly what git joins by itself
+// (`joinedSince(commit)`: { conflicts, changed } or null). Returns their closings, to be written again for `cabeca`: the tests run on it, the review and QA do not.
+export async function stillHold({ card, lidos, ligadas, cabeca, spec = "", joinedSince = async () => null, sensitive = [] }) {
+  const out = [];
+  for (const etapa of CONFERENCIAS.filter((e) => precisa(card, e, ligadas))) {
+    const f = ultimoFecho(lidos, etapa);
+    if (!cabeca || !f?.passou || !f.commit || f.commit === cabeca || f.virou || !f.spec || f.spec !== marcaDoSpec(spec) || !f.depois.some(juntouComAMain)) continue;
+    const j = await joinedSince(f.commit);
+    if (!j?.conflicts.length || !j.conflicts.every((a) => /\.md$/i.test(a)) || sensiveis(j.conflicts, sensitive).length || !j.changed.every((a) => j.conflicts.includes(a))) continue;
+    out.push({ etapa, dados: { ...lidos.findLast((e) => ehFecho(e, etapa)).dados, commit: cabeca, carried: f.commit } });
+  }
+  return out;
+}
+
 // What the review said of Security's findings when it reread for it (`daSeguranca` of its closing); null if Security closed after that, or never.
 export function relidosDaSeguranca(lidos) {
   return lidos.findLast((e) => ehFecho(e, "seguranca") || Array.isArray(e.dados?.daSeguranca))?.dados?.daSeguranca ?? null;
@@ -83,3 +97,14 @@ export function commitDaPR(lidos) {
   return lidos.findLast((e) => e.tipo === "pr")?.dados?.commit ?? lidos.findLast((e) => e.tipo === "checagem" && e.dados?.ok === true)?.dados.cabeca ?? null;
 }
 export const faltaAlgo = (f) => f.revisao.length > 0 || f.reprovados.length > 0 || f.qa;
+
+// Dev came back from the review's return without changing commit `cabeca` (event `reconferir`): side `etapa` checks that same code once
+// more, with what Dev said. { itens, fala }: the blocking findings that went back and are this side's (R for Review, and S too when it reads
+// for Security; S for Security). null: no such return on this commit, or this side already closed after it.
+export function reconferencia(lidos, etapa, cabeca, { securityHere = false } = {}) {
+  const i = cabeca ? lidos.findLastIndex((e) => e.tipo === "reconferir" && e.dados?.commit === cabeca) : -1;
+  if (i < 0 || lidos.slice(i + 1).some((e) => ehFecho(e, etapa))) return null;
+  const letras = etapa === "seguranca" ? ["S"] : securityHere ? ["R", "S"] : ["R"];
+  const itens = (lidos[i].dados.itens ?? []).filter((a) => letras.includes(String(a?.id ?? "")[0]));
+  return itens.length ? { itens, fala: lidos[i].dados.fala ?? "" } : null;
+}

@@ -216,7 +216,7 @@ test('card: plan deliveries with event states; spec without "## Entregas" sends 
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', subcard: 2, volta: 0, conversa: UUID, atualizado: 'q', sem_progresso: 0 };
   const lidos = [{ id: 1, card: 7, quando: 'q1', tipo: 'entregas', dados: { de: 0, ate: 2, commit: 'e41c0a7' } }];
-  const banco = { consultar: async (sql, v) => ({ rows: /from esteira_eventos/.test(sql) ? lidos : (v?.find(Array.isArray) ?? [linha.estado]).includes(linha.estado) ? [linha] : [] }) };
+  const banco = { consultar: async (sql, v) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? lidos : (v?.find(Array.isArray) ?? [linha.estado]).includes(linha.estado) ? [linha] : [] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const ler = async () => (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
@@ -239,7 +239,7 @@ test('card: counts answers to owner, so screen rereads conversation when read-on
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'travou', etapa: 'dev', volta: 0, conversa: UUID, atualizado: 'q', sem_progresso: 0 };
   const ev = (id, tipo, dados) => ({ id, card: 7, quando: `q${id}`, tipo, dados });
   let lidos = [ev(1, 'mensagem', { id: 'm1', texto: 'o que houve?' })];
-  const banco = { consultar: async (sql, v) => ({ rows: /from esteira_eventos/.test(sql) ? lidos : (v?.find(Array.isArray) ?? [linha.estado]).includes(linha.estado) ? [linha] : [] }) };
+  const banco = { consultar: async (sql, v) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? lidos : (v?.find(Array.isArray) ?? [linha.estado]).includes(linha.estado) ? [linha] : [] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const ler = async () => (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
@@ -257,7 +257,7 @@ test('Dev question: shows with card making, only current round, and counts as wa
   const ev = (id, tipo, dados) => ({ id, card: 7, quando: `q${id}`, tipo, dados });
   const perguntas = [{ question: 'Qual cor?', options: [{ label: 'Azul (recomendado)' }] }];
   let lidos = [ev(1, 'pergunta', { id: 'velha', perguntas }), ev(2, 'etapa', { etapa: 'dev' }), ev(3, 'pergunta', { id: 'p1', perguntas, expiraEm: '2026-12-13T15:30:00.000Z' })];
-  const banco = { consultar: async (sql, v) => ({ rows: /from esteira_eventos/.test(sql) ? lidos : (v?.find(Array.isArray) ?? [linha.estado]).includes(linha.estado) ? [linha] : [] }) };
+  const banco = { consultar: async (sql, v) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? lidos : (v?.find(Array.isArray) ?? [linha.estado]).includes(linha.estado) ? [linha] : [] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const ler = async (c) => (await fetch(url + c, { headers: dono })).json();
@@ -321,7 +321,7 @@ test('with module on and no injected pipeline, server builds real one and expose
 });
 
 async function comAgenteDev(raiz) {
-  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
+  const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3 } };
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' } } }));
 }
 
@@ -344,7 +344,7 @@ test('card: with PR ready and only answering owner, stages stay done and card ca
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 2, pr: 'https://github.com/gustavocardoso/app/pull/3', conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
   let eventosDoCard = [{ id: 1, card: 7, quando: 'q1', tipo: 'pr', dados: {} }, { id: 2, card: 7, quando: 'q2', tipo: 'volta', dados: { origem: 'dono', de: 'pr-pronta', itens: ['por que?'], ids: ['m1'] } }];
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const ler = async () => (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
@@ -418,7 +418,7 @@ test('card: returns stages, files, open question and podeMandarNaMain; without f
   const avisos = textos.map((texto, i) => ({ id: i + 1, card: 7, quando: `q${i + 1}`, tipo: 'aviso', dados: { texto, ...(texto === 'nova' && { interno: true }) } }));
   const eventosDoCard = [...avisos, { id: 8, card: 7, quando: 'q8', tipo: 'checagem', dados: { ok: true, semTestes: true, comando: null } },
     { id: 13, card: 7, quando: 'q13', tipo: 'pr', dados: { commit: 'c1' } }, { id: 14, card: 7, quando: 'q14', tipo: 'leitura-pr', dados: { commit: 'c1', conflito: 'limpo', testes: { estado: 'sem-testes', pode: true, desde: null } } }];
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [{ ...linha, projeto: 'app', modelo: 'claude-code-deepseek', esforco: 'max' }] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? eventosDoCard : [{ ...linha, projeto: 'app', modelo: 'claude-code-deepseek', esforco: 'max' }] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const sem = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
@@ -449,7 +449,7 @@ test('card: quick shows skipped what it does not do; current stage shows anyway'
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'trabalho', faz: 'programa', instrucoes: 'x', modelo: 'claude', contas: [], esteira: { etapas: {} } } } }));
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', tela: true, volta: 0, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };
   let agora = {};
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? [] : [{ ...linha, ...agora }] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? [] : [{ ...linha, ...agora }] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const etapas = async (campos) => {
@@ -480,7 +480,7 @@ test('card: nivel and podeTrocarNivel; with PR opening, ready or card closed, do
   const raiz = await fixture(t);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', tela: false, volta: 0, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };
   let agora = {}, fase = null;
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? [] : [{ ...linha, ...agora }] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? [] : [{ ...linha, ...agora }] }) };
   const esteira = new Proxy(esteiraFalsa([]), { get: (o, nome) => (nome === 'fase' ? () => fase : o[nome]) });
   const { url, entrar } = await subir(t, { raiz, banco, esteira });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
@@ -501,7 +501,7 @@ test('card: gasto sums all stages processes; each stage carries its processes ms
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', tela: false, estado: 'pr-pronta', etapa: 'review', volta: 0, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };
   const gasto = (id, etapa, ms, n) => ({ id, card: 7, tipo: 'gasto', dados: { etapa, ms, entrada: n, cacheLido: 10 * n, cacheEscrito: 100 * n, saida: 1000 * n } });
   let lista = [gasto(1, 'dev', 60000, 1), gasto(2, 'dev', 30000, 2), gasto(3, 'qa', 120000, 4), { id: 4, card: 7, tipo: 'gasto', dados: { etapa: 'review', ms: 'x', entrada: null } }];
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? lista : [linha] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? lista : [linha] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const ler = async () => (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
@@ -520,7 +520,7 @@ test('card: relatorios brings time and how many times each stage closed, countin
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'review', volta: 2, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };
   const ev = (id, quando, tipo, dados = {}) => ({ id, card: 7, quando, tipo, dados });
   const eventosDoCard = [ev(1, '2026-12-10T10:00:00Z', 'qa'), ev(2, '2026-12-10T10:05:00Z', 'volta', { origem: 'qa' }), ev(3, '2026-12-10T11:00:00Z', 'qa'), ev(4, '2026-12-10T11:30:00Z', 'volta', { origem: 'review' })];
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
@@ -536,7 +536,7 @@ test('card: Review and Security run together; each done when it closes, and Secu
   const agente = async (etapas) => writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'trabalho', faz: 'programa', instrucoes: 'x', modelo: 'claude', contas: [], esteira: { etapas } } } }));
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', tela: true, volta: 0, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };
   let agora = {}, lista = [];
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? lista : [{ ...linha, ...agora }] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? lista : [{ ...linha, ...agora }] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const etapas = async (campos, eventos = []) => {
@@ -620,7 +620,7 @@ test('card: tests-did-not-run notice vanishes when QA passes later; newer check 
   const falta = (lingua, ferramenta) => ({ lingua, ferramenta });
   const texto = (l, f) => `Não consegui rodar os testes de ${l}: ${f} não está instalado aqui.`;
   let lista = [['aviso', { texto: texto('Python', 'python3-venv') }], ['checagem', { ok: true, avisos: [falta('Python', 'python3-venv')] }], ['aviso', { texto: 'outro aviso' }]];
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? lista.map(([tipo, dados], i) => ({ id: i + 1, card: 7, quando: `q${i}`, tipo, dados })) : [linha] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? lista.map(([tipo, dados], i) => ({ id: i + 1, card: 7, quando: `q${i}`, tipo, dados })) : [linha] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const textos = async () => (await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json()).avisos.map((a) => a.texto);
@@ -635,7 +635,7 @@ test('card: notice text passes secret mask', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
   const eventosDoCard = [{ id: 1, card: 7, quando: 'q1', tipo: 'aviso', dados: { texto: 'Não publiquei no brain: push recusado para https://x:ghp_abcdefghijklmnopqrstuvwxyz0123456789AB@github.com/acme/app' } }];
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
@@ -648,7 +648,7 @@ test('card: andamento brings last 60 lines with link, and server live phase', as
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
   const eventosDoCard = Array.from({ length: 62 }, (_, i) => ({ id: i + 1, card: 7, quando: `q${i + 1}`, tipo: 'andamento', dados: { chave: i === 60 ? 'qa-devolveu' : i === 59 ? 'testes' : 'x', texto: `l${i + 1}`, ...(i === 61 && { link: 'https://github.com/a/b/pull/1' }) } }));
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
   let fase = { nome: 'testes', texto: 'Rodando os testes', desde: 5 };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: { fase: () => fase, comentariosPendentes: async () => [] } });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
@@ -885,7 +885,7 @@ test('card: qa, review, screenshots, pending disagreements and podeRetomar', asy
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'travou', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
   const achados = [{ achado: 'R1', motivo: 'm1', local: 'a.js', texto: 't1' }, { achado: 'R2', motivo: 'm2', local: 'b.js', texto: 't2' }];
   let eventosDoBanco = [{ id: 1, card: 7, tipo: 'discordancia', dados: { achados, volta: 0 } }, { id: 2, card: 7, tipo: 'decisao', dados: { achado: 'R1' } }];
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoBanco : [linha] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? eventosDoBanco : [linha] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const pasta = join(pastaEsteira(raiz), '7'); await mkdir(join(pasta, 'prints'), { recursive: true });
@@ -1009,7 +1009,7 @@ test('video: card, videos/ or file as symlink gives 404 and serves no target', a
 
 const DESIGN = '<!doctype html><html><body><h1>Tela</h1><script>document.body.dataset.ok = 1</script></body></html>';
 const linhaDoCard = (extra = {}) => ({ numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gustavocardoso/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'spec-para-aprovar', etapa: 'aprovacao', volta: 0, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, ...extra });
-const bancoComCard = (linha) => ({ consultar: async (sql, v) => ({ rows: /from esteira_eventos/.test(sql) ? [] : /where numero = \$1/.test(sql) ? (Number(v?.[0]) === linha.numero ? [linha] : []) : [linha] }) });
+const bancoComCard = (linha) => ({ consultar: async (sql, v) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? [] : /where numero = \$1/.test(sql) ? (Number(v?.[0]) === linha.numero ? [linha] : []) : [linha] }) });
 async function comDesign(t) {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const pasta = join(pastaEsteira(raiz), '7'); await mkdir(pasta, { recursive: true });
@@ -1220,7 +1220,7 @@ test('every POST route switch serves is in list; Conferido reaches pipeline', as
 const DEV_LIGADO = { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: false };
 async function comCards(t, linhas, { fase = () => null, vez } = {}) {
   const raiz = await fixture(t), banco = await bancoDeTeste(t, { migrado: true }), consultas = [];
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', tipo: 'desenvolvedor', dono: 'gustavo', esteira: { etapas: DEV_LIGADO, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } } } } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', tipo: 'desenvolvedor', dono: 'gustavo', esteira: { etapas: DEV_LIGADO, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3 } } } } }));
   const numeros = [];
   for (const { eventos = [], spec, ...campos } of linhas) {
     const c = await criarCard(banco, { agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', titulo: 'T', pedido: 'x', conversa: randomUUID() });
@@ -1298,7 +1298,7 @@ test('Stop: route reaches esteira.parar with number; no CSRF 403; owner-stopped 
   await comAgenteDev(raiz);
   for (const [motivo, parado] of [['Você parou o card.', true], ['3 voltas sem mudar nada', false]]) {
     const linha = { numero: 6, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'travou', etapa: 'dev', motivo, volta: 0, conversa: UUID, atualizado: '2026-12-18T22:17:54Z', sem_progresso: 0, falhas: {} };
-    const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? [] : [linha] }) };
+    const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? [] : [linha] }) };
     const outro = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
     const r = await (await fetch(outro.url + `/api/esteira/card?conversa=${UUID}`, { headers: await outro.entrar('gustavo', 'senha-do-gustavo-1') })).json();
     assert.equal(r.card.parado, parado, motivo);
@@ -1309,7 +1309,7 @@ test('Stop: route reaches esteira.parar with number; no CSRF 403; owner-stopped 
 test('card waiting check: all stages done, even with stage on dev after answering a message', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 6, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'conferir', etapa: 'dev', volta: 3, conversa: UUID, atualizado: '2026-12-18T22:17:54Z', sem_progresso: 0, falhas: {} };
-  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? [] : [linha] }) };
+  const banco = { consultar: async (sql) => ({ rows: /from chat_grants/.test(sql) ? [] : /from esteira_eventos/.test(sql) ? [] : [linha] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();

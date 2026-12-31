@@ -8,7 +8,7 @@ import { anoteiDaSaida, MAX_TEXTO, rotuloDaTool, trilhaDaSaida, usoDe } from "..
 import { nomeDoModelo } from "../agent/helpers.mjs";
 import { semNotaDaResposta } from "../agent/agent-speech.mjs";
 import { DO_WHATSAPP } from "../connections/personal-whatsapp/common.mjs";
-import { janelaAteCompactar } from "../agent/model.mjs";
+import { ehClaudeCodeOpencode, janelaAteCompactar } from "../agent/model.mjs";
 import { BUSCAR, USAR } from "../connections/composio-search.mjs";
 import { fuso as fusoDaCasa } from "../common/timezone.mjs";
 
@@ -104,6 +104,10 @@ export function fraseDoLimite({ tipo, voltaEm, conta } = {}, { fuso = fusoDaCasa
   return `O Claude bateu o limite ${TIPOS_DE_LIMITE[tipo] ?? "de uso"} ${onde}.${volta} ${depois}`;
 }
 
+// "Continue when it resets" (issue #158, site/server/chat-wait.mjs): only for a plain chat, on a model with a subscription limit,
+// when Claude said when it resets. A card waits by itself (ops/pipeline/pipeline.mjs, retomarEm).
+export const podeEsperar = ({ limite, card = false, modelo } = {}) => !card && !ehClaudeCodeOpencode(modelo) && Number.isFinite(limite?.voltaEm);
+
 // Tokens the call sent to the model (its context): input + cache read + cache written; 0 without any number.
 const naoNegativo = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
 export const contextoDoUso = (u) => [u?.input_tokens, u?.cache_read_input_tokens, u?.cache_creation_input_tokens].reduce((s, v) => s + (naoNegativo(v) ?? 0), 0);
@@ -172,6 +176,9 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
   // `result`'s `usage` sums all calls of the turn (44 calls became 2.8 million); the context is the last one's.
   // `chamadas`: those of the main conversation (one event per block; the message id joins the blocks of the same call).
   const chamadas = new Set();
+  // What each call since the last `result` used, subagents included, and the models that answered. A process stopped midway has no `result`:
+  // this is all that says what it spent. The output is that of the start of each call, so less than the real one.
+  const unclosed = new Map(), models = new Set();
   const textos = []; // each `text` block of the turn, in order
   // The last message of each turn that ended without error, in order. With open input, a message that arrives as the turn closes
   // opens another turn in the same process: the first one's reply cannot vanish behind the second's.
@@ -200,6 +207,8 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
         if (t - parcialEm >= INTERVALO_PARCIAL) { parcialEm = t; saida.push({ tipo: "parcial", texto: parcial }); }
       }
     } else if (e.type === "assistant") {
+      if (typeof e.message?.id === "string") unclosed.set(e.message.id, usoDe(e.message.usage));
+      if (typeof e.message?.model === "string" && /^[\w./:@-]{1,120}$/.test(e.message.model)) models.add(e.message.model);
       // A subagent (Task) has its own context: only the main conversation counts.
       // Zeroed usage (a provider that only sends it at the end of the stream, like DeepSeek) is not the context: the last one with a number stays.
       if (!e.parent_tool_use_id) {
@@ -264,7 +273,7 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
       }
       if (i?.status === "rejected") limite = { tipo: typeof i.rateLimitType === "string" ? i.rateLimitType : null, voltaEm: Number.isFinite(i.resetsAt) ? i.resetsAt * 1000 : null };
     } else if (e.type === "result") {
-      final = e;
+      final = e; unclosed.clear();
       if (e.is_error !== true && falaDoTurno !== null) falas.push(falaDoTurno);
       falaDoTurno = null;
       if (e.api_error === "usage_limit_reached") limite ??= { tipo: null, voltaEm: null };
@@ -275,8 +284,13 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
   }
   // `texto` is that of `result`; if the stream died before it, Claude's last message. `gasto`: this process's tokens, summed
   // across all models of the last `result`'s `modelUsage` (Claude Code accumulates it in the process); null without it.
+  function gasto() {
+    const closed = final ? gastoDe(final.modelUsage, before) : null, keys = Object.keys(CAMPOS_DO_GASTO);
+    const open = keys.map((k) => [k, [...unclosed.values()].reduce((s, u) => s + (naoNegativo(u[k]) ?? 0), 0)]);
+    return open.some(([, n]) => n > 0) ? Object.fromEntries(open.map(([k, n]) => [k, n + (closed?.[k] ?? 0)])) : closed;
+  }
   function resultado() {
-    if (!final) return { texto: ultimoTexto, textos: [...textos], falas: [...falas], erro: null, sessao, custo: null, uso: null, gasto: null, completo: false, limite, janelas };
+    if (!final) return { texto: ultimoTexto, textos: [...textos], falas: [...falas], erro: null, sessao, custo: null, uso: null, gasto: gasto(), modelos: [...models], completo: false, limite, janelas };
     // Without `result` (e.g. --resume of a session that does not exist), the reason comes in `errors[]`; the subtype alone says nothing.
     const primeiroErro = Array.isArray(final.errors) ? final.errors.find((e) => typeof e === "string" && e.trim()) : null;
     const erro = final.is_error === true ? String(final.result || primeiroErro || final.subtype || "o Claude Code terminou com erro").slice(0, 500) : null;
@@ -292,7 +306,7 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
     return {
       texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], falas: [...falas], erro, sessao: final.session_id ?? sessao, limite: erro ? limite : null, janelas,
       custo: n(final.total_cost_usd), uso: { contexto, janela, cache },
-      gasto: gastoDe(final.modelUsage, before), completo: true,
+      gasto: gasto(), modelos: [...models], completo: true,
     };
   }
   return { linha, resultado, sessao: () => sessao };

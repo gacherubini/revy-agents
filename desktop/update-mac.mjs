@@ -13,11 +13,9 @@
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { createWriteStream, existsSync, constants } from "node:fs";
-import { access, mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
+import { existsSync, constants } from "node:fs";
+import { access, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { Readable, Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import yaml from "js-yaml";
 
@@ -218,6 +216,45 @@ export function criarAtualizadorMac({ versao, exe, arch, pasta, io, log = () => 
   return at;
 }
 
+// Writes `url` to `file` and returns its sha512 in base64. The connection dropped, or went quiet: goes on from where it stopped
+// (Range), instead of throwing away hundreds of MB. Gives up after `pauses.length` tries in a row that brought nothing.
+export async function download(url, file, { get = fetch, pauses = [2, 5, 15, 30, 60, 120].map((s) => s * 1000), quietMs = 60_000 } = {}) {
+  const out = await open(file, "w");
+  let hash = createHash("sha512"), size = 0, total = null, version = null;
+  try {
+    for (let empty = 0; ;) {
+      const before = size, stop = new AbortController();
+      let quiet = null;
+      const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => stop.abort(new Error("no data")), quietMs); };
+      try {
+        alive();
+        // If-Range: the file changed meanwhile, it comes whole (200) and starts over.
+        const r = await get(url, { signal: stop.signal, headers: size ? { range: `bytes=${size}-`, ...(version && { "if-range": version }) } : {} });
+        if (!r.ok || !r.body) throw Object.assign(new Error(`download: ${r.status}`), { final: r.status >= 400 && r.status < 500 && ![408, 429].includes(r.status) });
+        const from = r.status === 206 ? Number(/^bytes (\d+)-/.exec(r.headers.get("content-range") ?? "")?.[1]) : 0;
+        if (from !== size) {
+          if (from !== 0) throw Object.assign(new Error("download: wrong part"), { final: true });
+          await out.truncate(0); hash = createHash("sha512"); size = 0;
+        }
+        const length = Number(r.headers.get("content-length"));
+        total = length ? size + length : null;
+        const tag = r.headers.get("etag"); version = tag && !tag.startsWith("W/") ? tag : null;
+        for await (const piece of r.body) {
+          alive();
+          await out.write(piece, 0, piece.length, size); hash.update(piece); size += piece.length;
+        }
+        if (total !== null && size < total) throw new Error("download: cut short");
+        return hash.digest("base64");
+      } catch (e) {
+        if (e.final) throw e;
+        empty = size > before ? 0 : empty + 1;
+        if (empty >= pauses.length) throw e;
+        await new Promise((r) => setTimeout(r, pauses[empty]));
+      } finally { clearTimeout(quiet); }
+    }
+  } finally { await out.close(); }
+}
+
 // --- disk, network and processes, for real (Mac only) ---
 const rodarProg = promisify(execFile);
 export function ioDoMac({ reiniciar }) {
@@ -232,12 +269,7 @@ export function ioDoMac({ reiniciar }) {
     // Writes the file and returns the sha512 in base64, computed on the way.
     async baixar(url, destino) {
       if (!dentroDoRepo(url)) throw new Error(`endereço recusado: ${url}`);
-      const r = await fetch(url);
-      if (!r.ok || !r.body) throw new Error(`download: ${r.status}`);
-      const hash = createHash("sha512");
-      const contar = new Transform({ transform(pedaco, _c, feito) { hash.update(pedaco); feito(null, pedaco); } });
-      await pipeline(Readable.fromWeb(r.body), contar, createWriteStream(destino));
-      return hash.digest("base64");
+      return download(url, destino);
     },
     async descompactar(zip, pasta) { await mkdir(pasta, { recursive: true }); await rodarProg("ditto", ["-x", "-k", zip, pasta]); },
     listar: (pasta) => readdir(pasta),

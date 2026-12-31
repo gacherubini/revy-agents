@@ -44,6 +44,8 @@ With a browser found, that test reports `skipped 0`. A passing run with skipped 
 
 - One subject per pull request. Say what changes for the person using it and how you checked it.
 - Write or adjust the `*.test.mjs` next to the file you changed.
+- If you add tests, or make some slower, look at "Time per file" at the end of the part's log on GitHub. A test file that takes
+  2 seconds or more needs its time in `ops/operations/test-times.json`, which keeps the parts even.
 - Commit subjects are short, in English, in the imperative.
 - Never put a real name, phone number, email address or key in code, tests or screenshots. Use invented people and
   `@exemplo.invalid`.

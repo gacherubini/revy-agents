@@ -34,7 +34,8 @@ async function world(t, view = { state: "OPEN", isDraft: true }) {
   } });
   const p = await cycle.preparar({ conversa: CONVERSA, repo: { nome: "acme--app", slug: "acme/app" }, titulo: "start", card: 1 });
   const deliver = (extra) => cycle.entregarCard({ conversa: CONVERSA, titulo: "Add b", corpo: "body", ...extra });
-  return { cycle, cwd: p.cwd, branch: p.branch, origin, gh, state, deliver, of: (verb) => gh.filter((a) => a[1] === verb) };
+  // The card branch takes task-<card> on its first push.
+  return { cycle, cwd: p.cwd, branch: "task-1", origin, gh, state, deliver, of: (verb) => gh.filter((a) => a[1] === verb) };
 }
 
 test("draft: opens the PR as a draft; the next push goes to the same one and leaves its text alone", async (t) => {

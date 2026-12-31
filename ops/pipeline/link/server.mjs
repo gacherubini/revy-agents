@@ -27,7 +27,7 @@ async function bodyOf(request) {
 }
 
 // Asked all the time and safe to run again: their answers are not kept in the database. `steps` alone would show twice, so its last ids are remembered here.
-const REPEATS = new Set(["steps", "alive", "context", "files.list"]), MAX_IDS = 200;
+const REPEATS = new Set(["steps", "alive", "context", "files.list", "turn"]), MAX_IDS = 200;
 
 // `services`: { name: (computer, ...args) => answer }. `files`: files.mjs, or null. `written(computer, name, args)`: after each write of a card.
 // `late(computer, { name, card }, error)`: an action failed there when nobody was waiting for its answer any more.
@@ -62,8 +62,9 @@ export function createLink({ banco, computers, services = {}, files = null, writ
     afterWrite(c, name, args);
     return r;
   }
+  // Who is signed in there, and how an app opened there is, are only for whoever asked: not kept with the answers.
   async function actionDone(c, { id, result, error }) {
-    const { rows: [first] } = await banco.consultar("update developer_link_actions set done = now(), result = $3 where id = $1 and computer = $2 and done is null returning name, card", [id, c.id, JSON.stringify(error ? { error } : { result: encode(result) })]);
+    const { rows: [first] } = await banco.consultar("update developer_link_actions set done = now(), result = case when name = 'look.claude' or name like 'look.app.%' then null else $3::jsonb end where id = $1 and computer = $2 and done is null returning name, card", [id, c.id, JSON.stringify(error ? { error } : { result: encode(result) })]);
     const w = waiting.get(id);
     waiting.delete(id);
     if (error) w?.no(decodeError(error)); else w?.ok(result);

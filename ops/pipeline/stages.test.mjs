@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lerEntregas } from "./deliveries.mjs";
-import { comSecaoDaSeguranca, lerSegurancaDoReview, ABERTURA_DO_QA, precisa, relatorioDaFala, semRelatorio, cortarTitulo, reservaDoTitulo, semPrefixoDoRepo, tituloDaPr, tituloDoPedido, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./stages.mjs";
+import { mensagemDeCommit } from "../claude-code/commit.mjs";
+import { comSecaoDaSeguranca, lerSegurancaDoReview, ABERTURA_DO_QA, precisa, relatorioDaFala, semRelatorio, cortarTitulo, prTitles, reservaDoTitulo, semPrefixoDoRepo, tituloDaPr, tituloDoPedido, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./stages.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true, seguranca: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -63,7 +64,14 @@ test("pedidoDaEtapa grill: with detected commands, text does not mention check o
   assert.ok(!t.includes("Primeiro card deste repo"));
   assert.ok(!t.includes("checagem"));
   assert.ok(!t.includes("Configurar"));
-  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>"} -->'));
+  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","porque":"<motivo do nivel>","titulo":"<nome curto>","branch":"<nome-em-ingles>","pr":"<título em inglês>"} -->'));
+});
+test("pedidoDaEtapa grill: asks for an English branch name in both languages", () => {
+  for (const idioma of ["pt", "en"]) {
+    const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [], idioma });
+    assert.ok(t.includes('"branch":"<nome-em-ingles>"'), idioma);
+    assert.ok(t.includes('Em "branch", sempre em inglês') && t.includes("long-chats-no-limit"), idioma);
+  }
 });
 test("pedidoDaEtapa grill: note starts with level choice, with examples, and spares rapid questions and skills", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [] });
@@ -675,6 +683,16 @@ test("tituloDaPr: first line of spec Summary, cut at 72 at last word; without Su
   assert.equal(tituloDaPr("## Criteria\n- C1", "Troca o texto\noutra linha"), "Troca o texto");
   assert.ok(tituloDaPr("", longa).length <= 72);
 });
+test("PR title: in English even when the card is not, and never a generic one while there is something to say", () => {
+  const card = { titulo: "Parar cancela o reenvio da mensagem", pedido: "Botão Parar deve cancelar o reenvio nas conversas do Claude" };
+  const title = (block, spec = "", c = card) => mensagemDeCommit(...prTitles({ card: c, spec, decisions: marcador(block) }));
+  assert.equal(title({ pr: "Cancel the resend when the person stops", branch: "stop-cancels-resend" }, "## Summary\n\nOther.\n"), "Cancel the resend when the person stops");
+  assert.equal(title({ pr: "Fix the Claude panel", branch: "stop-cancels-resend" }), "Stop cancels resend", "a title that cannot be used gives way");
+  assert.equal(title({ branch: "stop-cancels-resend" }, "## Summary\n\nStop cancels it.\n"), "Stop cancels it.");
+  assert.equal(title({}), card.titulo, "a card from before the field"); assert.equal(title({ pr: "a\nb" }), card.titulo);
+  assert.equal(mensagemDeCommit(...prTitles({ card })), card.titulo, "without the decisions file");
+  for (const idioma of ["pt", "en"]) assert.match(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [], idioma }), /Em "pr", sempre em inglês/);
+});
 test("card title: without repo prefix, cut at whole word with ellipsis", () => {
   const pedido = "No repo gustavocardoso/revy-teste-cards: adicione um arquivo de configuração do bot com as chaves e um exemplo de uso";
   const t = tituloDoPedido(pedido, "gustavocardoso/revy-teste-cards");
@@ -709,6 +727,20 @@ test("lerMarcador: card short name comes in titulo, without prefix and up to 60 
   assert.equal(com("").titulo, undefined);
   assert.equal(com("linha\nquebrada").titulo, undefined);
   assert.equal(lerMarcador('<!-- esteira {"tipo":"feature","tamanho":"medio","tela":false} -->').titulo, undefined);
+});
+test("lerMarcador: branch is cleaned to 2-5 lowercase hyphenated words, up to 30 characters", () => {
+  const base = { tipo: "feature", tamanho: "pequeno", tela: false, nivel: "rapida", titulo: "Tela nova", porque: "Muda só um texto" };
+  const com = (branch) => lerMarcador(`<!-- esteira ${JSON.stringify({ ...base, branch })} -->`);
+  assert.equal(com("long-chats-no-limit").branch, "long-chats-no-limit");
+  assert.equal(com("Long Chats Load Fast, No Limit At All").branch, "long-chats-load-fast-no");
+  assert.equal(com("Ação rápida").branch, "acao-rapida");
+  const longa = com("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau").branch;
+  assert.ok(longa.length <= 30 && "alpha-beta-gamma-delta-epsilon-zeta".startsWith(longa) && !longa.endsWith("-"), longa);
+  assert.equal(com("supercalifragilisticexpialidocious-word").branch, undefined, "never cuts inside a word");
+  for (const x of ["Ação", "", "---", 3, null, "linha\nquebrada"]) assert.equal("branch" in com(x), false, String(x));
+  const { branch, ...resto } = com("long-chats-no-limit");
+  assert.deepEqual(com(undefined), resto);
+  assert.deepEqual(lerMarcador(`<!-- esteira ${JSON.stringify(base)} -->`), resto);
 });
 test("lerQa: [pending] criterion counts as passed, with pendente: true", () => {
   const c = lerQa("## Criteria\n- C2 [pending] Bot responde — evidence: conferir no Telegram\n- C3 [pass] t — evidence: e").criterios;
@@ -1013,4 +1045,18 @@ test("dev (normal and rapida) and qa say where the final video goes", () => {
     assert.match(linha ?? "", /MP4/, `${etapa} ${card.nivel ?? "normal"}`);
     assert.match(linha, /nome simples/);
   }
+});
+
+test("pedidoDaEtapa: the second look lists the findings that went back and what Dev said; without it, nothing", () => {
+  const card = { titulo: "T", pedido: "x", repo: "a/b" };
+  const reconferir = { itens: [{ id: "R1", local: "src/a.mjs:1", texto: "falta tratar o vazio" }], fala: "O vazio já é tratado em a.mjs:3." };
+  for (const etapa of ["review", "seguranca"]) {
+    const t = pedidoDaEtapa({ card, etapa, pasta: "/p", mensagens: [], reconferir });
+    assert.match(t, /o Dev voltou sem mudar nada/, etapa);
+    assert.match(t, /Achados que voltaram ao Dev:\n- R1 src\/a\.mjs:1 — falta tratar o vazio\n/, etapa);
+    assert.match(t, /O que o Dev disse ao voltar:\nO vazio já é tratado em a\.mjs:3\./, etapa);
+    assert.match(t, /## Checked/, etapa);
+    assert.doesNotMatch(pedidoDaEtapa({ card, etapa, pasta: "/p", mensagens: [] }), /voltou sem mudar nada/, etapa);
+  }
+  assert.doesNotMatch(pedidoDaEtapa({ card, etapa: "qa", pasta: "/p", mensagens: [], reconferir }), /voltou sem mudar nada/);
 });

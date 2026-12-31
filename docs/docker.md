@@ -69,6 +69,13 @@ Quando a tarefa entra na main, o cartão verde do chat ganha o botão **Abrir o 
 o login de exemplo quando há um. Fica um aberto por vez, e ele fecha sozinho depois de 30 minutos sem uso. O que você gravar nele
 continua lá na próxima vez.
 
+O mesmo botão aparece quando a PR está pronta, para você experimentar antes de aceitar. Ele abre a versão da tarefa, a tela diz qual versão
+está aberta, e um commit novo na PR entra na próxima vez que você abrir. O que você gravar testando fica separado do app da main, e some
+quando você abre a versão de outra tarefa do mesmo projeto.
+
+Se o Desenvolvedor trabalha no seu computador, o app liga nele e abre no navegador dele, mesmo que você toque no botão pelo celular. O
+aplicativo do Revy precisa estar aberto, e nada da tabela abaixo é preciso.
+
 O app abre num endereço separado do painel, e o painel não passa o seu login a ele:
 
 | Onde o Revy Agents está | O que fazer |
@@ -250,10 +257,22 @@ No Linux e no Mac, na pasta do motor:
 ops/docker/update.sh
 ```
 
-Ele traz o código, monta a imagem nova, guarda um backup, troca os containers e espera o Revy Agents responder. Se algo falha antes
+Ele traz o código da versão do público, monta a imagem nova, guarda um backup, troca os containers e espera o Revy Agents responder. Se algo falha antes
 da troca, a versão de antes continua de pé. Se a versão nova não ficar de pé, ele diz onde ver o motivo; o backup de antes
 está no volume `backups`, e a rodada seguinte instala o conserto assim que ele sair. A troca interrompe o que os agentes
 estiverem fazendo.
+
+A versão do público é a tag `estavel`, que só anda quando o dono aperta **Liberar** no GitHub. O script nunca usa `git pull`
+na `main` e nunca volta o código para trás, porque o banco já passou pelas migrações da versão instalada:
+
+- sem `estavel` ainda: diz que não há versão pública liberada e não mexe em nada;
+- instalação atrás da `estavel`: passa para ela;
+- instalação à frente da `estavel` (montada de uma `main` mais nova, como as feitas antes desta regra): fica onde está e diz
+  que está à frente da versão pública. Ela passa a seguir a `estavel` sozinha quando a versão pública chegar até ela;
+- um arquivo do motor editado à mão, ou um código que não está na linha da `estavel`: para, sem mexer em nada, e pede para ver
+  com `git status`.
+
+Em **Ajustes › Atualizações**, o "Procurar versão nova" compara com a `estavel` a imagem montada neste computador (a imagem pronta, abaixo, com a `main`).
 
 Para atualizar sozinha toda madrugada, rode `crontab -e` e ponha esta linha, com a pasta certa. Sem versão nova, nada
 reinicia; com o Revy Agents parado, ele não mexe em nada. Qualquer versão nova reinicia, mesmo uma que só mude textos ou testes.
@@ -268,7 +287,7 @@ No Windows, use o PowerShell na pasta do motor:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ops\docker\update.ps1
 ```
 
-O script traz o código, monta ou baixa a imagem, faz um backup quando ela muda, inicia o Revy Agents e espera ele responder antes
+O script traz o código da versão do público do mesmo jeito, monta ou baixa a imagem, faz um backup quando ela muda, inicia o Revy Agents e espera ele responder antes
 de remover a imagem anterior. Ele avisa se algo falhar e mantém a imagem antiga se a nova versão não subir. Como no Linux e no
 Mac, se o Revy Agents estiver parado o script não mexe nele; se a imagem não mudou, não faz backup.
 
@@ -339,4 +358,6 @@ REVY_COMMIT="$(git log -1 --format='%H %cI')" docker compose build
 docker compose push preparar
 ```
 
-Com o `REVY_IMAGEM`, no Windows, a atualização é `git pull`, `docker compose pull` e `docker compose up -d`.
+Com o `REVY_IMAGEM`, o `update.sh` e o `update.ps1` trazem o código da versão do público como acima e baixam a imagem em
+vez de montar. O "Procurar versão nova" compara uma imagem pronta com a `main`, porque o `image.yml` monta a `latest` a partir
+dela.

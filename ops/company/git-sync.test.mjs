@@ -93,6 +93,18 @@ test("acharSegredos does not flag common text about secret", () => {
   assert.deepEqual(acharSegredos(texto), []);
 });
 
+test("acharSegredos does not take the state of a CSS class for a password", () => {
+  const css = [".chave:disabled{opacity:.6;cursor:default}", ".chave:focus-visible{outline:2px solid #1a2b3c}", "#token::before{content:'';width:12px;height:12px}",
+    ".campo .api-key:hover,.senha:not(.x1):active{color:#a1b2c3d4e5f6}", "  .secret:first-child .password:checked + label{margin:0 12px}"];
+  assert.deepEqual(acharSegredos(css.join("\n")), []);
+});
+
+test("acharSegredos still finds what looks like a CSS state but is a password", () => {
+  const value = "Abc12345" + "defg678", flagged = [`config.password:${value}`, `.token:${value}`, `password:disabled${value}`, `senha:hover-${value}`, `.senha:hover-${value}`, `.senha:active${value}`,
+    `.chave:hover{color:red} token: ${value}`, `.chave:hover{--token:${value}}`, `.token:hover ${TOKEN_FALSO}`, `config.password=disabled{${value}`];
+  for (const line of flagged) assert.equal(acharSegredos(line).length, 1, line);
+});
+
 test("nothing pending: clean, without commit", () => {
   const { pc } = montar();
   const r = sync({ raiz: pc });

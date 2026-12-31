@@ -12,39 +12,95 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/; // the same name as in ops/claude-code/accounts.mjs
 
 // Database rows -> the format the dashboard kept in the browser.
-function montar(conversas, mensagens) {
-  const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, contaClaude: c.conta_claude ?? undefined, agente: c.agente ?? undefined, ...(c.do_chat && { doChat: c.do_chat }), ...(c.titulo_proprio && { tituloProprio: true }), mensagens: [] }]));
-  for (const m of mensagens) { const { daTela: _, ...dados } = m.dados; por.get(m.conversa)?.mensagens.push({ ...dados, role: m.papel, texto: m.texto }); }
+// `mids`: each message carries its stable id, which the screen uses to find this turn's question in what the server saved.
+function montar(conversas, mensagens, { mids = false } = {}) {
+  const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, contaClaude: c.conta_claude ?? undefined, agente: c.agente ?? undefined, ...(c.has_older && { hasOlder: true }), ...(c.do_chat && { doChat: c.do_chat }), ...(c.titulo_proprio && { tituloProprio: true }), mensagens: [] }]));
+  for (const m of mensagens) { const { daTela: _, ...dados } = m.dados; por.get(m.conversa)?.mensagens.push({ ...dados, ...(mids && { mid: Number(m.mid) }), role: m.papel, texto: m.texto }); }
   return [...por.values()];
+}
+
+// The list's order, and a page's start in it: the browser has the date only to the millisecond, so two chats of the same one go by id.
+const NEWEST = "date_trunc('milliseconds', atualizada) desc, id desc";
+const BEFORE = "($5::timestamptz is null or (date_trunc('milliseconds', c.atualizada), c.id) < ($5, $6::uuid))";
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+// "<quando>,<id>" of the oldest chat the page has.
+function readBefore(before) {
+  if (before === null) return [null, null];
+  const [quando, id] = String(before).split(",");
+  if (!ISO.test(quando) || Number.isNaN(Date.parse(quando)) || !UUID.test(id ?? "")) throw falha(400, "Conversa inválida.");
+  return [quando, id.toLowerCase()];
 }
 
 // `semTarefas` (the agent with the tasks chat): the own conversation of a task born in a chat stays out while that chat exists, so
 // it does not take the chats' place; `com` is the one the page has open: always comes, with its chat in `doChat` when it is a task one.
-const SEM_TAREFAS = `select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada, do_chat from (
-    select c.*, k.origem as do_chat, row_number() over (partition by k.origem is null order by c.atualizada desc) as n
+const SEM_TAREFAS = `select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada, do_chat, do_chat is null and n = $2 and older as has_older from (
+    select c.*, k.origem as do_chat, row_number() over w as n, lead(true) over w as older
       from conversas c left join esteira_cards k on k.conversa = c.id
        and exists (select 1 from conversas o where o.id = k.origem and o.pessoa = c.pessoa and o.agente is not distinct from c.agente and not o.oculta)
-     where c.pessoa = $1 and not c.oculta and c.agente is not distinct from $3
-  ) x where (do_chat is null and n <= $2) or id = $4 order by atualizada desc`;
+     where c.pessoa = $1 and not c.oculta and c.agente is not distinct from $3 and ${BEFORE}
+     window w as (partition by k.origem is null order by date_trunc('milliseconds', c.atualizada) desc, c.id desc)
+  ) x where (do_chat is null and n <= $2) or id = $4 order by ${NEWEST}`;
 // Without `semTarefas`, `com` also comes when it is older than the `limite` newest (a link to an old chat): only this person's, of this
 // agent and not deleted, like the others.
-export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, semTarefas = false, com = null } = {}) {
+// `before` asks for the page that comes after that chat. The last chat of a page has `hasOlder` when there is another page.
+// `semMensagens`: the list only (`comMensagens` the exceptions), each conversation's messages come by page (`pagina`). `mids`: with each message's `mid` (the dashboard).
+export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null, semTarefas = false, com = null, before = null, semMensagens = false, comMensagens = [], mids = false } = {}) {
   const pedida = UUID.test(com ?? "") ? com.toLowerCase() : null;
-  const { rows: conversas } = semTarefas ? await banco.consultar(SEM_TAREFAS, [pessoa, limite, agente, pedida]) : await banco.consultar(
-    `select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada from (
-       select *, row_number() over (order by atualizada desc) as n from conversas where pessoa = $1 and not oculta and agente is not distinct from $3
-     ) x where n <= $2 or id = $4 order by atualizada desc`,
-    [pessoa, limite, agente === "revy" ? null : agente, pedida],
+  const start = readBefore(before);
+  const { rows: conversas } = semTarefas ? await banco.consultar(SEM_TAREFAS, [pessoa, limite, agente, pedida, ...start]) : await banco.consultar(
+    `select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada, n = $2 and older as has_older from (
+       select *, row_number() over w as n, lead(true) over w as older from conversas c where pessoa = $1 and not oculta and agente is not distinct from $3 and ${BEFORE}
+       window w as (order by ${NEWEST})
+     ) x where n <= $2 or id = $4 order by ${NEWEST}`,
+    [pessoa, limite, agente === "revy" ? null : agente, pedida, ...start],
   );
-  if (!conversas.length) return [];
+  // `comMensagens`: with `semMensagens`, the conversations (ids) that still bring their last messages (the open one, the ones answering).
+  const quais = semMensagens ? conversas.filter((c) => comMensagens.includes(c.id)).map((c) => c.id) : conversas.map((c) => c.id);
+  if (!quais.length) return montar(conversas, []);
   const { rows: mensagens } = await banco.consultar(
     // The database keeps everything (Telegram only grows); the dashboard receives the last MAX_MSGS of each conversation.
-    `select conversa, papel, texto, dados from (
+    `select conversa, mid, papel, texto, dados from (
        select *, row_number() over (partition by conversa order by ordem desc) as n from mensagens where conversa = any($1::uuid[])
      ) x where n <= $2 order by conversa, ordem`,
-    [conversas.map((c) => c.id), MAX_MSGS],
+    [quais, MAX_MSGS],
   );
-  return montar(conversas, mensagens);
+  return montar(conversas, mensagens, { mids });
+}
+
+// One page of one of the person's conversations, oldest to newest: the newest `limite`, or those `antes` or `depois` a message, or
+// `perto` of it (half before, the message and the rest after). The cursor is the message's `mid`, which survives the renumbering of
+// `ordem` on save. null when the conversation is not the person's or is hidden; 409 when the cursor is not a message of it.
+export const PAGINA = 50;
+const MID = /^[1-9]\d{0,15}$/;
+const lerMid = (v, frase) => { if (v === undefined || v === null) return null; if (!MID.test(String(v))) throw falha(400, frase); return String(v); };
+const ordemDe = async (q, id, mid) => {
+  const { rows } = await q("select ordem from mensagens where conversa = $1 and mid = $2", [id, mid]);
+  if (!rows.length) throw falha(409, "Mensagem não encontrada.");
+  return rows[0].ordem;
+};
+const daTela = (r) => { const { daTela: _, ...dados } = r.dados; return { ...dados, mid: Number(r.mid), role: r.papel, texto: r.texto }; };
+export async function pagina(banco, pessoa, id, { antes = null, depois = null, perto = null, limite = PAGINA } = {}) {
+  const [a, d, p] = [antes, depois, perto].map((v) => lerMid(v, "Mensagem inválida."));
+  if ([a, d, p].filter(Boolean).length > 1) throw falha(400, "Mensagem inválida.");
+  if (typeof id !== "string" || !UUID.test(id)) return null;
+  const conversa = id.toLowerCase(), n = Math.max(1, Math.min(MAX_MSGS, Math.trunc(Number(limite)) || PAGINA));
+  const { rows } = await banco.consultar("select 1 from conversas where id = $1 and pessoa = $2 and not oculta", [conversa, pessoa]);
+  if (!rows.length) return null;
+  const q = (...x) => banco.consultar(...x), alvo = a ?? d ?? p ? await ordemDe(q, conversa, a ?? d ?? p) : null;
+  // `k` rows from `alvo` (excluded or not) to one side, plus one to know whether there is more.
+  const ler = async (lado, k, com = false) => {
+    const sql = `select mid, papel, texto, dados from mensagens where conversa = $1${alvo === null ? "" : ` and ordem ${lado === "antes" ? "<" : ">"}${com ? "=" : ""} $2`} order by ordem ${lado === "antes" ? "desc" : "asc"} limit ${k + 1}`;
+    const { rows: r } = await banco.consultar(sql, alvo === null ? [conversa] : [conversa, alvo]);
+    const mais = r.length > k, fica = r.slice(0, k).map(daTela);
+    return { mais, mensagens: lado === "antes" ? fica.reverse() : fica };
+  };
+  if (d) { const x = await ler("depois", n); return { mensagens: x.mensagens, maisAntigas: true, maisNovas: x.mais }; }
+  if (p) {
+    const cima = await ler("antes", Math.floor(n / 2)), baixo = await ler("depois", n - Math.floor(n / 2), true);
+    return { mensagens: [...cima.mensagens, ...baixo.mensagens], maisAntigas: cima.mais, maisNovas: baixo.mais };
+  }
+  const x = await ler("antes", n);
+  return { mensagens: x.mensagens, maisAntigas: x.mais, maisNovas: a !== null };
 }
 
 // The person's conversations in a project, of any agent, without messages. Only those each agent's list still
@@ -103,7 +159,7 @@ export async function agentes(banco) {
 // Checks what came from the browser: the database only keeps what the dashboard knows how to draw.
 export function validar(entrada) {
   if (!entrada || typeof entrada !== "object") throw falha(400, "Conversa inválida.");
-  const { id, titulo = "", projeto = null, modelo = null, esforco = null, contaClaude = null, agente = null, mensagens, tirar = [] } = entrada;
+  const { id, titulo = "", projeto = null, modelo = null, esforco = null, contaClaude = null, agente = null, mensagens, tirar = [], desde = null } = entrada;
   if (typeof id !== "string" || !UUID.test(id)) throw falha(400, "Conversa inválida.");
   if (typeof titulo !== "string") throw falha(400, "Título inválido.");
   if (projeto !== null && projeto !== undefined && (typeof projeto !== "string" || !SLUG.test(projeto))) throw falha(400, "Projeto inválido.");
@@ -111,15 +167,16 @@ export function validar(entrada) {
   for (const v of [modelo, esforco]) if (v !== null && (typeof v !== "string" || !/^[a-z0-9.:/-]{1,80}$/i.test(v))) throw falha(400, "Modelo inválido.");
   if (contaClaude !== null && (typeof contaClaude !== "string" || !CONTA.test(contaClaude))) throw falha(400, "Conta do Claude inválida.");
   if (agente !== null && (typeof agente !== "string" || !SLUG.test(agente))) throw falha(400, "Agente inválido.");
+  // MAX_MSGS is what one save sends, not the conversation: with `desde`, the screen sends only its tail.
   if (!Array.isArray(mensagens) || mensagens.length > MAX_MSGS) throw falha(400, "Mensagens inválidas.");
   if (!Array.isArray(tirar) || tirar.length > MAX_MSGS || tirar.some((t) => typeof t !== "string" || t.length > MAX_TEXTO)) throw falha(400, "Mensagens inválidas.");
   const linhas = mensagens.map((m, ordem) => {
     if (!m || typeof m !== "object" || !["user", "assistant"].includes(m.role) || typeof m.texto !== "string" || m.texto.length > MAX_TEXTO) throw falha(400, "Mensagens inválidas.");
-    const { role, texto, daTela: _, ...dados } = m;
+    const { role, texto, daTela: _, mid: _mid, ...dados } = m;
     if (JSON.stringify(dados).length > MAX_DADOS) throw falha(400, "Mensagem grande demais.");
     return { ordem, papel: role, texto, dados };
   });
-  return { id: id.toLowerCase(), titulo: titulo.replace(/\s+/g, " ").trim().slice(0, MAX_TITULO), projeto: projeto || null, modelo, esforco, contaClaude, agente: agente === "revy" ? null : agente, linhas, tirar };
+  return { id: id.toLowerCase(), titulo: titulo.replace(/\s+/g, " ").trim().slice(0, MAX_TITULO), projeto: projeto || null, modelo, esforco, contaClaude, agente: agente === "revy" ? null : agente, linhas, tirar, desde: lerMid(desde, "Mensagens inválidas.") };
 }
 
 // `daTela` (time): the message came from the screen before the server recorded the same exchange, as on Stop, where it does not wait for the
@@ -129,15 +186,18 @@ const canonico = (v) => (Array.isArray(v) ? v.map(canonico) : v && typeof v === 
 const iguais = (a, b) => JSON.stringify(canonico(a)) === JSON.stringify(canonico(b));
 
 // Writes the `planejar` plan, only what changed. The conversation row is already locked by the caller's upsert.
-async function gravarPlano(q, id, banco, chegou, { lista, saem }, { servidor = false } = {}) {
+// `banco` may be only the tail after the row at `base` (its `ordem`): nothing up to it is touched. Returns the `mid` of each one that arrived.
+async function gravarPlano(q, id, banco, chegou, { lista, saem }, { servidor = false, base = null } = {}) {
   const pares = lista.filter((x) => x.i !== undefined && x.j !== undefined);
   const { rows } = pares.length ? await q("select ordem, dados from mensagens where conversa = $1 and ordem = any($2::int[])", [id, pares.map((x) => banco[x.i].ordem)]) : { rows: [] };
   const inteiros = new Map(rows.map((r) => [r.ordem, r.dados])), mudam = [], movem = [], entram = [];
-  let ultima = (banco[0]?.ordem ?? 0) - 1;
+  let ultima = base ?? (banco[0]?.ordem ?? 0) - 1;
+  const mids = [];
   lista.forEach((x, k) => {
     const s = chegou[x.j], respondida = lista[k + 1]?.papel === "assistant";
-    if (x.i === undefined) { ultima += 1; entram.push({ ...s, ordem: ultima, dados: servidor ? s.dados : { ...s.dados, daTela: Date.now() } }); return; }
+    if (x.i === undefined) { ultima += 1; mids[x.j] = { ordem: ultima }; entram.push({ ...s, ordem: ultima, dados: servidor ? s.dados : { ...s.dados, daTela: Date.now() } }); return; }
     const d = banco[x.i];
+    if (x.j !== undefined) mids[x.j] = { mid: d.mid };
     if (s) {
       const antes = inteiros.get(d.ordem), dados = juntarDados(antes, s.dados), texto = x.texto ?? d.texto;
       // Stopped when the reply was already whole in the database: it stays as complete.
@@ -157,15 +217,19 @@ async function gravarPlano(q, id, banco, chegou, { lista, saem }, { servidor = f
     await q("update mensagens m set ordem = -x.para - 1 from jsonb_to_recordset($2::jsonb) as x(de int, para int) where m.conversa = $1 and m.ordem = x.de", [id, JSON.stringify(movem)]);
     await q("update mensagens set ordem = -ordem - 1 where conversa = $1 and ordem < 0", [id]);
   }
-  if (entram.length) await q(
-    "insert into mensagens (conversa, ordem, papel, texto, dados) select $1, x.ordem, x.papel, x.texto, x.dados from jsonb_to_recordset($2::jsonb) as x(ordem int, papel text, texto text, dados jsonb)",
+  const { rows: novas } = entram.length ? await q(
+    "insert into mensagens (conversa, ordem, papel, texto, dados) select $1, x.ordem, x.papel, x.texto, x.dados from jsonb_to_recordset($2::jsonb) as x(ordem int, papel text, texto text, dados jsonb) returning ordem, mid",
     [id, JSON.stringify(entram)],
-  );
+  ) : { rows: [] };
+  const porOrdem = new Map(novas.map((r) => [r.ordem, r.mid]));
+  return mids.map((v) => Number(v.mid ?? porOrdem.get(v.ordem)));
 }
 // The heavy fields stay in the database: alignment only needs the text and marks.
-const LEVES = "ordem, papel, texto, dados - '{passos,trace,prints,pensamento,aprovacoes}'::text[] as dados";
+const LEVES = "mid, ordem, papel, texto, dados - '{passos,trace,prints,pensamento,aprovacoes}'::text[] as dados";
 
 // `inteira`: replaces everything with what came. Only for whoever owns the whole conversation (the demo), never for the screen.
+// `desde` (a message's `mid`): the screen sends only what comes after it, and the join only reads the database after it, so a long
+// conversation costs the same as a short one. Without it, the whole conversation is read. Returns the `mid` of each message sent.
 export async function salvar(banco, pessoa, entrada, { inteira = false } = {}) {
   const c = validar(entrada);
   return banco.transacao(async (q) => {
@@ -179,9 +243,11 @@ export async function salvar(banco, pessoa, entrada, { inteira = false } = {}) {
     );
     if (!rows.length) throw falha(404, "Conversa não encontrada.");
     if (inteira) await q("delete from mensagens where conversa = $1", [c.id]);
-    const { rows: gravadas } = await q(`select ${LEVES} from mensagens where conversa = $1 order by ordem`, [c.id]);
-    await gravarPlano(q, c.id, gravadas, c.linhas, planejar(gravadas, c.linhas, { tirar: c.tirar }));
-    return { id: c.id, quando: rows[0].atualizada.toISOString() };
+    const base = c.desde !== null && !inteira ? await ordemDe(q, c.id, c.desde) : null;
+    const { rows: gravadas } = base === null ? await q(`select ${LEVES} from mensagens where conversa = $1 order by ordem`, [c.id])
+      : await q(`select ${LEVES} from mensagens where conversa = $1 and ordem > $2 order by ordem`, [c.id, base]);
+    const mids = await gravarPlano(q, c.id, gravadas, c.linhas, planejar(gravadas, c.linhas, { tirar: c.tirar }), { base });
+    return { id: c.id, quando: rows[0].atualizada.toISOString(), mids };
   });
 }
 
@@ -291,6 +357,7 @@ export async function trocarContaClaude(banco, de, para) {
 export function criarConversas(abrirBanco) {
   return {
     listar: async (pessoa, opcoes) => listar(await abrirBanco(), pessoa, opcoes),
+    pagina: async (pessoa, id, opcoes) => pagina(await abrirBanco(), pessoa, id, opcoes),
     doProjeto: async (pessoa, projeto) => doProjeto(await abrirBanco(), pessoa, projeto),
     salvar: async (pessoa, entrada) => salvar(await abrirBanco(), pessoa, entrada),
     registrar: async (pessoa, entrada, opcoes) => registrar(await abrirBanco(), pessoa, entrada, opcoes),

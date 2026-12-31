@@ -18,6 +18,7 @@ const I = {
   cel: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>', som: '<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4ZM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
   lua: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/>', mais: '<path d="M12 5v14M5 12h14"/>', seta: '<path d="m9 6 6 6-6 6"/>',
   relogio: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 1.5M9 2.5h6"/>', pasta: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  ramo: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/>',
   troca: '<path d="M4 8h14m-3-4 4 4-4 4M20 16H6m3-4-4 4 4 4"/>', ligar: '<path d="M9 3v5m6-5v5M6 8h12v3a6 6 0 0 1-12 0ZM12 17v4"/>',
 };
 export const svg = (nome) => `<svg class="aj-i" viewBox="0 0 24 24" aria-hidden="true">${I[nome] ?? I.ajustes}</svg>`;

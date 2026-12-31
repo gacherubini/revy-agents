@@ -1,11 +1,12 @@
-// Runs the repo's check command after each Dev loop. Time cap: past it, kills the tree and returns `semTempo` ("out of time").
+// Runs the repo's check command after each Dev loop. Time cap: past it, kills the tree and returns `semTempo` ("out of time"), with what was still
+// running (`stillRunning`): a test that never ends is there, whatever the language.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { ambienteDoFilho } from "../claude-code/environment.mjs";
 import { portaoPadrao } from "../claude-code/cycle.mjs";
 import { FALTOU_MEMORIA, comandoNoEscopo } from "../claude-code/scopes.mjs";
-import { lideraGrupo, matarArvore } from "../common/tree.mjs";
+import { lideraGrupo, matarArvore, openPrograms } from "../common/tree.mjs";
 import { MASCARA } from "../common/mask.mjs";
 import { CAMINHO_TEMPORARIO, criarTemporaria } from "../common/temporary.mjs";
 import { ambienteDasFerramentas, falhaDaLinha, pytestFailureSummary, tirarAtalhosDeInstalacao } from "./toolchains.mjs";
@@ -29,6 +30,8 @@ export function coletorDeFalhas() {
   };
 }
 const TEMPO_ESGOTADO = "tempo esgotado";
+// The innermost ones: a runner's own line, with every file on it, says nothing; the test it was waiting for does.
+const stuckLines = (lines) => lines.slice(-8).map((l) => (l.length > 300 ? `${l.slice(0, 200)} … ${l.slice(-90)}` : l));
 // The command exited, but something it opened (a server) still holds the output: wait this long for the rest of it, kill what is left and finish.
 const PRAZO_DA_SAIDA_MS = 2000;
 const SEM_MEMORIA = "sem memória";
@@ -99,7 +102,7 @@ function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null, marc
     try { filho = c.escopo ? (escopo.spawn ?? spawn)(c.comando, c.args, opcoes) : spawn(comandoComMarca(comando, marca), { ...opcoes, shell: true }); }
     catch (e) { return fim({ codigo: 1, saida: String(e.message), passou: false }); }
     if (filho.pid && !c.escopo) aoProcesso?.({ pid: filho.pid });
-    const relogio = setTimeout(() => { passou = true; cortarTudo(); concluir({ codigo: null, saida, passou: true }); }, Math.max(1, limiteMs));
+    const relogio = setTimeout(() => { passou = true; const stillRunning = stuckLines(openPrograms(filho)); cortarTudo(); concluir({ codigo: null, saida, passou: true, stillRunning }); }, Math.max(1, limiteMs));
     sinal?.addEventListener("abort", aoAbortar, { once: true });
     filho.stdout.setEncoding("utf8"); // the ✖ does not split between two chunks
     filho.stdout.on("data", (d) => { coletor?.escrever(d); saida = cortar(saida + d); });
@@ -146,7 +149,7 @@ async function rodarNaTemporaria({ cwd, preparo, checagem, tempoMs = 20 * 60_000
     }
     r.saida = semSenha(r.saida);
     if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA, interrompida: true };
-    if (r.passou) return { ok: false, semTempo: true, saida: `${acumulado}${r.saida}\n${TEMPO_ESGOTADO}`.trim().slice(-MAX_SAIDA), assinatura: TEMPO_ESGOTADO, fase };
+    if (r.passou) return { ok: false, semTempo: true, saida: `${acumulado}${r.saida}\n${TEMPO_ESGOTADO}`.trim().slice(-MAX_SAIDA), assinatura: TEMPO_ESGOTADO, fase, ...(r.stillRunning?.length && { stillRunning: r.stillRunning.map(semSenha) }) };
     acumulado = (acumulado + r.saida).slice(-MAX_SAIDA);
     if (r.semMemoria) return { ok: false, semMemoria: true, memoryLimit: r.memoryLimit, saida: `${acumulado}\n${FALTOU_MEMORIA}`.trim().slice(-MAX_SAIDA), assinatura: SEM_MEMORIA, fase };
     const linhasDeFalha = coletor && semSenha(coletor.texto());

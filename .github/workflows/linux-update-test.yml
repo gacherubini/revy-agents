@@ -4,16 +4,17 @@
 # What it can't prove is in README.md. No secrets, read-only: code from a fork runs here.
 name: linux-update-test
 on:
+  # On a pull request, only `computer`, and only for what installs, updates, migrates or starts the services. `server` takes 16 minutes, 10 of
+  # them the real wait of the automatic deploy, and the dashboard holds "send to main" until every check ends: it runs on main, or by hand.
   pull_request:
     paths:
       # This file first: GitHub only looks at the first 300 changed files.
       - .github/workflows/linux-update-test.yml
-      - ops/**
-      - site/server/**
-      - site/public/**
+      - ops/operations/**
+      - ops/operacao/**
+      - ops/common/**
+      - ops/docker/**
       - templates/**
-      - Skills/**
-      - Skills-en/**
       - compose.yml
       - package.json
       - package-lock.json
@@ -44,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        installation: [computer, server]
+        installation: ${{ fromJSON(github.event_name == 'pull_request' && '["computer"]' || '["computer", "server"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 85
     steps:

@@ -40,9 +40,9 @@
 .an-cresce{flex:1;min-height:0;display:flex;flex-direction:column}
 .an-pagina #texto{flex:1;min-height:0;resize:none;line-height:1.6}
 
-.an-elenco,.an-contas{height:112px}
-.an-elenco{display:grid;grid-template-columns:repeat(9,52px);justify-content:space-between;align-content:space-between}
-.an-pagina .an-elenco button{height:52px;padding:0;border-radius:50%}
+.an-elenco,.an-contas{height:154px}
+.an-elenco{display:grid;grid-template-columns:repeat(8,46px);justify-content:space-between;align-content:space-between}
+.an-pagina .an-elenco button{height:46px;min-height:0;padding:0;border-radius:50%}
 .an-elenco img{display:block;width:100%;height:100%}
 .an-pagina .an-elenco [aria-checked=true]{outline:3px solid var(--ink);outline-offset:3px}
 .an-pagina .an-moldes{display:flex;align-items:center;gap:4px;height:44px;margin:-10px -8px 0 0;padding:0 8px;border-radius:10px;font-size:15px;font-weight:650;color:var(--muted)}

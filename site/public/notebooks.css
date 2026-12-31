@@ -6,6 +6,7 @@
 .cor-voce{--c:#D4D4D4}.cor-revy{--c:#2B2B2B}.cor-trabalho{--c:#B44A12}.cor-divulgacao{--c:#7C2C8C}.cor-financas{--c:#1B6A3F}
 .cor-agenda{--c:#0B6F74}.cor-vendas{--c:#2F7034}.cor-atendimento{--c:#1F4FA8}.cor-carreira{--c:#2A3F86}.cor-prospeccao{--c:#662A98}.cor-ideias{--c:#3B3632}
 .cor-saude{--c:#3F6212}.cor-professor{--c:#8F1D1D}.cor-advogado{--c:#4A0F20}.cor-medico{--c:#2B7A9B}.cor-chef{--c:#8A5A2B}.cor-viagem{--c:#0E6E73}.cor-designer{--c:#A3285F}.cor-dados{--c:#8F6400}.cor-economias{--c:#1D3FB8}
+.cor-releases{--c:#4A4F57}.cor-languages{--c:#2A6B57}.cor-games{--c:#A0153E}.cor-home{--c:#5C3317}.cor-books{--c:#6B4A94}
 
 /* Open notebook: the cover around, the two pages inside, the lower sheets showing on the right. */
 .caderno{--folhas:2;position:relative;z-index:1;padding:12px calc(13px + var(--folhas)*2px) 17px 12px;border-radius:20px;background:var(--c);outline:0;box-shadow:0 -14px 30px -18px rgba(0,0,0,.4),0 30px 60px -28px rgba(0,0,0,.45)}

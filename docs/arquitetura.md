@@ -44,7 +44,8 @@ Timer (rotinas) ──────► ops/operations/timer.mjs ──► gateway
 - **O Desenvolvedor no computador da pessoa** (`ops/pipeline/link/`). O aplicativo roda lá a mesma esteira (`computer.mjs`), sem painel nem banco: o banco dela
   é o link. Cada operação de `ops/pipeline/cards.mjs` vai pelo nome para `POST /link/do`, que só responde pelos cards daquele computador; o que a pessoa faz
   num card fica anotado no banco do servidor e sai por `GET /link/next`. O `router.mjs` dá ao painel uma esteira só, onde quer que cada card rode
-  (`esteira_cards.computer`; vazio é o servidor). A versão do link está em `version.mjs`: suba quando mudar o que passa por ele.
+  (`esteira_cards.computer`; vazio é o servidor). A versão do link está em `version.mjs`: suba quando mudar o que passa por ele, menos o que
+  um lado mais velho pode ignorar, como a conta do Claude que o computador diz ter (`claude` no `alive`, `look.claude`).
 - **Timer.** `ops/operations/timer.mjs`, duas partes: rápida (1 min: rotinas no horário, retomada depois do "sim") e lenta (15 min: sincronizar, expirar, git; na VPS do deploy, o card da suíte noturna vermelha, `ops/operations/nightly-suite.mjs`).
 
 ## Modelo de permissão
@@ -64,7 +65,7 @@ Timer (rotinas) ──────► ops/operations/timer.mjs ──► gateway
 | **Exceção por pessoa** | `liberado[]` na ficha dá ao colaborador uma tool de integração que não é Composio, só na Revy dele. | `ops/approval/permissions.mjs` |
 | **Tetos** | Máximo de chamadas de tool por turno e de gasto por pessoa por dia, em `config/tetos.json`. | `ops/operations/spending.mjs` |
 | **Ajudantes** | Com o módulo `subagentes`, o ajudante é o mesmo agente (mesma entrada, mesmas tools): nem mais nem menos que quem chamou. Só no painel; não abre outro ajudante. Detalhe em "Ajudantes (subagentes)" abaixo. | `ops/agent/helpers.mjs` |
-| **Claude Code** | Só do dono. Toda conversa escreve desde a primeira mensagem e tem shell. No fim de cada mensagem o servidor commita e envia para a branch padrão do repo, ou abre PR rascunho quando não dá; nunca faz merge de PR. O `claude` não precisa empurrar, e no chat dos agentes o prompt pede que não o faça, mas nenhuma permissão o impede. | `ops/claude-code/` |
+| **Claude Code** | Só do dono. Toda conversa escreve desde a primeira mensagem e tem shell. No fim de cada mensagem o servidor commita e envia para a branch padrão do repo, ou abre PR rascunho quando não dá; nunca faz merge de PR. O `claude` não precisa empurrar, e no chat dos agentes o prompt pede que não o faça, mas nenhuma permissão o impede. A única exceção é o envio que o dono libera no chat do Desenvolvedor, pela ferramenta `tarefa_mandar_na_main`: ele passa pelas mesmas conferências do botão "Mandar na main", nunca por `gh pr merge` nem `git push`. | `ops/claude-code/` |
 | **Terminal** | `terminal: false` em `config/cliente.json` tira o shell do dono também: a Revy perde o `exec`, o Claude sai do chat e o Desenvolvedor para. Fora do Docker o instalador pergunta uma vez, e sem resposta fica `false` (`ops/operations/terminal.mjs` liga e desliga); no Docker nasce `true` (`revy terminal desligar` desliga). | `ops/common/client.mjs` |
 
 ## Ligados desde o começo

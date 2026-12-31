@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chaveDoRepo, detectarReceita, guardarPedido, guardarReceita, lerReceitaDoCard, pastaDoApp, pedidoDoRepo, pedirReceita, receitaDoRepo, validarReceita } from "./app-recipe.mjs";
+import { chaveDoRepo, detectarReceita, guardarPedido, guardarReceita, lerReceitaDoCard, pastaDoApp, pedidoDoRepo, pedirReceita, prParaAbrir, receitaDaTarefa, receitaDoRepo, validarReceita } from "./app-recipe.mjs";
 
 const pasta = (t) => { const p = mkdtempSync(join(tmpdir(), "receita-")); t.after(() => rmSync(p, { recursive: true, force: true })); return p; };
 const BOA = { preparo: "./preparar.sh", comando: "./rodar.sh --porta {porta}", caminho: "/entrar?a=1", acesso: [{ usuario: "helena", senha: "exemplo-2026" }] };
@@ -24,6 +24,15 @@ test("crooked recipe does not count", () => {
     { ...BOA, acesso: Array(6).fill({ usuario: "a", senha: "b" }) }, { ...BOA, outro: 1 }, { abre: false, comando: "x" }, { abre: "não" },
   ];
   for (const r of ruins) assert.equal(validarReceita(r), null, JSON.stringify(r));
+});
+
+test("task version: its own recipe, else the repo's, and only a ready PR of GitHub", (t) => {
+  const raiz = pasta(t), card = { numero: 7, repo: "acme/loja", estado: "pr-pronta", pr: "https://github.com/acme/loja/pull/4" };
+  assert.equal(receitaDaTarefa(raiz, card), null); doCard(raiz, 1, { ...BOA, comando: "da main" }); guardarReceita({ raiz, card: { numero: 1, repo: "acme/loja" } });
+  assert.equal(receitaDaTarefa(raiz, card).comando, "da main"); doCard(raiz, 7, { comando: "da tarefa" });
+  assert.equal(receitaDaTarefa(raiz, card).comando, "da tarefa"); assert.equal(receitaDoRepo(raiz, "acme/loja").comando, "da main", "trying does not change what main opens");
+  assert.deepEqual(prParaAbrir(card), { slug: "acme/loja", numero: 4 });
+  for (const x of [{ estado: "fazendo" }, { estado: "feito" }, { pr: null }, { pr: "https://mal.com/acme/loja/pull/4" }, { pr: "https://github.com/acme/loja/pull/4 --upload-pack=x" }, { pr: "https://github.com/acme/loja/pull/0" }, { pr: "https://github.com/../loja/pull/4" }]) assert.equal(prParaAbrir({ ...card, ...x }), null, JSON.stringify(x));
 });
 
 test("card app.json: missing, crooked or oversized file takes down nothing", (t) => {

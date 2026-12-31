@@ -11,7 +11,7 @@ import { registrarPasso } from '../../ops/agent/steps.mjs';
 import { createClaudeTurn, usageCost, priceRef } from '../../ops/observability/claude-turns.mjs';
 import { mascarar, segredosPadrao } from '../../ops/common/mask.mjs';
 import { lerCliente, moduloLigado } from '../../ops/common/client.mjs';
-import { estadoDoClaude, executarSimples, BINARIO, DICA_LOGIN_APP } from '../../ops/claude-code/login.mjs';
+import { claudeIdentity, estadoDoClaude, executarSimples, BINARIO, DICA_LOGIN_APP } from '../../ops/claude-code/login.mjs';
 import { lerContas, pastaDaConta, prepararPasta, prepararPastaDoOpencode } from '../../ops/claude-code/accounts.mjs';
 import { COMANDO_MAX_MS, atenderVez, pastaDaVez } from '../../ops/claude-code/heavy-folder.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
@@ -58,7 +58,7 @@ import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/environme
 import { CLAUDE_TIMEOUT_MS } from '../../ops/routines/constants.mjs';
 import { GH_TOKEN_SHAPE } from '../../ops/routines/github.mjs';
 import { raizDoMotor } from '../../ops/common/roots.mjs';
-import { fraseDoLimite, criarFluxo } from '../../ops/claude-code/stream.mjs';
+import { fraseDoLimite, criarFluxo, podeEsperar } from '../../ops/claude-code/stream.mjs';
 import { criarVagas } from '../../ops/claude-code/slots.mjs';
 import { criarFalhas } from './failures.mjs';
 import { criarUsoRecente } from './usage-reading.mjs';
@@ -230,13 +230,14 @@ function conferirCabecaDaRotina(d, raiz, proibidas) {
   return r;
 }
 // Only what is safe to take from a rodar error: the message goes through the mask and the stack is born here (the old one carries the raw message).
-const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
+const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto', 'modelos'];
 
 // `historico(person, conversation, { limite })`: the last messages of the conversation in the dashboard database (conversas.historico), for the
 // session that restarts without the previous one (conversation-history.mjs). Without it, the restart goes on without history, as before.
 // `vez`: the queue of the heavy turn, one per installation (criarVezPesada, ops/pipeline/heavy-turn.mjs). Without it, no stage waits.
 // `aoPasso(id, evento, t)`: also hears each step (the Developer at home sends them to the server).
-export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar: rodarDeFora = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), sandbox: temCaixa = temSandbox, binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null, openSource = () => null, vez = null }) {
+// `writeTurn(row)`: where the Monitor's row of each reply goes; without it, to this installation's database.
+export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, writeTurn = null, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, identity = claudeIdentity, rodar: rodarDeFora = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), sandbox: temCaixa = temSandbox, binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null, openSource = () => null, vez = null }) {
   const bin = binario ?? BINARIO(env);
   // Every `claude` from here (chat, summary, card stage, routine) counts as account use; the limits reading does not (usage-reading.mjs).
   const usoRecente = criarUsoRecente({ agora }), rodar = (pedido) => usoRecente.durante(() => rodarDeFora(pedido));
@@ -294,6 +295,17 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
     const guardados = limites.ler(raiz);
     return Promise.all(contas(raiz).contas.map(async ({ nome }) => ({ nome, ...(await estado({ rapido: true, conta: nome })), limites: guardados[nome] ?? null })));
   }
+  // Who is signed in on each account of this server, to tell which of them the person's computer uses: [{ name, state, email, org }]; `state`
+  // is missing while it could not tell.
+  const signedIn = new Map();
+  const accountIdentities = () => Promise.all(contas(raiz).contas.map(async ({ nome }) => {
+    const kept = signedIn.get(nome);
+    if (!kept || agora() - kept.at >= CACHE_LOGIN_MS) {
+      const envConta = ambienteDaConta(nome), who = identity({ bin, env, configDir: envConta?.CLAUDE_CONFIG_DIR ?? null }).then((v) => v ?? kept?.who, () => kept?.who);
+      signedIn.set(nome, { at: agora(), who });
+    }
+    return { name: nome, ...(await signedIn.get(nome).who) };
+  }));
   // Claude Code (DeepSeek): the OpenCode key, and the provider `rodar` uses in place of the account.
   const chaveDoOpencode = () => env[PROVEDORES_CLAUDE_CODE[CLAUDE_CODE_DEEPSEEK.ref].chave]?.trim() || null;
   const provedorDoOpencode = (chave, ref) => ({ ...PROVEDORES_CLAUDE_CODE[ref], chave });
@@ -312,7 +324,7 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
   // One row per reply in the `turnos` table, for the Monitor screen (ops/observability/claude-turns.mjs): `fn` runs the turn and
   // keeps telling it what happened; the row is written when `fn` returns, without anyone waiting for it.
   async function comTurno(base, fn) {
-    const turno = createClaudeTurn({ raiz, agora, base: { ...base, agente: base.agente || REVY } });
+    const turno = createClaudeTurn({ raiz, agora, base: { ...base, agente: base.agente || REVY }, ...(writeTurn && { registrar: writeTurn }) });
     try { const r = await fn(turno); turno.acabou(r); return r; }
     catch (e) { turno.falhou(e); throw e; }
     finally { turno.gravar(); }
@@ -327,6 +339,7 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
     const chave = deepseek ? chaveDoOpencode() : null;
     if (deepseek && !chave) return { semChave: true };
     const daConta = deepseek ? null : conta;
+    const fraseDaConta = (limite) => fraseDoLimite(ligado() && daConta ? { ...limite, conta: daConta } : limite);
     return {
       deepseek, conta: daConta, versao: versaoDoClaude(modelo)?.versao ?? null,
       preparar: () => {
@@ -335,7 +348,9 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
       },
       // The window usage is only kept with accounts on: off, no new file.
       guardarUso: (janelas) => { if (janelas && ligado() && daConta) limites.gravar(raiz, daConta, janelas, agora()); },
-      fraseDaConta: (limite) => fraseDoLimite(ligado() && daConta ? { ...limite, conta: daConta } : limite),
+      fraseDaConta,
+      // The chat's 429: with the reset time, the screen offers "Continue when it resets" (site/server/chat-wait.mjs).
+      limiteDoChat: (limite) => Object.assign(erro(429, fraseDaConta(limite)), podeEsperar({ limite, modelo }) && { voltaEm: limite.voltaEm, podeEsperar: true }),
     };
   }
 
@@ -582,7 +597,7 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
     // DeepSeek: the OpenCode key in place of login; without account, without subscription limit and with its own folder (accounts.mjs).
     const motor = motorDoTurno({ modelo, conta });
     if (motor.semChave) throw doProduto(503, SEM_CHAVE_DO_DEEPSEEK);
-    const { deepseek, versao, guardarUso, fraseDaConta } = motor;
+    const { deepseek, versao, guardarUso, limiteDoChat } = motor;
     conta = motor.conta;
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
@@ -721,8 +736,9 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
       // Desktop app without Full access (`terminal: false`): Claude Code without Bash and never free (claudeNoChat).
       const semShell = lerCliente(raiz).terminal !== true;
       // The Developer's tasks chat with `esteira.terminal` (owner's decision, 26 Dec 2026): Revy's free shell, only in the owner's own message. The routine,
-      // another person, the agent with chosen projects and the machine without a terminal stay read only.
-      const terminal = Boolean(tarefas) && !rotina && !semShell && !restrito && ehDono(raiz, pessoa) && terminalDoChat(raiz, agente);
+      // another person, the agent with chosen projects and the machine without a terminal stay read only. So does the server's wake-up for the tasks the
+      // owner handed over (ops/pipeline/wake-up.mjs): it reads what others wrote on them, and keeps only the task tools.
+      const terminal = Boolean(tarefas) && !tarefas.acordar && !rotina && !semShell && !restrito && ehDono(raiz, pessoa) && terminalDoChat(raiz, agente);
       // With the tasks chat on, every turn of this agent without `terminal` only reads, also what is not the owner's speech (routine, presentation): otherwise
       // a routine created in the conversation would run with the terminal the conversation does not have. `soLe`: the routine born in it, even after turned off.
       // `doChat` also keeps the connections asking for the "yes" and `aprender` out, with the terminal or without, and what changes in a repo in a draft PR (`soPR`).
@@ -893,7 +909,7 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
         console.error(`Painel: o Claude Code falhou: ${e?.message ?? e}`);
         if (e?.limite) {
           guardarUso(e.janelas);
-          throw erro(429, fraseDaConta(e.limite));
+          throw limiteDoChat(e.limite);
         }
         const f = await falhaDoClaude(e, { lancou: true, deepseek, conta, modelo, dica: () => login.dica });
         turno.porque(f, e?.message);
@@ -907,7 +923,7 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
       if (r.erro) {
         if (r.limite) {
           guardarUso(r.janelas);
-          throw erro(429, fraseDaConta(r.limite));
+          throw limiteDoChat(r.limite);
         }
         const f = await falhaDoClaude(r, { lancou: false, deepseek, conta, modelo });
         turno.porque(f, r.erro);
@@ -1088,7 +1104,7 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
     }
     const p = await umPreparoPorVez(card.repo.toLowerCase(), async () => {
       if (repo) await clonar({ nome: repo.nome, repo: card.repo, reposDir, executar, repoTravado: repo.repoTravado, card: true, soLeitura });
-      return ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(etapa !== 'resposta' && { etapa }), ...(repo === null && { slug: card.repo }) });
+      return ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, nomeBranch: card.branch ?? null, ...(etapa !== 'resposta' && { etapa }), ...(repo === null && { slug: card.repo }) });
     });
     const agente = card.agente;
     const proprio = (etapa === 'qa' || etapa === 'dev') && navegador?.saida && navegador?.perfil ? navegador : null;
@@ -1341,5 +1357,5 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, estad
     return promessa;
   }
 
-  return { ciclo, vagas, contarGasto, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, pararQuemPerdeu, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, usoRecente, limpar: () => ciclo.limparParadas() };
+  return { ciclo, vagas, contarGasto, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, pararQuemPerdeu, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, accountIdentities, atualizarLimites, emUso, usoRecente, limpar: () => ciclo.limparParadas() };
 }

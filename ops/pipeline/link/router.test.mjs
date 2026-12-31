@@ -7,12 +7,12 @@ import { randomUUID } from "node:crypto";
 import * as cards from "../cards.mjs";
 import { definirBrain } from "../config.mjs";
 import { anexosDoCard, pastaDeTrabalho } from "../folder.mjs";
-import { comBanco, montar } from "../../tests/pipeline-fixture.mjs";
+import { ate, comBanco, montar } from "../../tests/pipeline-fixture.mjs";
 import { ACTIONS, LOOKS, pipelineByPlace } from "./router.mjs";
 
 // A computer that is `on` and answers `answers[name]`, without the network.
-async function mount(t, banco, { on = true, answers = {}, home = true, ciclo } = {}) {
-  const m = montar(t, cards.atPlace(banco, null), { ciclo });
+async function mount(t, banco, { on = true, answers = {}, home = true, ciclo, rodar } = {}) {
+  const m = montar(t, cards.atPlace(banco, null), { ciclo, rodar });
   const id = (await banco.consultar("insert into developer_computers (name, platform, key_hash, link_version) values ('Mac', 'darwin', $1, 1) returning id", [randomUUID()])).rows[0].id;
   const asked = [], state = { on, id };
   const link = { online: () => state.on, waitingFor: async () => [{ name: "adotar" }, { name: "aprovar" }], ask: async (computer, name, args, o = {}) => {
@@ -98,9 +98,12 @@ comBanco("the screens see the phase and the turn of the card there, in this cloc
 });
 
 comBanco("home takes in the card the server created, once there is a slot, and never one of the knowledge folder", async (t, banco) => {
-  const m = await mount(t, banco); assert.ok(LOOKS.length);
+  // The stage stays open until both calls are in: ending at once, it left the card free for the second one.
+  let stop; const open = new Promise((_, no) => { stop = () => no(new Error("the stage stopped")); }); open.catch(() => {});
+  const m = await mount(t, banco, { rodar: { grill: () => open } }); assert.ok(LOOKS.length);
   const c = await born(banco, null, { despacho: randomUUID() });
-  await m.esteira.adotar(c.numero); await m.esteira.adotar(c.numero); await m.esteira.ocioso();
+  await m.esteira.adotar(c.numero); await m.esteira.adotar(c.numero);
+  await ate(() => m.chamadas.length > 0); stop(); await m.esteira.ocioso();
   assert.equal(m.chamadas.filter((x) => x.etapa === "grill").length, 1);
   assert.deepEqual(m.esteira.retrato(), {});
 });

@@ -1,5 +1,6 @@
 // What the per-agent board and task popup share: build element, icon, read and send to server, and the task "…" menu.
 // All text enters by textContent: what comes from card, file or model is never read as HTML.
+import { anelHtml } from './waiting.mjs';
 import { tx } from './language.mjs';
 import { semJson } from './reply.mjs';
 import { csrfDaRede } from './quick-fetch.mjs';
@@ -24,6 +25,7 @@ const TRACOS = {
   pontos: '<circle cx="5" cy="12" r=".9"/><circle cx="12" cy="12" r=".9"/><circle cx="19" cy="12" r=".9"/>', fecha: '<path d="M6 6l12 12M18 6 6 18"/>',
   lado: '<path d="m9 5 7 7-7 7"/>', passar: '<path d="M7 4v16l13-8z"/>', baixo: '<path d="m6 9 6 6 6-6"/>', sobe: '<path d="M12 19V5M6 11l6-6 6 6"/>', desce: '<path d="M12 5v14M6 13l6 6 6-6"/>', topo: '<path d="M5 4h14M12 20V8M6 14l6-6 6 6"/>',
   ok: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', fala: '<path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-8l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5Z"/>',
+  maior: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>', menor: '<path d="M20 10h-6V4M14 10l6.5-6.5M4 14h6v6M10 14l-6.5 6.5"/>',
   pausa: '<path d="M9 5v14M15 5v14"/>', ajuste: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', abre: '<path d="M7 17 17 7M9 7h8v8"/>',
   lixo: '<path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7"/>', pr: '<circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="18" r="2.2"/><path d="M7 8.2v7.6M17 15.8V10a3 3 0 0 0-3-3h-2.5M13.5 4.5 11 7l2.5 2.5"/>',
   esforco: '<path d="M4 18a8 8 0 1 1 16 0M12 18l4-6"/>',
@@ -33,8 +35,12 @@ const TRACOS = {
 const GITHUB = '<path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>';
 const deHtml = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstElementChild; };
 // Only drawings from this file.
+// On a button that waits for the server; the button itself says `aria-busy`.
+export const ring = () => deHtml(anelHtml(18));
 export const icone = (nome) => (nome === 'github' ? deHtml(`<svg class="tf-gh" viewBox="0 0 16 16" aria-hidden="true" focusable="false">${GITHUB}</svg>`)
   : deHtml(`<svg class="tf-i" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${TRACOS[nome]}</svg>`));
+// The task number, `#48`, alone and read as "Tarefa 48": never mistaken for the PR's, which always says "PR". Style in dev-team.css.
+export const numeroDaTarefa = (n) => el('span', { class: 'tf-num', title: tx`Tarefa ${n}` }, el('span', { 'aria-hidden': 'true' }, `#${n}`), el('span', { class: 'so-leitor' }, tx`Tarefa ${n}`));
 export function rosto(papel, tamanho) { const r = deHtml(rostoDoPapel(papel, tamanho)); if (!r) return null; r.classList.add(classeDoPapel(papel)); r.classList.add('tf-rosto'); const caixa = el('span', {}, r); ajustarAvatares(caixa); return r; }
 
 // ---- Servidor ----

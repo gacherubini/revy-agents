@@ -29,3 +29,9 @@ test("developerStarts: the program opens from the engine, and a missing one is n
   assert.deepEqual([...new Set(await developerStarts({ node: process.execPath, motor }))], ["Bearer a-key"]);
   await assert.rejects(developerStarts({ node: process.execPath, motor: HERE }), /did not start/);
 });
+
+// The server and the app run the same engine. With an older Claude Code in the app, `opus` was the model before the one of the server.
+test("the app brings the same Claude Code version as the engine", () => {
+  const read = (...path) => JSON.parse(readFileSync(join(HERE, ...path), "utf8"));
+  assert.equal(read("package.json").revy.claudeCode, read("..", "package.json").brain.claudeCode);
+});

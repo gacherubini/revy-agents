@@ -443,12 +443,15 @@ if (botao) {
     for (const { m, href, id } of itens.slice(0, MAX_CHEGADAS)) {
       const linha = el(href ? 'a' : 'button', undefined, 'notif-ch-linha'), texto = el('span', undefined, 'notif-ch-texto');
       if (href) linha.href = href; else { linha.type = 'button'; linha.addEventListener('click', () => abrir(id)); }
-      texto.append(el('b', m.titulo)); if (m.onde) texto.append(el('small', m.onde));
+      texto.append(el('b', m.titulo)); if (m.onde) texto.append(el('small', m.onde)); if (m.hora) texto.append(el('small', m.hora, 'notif-ch-hora'));
       linha.append(montarRosto(m.quem), texto); t.append(linha);
     }
     t.append(x);
     const some = porCartao(t, 12000); x.addEventListener('click', some);
   }
+  // The desktop app went back to the version before, because the new one did not open (desktop/main.mjs): told on the arrival card.
+  const VOLTOU = tx('A versão nova não abriu; voltei para a anterior.');
+  window.revyApp?.atualizacao?.aoVoltar?.(() => avisarChegada(VOLTOU, [{ m: { titulo: VOLTOU, onde: tx('Seus dados, conversas e rotinas estão como antes. Essa versão não será baixada de novo; a próxima vem quando sair.'), quem: { cor: 'volta', ini: '↺' }, hora: tx`Agora, ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}` } }]));
   // Shared queue: card with bold title and bullets; "See more" opens the proposal popup, or the drawer when
   // there are several. Stopped with the mouse over, does not vanish.
   function toastDaProposta({ titulo, itens = [], id }) {

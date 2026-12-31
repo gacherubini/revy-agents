@@ -8,13 +8,15 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bancoEmbutido } from "./database.mjs";
 import { pastasDeDados, recursos as recursosPadrao } from "./paths.mjs";
+import { backupDatabase } from "../update-engine.mjs";
 import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, donoDaPorta, portasParaSubir, processosDoApp } from "./local-logic.mjs";
 import { criarSupervisor } from "./supervisor.mjs";
-import { baixarGh, baixarNavegador, claudeEntrou, entrarNoClaude, entrarNoGithub, estadoDoGithub, ghDaPasta, navegadorPronto } from "./developer.mjs";
+import { baixarGh, baixarNavegador, claudeEntrou, entrarNoClaude, entrarNoGithub, estadoDoGithub, ghDaPasta, gitAsksGh, githubHere, navegadorPronto } from "./developer.mjs";
 import { gitDoMinGit } from "./paths.mjs";
 import { listarProcessosDoMac, matarArvoreNoMac, quemEscutaNoMac } from "./processes-mac.mjs";
 
@@ -205,7 +207,8 @@ export function gravarAcesso(ws, completo) {
 }
 
 // `dados`: app folder; `exe`: executable becoming Node; `casa`: children HOME (tests isolate).
-export function criarModoLocal({ dados, exe = process.execPath, recursos = recursosPadrao(), claudeCode, casa, workspace: inicial = null, log = () => {} }) {
+// `useGithubHere`: without a sign-in made in the app, the person's own on this computer counts (the Developer that works for a server: it already uses their Claude).
+export function criarModoLocal({ dados, exe = process.execPath, recursos = recursosPadrao(), claudeCode, casa, workspace: inicial = null, useGithubHere = false, log = () => {} }) {
   const pastas = pastasDeDados(dados);
   const { motor, mingit, npm } = recursos;
   const claudeExe = join(pastas.claude, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
@@ -250,8 +253,10 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
 
   function ambiente() {
     const base = { ...process.env, ...(casa ? { HOME: casa, USERPROFILE: casa } : {}) };
-    return ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe, bin: pastas.bin, gh: join(pastas.gh, "bin"), ghConfig: pastas.ghConfig, navegadores: pastas.navegadores, perfilNavegador: pastas.perfilNavegador, pgDump: join(recursos.postgres, MAC ? "pg_dump" : "pg_dump.exe") });
+    const env = ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe, bin: pastas.bin, gh: join(pastas.gh, "bin"), navegadores: pastas.navegadores, perfilNavegador: pastas.perfilNavegador, pgDump: join(recursos.postgres, MAC ? "pg_dump" : "pg_dump.exe") });
+    return { ...env, GH_CONFIG_DIR: theirGithub(env)?.config ?? pastas.ghConfig };
   }
+  const theirGithub = (env) => (useGithubHere && !existsSync(join(pastas.ghConfig, "hosts.yml")) ? githubHere({ env, home: casa || homedir() }) : null);
   let preparo = null;
   const tarefa = (passo, pedido, aoProgresso) => rodarTarefa(passo, { motor, ...pedido }, { node, env: ambiente(), aoProgresso });
   // node.exe only enters the sweep when it is the app's copy (in test with system node it would be the whole computer's).
@@ -321,6 +326,11 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
 
     // An entry ticket (site/server/ticket.mjs): opens dashboard once, for 60 s. Dashboard only gets the hash.
     bilhete: () => novoBilhete(supervisor),
+    // The database backup before a light update applies (update-engine.mjs), with the database still up.
+    async copiarBanco(pasta) {
+      const { lerVariaveis } = await doMotor(motor, "ops/common/env-file.mjs");
+      return backupDatabase({ pgDump: join(recursos.postgres, MAC ? "pg_dump" : "pg_dump.exe"), url: lerVariaveis(workspace).BRAIN_DB_URL, folder: pasta });
+    },
 
     // First opening: workspace with owner and git identity, without password. May run again (completes what is missing).
     // `acessoCompleto`: the screen choice (terminal in cliente.json); may change later in menu (access).
@@ -378,22 +388,20 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       prepararNode();
       mkdirSync(workspace, { recursive: true });
       await rodarTarefa("baixar", { motor, runtime: pastas.runtime, claude: pastas.claude, claudeCode, node, npm, soClaude: true }, { node, env: ambiente(), aoProgresso, onStart: (p) => { preparo = p; } });
-      return { node, motor, env: ambiente() };
+      const env = ambiente(), theirs = theirGithub(env);
+      if (theirs) try { if (gitAsksGh({ gh: theirs.gh, git: gitDoMinGit(mingit), env })) log("github: git asks the person's gh"); } catch (e) { log(`github: ${e.message}`); }
+      return { node, motor, env };
     },
 
     // Prepare the Developer (developer.mjs): what is here and what is missing.
     estadoDoDesenvolvedor() {
       if (!node) prepararNode();
       const env = ambiente();
-      const versao = (cmd, args) => { try { return /(\d+\.\d+\.\d+)/.exec(spawnSync(cmd, args, { encoding: "utf8", windowsHide: true, timeout: 10_000 }).stdout)?.[1] ?? "?"; } catch { return "?"; } };
-      let npmVersao = "?";
-      try { npmVersao = JSON.parse(readFileSync(join(dirname(dirname(npm)), "package.json"), "utf8")).version; } catch { /* without npm */ }
       return {
         acesso: this.acessoCompleto(),
-        github: estadoDoGithub({ gh: ghDaPasta(pastas.gh), env }),
-        navegador: navegadorPronto(pastas.navegadores),
+        github: estadoDoGithub({ gh: theirGithub(env)?.gh ?? ghDaPasta(pastas.gh), env }),
+        navegador: navegadorPronto(pastas.navegadores, motor),
         claude: claudeEntrou({ claude: claudeExe, env }),
-        node: { versao: process.versions.node, npm: npmVersao, git: versao(gitDoMinGit(mingit), ["--version"]) },
       };
     },
     // Downloads gh (if missing) and signs into the person's GitHub by device code. One login at a time.
@@ -402,7 +410,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       loginGithub?.cancelar();
       await baixarGh({ pasta: pastas.gh });
       mkdirSync(pastas.ghConfig, { recursive: true });
-      loginGithub = entrarNoGithub({ gh: ghDaPasta(pastas.gh), env: ambiente(), aoCodigo });
+      loginGithub = entrarNoGithub({ gh: ghDaPasta(pastas.gh), env: { ...ambiente(), GH_CONFIG_DIR: pastas.ghConfig }, aoCodigo });
       try { return await loginGithub.fim; } finally { loginGithub = null; }
     },
     async entrarNoClaude() {

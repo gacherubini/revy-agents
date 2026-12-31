@@ -41,7 +41,7 @@ function montar(t, { arquivos = { "app.js": APP }, opcoes = {} } = {}) {
     });
     abridores.push(a);
     // Questions are always about a card: without saying which, the last that opened the repo.
-    const ultimo = {}, de = (f) => (r, n = ultimo[r] ?? 1) => f(r, n);
+    const ultimo = {}, de = (f) => (r, n = ultimo[r] ?? 1, tarefa = false) => f(r, n, tarefa);
     return { ...a, abrir: (o) => { ultimo[o.repo] = o.numero; return a.abrir(o); }, situacao: de(a.situacao), erroDe: de(a.erroDe) };
   };
   t.after(async () => { for (const a of abridores) await a.encerrar(); for (let i = 0; i < 40; i++) try { return rmSync(raiz, { recursive: true, force: true }); } catch { await new Promise((ok) => setTimeout(ok, 150)); } });
@@ -72,6 +72,24 @@ test("opens on port dashboard chose, keeps data between opens and only prepares 
   const r3 = await pedir(a); assert.deepEqual([r3.versao, r3.vezes, r3.preparou], ["V2", 3, "feito\nfeito\n"]); await a.parar();
   // Without reaching the repo, what is in the folder counts.
   rmSync(loja.origem, { recursive: true, force: true }); await a.abrir({ repo: "acme/loja", numero: 2 }); await ate(a, "acme/loja", "aberto"); assert.equal((await pedir(a)).versao, "V2");
+});
+
+test("PR version has code, data and error of its own: main's stays as it was, and another card starts clean", { timeout: 120_000 }, async (t) => {
+  const m = montar(t), loja = m.repo("acme/loja"); m.receita("acme/loja"); const a = m.novo(), slug = "acme/loja";
+  const empurrar = (n, versao) => { git(loja.origem, "checkout", "-q", "-B", `t${n}`, "main"); writeFileSync(join(loja.origem, "app.js"), APP.replace("V1", versao)); git(loja.origem, "commit", "-qam", versao); git(loja.origem, "update-ref", `refs/pull/${n}/head`, "HEAD"); git(loja.origem, "checkout", "-q", "main"); };
+  const abrir = (numero, commit) => a.abrir({ repo: slug, numero, pr: { slug, numero, commit }, receita: RECEITA }), daTarefa = (numero) => a.situacao(slug, numero, true);
+  const aberta = (numero) => espera(() => ["aberto", "erro"].includes(daTarefa(numero).estado) && daTarefa(numero)), ver = async () => { const r = await pedir(a); return [r.versao, r.vezes]; };
+  await a.abrir({ repo: slug, numero: 1 }); await ate(a, slug, "aberto"); assert.deepEqual(await ver(), ["V1", 1]); const daMain = a.alvo().chave;
+  empurrar(2, "PR2"); await abrir(2, "c1"); assert.deepEqual(await aberta(2), { estado: "aberto", acesso: RECEITA.acesso, prCommit: "c1" });
+  assert.deepEqual(await ver(), ["PR2", 1], "started from nothing, not from main's data"); assert.notEqual(a.alvo().chave, daMain, "nor with main's storage in the browser");
+  assert.equal(a.situacao(slug, 1).estado, "pronto", "one at a time"); assert.equal(a.situacao(slug, 2).estado, "pronto", "the same card on main is another version");
+  const { id } = a.alvo(); await abrir(2, "c1"); assert.equal(a.alvo().id, id);
+  // New commit in the PR: the next opening has it, with what was saved while trying this same task.
+  empurrar(2, "PR2b"); await abrir(2, "c2"); await espera(() => a.alvo() && a.alvo().id !== id); assert.deepEqual([await ver(), daTarefa(2).prCommit], [["PR2b", 2], "c2"]);
+  empurrar(3, "PR3"); await abrir(3, "c1"); await aberta(3); assert.deepEqual(await ver(), ["PR3", 1], "another task's data does not pass to this one");
+  await a.abrir({ repo: slug, numero: 1 }); await ate(a, slug, "aberto"); assert.deepEqual(await ver(), ["V1", 2], "main kept its own"); await a.parar();
+  // Without reaching the PR nothing opens: the version in the folder could be old.
+  await abrir(9, "c1"); assert.equal((await aberta(9)).motivo, "baixar"); assert.equal(a.situacao(slug, 1).estado, "pronto");
 });
 
 test("failures say reason, output stored without secret, and computer one does not go to Developer", { timeout: 180_000 }, async (t) => {

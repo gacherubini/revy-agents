@@ -140,7 +140,7 @@ test('/api/conversas?agente= filters; without agent lists as today', async (t) =
   const ana = await entrar('ana', 'senha-da-ana-123');
   await ana.get('/api/conversas');
   await ana.get('/api/conversas?agente=financas');
-  assert.deepEqual(listagens, [['ana', undefined], ['ana', { agente: 'financas' }]]);
+  assert.deepEqual(listagens, [['ana', { mids: true }], ['ana', { agente: 'financas', mids: true }]]);
 });
 
 test('resumir with agent uses its entry; other agent conversation: 404; without agent, as today', async (t) => {

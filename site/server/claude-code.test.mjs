@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -34,6 +34,7 @@ import { bancoDeTeste, semBanco } from '../../ops/tests/database-fixture.mjs';
 import { abrirExecucao, conferirToken } from '../../ops/prospecting/runs.mjs';
 import { agentesParaConfig, montarConfig } from '../../ops/agent/config.mjs';
 import { lerPessoas as lerPessoasDoRegistro } from '../../ops/people/person.mjs';
+import { esperasNaMemoria } from './chat-wait-fixture.mjs';
 
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 // Owner client fixture (config/cliente.json): their account, caixa-de-ferramentas read only and their pipeline.
@@ -232,18 +233,18 @@ test('bad input: empty text, crooked conversation, nonexistent effort', async (t
 });
 
 // ---------- rotas ----------
-async function subir(t, pessoas, claudeCode, quem = Object.keys(pessoas)[0]) {
+async function subir(t, pessoas, claudeCode, quem = Object.keys(pessoas)[0], extra = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'cc-rota-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify(pessoas)); await writeFile(join(raiz, 'MEMORY.md'), '# F\n'); usarFila(raiz, filaEmMemoria());
   const { definirSenha } = await import('../../ops/people/password.mjs'); for (const p of Object.keys(pessoas)) definirSenha(raiz, p, `senha-de-${p}-123`);
-  const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, agente: criarAgente({ raiz, perguntar: async () => 'oi', env: {} }), claudeCode, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
+  const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, agente: criarAgente({ raiz, perguntar: async () => 'oi', env: {} }), claudeCode, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, ...extra });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: quem, senha: `senha-de-${quem}-123` }) });
   const auth = { cookie: entrada.headers.get('set-cookie').split(';')[0] };
   const csrf = (await (await fetch(url + '/api/agente', { headers: auth })).json()).csrf;
-  return { raiz, url, auth, csrf, get: (r) => fetch(url + r, { headers: auth }), post: (r, corpo) => fetch(url + r, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }) };
+  return { s, raiz, url, auth, csrf, get: (r) => fetch(url + r, { headers: auth }), post: (r, corpo) => fetch(url + r, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }) };
 }
 const falsoCC = (extra = {}) => ({ estado: async () => ({ estado: 'logado', dica: '' }), enviar: async (a) => ({ mensagem: 'ok ' + a.texto, custo: null, modelo: 'claude-code', uso: null }), cancelar: () => true, andamento: () => [], limpar: async () => [], escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], ...extra });
 
@@ -266,6 +267,110 @@ test('route: message returns answer, login 503 reaches dashboard, cancel answers
   const b = await subir(t, { ana: { dono: true } }, falsoCC({ enviar: async () => { throw Object.assign(new Error('Login expirou: rode /login na VPS.'), { status: 503 }); } }));
   const e = await b.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA });
   assert.equal(e.status, 503); assert.match((await e.json()).erro, /\/login/);
+});
+
+test('route: limit with reset time offers the wait; asking keeps the same message and the tick sends it once', async (t) => {
+  const voltaEm = Date.now() + 3_600_000, chamadas = [];
+  let relogio = Date.now(), limitado = true;
+  const enviar = async (a) => {
+    chamadas.push(a);
+    if (limitado) throw Object.assign(new Error('O Claude bateu o limite semanal da assinatura. Até lá, troque o modelo da conversa.'), { status: 429, voltaEm, podeEsperar: true });
+    return { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null };
+  };
+  const guardadas = esperasNaMemoria();
+  // The conversation is ana's in the history (no Postgres here): only what the routes ask.
+  const conversas = { donaDe: async () => 'ana', daPessoa: async (id, p) => (p === 'ana' ? { id } : null), registrar: async () => {}, listar: async () => [] };
+  const a = await subir(t, { ana: { dono: true }, bia: { dono: true } }, falsoCC({ enviar }), 'ana', { guardadasDoChat: guardadas, agora: () => relogio, conversas });
+  const e = await a.post('/api/claude-code/mensagem', { texto: 'faça o relatório', conversa: CONVERSA, anexos: ['planilha.csv'], esforco: 'low' });
+  assert.equal(e.status, 429);
+  assert.deepEqual(await e.json(), { erro: 'O Claude bateu o limite semanal da assinatura. Até lá, troque o modelo da conversa.', voltaEm, podeEsperar: true });
+  const semCsrf = await fetch(a.url + '/api/conversas/esperar', { method: 'POST', headers: { ...a.auth, 'content-type': 'application/json' }, body: JSON.stringify({ conversa: CONVERSA }) });
+  assert.equal(semCsrf.status, 403);
+  const entrada = await fetch(a.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'bia', senha: 'senha-de-bia-123' }) });
+  const daBia = { cookie: entrada.headers.get('set-cookie').split(';')[0] }, csrfDaBia = (await (await fetch(a.url + '/api/agente', { headers: daBia })).json()).csrf;
+  for (const rota of ['/api/conversas/esperar', '/api/conversas/cancelar-espera']) {
+    const outra = await fetch(a.url + rota, { method: 'POST', headers: { ...daBia, 'content-type': 'application/json', 'x-painel-csrf': csrfDaBia }, body: JSON.stringify({ conversa: CONVERSA }) });
+    assert.equal(outra.status, 404, `another person cannot use ${rota} on this conversation`);
+  }
+  const r = await a.post('/api/conversas/esperar', { conversa: CONVERSA });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { retomarEm: voltaEm });
+  const lida = async () => (await (await a.get(`/api/conversas?id=${CONVERSA}`)).json()).conversa.espera;
+  assert.deepEqual(await lida(), { retomarEm: voltaEm, deNovo: false }, 'opening the conversation shows the wait');
+  const lista = await a.get('/api/conversas');
+  assert.equal(lista.status, 200, 'the sidebar list loads while a chat waits');
+  assert.deepEqual((await lista.json()).espera, { conversa: CONVERSA, retomarEm: voltaEm }, 'the list says which chat waits');
+  assert.equal((await a.post('/api/conversas/esperar', { conversa: CONVERSA })).status, 409, 'the limited message was used');
+  limitado = false;
+  await a.s.esperasDoChat.tique();
+  assert.equal(chamadas.length, 1, 'before the time nothing goes');
+  relogio = voltaEm;
+  await Promise.all([a.s.esperasDoChat.tique(), a.s.esperasDoChat.tique()]);
+  assert.equal(chamadas.length, 2);
+  assert.equal(chamadas[1].texto, chamadas[0].texto);
+  assert.deepEqual(chamadas[1].anexos, ['planilha.csv']);
+  assert.equal(chamadas[1].esforco, 'low');
+  assert.equal(await guardadas.daConversa('ana', CONVERSA), null);
+  assert.equal(await lida(), undefined, 'sent: the wait is gone from the conversation');
+  assert.equal((await (await a.get('/api/conversas')).json()).espera, undefined, 'sent: the list has no wait');
+  assert.equal((await a.post('/api/conversas/cancelar-espera', { conversa: CONVERSA })).status, 200, 'cancelling with nothing waiting is not an error');
+});
+
+// New message (also with another model, by the agent route), stop and Cancel end the wait: the next tick sends nothing.
+for (const [como, rota, corpo] of [
+  ['a new message', '/api/claude-code/mensagem', { texto: 'esquece, faz outra coisa', conversa: CONVERSA }],
+  ['a message with another model', '/api/agente/mensagem', { texto: 'agora com outro modelo', conversa: CONVERSA }],
+  ['stopping the chat', '/api/claude-code/cancelar', { conversa: CONVERSA }],
+  ['stopping the agent chat', '/api/agente/cancelar', { conversa: CONVERSA }],
+  ['the Cancel button', '/api/conversas/cancelar-espera', { conversa: CONVERSA }],
+]) {
+  test(`route: ${como} cancels the wait`, async (t) => {
+    const voltaEm = Date.now() + 3_600_000, chamadas = [];
+    let relogio = Date.now(), limitado = true;
+    const enviar = async (a) => {
+      chamadas.push(a.texto);
+      if (limitado) throw Object.assign(new Error('O Claude bateu o limite semanal da assinatura.'), { status: 429, voltaEm, podeEsperar: true });
+      return { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null };
+    };
+    const guardadas = esperasNaMemoria();
+    const conversas = { donaDe: async () => 'ana', daPessoa: async (id, p) => (p === 'ana' ? { id } : null), registrar: async () => {} };
+    const a = await subir(t, { ana: { dono: true } }, falsoCC({ enviar }), 'ana', { guardadasDoChat: guardadas, agora: () => relogio, conversas });
+    assert.equal((await a.post('/api/claude-code/mensagem', { texto: 'faça o relatório', conversa: CONVERSA })).status, 429);
+    assert.equal((await a.post('/api/conversas/esperar', { conversa: CONVERSA })).status, 200);
+    limitado = false;
+    await a.post(rota, corpo);
+    assert.equal(await guardadas.daConversa('ana', CONVERSA), null);
+    const antes = chamadas.length;
+    relogio = voltaEm;
+    await a.s.esperasDoChat.tique();
+    assert.equal(chamadas.length, antes, 'the tick after the cancel sends nothing');
+  });
+}
+
+test('route: asking to wait in another chat replaces the first, after warning which one', async (t) => {
+  const OUTRA = '22222222-2222-4222-8222-222222222222';
+  const voltaEm = Date.now() + 3_600_000;
+  const enviar = async () => { throw Object.assign(new Error('O Claude bateu o limite semanal da assinatura.'), { status: 429, voltaEm, podeEsperar: true }); };
+  const guardadas = esperasNaMemoria();
+  const conversas = { donaDe: async () => 'ana', daPessoa: async (id, p) => (p === 'ana' ? { id, titulo: id === CONVERSA ? 'Relatório' : 'Outra' } : null), registrar: async () => {} };
+  const a = await subir(t, { ana: { dono: true } }, falsoCC({ enviar }), 'ana', { guardadasDoChat: guardadas, conversas });
+  for (const c of [CONVERSA, OUTRA]) await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: c });
+  assert.equal((await a.post('/api/conversas/esperar', { conversa: CONVERSA })).status, 200);
+  const aviso = await a.post('/api/conversas/esperar', { conversa: OUTRA });
+  assert.equal(aviso.status, 409);
+  assert.deepEqual(await aviso.json(), { outra: { conversa: CONVERSA, titulo: 'Relatório', retomarEm: voltaEm } });
+  assert.ok(await guardadas.daConversa('ana', CONVERSA), 'the warning alone changes nothing');
+  const trocou = await a.post('/api/conversas/esperar', { conversa: OUTRA, substituir: true });
+  assert.deepEqual(await trocou.json(), { retomarEm: voltaEm, deixouDeEsperar: CONVERSA });
+  assert.equal(await guardadas.daConversa('ana', CONVERSA), null);
+  assert.ok(await guardadas.daConversa('ana', OUTRA));
+});
+
+test('route: limit without reset time does not offer the wait', async (t) => {
+  const a = await subir(t, { ana: { dono: true } }, falsoCC({ enviar: async () => { throw Object.assign(new Error('O Claude bateu o limite de uso da assinatura. Até lá, troque o modelo da conversa.'), { status: 429 }); } }), 'ana', { guardadasDoChat: esperasNaMemoria() });
+  const e = await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA });
+  assert.deepEqual(Object.keys(await e.json()), ['erro']);
+  assert.equal((await a.post('/api/conversas/esperar', { conversa: CONVERSA })).status, 409);
 });
 
 test('route: common agent still refuses claude-code as model', async (t) => {
@@ -649,12 +754,19 @@ test('subscription limit becomes 429 with Portuguese sentence, and failure stays
   const raiz = pasta(t);
   const rodar = async (o) => ({ ...(await ok(o)), erro: "You've hit your weekly limit", limite: { tipo: 'seven_day', voltaEm: 1796421600000 } });
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar, segredos: () => [] });
-  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 429 && /limite semanal/.test(e.message) && /4 dez, 19h/.test(e.message));
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 429 && /limite semanal/.test(e.message) && /4 dez, 19h/.test(e.message) && e.voltaEm === 1796421600000 && e.podeEsperar === true);
   assert.deepEqual(cc.falhas('ana').map((f) => [f.conversa, /limite semanal/.test(f.motivo)]), [[CONVERSA, true]]);
   assert.deepEqual(cc.falhas('bia'), []);
   const ok2 = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok, segredos: () => [] });
   await ok2.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
   assert.deepEqual(ok2.falhas('ana'), []);
+});
+
+test('limit without the reset time is a 429 that cannot wait', async (t) => {
+  const raiz = pasta(t);
+  const rodar = async (o) => ({ ...(await ok(o)), erro: "You've hit your weekly limit", limite: { tipo: 'seven_day', voltaEm: null } });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar, segredos: () => [] });
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 429 && e.voltaEm === undefined && e.podeEsperar === undefined);
 });
 
 // ---------- Claude accounts ----------
@@ -1200,6 +1312,17 @@ test('rodarEtapa with claude-code-deepseek without OPENCODE_API_KEY: fails with 
   assert.deepEqual(cc.andamento('gustavo'), []);
 });
 
+test('rodarEtapa: the short branch name Grill saved on the card reaches the cycle; a chat message sends none', async (t) => {
+  const raiz = pasta(t), ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, preparos = [];
+  const preparar = ciclo.preparar; ciclo.preparar = (o) => { preparos.push(o); return preparar(o); };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => ok(o) });
+  await cc.rodarEtapa({ card: { ...CARD, branch: 'long-chats-no-limit' }, etapa: 'dev', texto: '/implement', sessao: CONVERSA, primeira: false, extraDirs: [], sinal: new AbortController().signal });
+  await cc.rodarEtapa({ card: CARD, etapa: 'dev', texto: '/implement', sessao: CONVERSA, primeira: false, extraDirs: [], sinal: new AbortController().signal });
+  assert.deepEqual(preparos.map((o) => o.nomeBranch), ['long-chats-no-limit', null]);
+  await cc.enviar({ texto: 'oi', conversa: '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d', pessoa: 'gustavo' });
+  assert.equal(preparos.at(-1).nomeBranch, undefined, 'chat keeps the usual name');
+});
+
 test('rodarEtapa: gustavo-brain card prepares with repo null and clones nothing', async (t) => {
   const raiz = pasta(t), ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) }, clones = [], vistos = [];
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async (o) => { clones.push(o); }, rodar: async (o) => { vistos.push(o); return ok(o); } });
@@ -1730,7 +1853,7 @@ test('rodarRotina with fake claude: --restricted, --strict-mcp-config without --
   assert.equal(reg.temChaveApi, false);
   assert.deepEqual(reg.gitConfig, { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'safe.bareRepository', GIT_CONFIG_VALUE_0: 'explicit', GIT_CONFIG_KEY_1: 'core.symlinks', GIT_CONFIG_VALUE_1: 'false' });
   assert.ok(reg.configDir.replace(/\\/g, '/').endsWith('.claude-contas/trabalho'));
-  assert.equal(reg.cwd, r.cwd);
+  assert.equal(reg.cwd, realpathSync(r.cwd)); // a Mac's temporary folder is a link
 });
 
 test('rodarRotina writes account limit like rodarEtapa', async (t) => {

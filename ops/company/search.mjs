@@ -1,5 +1,5 @@
 // Word search (company agent spec, section 4): the brain folder, the text of project
-// files (PDF, docx, xlsx, pptx, csv) and the conversation history. It is a Portuguese `tsvector` in Postgres,
+// files (PDF, docx, xlsx, pptx, csv) and the conversation history. It uses Portuguese and English `tsvector` indexes in Postgres,
 // the same criterion as the `mensagens` index. The folder index is rebuilt by the timer when the git HEAD changes.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -113,22 +113,27 @@ function trechoDe(texto, consulta) {
 }
 
 // AND between words; if nothing has all, OR.
-const CONSULTA_E = "plainto_tsquery('portuguese', $1)";
-const CONSULTA_OU = "replace(plainto_tsquery('portuguese', $1)::text, ' & ', ' | ')::tsquery";
+// Keep Portuguese ranking first within each match tier, then add English-only matches.
+const LANGUAGES = ["portuguese", "english"];
+const CONSULTA_E = (language) => `plainto_tsquery('${language}', $1)`;
+const CONSULTA_OU = (language) => `replace(${CONSULTA_E(language)}::text, ' & ', ' | ')::tsquery`;
 
 // Where the search looks until the first full read ends: the index of before migration 047, one row with the beginning of each file.
 const OLD_INDEX = `(select caminho as path, 0 as piece, null::text as place, case when caminho ~* '\\.(md|txt|csv)$' then 1 end as line, texto as text,
-  to_tsvector('portuguese', texto) as words from busca_arquivos)`;
+  to_tsvector('portuguese', texto) as words, to_tsvector('english', texto) as words_en from busca_arquivos)`;
 
 // The files with the words, each with its best piece: the one that has them all, if there is one. With `every`, only files that have
 // all the words, even if far apart, in different pieces.
-const filesWith = (index, every) => `
-  with found as materialized (select path, piece, words from ${index} i where words @@ ${CONSULTA_OU}),
-  asked as (select distinct unnest(string_to_array(${CONSULTA_E}::text, ' & '))::tsquery as word),
+const filesWith = (index, every, language) => {
+  const words = language === "portuguese" ? "words" : "words_en";
+  return `
+  with found as materialized (select path, piece, ${words} as words from ${index} i where ${words} @@ ${CONSULTA_OU(language)}),
+  asked as (select distinct unnest(string_to_array(${CONSULTA_E(language)}::text, ' & '))::tsquery as word),
   files as (select path from found ${every ? "join asked on words @@ word group by path having count(distinct word) = (select count(*) from asked)" : ""}),
-  best as (select distinct on (path) path, piece, words @@ ${CONSULTA_E} as together, ts_rank(words, ${CONSULTA_OU}) as score
+  best as (select distinct on (path) path, piece, words @@ ${CONSULTA_E(language)} as together, ts_rank(words, ${CONSULTA_OU(language)}) as score
            from found where path in (select path from files) order by path, together desc, score desc, piece)
   select path, piece from best order by together desc, score desc, path`;
+};
 
 const position = (place, line) => [place, line && `linha ${line}`].filter(Boolean).join(", ");
 
@@ -137,9 +142,12 @@ async function nosArquivos({ raiz, pessoa, banco, texto, complete }) {
   for (const every of [true, false]) {
     // Every file found, without its text, from a single query: what the person or agent does not see, ahead, does not hide what they do see.
     const vistos = [];
-    for (const r of (await banco.consultar(filesWith(index, every), [texto])).rows) {
-      // The old index is no longer kept up to date: a file that is gone doesn't count.
-      if (podeVer(raiz, pessoa, r.path) && (complete || existsSync(join(raiz, r.path)))) vistos.push(r);
+    for (const language of LANGUAGES) {
+      for (const r of (await banco.consultar(filesWith(index, every, language), [texto])).rows) {
+        // The old index is no longer kept up to date: a file that is gone doesn't count.
+        if (!vistos.some((v) => v.path === r.path) && podeVer(raiz, pessoa, r.path) && (complete || existsSync(join(raiz, r.path)))) vistos.push(r);
+        if (vistos.length === MAX_RESULTADOS) break;
+      }
       if (vistos.length === MAX_RESULTADOS) break;
     }
     if (vistos.length) {
@@ -179,17 +187,26 @@ async function nasConversas({ raiz, pessoa, banco, texto }) {
   // And one started after it lost a project: an earlier one may have what it read. The peers are all of the same agent.
   let corte;
   try { corte = pares ? antesDaPerda(raiz, pares[0].agente) : { perdeu: 0, cortadas: [] }; } catch { return []; }
-  for (const consulta of [CONSULTA_E, CONSULTA_OU]) {
-    const { rows } = await banco.consultar(
-      `select m.texto, c.titulo, c.pessoa, c.atualizada from mensagens m join conversas c on c.id = m.conversa
-       where to_tsvector('portuguese', m.texto) @@ ${consulta} and not c.oculta and ($2::boolean or c.pessoa = $3) and not ${RESPOSTA_COM_WHATSAPP} and not ${FROM_STRANGERS}
+  for (const buildQuery of [CONSULTA_E, CONSULTA_OU]) {
+    const found = [];
+    for (const language of LANGUAGES) {
+      const consulta = buildQuery(language), vector = `to_tsvector('${language}', m.texto)`;
+      const { rows } = await banco.consultar(
+        `select m.conversa, m.ordem, m.texto, c.titulo, c.pessoa, c.atualizada from mensagens m join conversas c on c.id = m.conversa
+       where ${vector} @@ ${consulta} and not c.oculta and ($2::boolean or c.pessoa = $3) and not ${RESPOSTA_COM_WHATSAPP} and not ${FROM_STRANGERS}
          and ($4::jsonb is null or $4::jsonb @> jsonb_build_array(jsonb_build_object('agente', c.agente, 'projeto', c.projeto)))
          and c.criada > to_timestamp($5::float8 / 1000) and not c.id::text = any($6::text[])
-       order by ts_rank(to_tsvector('portuguese', m.texto), ${consulta}) desc, c.atualizada desc limit ${MAX_RESULTADOS}`,
-      [texto, dono, pessoa, pares && JSON.stringify(pares), corte.perdeu, corte.cortadas],
-    );
-    if (rows.length) {
-      return rows.map((r) => `conversa "${r.titulo || "sem título"}" (${dia(r.atualizada)}${dono ? `, ${r.pessoa}` : ""}): ${trechoDe(r.texto, texto).trecho}`);
+       order by ts_rank(${vector}, ${consulta}) desc, c.atualizada desc limit ${MAX_RESULTADOS}`,
+        [texto, dono, pessoa, pares && JSON.stringify(pares), corte.perdeu, corte.cortadas],
+      );
+      for (const row of rows) {
+        if (!found.some((r) => r.conversa === row.conversa && r.ordem === row.ordem)) found.push(row);
+        if (found.length === MAX_RESULTADOS) break;
+      }
+      if (found.length === MAX_RESULTADOS) break;
+    }
+    if (found.length) {
+      return found.map((r) => `conversa "${r.titulo || "sem título"}" (${dia(r.atualizada)}${dono ? `, ${r.pessoa}` : ""}): ${trechoDe(r.texto, texto).trecho}`);
     }
   }
   return [];

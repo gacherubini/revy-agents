@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { argumentos, motivoDaSaida, argumentosRestritos, comandoDoClaude, contextoDoTranscript, usageBefore, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar, TOOLS_ROTINA, toolsDoChat } from './execution.mjs';
-import { criarFluxo, fraseDoLimite, rotuloDoClaude, usoDoTranscript } from './stream.mjs';
+import { criarFluxo, fraseDoLimite, podeEsperar, rotuloDoClaude, usoDoTranscript } from './stream.mjs';
 import { ambienteRestrito } from './environment.mjs';
 import { configuracaoRestrita } from './permissions.mjs';
 import { MAX_TEXTO } from '../agent/steps.mjs';
@@ -296,6 +296,28 @@ test('cancelled after a result: error carries spend of what already ran', async 
   await assert.rejects(promessa, (e) => e.cancelado === true && JSON.stringify(e.gasto) === JSON.stringify({ entrada: 3, cacheLido: 5, cacheEscrito: 6, saida: 4 }));
 });
 
+test('stopped or fallen before any result: error carries what its calls spent, and the models that answered', async (t) => {
+  const call = (id, model, usage, extra) => JSON.stringify({ type: 'assistant', ...extra, message: { id, model, usage, content: [{ type: 'text', text: id }] } });
+  const calls = [
+    call('m1', 'claude-opus-5-6', { input_tokens: 2, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: 1 }),
+    call('m1', 'claude-opus-5-6', { input_tokens: 2, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: 1 }), // a second block of the same call
+    call('m2', 'claude-sonnet-5-6', { input_tokens: 3, cache_read_input_tokens: 50, output_tokens: 4 }, { parent_tool_use_id: 'toolu_1' }),
+    call('m3', '<synthetic>', { input_tokens: 0, output_tokens: 0 }),
+  ], spent = { entrada: 5, cacheLido: 150, cacheEscrito: 10, saida: 5 }, models = ['claude-opus-5-6', 'claude-sonnet-5-6'];
+  const f = criarFluxo(); for (const c of calls) f.linha(c);
+  assert.deepEqual([f.resultado().gasto, f.resultado().modelos], [spent, models]);
+  // The result has the sum of its calls: they do not count twice. The ones after it do.
+  f.linha(JSON.stringify({ type: 'result', result: 'ok', modelUsage: { x: { inputTokens: 5, outputTokens: 90, cacheReadInputTokens: 150, cacheCreationInputTokens: 10 } } }));
+  assert.deepEqual(f.resultado().gasto, { ...spent, saida: 90 });
+  f.linha(call('m4', 'claude-opus-5-6', { input_tokens: 1, output_tokens: 1 }));
+  assert.deepEqual(f.resultado().gasto, { ...spent, entrada: 6, saida: 91 });
+
+  const dir = pasta(t), stop = new AbortController(), step = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }] } });
+  const same = (e) => { assert.deepEqual([e.gasto, e.modelos], [spent, models]); return true; };
+  await assert.rejects(rodar(base({ cwd: dir, sinal: stop.signal, aoEvento: (e) => { if (e.tipo === 'passo') stop.abort(); }, env: { FALSO_CLAUDE: JSON.stringify({ linhas: [...calls, step], dormir: 300 }) } })), (e) => e.cancelado === true && same(e));
+  await assert.rejects(rodar(base({ cwd: dir, env: { FALSO_CLAUDE: JSON.stringify({ linhas: calls }) } })), same);
+});
+
 test('context is last conversation call\'s, not turn sum or subagent\'s', () => {
   const f = criarFluxo();
   const chamada = (usage, extra = {}) => JSON.stringify({ type: 'assistant', ...extra, message: { content: [], usage } });
@@ -474,6 +496,15 @@ test('subscription limit: stream keeps type and when it returns, and sentence co
   assert.equal(fraseDoLimite(r.limite), 'O Claude bateu o limite semanal da assinatura. Volta em 4 dez, 19h. Até lá, troque o modelo da conversa.');
   assert.equal(fraseDoLimite({ tipo: 'five_hour', voltaEm: Date.UTC(2026, 11, 3, 18, 30) }), 'O Claude bateu o limite de 5 horas da assinatura. Volta em 3 dez, 15h30. Até lá, troque o modelo da conversa.');
   assert.equal(fraseDoLimite({ tipo: null, voltaEm: null }), 'O Claude bateu o limite de uso da assinatura. Até lá, troque o modelo da conversa.');
+});
+
+test('podeEsperar: only a plain chat whose limit says when it resets', () => {
+  const limite = { tipo: 'seven_day', voltaEm: 1796421600000 };
+  assert.equal(podeEsperar({ limite, card: false, modelo: 'claude-code' }), true);
+  assert.equal(podeEsperar({ limite: { tipo: 'seven_day', voltaEm: null }, card: false, modelo: 'claude-code' }), false);
+  assert.equal(podeEsperar({ limite: null, card: false, modelo: 'claude-code' }), false);
+  assert.equal(podeEsperar({ limite, card: true, modelo: 'claude-code' }), false);
+  assert.equal(podeEsperar({ limite, card: false, modelo: 'claude-code-deepseek' }), false);
 });
 
 test('limit: warning that did not refuse does not count; lone api_error counts', () => {
@@ -1033,8 +1064,10 @@ test('run restricted with claude-falso receives restricted argv and environment'
   assert.equal(reg.entrada, 'oi');
   const esperado = ambienteRestrito(process.env, { pasta: dir, configDir });
   // On Windows libuv completes the environment block with these, copied from parent, when missing (none is secret).
-  const doLibuv = process.platform === 'win32' ? ['LOGONSERVER', 'SYSTEMDRIVE', 'USERDOMAIN', 'USERNAME'] : [];
-  assert.deepEqual(Object.keys(reg.ambiente).filter((k) => !doLibuv.includes(k)).sort(), Object.keys(esperado).sort());
+  const doLibuv = process.platform === 'win32' ? ['LOGONSERVER', 'SYSTEMDRIVE', 'USERDOMAIN', 'USERNAME'] : process.platform === 'darwin' ? ['__CF_USER_TEXT_ENCODING'] : []; // macOS puts it in every process
+  // On the desktop app's Node, the fake claude is a Node too and gets what makes it one (app-node.cjs); the real one is not.
+  const appNode = process.versions.electron ? ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS'] : [];
+  assert.deepEqual(Object.keys(reg.ambiente).filter((k) => !doLibuv.includes(k) && !appNode.includes(k)).sort(), Object.keys(esperado).sort());
   assert.equal(reg.ambiente.HOME, dir); assert.equal(reg.ambiente.CLAUDE_CONFIG_DIR, configDir); assert.equal(reg.ambiente.TZ, 'America/Sao_Paulo');
   for (const k of ['SEGREDO_TESTE', 'GH_TOKEN', 'CLOUDFLARE_API_TOKEN', 'TELEGRAM_BOT_TOKEN', 'BRAIN_DB_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'FALSO_CLAUDE', 'GH_CONFIG_DIR']) assert.equal(Object.hasOwn(reg.ambiente, k), false, k);
 });

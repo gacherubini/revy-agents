@@ -35,6 +35,10 @@
 .ch-ct.sem-papel .ch-quem b{color:var(--muted);font-weight:550}
 .ch-ct .ch-nome{color:var(--ink)}
 .ch-nome{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;line-height:1.4}
+/* The task's `#N` (numeroDaTarefa, dev-team.css) sits after the name and never shrinks: only the name is cut. */
+.ch-linha{display:flex;align-items:baseline;gap:calc(8*var(--p));min-width:0}.ch-linha .ch-nome{flex:1}.ch-quem .ch-linha{flex:1}
+.ch-linha .tf-num,.ch-anda .tf-num{font-size:calc(14*var(--p))}
+.ch-alvo .tf-num{display:inline-block;margin-left:.4em;font-size:.87em;text-decoration:none}
 .ch-nota{position:relative;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px calc(14*var(--p));margin:calc(4*var(--p)) 0 calc(14*var(--p)) 2px;padding-left:calc(31*var(--p));color:var(--muted);font-size:calc(15*var(--p));line-height:1.7}
 .ch-nota>span:not(.ag-av){min-width:0;overflow-wrap:anywhere}
 .ch-nota .ag-av{position:absolute;left:0;top:calc(3*var(--p));display:block;width:calc(22*var(--p));height:calc(22*var(--p));border-radius:32%;overflow:hidden}
@@ -49,8 +53,8 @@
 .ch-main.com-app{width:100%}
 .ap{margin-top:calc(12*var(--p));outline:none}
 .ap-b{margin-bottom:calc(12*var(--p));padding:calc(18*var(--p)) calc(20*var(--p));border-radius:calc(14*var(--p));color:var(--ink)}
-.ch-main .ap-b p{margin:calc(4*var(--p)) 0 0;text-wrap:pretty}
-.ch-main .ap-b a{min-height:0;margin:0;color:inherit;font-size:inherit;font-weight:650;text-decoration-color:currentColor}
+:is(.ch-main,.ch-pede) .ap-b p{margin:calc(4*var(--p)) 0 0;color:inherit;text-wrap:pretty}
+:is(.ch-main,.ch-pede) .ap-b a{min-height:0;margin:0;color:inherit;font-size:inherit;font-weight:650;text-decoration-color:currentColor}
 .ap-t{font-size:calc(20*var(--p));font-weight:700;line-height:1.25;letter-spacing:-.025em}
 .ap-b{--ap:#5790ff;background:color-mix(in srgb,var(--ap) 17%,var(--surface))}.ap-b.aberto{--ap:var(--ok)}.ap-b.erro{--ap:var(--error)}.ap-b.pedido{--ap:#ff8426;font-weight:650}
 .ap-topo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:calc(4*var(--p)) calc(12*var(--p))}
@@ -58,6 +62,7 @@
 .ap-barra{height:calc(10*var(--p));margin:calc(12*var(--p)) 0 calc(14*var(--p));border-radius:99px;background:color-mix(in srgb,var(--ink) 16%,transparent);overflow:hidden}
 .ap-barra i{display:block;width:0;height:100%;border-radius:99px;background:var(--ap);transition:width 1s linear}
 .ap-passos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(10*var(--p)) calc(16*var(--p));margin:0;padding:0;list-style:none}
+.ch-pede .ap-passos{gap:calc(10*var(--p)) calc(16*var(--p));margin:0;padding:0;list-style:none}.ch-pede .ap-passos li{padding-left:0}
 .ap-passos li{position:relative;display:flex;align-items:center;gap:calc(10*var(--p));font-weight:600;line-height:1.3}
 .ap-passos li::before{content:"";box-sizing:border-box;flex:none;width:calc(18*var(--p));height:calc(18*var(--p));border-radius:50%;background:color-mix(in srgb,var(--ink) 18%,transparent)}
 .ap-passos li.feito::before{background:#157f3d}
@@ -68,7 +73,7 @@
 .ap-b:is(.erro,.pedido){display:flex;align-items:center;gap:calc(14*var(--p))}
 .ap-b.erro>div{flex:1;min-width:0}
 .ap-b:is(.erro,.pedido)>.ag-av{flex:none;display:block;width:calc(76*var(--p));height:calc(76*var(--p));border-radius:0;background:none}
-.ap-b.pedido{padding-block:calc(14*var(--p))}.ch-main .ap-b.pedido p{margin:0}.ap-b.pedido>.ag-av{width:calc(64*var(--p));height:calc(64*var(--p))}
+.ap-b.pedido{padding-block:calc(14*var(--p))}:is(.ch-main,.ch-pede) .ap-b.pedido p{margin:0}.ap-b.pedido>.ag-av{width:calc(64*var(--p));height:calc(64*var(--p))}
 .ap-b>.ag-av img{display:block;width:100%;height:100%;object-fit:contain}
 .ap-acessos{display:grid;gap:calc(10*var(--p));margin-top:calc(14*var(--p))}
 .ap-acesso{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(200*var(--p)),1fr));gap:calc(10*var(--p))}
@@ -189,6 +194,89 @@
 .editor-page .com-tarefas .cv-sugestoes button:focus-visible{border-radius:calc(15*var(--p))}
 .com-tarefas .cv-sugestoes svg{flex:none;width:calc(20*var(--p));height:calc(20*var(--p));fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
+/* a main break (cartaoDaQuebra): red beside the green "entered main" card, with Undo and Fix inside it */
+@font-face{font-family:Inter;src:url(/fonts/inter.woff2) format('woff2');font-weight:100 900;font-display:swap}
+.ch-quebra{box-sizing:border-box;max-width:min(calc(640*var(--p)),100%);margin:calc(10*var(--p)) 0 calc(20*var(--p));padding:calc(12*var(--p)) calc(18*var(--p)) calc(16*var(--p));border:1px solid color-mix(in srgb,var(--error) 50%,var(--bg));border-radius:calc(14*var(--p));background:color-mix(in srgb,var(--error) 11%,var(--bg));color:var(--ink);font-family:Inter,var(--font-body);font-size:calc(16*var(--p));line-height:1.5}
+.ch-quebra button,.ch-quebra pre{font-family:inherit}
+.ch-quebra>p{margin:calc(8*var(--p)) 0 0;overflow-wrap:anywhere;text-wrap:pretty}
+.editor-page .ch-quebra .ch-alvo{display:inline;padding:0;color:var(--ink);font-size:inherit;font-weight:600;line-height:inherit}
+.ch-quebra>.ch-pode{color:var(--muted);font-size:calc(14*var(--p))}
+.ch-checks{list-style:none;margin:calc(12*var(--p)) 0 0;padding:0;border-top:1px solid color-mix(in srgb,var(--error) 22%,var(--bg))}
+.ch-checks li{display:grid;grid-template-columns:calc(20*var(--p)) minmax(0,1fr) auto;align-items:center;gap:calc(8*var(--p));min-height:44px;border-bottom:1px solid color-mix(in srgb,var(--error) 22%,var(--bg))}
+.ch-xis{display:grid;place-items:center;width:calc(16*var(--p));height:calc(16*var(--p));border-radius:50%;background:var(--error);color:#000}
+.ch-xis svg{width:calc(10*var(--p));height:calc(10*var(--p));fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.ch-check{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-antes{color:var(--muted);font-size:calc(13*var(--p));white-space:nowrap}
+.ch-quando{margin:calc(14*var(--p)) 0 calc(8*var(--p));text-align:center;font-size:calc(13*var(--p));color:var(--muted);font-variant-numeric:tabular-nums}
+.ch-quebra-caixa>.ch-quebra{margin-top:0}
+.ch-quebra .ch-hora{margin-left:auto;font-size:calc(13*var(--p));font-variant-numeric:tabular-nums}
+.ch-quebra .ch-mais summary svg{width:calc(12*var(--p));height:calc(12*var(--p));transition:transform .2s}
+.ch-quebra .ch-mais[open] summary svg{transform:rotate(90deg)}
+.ch-quebra .ch-mais{margin-top:calc(8*var(--p))}
+.ch-quebra .ch-mais summary{font-size:calc(14*var(--p))}
+.ch-log{max-height:200px;margin:calc(4*var(--p)) 0 0;padding:calc(12*var(--p));overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--muted);font-size:calc(12.5*var(--p));line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.ch-quebra .ch-acoes{align-items:center;margin-top:calc(16*var(--p))}
+.ch-qpergunta,.ch-qnota{flex:1 1 100%;margin:0 0 calc(4*var(--p));text-wrap:pretty}
+.ch-qnota{display:flex;align-items:baseline;gap:calc(8*var(--p));font-size:calc(14*var(--p))}
+.ch-qnota a{color:var(--ink);font-weight:600;text-underline-offset:3px}
+.ch-ponto{flex:none;width:8px;height:8px;border-radius:50%;transform:translateY(-1px)}
+.ch-ponto.ok{background:var(--ok)}.ch-ponto.er{background:var(--error)}
+.ch-espera{display:flex;align-items:center;gap:10px;min-height:calc(42*var(--p));color:var(--muted);font-size:calc(14*var(--p))}
+.ch-anel{flex:none;width:16px;height:16px;box-sizing:border-box;border:2px solid var(--line-forte);border-top-color:var(--ink);border-radius:50%;animation:ch-gira .8s linear infinite}
+@keyframes ch-gira{to{transform:rotate(360deg)}}
+.ch-qtarefa{position:relative;flex:1 1 100%;display:grid;gap:4px;padding:calc(12*var(--p)) calc(16*var(--p));border:1px solid var(--line);border-radius:calc(14*var(--p));background:var(--surface);color:var(--ink);font-size:calc(15*var(--p));text-align:left;cursor:pointer}
+.ch-qtarefa::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--muted)}
+.ch-qtarefa .ch-quem{color:var(--muted);font-size:calc(13*var(--p))}
+.ch-qtarefa:hover{background:var(--raised)}
+
+/* the agent looks after tasks the owner handed it (chat-grant-strip.mjs): a strip under the top bar, Stop always there */
+.cg-faixa{flex:none;border-block:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:calc(16*var(--p));line-height:1.55}
+.cg-faixa[hidden]{display:none}
+.cg-in,.cg-lista,.cg-falha{box-sizing:border-box;width:100%;max-width:var(--cv-teto);margin:0 auto;padding-inline:var(--cv-margem)}
+.cg-in{display:flex;align-items:center;gap:12px;min-height:52px;padding-block:4px}
+.editor-page .cg-abre{display:flex;align-items:center;gap:12px;flex:1;min-width:0;min-height:44px;padding:0;border:0;background:none;color:var(--ink);font-size:calc(16*var(--p));font-weight:400;text-align:left}
+.editor-page .cg-abre:hover{background:none}
+.cg-vivo{position:relative;flex:none;width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.cg-vivo::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1px solid var(--ok);opacity:0;animation:cg-respira 2.4s ease-out infinite}
+.cg-vivo.espera{background:var(--warn)}.cg-vivo.espera::after{border-color:var(--warn)}
+@keyframes cg-respira{0%{opacity:.7;transform:scale(.6)}100%{opacity:0;transform:scale(1.6)}}
+.cg-txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cg-txt b{font-weight:600}
+.cg-curto{display:none}
+.cg-sub{margin-left:.6em;color:var(--muted);font-size:calc(14*var(--p))}
+.cg-sub.warn{color:var(--warn)}
+.cg-seta{flex:none;width:16px;height:16px;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.cg-faixa.aberta .cg-seta{transform:rotate(180deg)}
+.editor-page .cg-parar{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 18px;border:1px solid var(--line-forte);border-radius:99px;background:none;color:var(--ink);font-size:calc(15*var(--p));font-weight:600;white-space:nowrap}
+.editor-page .cg-parar:hover{border-color:var(--ink);background:var(--raised)}
+.editor-page .cg-parar:focus-visible{border-radius:99px}
+.editor-page .cg-parar:disabled{cursor:default;opacity:.5}
+.cg-parar svg{width:12px;height:12px;fill:currentColor}
+.cg-lista{padding-bottom:12px}
+.cg-lista ol{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.cg-lista li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:12px;min-height:52px;border-bottom:1px solid var(--line)}
+.cg-num{color:var(--muted);font-variant-numeric:tabular-nums}
+.cg-tt{min-width:0}
+.cg-tt b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cg-tt span{display:block;color:var(--muted);font-size:calc(14*var(--p));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cg-estado{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:calc(14*var(--p));white-space:nowrap}
+.cg-estado.warn{color:var(--ink)}
+.cg-ponto{flex:none;width:8px;height:8px;border-radius:50%;background:var(--line-forte)}
+.cg-ponto.ok{background:var(--ok)}.cg-ponto.warn{background:var(--warn)}.cg-ponto.er{background:var(--error)}
+.cg-ponto.vai{background:var(--ink);animation:cg-pisca 1.4s ease-in-out infinite}
+@keyframes cg-pisca{50%{opacity:.3}}
+.cg-rodape{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding-top:12px;color:var(--muted);font-size:calc(14*var(--p))}
+.cg-falha{display:flex;align-items:center;gap:8px;margin-top:0;margin-bottom:0;padding-bottom:12px;color:var(--ink);font-size:calc(14*var(--p))}
+@media (max-width:760px){
+  .cg-in{gap:8px}
+  .cg-sub,.cg-longo{display:none}
+  .cg-curto{display:inline}
+  .editor-page .cg-parar{min-height:44px}
+  .cg-lista li{grid-template-columns:36px minmax(0,1fr);gap:2px 12px;padding:8px 0}
+  .cg-lista li .cg-estado{grid-column:2}
+}
+@media (prefers-reduced-motion:reduce){.cg-vivo::after,.cg-ponto.vai{animation:none}.cg-seta{transition:none}}
+
 @media (max-width:760px){
   .ch-quadro{height:44px;padding:0 13px}
   #tarefas-rosto{display:none}
@@ -203,6 +291,11 @@
   .ch-main{width:auto}
   .editor-page .ch-main .ch-alvo{min-height:0}
   .ch-main a{min-height:44px;margin-bottom:-8px}
+  .ch-quebra{padding:calc(12*var(--p)) calc(14*var(--p)) calc(14*var(--p))}
+  .ch-checks li{grid-template-columns:calc(20*var(--p)) minmax(0,1fr);padding:6px 0}
+  .ch-antes{grid-column:2;white-space:normal}
+  .editor-page .ch-quebra .ch-acoes .ch-bt{flex:1 1 0;min-height:44px}
+  .editor-page .ch-quebra .ch-acoes .ch-bt.quieto{flex:0 0 auto}
   .ap-b{padding:calc(16*var(--p))}
   .ap-passos{grid-template-columns:minmax(0,1fr)}
   .ap-acoes{gap:calc(8*var(--p))}
@@ -215,4 +308,4 @@
 }
 /* Without room for the name beside the Board: it stays only for the screen reader, as in every agent's chat on a phone. */
 @media (max-width:359px){.editor-page .com-tarefas .cv-topo h1{position:absolute;width:1px;height:1px;clip-path:inset(50%)}}
-@media (prefers-reduced-motion:reduce){.ap-passos li.agora::before{animation:none}.ap-barra i{transition:none}.ch-ponta summary svg,.ch-ct::before,.ch-pede::before{transition:none}}
+@media (prefers-reduced-motion:reduce){.ap-passos li.agora::before{animation:none}.ap-barra i{transition:none}.ch-ponta summary svg,.ch-ct::before,.ch-pede::before{transition:none}.ch-anel{animation:none}}

@@ -93,7 +93,7 @@ test("runsDoCommit: checks and statuses of outside services count too; Actions j
   const statuses = [{ id: 9, context: "vercel", state: "failure", target_url: "u9", created_at: "t9" }, { id: 10, context: "outro", state: "pending" }];
   const ler = (respostas) => criarLeitorGitHub({ executar: falso({ "run list": ok("[]"), ...respostas }).executar }).runsDoCommit({ slug: SLUG, branch: "b", sha: "abc" });
   assert.deepEqual(await ler(fora("abc", checks, statuses)), [
-    { id: "check-8", nome: "circle", status: "in_progress", conclusao: null, tentativa: 1, inicio: "t8", fora: "u8" },
+    { id: "check-8", nome: "circle", status: "in_progress", conclusao: null, tentativa: 1, inicio: "t8", fim: null, fora: "u8" },
     { id: "status-9", nome: "vercel", status: "completed", conclusao: "failure", tentativa: 1, inicio: "t9", fora: "u9" },
     { id: "status-10", nome: "outro", status: "in_progress", conclusao: null, tentativa: 1, inicio: null, fora: "" },
   ]);
@@ -107,6 +107,31 @@ test("runsDoCommit: a commit with more than 100 Actions jobs is still read, all 
   const runs = await criarLeitorGitHub({ executar }).runsDoCommit({ slug: SLUG, branch: "b", sha: "abc" });
   assert.deepEqual(runs.map((r) => r.nome), ["circle"]);
   for (const c of chamadas.slice(1)) assert.ok(c.args.includes("--paginate"));
+});
+
+test("checksDoCommit: the Actions runs of a commit on any branch, with start, end and attempt, plus the outside ones; a failed read gives null", async () => {
+  const runs = [
+    { id: 1, name: "tests", status: "completed", conclusion: "failure", attempt: 2, started: "2026-12-29T12:00:00Z", updated: "2026-12-29T12:12:00Z", workflow: 7, event: "push" },
+    { id: 2, name: "lint", status: "in_progress", conclusion: null, attempt: 1, started: "2026-12-29T12:00:00Z", updated: "2026-12-29T12:01:00Z", workflow: 8, event: "push" },
+  ];
+  const checks = [{ id: 8, name: "circle", app: { slug: "circleci" }, status: "completed", conclusion: "success", html_url: "u8", started_at: "t8", completed_at: "t9" }];
+  const rota = `api --paginate repos/${SLUG}/actions/runs?head_sha=abc&per_page=100`;
+  const { executar, chamadas } = falso({ [rota]: porLinha(runs), ...fora("abc", checks) });
+  assert.deepEqual(await criarLeitorGitHub({ executar }).checksDoCommit({ slug: SLUG, sha: "abc" }), [
+    { id: 1, nome: "tests", status: "completed", conclusao: "failure", tentativa: 2, inicio: "2026-12-29T12:00:00Z", fim: "2026-12-29T12:12:00Z", fluxo: "7 push" },
+    { id: 2, nome: "lint", status: "in_progress", conclusao: null, tentativa: 1, inicio: "2026-12-29T12:00:00Z", fim: null, fluxo: "8 push" },
+    { id: "check-8", nome: "circle", status: "completed", conclusao: "success", tentativa: 1, inicio: "t8", fim: "t9", fora: "u8" },
+  ]);
+  assert.ok(!chamadas.some((c) => c.args.includes("--branch")));
+  assert.equal(await criarLeitorGitHub({ executar: falso(fora("abc")).executar }).checksDoCommit({ slug: SLUG, sha: "abc" }), null);
+  assert.equal(await criarLeitorGitHub({ executar: falso({ [rota]: porLinha(runs) }).executar }).checksDoCommit({ slug: SLUG, sha: "abc" }), null);
+});
+
+test("paiDoCommit: the first parent; anything else gives null", async () => {
+  const pai = "b".repeat(40), ler = (r) => criarLeitorGitHub({ executar: falso(r ? { [`api repos/${SLUG}/commits/abc`]: r } : {}).executar }).paiDoCommit({ slug: SLUG, sha: "abc" });
+  assert.equal(await ler(ok(`${pai}\n`)), pai);
+  assert.equal(await ler(ok("null\n")), null);
+  assert.equal(await ler(null), null);
 });
 
 const semWorkflow = { [`api repos/${SLUG}/actions/workflows?per_page=100`]: ok(JSON.stringify({ total_count: 0, workflows: [] })) };

@@ -414,15 +414,15 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     filho.stdout.on("data", (p) => { armar(); resto += p; let i; while ((i = resto.indexOf("\n")) >= 0) { emitir(resto.slice(0, i)); resto = resto.slice(i + 1); } });
     filho.stderr.on("data", (p) => { erros = (erros + p).slice(-2000); });
     filho.on("error", (e) => fim(() => falha(e)));
-    // Stopped after a `result` (previous turn): what the process already spent goes in the error, and the pipeline counts the process.
-    const comGasto = (e) => { const g = fluxo.resultado().gasto; return g ? Object.assign(e, { gasto: g }) : e; };
+    // Stopped or fallen: what the process already spent goes in the error, and the pipeline counts the process.
+    const comGasto = (e) => { const { gasto, modelos } = fluxo.resultado(); return gasto ? Object.assign(e, { gasto, modelos }) : e; };
     const decidir = (codigo) => {
       if (abortado) return falha(comGasto(cancelado()));
       if (cortado && !respondido) return falha(comGasto(new Error(cortado)));
       emitir(resto);
       const r = fluxo.resultado();
       // Without `result`, but with the subscription limit refused in the stream: the error carries the limit so the dashboard can say when it comes back.
-      const comLimite = (e) => (r.limite ? Object.assign(e, { limite: r.limite, ...(r.janelas && { janelas: r.janelas }) }) : e);
+      const comLimite = (e) => (r.limite ? Object.assign(comGasto(e), { limite: r.limite, ...(r.janelas && { janelas: r.janelas }) }) : comGasto(e));
       if (!r.completo && codigo !== 0) return falha(comLimite(new Error(erros.trim().split("\n").pop() || motivoDaSaida(codigo))));
       if (!r.completo) return falha(comLimite(new Error("o fluxo do Claude Code acabou sem resultado")));
       // Provider without per-call usage in the stream (DeepSeek): the last call's context comes from the transcript, already closed.

@@ -47,10 +47,10 @@ test('page address enters read only when expected shape', () => {
 
 test('conversation: list is address agent\'s; ?abrir= asks conversation; ?de= leaves /api/agente to page', () => {
   const de = (q) => leiturasCedo('/conversa', q), id = '00000000-0000-4000-8000-000000000001';
-  assert.ok(de('').includes('/api/conversas') && de('').includes('/api/agente'));
-  assert.ok(de('?agente=dev').includes('/api/conversas?agente=dev') && !de('?agente=dev').includes('/api/conversas'));
+  assert.ok(de('').includes('/api/conversas?leve=1') && de('').includes('/api/agente'));
+  assert.ok(de('?agente=dev').includes('/api/conversas?agente=dev&leve=1') && !de('?agente=dev').includes('/api/conversas?leve=1'));
   assert.ok(!de('?agente=revy').some((u) => u.startsWith('/api/conversas')));
-  assert.ok(de(`?abrir=${id}`).includes(`/api/conversas?id=${id}`) && !de(`?abrir=${id}`).includes('/api/conversas'));
+  assert.ok(de(`?abrir=${id}`).includes(`/api/conversas?id=${id}`) && !de(`?abrir=${id}`).includes('/api/conversas?leve=1'));
   assert.ok(!de('?de=mapa').includes('/api/agente'));
 });
 

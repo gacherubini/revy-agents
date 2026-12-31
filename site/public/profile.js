@@ -50,6 +50,8 @@ const COMPANHIAS = {
   saude: [tx('Saúde'), tx('Vamos cuidar de você hoje.')], professor: [tx('Professor'), tx('Qual é a lição de hoje?')], advogado: [tx('Advogado'), tx('Eu leio as letras miúdas.')],
   medico: [tx('Médico'), tx('Me conta como você está.')], chef: [tx('Chef'), tx('O que vamos cozinhar?')], viagem: [tx('Viagem'), tx('Para onde vamos?')],
   designer: [tx('Design'), tx('Vamos deixar bonito.')], dados: [tx('Dados'), tx('Os números contam a história.')], economias: [tx('Economias'), tx('Guardar um pouco já ajuda.')],
+  releases: [tx('Novidades'), tx('Olha só o que mudou.')], languages: [tx('Idiomas'), tx('Vamos praticar um pouco?')], games: [tx('Jogos'), tx('Sua vez de jogar.')],
+  home: [tx('Casa'), tx('Eu lembro da próxima revisão.')], books: [tx('Livros'), tx('Em que página você está?')],
   carreira: [tx('Carreira'), tx('Gravata no lugar. Vamos.')], divulgacao: [tx('Divulgação'), tx('Quer que eu espalhe a notícia?')], vendas: [tx('Vendas'), tx('Vamos fechar negócio?')], ideias: [tx('Ideias'), tx('Tive uma ideia agora.')],
 };
 // A character without name and speech here appears with its own id: none breaks the page.

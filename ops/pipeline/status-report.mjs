@@ -2,6 +2,8 @@
 // and why. The times go already computed, because the model reads them. Pure functions over the card and the event log.
 import { cardDaEspera } from "./place.mjs";
 import { emAndamento } from "./progress.mjs";
+import { TRANSIENT_RETRY_MOTIVE, dia, hora } from "./voice.mjs";
+import { diaEmIngles } from "../../site/public/language.mjs";
 
 // In the owner's language: the model copies these words into the reply.
 export const TEXTOS = Object.freeze({
@@ -11,7 +13,8 @@ export const TEXTOS = Object.freeze({
     situacoes: { "spec-para-aprovar": "esperando o dono aprovar o plano", "pr-pronta": "PR pronta, esperando o dono", conferir: "no ar, esperando o dono conferir", feito: "terminada", cancelado: "cancelada" },
     niveis: { rapida: "rápida", normal: "normal", cuidadosa: "cuidadosa" },
     pergunta: "esperando a resposta do dono", pausada: "pausada pelo dono", travada: "travada, esperando o dono", rodando: "rodando agora", vaga: "na fila, esperando vaga",
-    outra: (n) => `na fila: espera a tarefa #${n}, que mexe nos mesmos arquivos`, limite: (t) => `na fila: espera o limite de uso, que volta em ${t}`, vez: (n) => `${n}ª vez nesta etapa`, instante: "menos de 1 min", e: "e",
+    outra: (n) => `na fila: espera a tarefa #${n}, que mexe nos mesmos arquivos`, limite: (t) => `na fila: espera o limite de uso, que volta em ${t}`,
+    retry: (when, now) => dia(when) === dia(now) ? `na fila: tentando de novo às ${hora(when)}` : `na fila: tentando de novo em ${dia(when)} às ${hora(when)}`, vez: (n) => `${n}ª vez nesta etapa`, instante: "menos de 1 min", e: "e",
   },
   en: {
     etapas: { grill: "understanding the request (PM)", produto: "plan (PM)", design: "screen (Designer)", aprovacao: "plan approval (owner)", dev: "code (Dev)", review: "review (Reviewer)", seguranca: "security (Security)", qa: "tests (QA)", pr: "PR (Dev)" },
@@ -19,7 +22,8 @@ export const TEXTOS = Object.freeze({
     situacoes: { "spec-para-aprovar": "waiting for the owner to approve the plan", "pr-pronta": "PR ready, waiting for the owner", conferir: "live, waiting for the owner to check it", feito: "done", cancelado: "canceled" },
     niveis: { rapida: "quick", normal: "normal", cuidadosa: "careful" },
     pergunta: "waiting for the owner's answer", pausada: "paused by the owner", travada: "stuck, waiting for the owner", rodando: "running now", vaga: "in the queue, waiting for a free slot",
-    outra: (n) => `in the queue: waiting for task #${n}, which changes the same files`, limite: (t) => `in the queue: waiting for the usage limit, back in ${t}`, vez: (n) => `time number ${n} in this stage`, instante: "less than 1 min", e: "and",
+    outra: (n) => `in the queue: waiting for task #${n}, which changes the same files`, limite: (t) => `in the queue: waiting for the usage limit, back in ${t}`,
+    retry: (when, now) => dia(when) === dia(now) ? `in the queue: trying again at ${hora(when)}` : `in the queue: trying again on ${diaEmIngles(dia(when))} at ${hora(when)}`, vez: (n) => `time number ${n} in this stage`, instante: "less than 1 min", e: "and",
   },
 });
 const MAX_VOLTAS = 5, MAX_ITENS = 5, MAX_ITEM = 300;
@@ -50,7 +54,7 @@ export function relatoDoCard({ card, eventos = [], etapas = [], pergunta = false
   const mudou = eventos.findLast((e) => !["andamento", "gasto", "aviso", "mensagem", "respondida"].includes(e.tipo))?.quando ?? card.atualizado ?? card.criado;
   const outro = card.estado === "na-fila" ? cardDaEspera(card.motivo) : null, volta = ms(card.retomarEm);
   const situacao = pergunta ? T.pergunta : card.estado === "travou" ? (parado ? T.pausada : T.travada) : T.situacoes[card.estado]
-    ?? (card.estado !== "na-fila" ? T.rodando : outro ? T.outra(outro) : volta > agora ? T.limite(tempo(volta - agora)) : T.vaga);
+    ?? (card.estado !== "na-fila" ? T.rodando : outro ? T.outra(outro) : volta > agora ? (card.motivo === TRANSIENT_RETRY_MOTIVE ? T.retry(volta, agora) : T.limite(tempo(volta - agora))) : T.vaga);
   const desde = rodando ? atuais.map((e) => comecos(e).at(-1)?.quando).filter(Boolean).sort((a, b) => ms(a) - ms(b))[0] ?? card.criado : mudou;
   const voltas = eventos.filter((e) => e.tipo === "volta");
   return {

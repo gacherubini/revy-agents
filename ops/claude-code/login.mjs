@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { ambienteLivre } from "./environment.mjs";
 
 // CLAUDE_BIN rules. Without it, the official installer (~/.local/bin/claude) before PATH: the dashboard unit in systemd
 // does not have ~/.local/bin on PATH (seen on the VPS on 30 Nov 2026), and the dashboard would find Claude Code "missing".
@@ -75,3 +76,23 @@ export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO
   }
   return { estado: "logado", dica: "" };
 }
+
+// Which account is signed in here, for the screen that says where the tasks spend: { state: "signed", email, plan, org } or { state: "out" }.
+// null: it could not tell now (too slow, odd answer), and whoever asked keeps what it knew. Apart from estadoDoClaude, whose answer
+// goes to more screens and never carries the email. `env`: the program's; an API key in it is left out, because the tasks do not spend it
+// and with one `claude` answers for the key and not for the account. `configDir`: the folder of an account, whose sign-in beats the token of `env`.
+const short = (v) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null);
+export async function claudeIdentity({ executar = executarSimples, bin = BINARIO(), agora = Date.now(), env = process.env, configDir = null } = {}) {
+  const ambiente = ambienteLivre(env);
+  if (configDir) { ambiente.CLAUDE_CONFIG_DIR = configDir; delete ambiente.CLAUDE_CODE_OAUTH_TOKEN; }
+  let info;
+  try { info = JSON.parse((await executar(bin, ["auth", "status", "--json"], { ambiente })).stdout); }
+  catch (e) { return e?.code === "ENOENT" ? { state: "out" } : null; }
+  if (typeof info?.loggedIn !== "boolean") return null;
+  // A long token has no expiry: it comes as null.
+  const until = info.loginExpiresAt == null ? Infinity : Date.parse(info.loginExpiresAt);
+  if (!info.loggedIn || !(until > agora)) return { state: "out" };
+  return { state: "signed", email: short(info.email), plan: short(info.subscriptionType), org: short(info.orgId) };
+}
+// The same email may be in two organizations (a personal plan and a team one), and each has its own limits.
+export const sameClaude = (a, b) => Boolean(a?.email && b?.email) && a.email.toLowerCase() === b.email.toLowerCase() && (!a.org || !b.org || a.org === b.org);

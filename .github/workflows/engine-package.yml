@@ -1,0 +1,68 @@
+# Publishes the desktop app's light update (desktop/engine-package.mjs): the engine only, about 11 MB, signed with the owner's
+# Ed25519 key. Each channel has a fixed release in gacherubini/revy-releases that is never "latest" (the full update reads
+# releases/latest): `motor-main` once main's tests pass, `motor-estavel` when the `estavel` tag moves (the Release button).
+# Two phases: the package goes up first, the manifest that names it only after, so an app never sees a manifest whose package
+# is not there yet. The package before stays, for an app still downloading it.
+# Secrets: ENGINE_SIGNING_KEY (`node desktop/engine-package.mjs new-key`, desktop/README.md) and RELEASES_TOKEN (the one
+# desktop-release.yml uses). Without them it publishes nothing, so a fork does nothing.
+# A workflow that moves `estavel` with GITHUB_TOKEN does not trigger the push below: it calls this one (`uses:`, `secrets: inherit`).
+name: engine package
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+    branches: [main]
+  push:
+    tags: [estavel]
+  workflow_call:
+    inputs:
+      channel: { type: string, required: true }
+    secrets:
+      ENGINE_SIGNING_KEY: { required: false }
+      RELEASES_TOKEN: { required: false }
+  workflow_dispatch:
+    inputs:
+      channel: { description: Channel, type: choice, options: [estavel, main], default: estavel }
+permissions:
+  contents: read
+concurrency:
+  # One at a time per channel, in order; the script also refuses to replace a newer published version.
+  group: engine-package-${{ inputs.channel || (github.event_name == 'workflow_run' && 'main') || 'estavel' }}
+  cancel-in-progress: false
+env:
+  REPO_DOS_INSTALADORES: gacherubini/revy-releases
+  CANAL: ${{ inputs.channel || (github.event_name == 'workflow_run' && 'main') || 'estavel' }}
+jobs:
+  publish:
+    # main: only a push to main whose tests passed (never a pull request's run).
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || (env.CANAL == 'main' && 'main') || 'refs/tags/estavel' }}
+          fetch-depth: 0 # the engine number counts the whole history
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Build, sign and publish
+        env:
+          ENGINE_SIGNING_KEY: ${{ secrets.ENGINE_SIGNING_KEY }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$ENGINE_SIGNING_KEY" ] || [ -z "$GH_TOKEN" ]; then echo "::notice::ENGINE_SIGNING_KEY or RELEASES_TOKEN missing: no light package"; exit 0; fi
+          tag="motor-$CANAL"
+          if ! gh release view "$tag" -R "$REPO_DOS_INSTALADORES" >/dev/null 2>&1; then
+            gh release create "$tag" -R "$REPO_DOS_INSTALADORES" --prerelease --latest=false --title "Revy engine ($CANAL)" \
+              --notes "Light update of the engine, channel $CANAL. Not an installer: the Revy Agents app downloads it by itself."
+          fi
+          gh release download "$tag" -R "$REPO_DOS_INSTALADORES" -p motor.json -O published.json 2>/dev/null || rm -f published.json
+          out=$(node desktop/engine-package.mjs --channel "$CANAL" --out dist --current published.json)
+          echo "$out"
+          if [ "$out" = skip ]; then echo "::notice::the published engine is already this version or newer"; exit 0; fi
+          gh release upload "$tag" dist/motor-*.tar.gz -R "$REPO_DOS_INSTALADORES" --clobber
+          gh release upload "$tag" dist/motor.json -R "$REPO_DOS_INSTALADORES" --clobber
+          gh release view "$tag" -R "$REPO_DOS_INSTALADORES" --json assets -q '.assets[].name' \
+            | grep -E '^motor-[0-9]+-[0-9a-f]+\.tar\.gz$' | sort -t- -k2,2n | head -n -2 \
+            | while read -r velho; do gh release delete-asset "$tag" "$velho" -R "$REPO_DOS_INSTALADORES" -y; done

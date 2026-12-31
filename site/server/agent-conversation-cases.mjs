@@ -81,7 +81,10 @@ async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], 
     enviar: async (a) => { envios.push(a); const extra = segurar ? await segurar(a) : null; return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null, ...(extra && typeof extra === 'object' && extra) }; } };
   const ocultadas = []; // what reached the server at /api/conversas/ocultar (Playwright does not see the exit keepalive)
   const renomeadas = []; // what reached the server at /api/conversas/renomear
-  const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, renomear: async (q, id, titulo) => { renomeadas.push({ id, titulo }); return { id, titulo: titulo.replace(/\s+/g, ' ').trim() }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = [...BANCO, CONVERSA_DA_SKILL, ...extras].find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
+  const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, renomear: async (q, id, titulo) => { renomeadas.push({ id, titulo }); return { id, titulo: titulo.replace(/\s+/g, ' ').trim() }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = [...BANCO, CONVERSA_DA_SKILL, ...extras].find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}),
+    // The whole chat in one page (the export reads pages; the long-chat cases test real paging).
+    pagina: async (q, id) => { const g = [...BANCO, CONVERSA_DA_SKILL, ...extras].find((x) => x.id === id); return g ? { mensagens: g.mensagens.map((m, i) => ({ ...m, mid: i + 1 })), maisAntigas: false, maisNovas: false } : null; },
+    salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
     listar: async (q, o = {}) => [...BANCO, ...(guardarSkill ? [CONVERSA_DA_SKILL] : []), ...extras].filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
   const aprovacoes = registroEmMemoria();
   const pedido = (sessao) => ({ agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao, toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } });
@@ -129,7 +132,7 @@ test('agente: cabeçalho, seletor de modelo como o da Revy com o mesmo padrão, 
   assert.equal(await r.p.locator('#escolher-modelo').inputValue(), await revy.p.locator('#escolher-modelo').inputValue());
   assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'opencode-go/deepseek-v4.1-flash');
   assert.deepEqual((await titulos(r.p)).sort(), ['Fechar o mês', 'Trocou de motor']);
-  assert.ok(r.gets.includes('/api/conversas?agente=financas'));
+  assert.ok(r.gets.includes('/api/conversas?agente=financas&leve=1'));
   // Opening: the agent's face and name, without Revy's suggestions.
   assert.equal(await r.p.locator('#chat-inicio h2').innerText(), 'Finanças');
   assert.equal(await r.p.locator('#chat-inicio .ag-av').count(), 1);
@@ -175,7 +178,7 @@ test('sem agente: Revy como hoje, sem cabeçalho, com as conversas antigas e o s
   const r = await abrir(t, '/conversa');
   assert.equal(await r.p.locator('#cabeca-agente').isVisible(), false);
   assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
-  assert.ok(r.gets.includes('/api/conversas'));
+  assert.ok(r.gets.includes('/api/conversas?leve=1'));
   await r.p.locator('#pedido').fill('oi');
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
@@ -817,7 +820,7 @@ test('abertura: a lista do agente sai junto com /api/agente e /api/agentes, e ca
   const r = await abrir(t, '/conversa?agente=financas', { preparar: async (p) => {
     let soltar; const preso = new Promise((ok) => { soltar = ok; });
     for (const rota of ['/api/agente', '/api/agentes']) await p.route((u) => new URL(u).pathname === rota, async (x) => { await preso; await x.fallback(); });
-    p.waitForRequest((q) => { const u = new URL(q.url()); return u.pathname + u.search === '/api/conversas?agente=financas'; }, { timeout: 8000 })
+    p.waitForRequest((q) => { const u = new URL(q.url()); return u.pathname + u.search === '/api/conversas?agente=financas&leve=1'; }, { timeout: 8000 })
       .then(() => { listaComPreso = true; soltar(); }, () => soltar());
   } });
   assert.ok(listaComPreso, 'a lista do agente saiu com /api/agente e /api/agentes ainda sem resposta');
@@ -1464,7 +1467,7 @@ test('esteira: o texto da mudança não passa de um card para outro, e voltar ao
 });
 
 // ---- Export a conversation: the file is made in the browser from what the list already has ----
-test('exportar: baixa a conversa em Markdown, sem abri-la nem pedi-la de novo ao servidor', sem, async (t) => {
+test('exportar: baixa a conversa inteira em Markdown, lendo as páginas do servidor, sem abri-la nem salvar nada', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=financas');
   const item = r.p.locator('.hist-item', { hasText: 'Fechar o mês' });
   await item.hover();
@@ -1474,7 +1477,7 @@ test('exportar: baixa a conversa em Markdown, sem abri-la nem pedi-la de novo ao
   const [baixado] = await Promise.all([r.p.waitForEvent('download'), item.getByRole('button', { name: 'Exportar a conversa Fechar o mês' }).click()]);
   assert.equal(baixado.suggestedFilename(), 'Fechar o mês.md');
   assert.equal(await readFile(await baixado.path(), 'utf8'), '# Fechar o mês\n\n## Você\n\nmês\n\n## Finanças\n\nre: mês\n');
-  assert.deepEqual(conversas(), antes);
+  assert.deepEqual(conversas().slice(antes.length), [`/api/conversas/mensagens?id=${ID(3)}&limite=100`], 'só lê as páginas');
   assert.equal(await r.p.locator('.hist-item.atual', { hasText: 'Fechar o mês' }).count(), 0, 'a conversa não abre');
   assert.deepEqual(r.erros, []);
 });
@@ -6106,7 +6109,7 @@ test('composer: paste limit warns only on truncation and displays count', sem, a
   const paste = async (texto) => {
     await campo.focus();
     await r.p.evaluate((text) => navigator.clipboard.writeText(text), texto);
-    await campo.press('Control+v');
+    await campo.press('ControlOrMeta+v');
   };
   await paste('a'.repeat(100));
   await r.p.waitForFunction(() => document.querySelector('#pedido').value.length === 100);
@@ -6141,4 +6144,28 @@ test('composer: paste limit warns only on truncation and displays count', sem, a
     assert.equal(r.envios.length + r.claude.length + r.meio.length, antes);
     assert.equal(await r.p.locator('#fila-envio .cv-fila-item').count(), 0);
   } finally { liberar({}); }
+});
+
+test('own message: what is selected is seen in both themes, and it copies by the keyboard and by the button', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas'), { p } = r;
+  await r.ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: r.url });
+  const text = 'A long enough sentence,\nin two lines, to copy';
+  await p.locator('#pedido').fill(text); await p.keyboard.press('Enter');
+  const own = p.locator('#conversa .cv-msg.user').last(), bubble = own.locator('.cv-corpo'), copied = () => p.evaluate(() => navigator.clipboard.readText());
+  await p.locator('.cv-msg.assistant:not(.digitando)').last().waitFor();
+  for (const theme of ['light', 'dark']) {
+    const c = await bubble.evaluate((e, x) => { document.documentElement.dataset.theme = x; const s = getComputedStyle(e, '::selection'); return { bubble: getComputedStyle(e).backgroundColor, selection: s.backgroundColor, letters: s.color }; }, theme);
+    assert.notEqual(c.selection, c.bubble, theme); assert.notEqual(c.letters, c.selection, theme);
+  }
+  const box = await bubble.boundingBox();
+  await p.mouse.move(box.x + 14, box.y + 12); await p.mouse.down(); await p.mouse.move(box.x + box.width - 6, box.y + box.height - 10, { steps: 6 }); await p.mouse.up();
+  await foto(p, 'own-message-selected.png');
+  await p.keyboard.press('ControlOrMeta+c');
+  assert.equal((await copied()).replace(/\r/g, '').trim(), text);
+  await p.evaluate(() => navigator.clipboard.writeText('other')); await own.hover();
+  await own.getByRole('button', { name: 'Copiar mensagem' }).click(); await own.getByRole('button', { name: 'Copiado' }).waitFor();
+  assert.equal(await copied(), text);
+  const b = await own.locator('.cv-acoes').boundingBox(), again = await bubble.boundingBox();
+  assert.ok(b.x + b.width <= again.x && Math.abs(again.x - box.x) < 1, 'beside the bubble, which stays where it was');
+  assert.deepEqual(r.erros, []);
 });

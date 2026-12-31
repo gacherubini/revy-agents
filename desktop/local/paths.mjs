@@ -9,11 +9,17 @@ import { fileURLToPath } from "node:url";
 
 const DESKTOP = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-export function recursos({ resourcesPath = process.resourcesPath, existe = existsSync, plataforma = process.platform } = {}) {
+// The engine this opening runs, when not the one that came with the app: a downloaded version (update-engine.mjs, openingChoice).
+// Set once, when the app opens, before anything asks for recursos().
+let escolhido = null;
+export const usarMotor = (pasta) => { escolhido = pasta || null; };
+
+export function recursos({ resourcesPath = process.resourcesPath, existe = existsSync, plataforma = process.platform, motor = escolhido } = {}) {
   const mac = plataforma === "darwin";
   if (resourcesPath && existe(join(resourcesPath, "motor", "package.json"))) {
     return {
-      motor: join(resourcesPath, "motor"),
+      motor: motor ?? join(resourcesPath, "motor"),
+      fabrica: join(resourcesPath, "motor"),
       postgres: join(resourcesPath, "postgres", "bin"),
       mingit: join(resourcesPath, mac ? "git" : "mingit"),
       npm: join(resourcesPath, "npm", "bin", "npm-cli.js"),
@@ -22,6 +28,7 @@ export function recursos({ resourcesPath = process.resourcesPath, existe = exist
   }
   return {
     motor: join(DESKTOP, ".."),
+    fabrica: join(DESKTOP, ".."),
     postgres: mac ? join(DESKTOP, "recursos", "postgres", "bin") : join(DESKTOP, "node_modules", "@embedded-postgres", "windows-x64", "native", "bin"),
     mingit: join(DESKTOP, "recursos", mac ? "git" : "mingit"),
     npm: join(DESKTOP, "node_modules", "npm", "bin", "npm-cli.js"),

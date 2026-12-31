@@ -38,7 +38,8 @@ async function montar(t, opcoes = {}) {
     return s;
   };
   let encerrou = 0;
-  const servico = criarServico({ raiz, pasta, abrirBanco: async () => banco, abrirSocket, ociosoMs: 50, aoEncerrar: () => encerrou++, ...opcoes });
+  // The usual idle time: with a short one, on a busy machine, the service stopped by itself in the middle of a test.
+  const servico = criarServico({ raiz, pasta, abrirBanco: async () => banco, abrirSocket, aoEncerrar: () => encerrou++, ...opcoes });
   await servico.iniciar();
   t.after(() => servico.encerrar());
   const pedir = (rota, dados) => chamarServico(pasta, rota, dados, { prazoMs: 5000 });
@@ -103,12 +104,13 @@ test("logged out on phone: stops, deletes session, warns on dashboard and accoun
 });
 
 test("disconnecting removes account; with nobody connected service exits alone taking servico.json", { skip: semBanco }, async (t) => {
-  const { raiz, pasta, pedir, ligar, servico, encerrou } = await montar(t);
+  let ahead = 0;
+  const { raiz, pasta, pedir, ligar, servico, encerrou } = await montar(t, { agora: () => Date.now() + ahead });
   await ligar();
   await pedir("/desconectar", { pessoa: "caio" });
   assert.deepEqual(lerSituacoes(raiz), {});
   servico.conferirOcio();
-  await esperar(80);
+  ahead = 3_600_000;
   servico.conferirOcio();
   await esperar(50);
   assert.equal(encerrou(), 1);

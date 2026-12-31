@@ -4,8 +4,8 @@
 // (no pasted token). Node is the app's own (`node` beside it + npm from data folder), already on the services' PATH.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, posix, win32 } from "node:path";
 import { tarDoSistema } from "./openclaw-prebuilt.mjs";
 
 export const GH = Object.freeze({
@@ -64,6 +64,24 @@ export function estadoDoGithub({ gh, env, rodar = spawnSync }) {
   return { gh: true, logado: r.status === 0, conta: r.status === 0 ? (/account\s+(\S+)/.exec(texto)?.[1] ?? /as\s+(\S+)/.exec(texto)?.[1] ?? null) : null };
 }
 
+// The GitHub sign-in the person already has on this computer, made with their own gh: { gh, config }, or null. `env`: with the PATH where their programs are.
+// Signing in again through the app would replace it: gh keeps one key per account in the system's safe, whatever the config folder.
+export function githubHere({ env, home, platform = process.platform }) {
+  const p = platform === "win32" ? win32 : posix, path = Object.entries(env).find(([k, v]) => k.toUpperCase() === "PATH" && v)?.[1] ?? "";
+  const config = env.GH_CONFIG_DIR || (env.XDG_CONFIG_HOME && p.join(env.XDG_CONFIG_HOME, "gh")) || (platform === "win32" && env.APPDATA && p.join(env.APPDATA, "GitHub CLI")) || p.join(home, ".config", "gh");
+  try { if (!/^["']?github\.com["']?:/m.test(readFileSync(join(config, "hosts.yml"), "utf8"))) return null; } catch { return null; }
+  const gh = path.split(p.delimiter).filter(Boolean).map((d) => join(d, platform === "win32" ? "gh.exe" : "gh")).find((f) => existsSync(f));
+  return gh ? { gh, config } : null;
+}
+// Their git may not know how to reach GitHub over https (they use SSH, or never cloned): then it learns to ask gh, as signing in here does. One that knows stays as it is.
+export function gitAsksGh({ gh, git, env, run = spawnSync }) {
+  const o = { env: ambienteDoGh(env), encoding: "utf8", windowsHide: true, timeout: 20_000 };
+  if (run(git, ["config", "--get-urlmatch", "credential.helper", "https://github.com"], o).stdout?.trim()) return false;
+  const r = run(gh, ["auth", "setup-git", "--hostname", "github.com"], o);
+  if (r.status !== 0) throw new Error(`git is not connected to GitHub: ${String(r.stderr ?? "").trim()}`);
+  return true;
+}
+
 // Login by device code. `aoCodigo(code)` as soon as gh gives the code; resolves when the person authorizes
 // on GitHub, after wiring gh as git credential helper (push over https). `cancelar` kills the wait.
 export function entrarNoGithub({ gh, env, aoCodigo = () => {}, gerar = spawn, rodar = spawnSync }) {
@@ -105,8 +123,15 @@ export function entrarNoClaude({ claude, env, gerar = spawn, limiteMs = 10 * 60_
   });
 }
 
-// QA's Chromium (the engine's Playwright) in `pasta`. Ready = there is a chromium* folder inside.
-export const navegadorPronto = (pasta) => { try { return readdirSync(pasta).some((n) => /^chromium/i.test(n)); } catch { return false; } };
+// QA's Chromium in `pasta`. Ready: the versions the engine's Playwright asks for are there, whole. One from before an update of the app, or half downloaded, is not.
+export function navegadorPronto(pasta, motor) {
+  const whole = (name) => existsSync(join(pasta, name, "INSTALLATION_COMPLETE"));
+  try {
+    const { browsers } = JSON.parse(readFileSync(join(motor, "node_modules", "playwright-core", "browsers.json"), "utf8"));
+    return browsers.filter((b) => /^chromium(-headless-shell)?$/.test(b.name)).every((b) => [b.revision, ...Object.values(b.revisionOverrides ?? {})].some((r) => whole(`${b.name.replaceAll("-", "_")}-${r}`)));
+  } catch { /* the engine does not say which: any whole one */ }
+  try { return readdirSync(pasta).some((n) => /^chromium/i.test(n) && whole(n)); } catch { return false; }
+}
 
 // Downloads with the engine's own Playwright (the same version the QA MCP uses). `aoLinha` gets progress.
 export function baixarNavegador({ node, motor, pasta, env, aoLinha = () => {}, gerar = spawn }) {
@@ -118,6 +143,6 @@ export function baixarNavegador({ node, motor, pasta, env, aoLinha = () => {}, g
   p.stderr.on("data", ler);
   return new Promise((ok, falha) => {
     p.on("error", falha);
-    p.on("exit", (c) => (c === 0 && navegadorPronto(pasta) ? ok({ ok: true }) : falha(new Error(ultima || "o navegador não foi baixado"))));
+    p.on("exit", (c) => (c === 0 && navegadorPronto(pasta, motor) ? ok({ ok: true }) : falha(new Error(ultima || "o navegador não foi baixado"))));
   });
 }

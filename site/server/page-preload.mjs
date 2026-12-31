@@ -46,7 +46,7 @@ export const LEITURAS_CEDO = {
   },
   '/conversa': (q) => {
     const agente = q.get('agente') ?? '', abrir = q.get('abrir') ?? '';
-    const lista = AGENTE.test(agente) && agente !== 'revy' ? [`/api/conversas?agente=${agente}`] : agente || abrir ? [] : ['/api/conversas'];
+    const lista = AGENTE.test(agente) && agente !== 'revy' ? [`/api/conversas?agente=${agente}&leve=1`] : agente || abrir ? [] : ['/api/conversas?leve=1'];
     return [
       ...(q.get('de') ? [] : ['/api/agente']), // with ?de= the page sends the source screen along
       '/api/agentes', ...(CONVERSA.test(abrir) ? [`/api/conversas?id=${abrir}`] : []), ...lista,

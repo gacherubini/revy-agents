@@ -222,6 +222,24 @@ export const esperandoDeploy = far("esperandoDeploy", async (banco, agora, dias 
   return saida;
 });
 
+// The Developer's own merges (an `entrou` with `por: "main"` and a commit) since `desde`, for the main watch (main-watch.mjs). `fim`: how the watch of
+// each one ended ("quebrou" when it warned), or null while it goes on.
+export const entrouNaMain = far("entrouNaMain", async (banco, desde) => {
+  const { rows } = await banco.consultar(
+    `select e.id, e.card, e.quando, e.dados,
+       (select case when f.tipo = 'main-quebrou' then 'quebrou' else coalesce(f.dados->>'motivo', 'fim') end from esteira_eventos f
+         where f.card = e.card and f.tipo in ('main-quebrou', 'main-watch-end') and f.dados->>'entrou' = e.id::text order by f.id limit 1) as fim
+     from esteira_eventos e
+     where e.tipo = 'entrou' and e.dados->>'por' = 'main' and e.dados->>'commit' is not null and e.quando > $1
+     order by e.id`, [desde]);
+  const saida = [];
+  for (const r of rows) {
+    const c = await lerCard(banco, Number(r.card));
+    if (c) saida.push({ card: c, entrou: { id: Number(r.id), quando: r.quando, commit: r.dados.commit, repo: r.dados.repo ?? null, antes: r.dados.antes ?? null }, fim: r.fim ?? null });
+  }
+  return saida;
+});
+
 export const proximoNaFila = far("proximoNaFila", (banco, agora) =>
   um(banco, `select * from esteira_cards where estado = 'na-fila' and (retomar_em is null or retomar_em <= $1) and ${here(banco)}
              order by ${NA_ORDEM} limit 1`, [agora]));

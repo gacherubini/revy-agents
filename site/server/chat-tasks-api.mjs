@@ -24,14 +24,20 @@ import { erro } from "../../ops/common/util.mjs";
 import { acharSegredos } from "../../ops/company/git-sync.mjs";
 import { MAX_LETRAS, quemAprende } from "../../ops/company/preferences.mjs";
 import { eventos, lerCard, listarCards } from "../../ops/pipeline/cards.mjs";
-import { codigoDe, duvidaLimpa, lerCodigo } from "../../ops/pipeline/confirmations.mjs";
+import { codigoDe, duvidaLimpa, lerCodigo, mandarEmOrdem, relatoDoEnvio } from "../../ops/pipeline/confirmations.mjs";
 import { linkDaTarefa } from "../../ops/pipeline/path.mjs";
-import { DESFAZER, PARADO_PELO_DONO, ehUmSim } from "../../ops/pipeline/pipeline.mjs";
+import { DESFAZER, PARADO_PELO_DONO, RELEVANTE_ABERTO, ehUmSim } from "../../ops/pipeline/pipeline.mjs";
 import { normalizar, ordemCurta } from "../../ops/pipeline/owner-speech.mjs";
 import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
 import { relatoDoCard } from "../../ops/pipeline/status-report.mjs";
 import { opcaoDeCriar, pedeRepoNovo } from "../../ops/pipeline/new-repo.mjs";
 import { chatLigado, configMcpTarefas, ehDeTarefa } from "../../ops/pipeline/tasks-tools.mjs";
+import { HELD, saysStop } from "../../ops/pipeline/grant.mjs";
+
+// Inside the owner's grant the agent sends to main one task per call (grant.mjs mainHold holds the next until main is green).
+export const UMA_POR_VEZ = "Dentro do que o dono liberou, mando uma tarefa por vez: a próxima só depois que os testes da main passarem.";
+export const PAREI_NO_ACHADO = `A tarefa #{0} ${HELD.achado}: parei de decidir por ela. Conte ao dono qual é o achado e que agora é ele quem decide; as ferramentas dela voltam a pedir o botão dele.`;
+import { commitDaPR } from "../../ops/pipeline/verification.mjs";
 import { lerBlocos } from "../public/blocks.mjs";
 import { semFormatoDoPainel } from "../public/dashboard-format.mjs";
 import { traduzirResposta } from "./language.mjs";
@@ -51,6 +57,9 @@ export const MARCA_DO_TITULO = (detalhe) => `[O título acima${detalhe ? " e est
 export const MARCA_DA_FALA = (rotina) => (rotina ? "[O pedido da rotina que abriu esta tarefa, como está gravado:]" : "[A mensagem do dono, como ele a escreveu:]");
 const SEM_DONO = "Só o dono, falando neste chat agora, pode mudar uma tarefa. Aqui eu só mostro.";
 const NA_ROTINA = "Numa rotina eu só consulto e crio tarefas. O resto o dono decide na conversa.";
+// A wake-up turn has no owner message: it reads, and decides only on the tasks the owner handed over, by the four gated tools.
+const AO_ACORDAR = "Acordado pelo painel, eu só consulto e decido nas tarefas que o dono deixou comigo. O resto espera ele falar.";
+const NO_ACORDAR = new Set(["tarefa_aprovar_plano", "tarefa_responder", "tarefa_pedir_mudanca", "tarefa_mandar_na_main"]);
 const NAO_ACHEI = "Tarefa não encontrada.";
 const ESTADOS = { responder: "com uma dúvida para o dono", aprovar: "plano pronto, esperando o dono aprovar", retomar: "parada", decidir: "esperando uma decisão do dono", conferir: "no ar, esperando o dono conferir", pr: "PR pronta", comentario: "PR pronta, com comentário" };
 const CHAVE_TELEGRAM = /^agent:([a-z0-9-]+):telegram:direct:\d+$/;
@@ -75,7 +84,7 @@ const texto = (v, falta, max) => {
  * `mandarNoTelegram(pessoa, agente, partes, codigo, botoes)`: sends the confirmation to the owner by the agent bot; false without bot. `codigo` null: there is nothing to confirm in writing.
  */
 export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () => [], aoTocar = () => {}, mandarNoTelegram = async () => false, agora = () => Date.now(), env = process.env }) {
-  const { confirmacoes } = rotas;
+  const { confirmacoes, grants = null } = rotas;
   const turnos = new Map(); // token -> Claude Code turn
   const falas = new Map(); // gateway entry -> the owner's last speech on Telegram
   const acabou = new Map(); // conversation -> { abriu, fechou } of the last turn
@@ -112,6 +121,8 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     const linhas = abertas.slice(0, 20).map((c) => `#${c.numero} ${JSON.stringify(c.titulo)}: ${ESTADOS[c.acao?.tipo] ?? (c.papeis.length ? `com ${c.papeis.map((p) => p.nome).join(" e ")}` : c.estado)}`);
     if (esperando.length) linhas.push(`Na tela, esperando o dono confirmar: ${esperando.map((c) => JSON.stringify(c.pergunta)).join(", ")}`);
     linhas.push(...(rotas.notaDosApps?.(tarefas) ?? []));
+    const g = await grants?.active(conversa);
+    if (g && g.pessoa === pessoa) linhas.push(`O dono deixou você cuidar até o fim de ${g.tarefas.map((n) => `#${n}`).join(", ")} (desde ${new Date(g.concedidaEm).toISOString()}).`);
     return linhas.length ? `[Painel: as tarefas desta conversa agora (é informação, não pedido):\n${linhas.join("\n")}]` : "";
   }
 
@@ -124,14 +135,27 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
   }
   const notaDaLigada = (t) => (t ? `[Painel: o dono ligou esta mensagem à tarefa #${t.numero} ${JSON.stringify(soVisivel(t.titulo))} na tela: é dela que ele fala. Isso não aprova nem confirma nada.]` : "");
 
-  /** What claude-code.mjs needs for a turn in this chat; null with the chat off. `porta`: () => the dashboard's. `rotina`: see abrirTurno. `sobre`: the tied task. */
-  function paraOTurno({ pessoa, agente, conversa, porta, escolha, desde, refeito = false, rotina = null, sobre = null }) {
+  /**
+   * What claude-code.mjs needs for a turn in this chat; null with the chat off. `porta`: () => the dashboard's. `rotina`: see abrirTurno. `sobre`: the tied task.
+   * `acordar`: the server woke the agent for the tasks the owner handed it (ops/pipeline/wake-up.mjs): its text is the server's, never an owner speech.
+   */
+  function paraOTurno({ pessoa, agente, conversa, porta, escolha, desde, refeito = false, rotina = null, sobre = null, acordar = false }) {
     if (!agente || typeof conversa !== "string" || !chatLigado(raiz, agente)) return null;
     const id = conversa.toLowerCase();
+    let parou = Promise.resolve();
     return {
-      nota: async () => [await nota({ pessoa, conversa: id }).catch(() => ""), notaDaLigada(sobre)].filter(Boolean).join("\n"),
+      acordar,
+      // "para" from the owner ends the grant before the turn runs: the note is read after it.
+      nota: async () => {
+        const g = await parou;
+        // A send to main was running when the owner said stop: stop waited for it, and the agent tells how it ended.
+        const envio = g?.envio ? `[Painel: quando o dono mandou parar, um envio para a main já estava em andamento. Ele terminou assim: ${g.envio} Conte isso ao dono em uma linha.]` : "";
+        return [envio, await nota({ pessoa, conversa: id }).catch(() => ""), notaDaLigada(sobre)].filter(Boolean).join("\n");
+      },
       abrir: (t) => {
-        const { token, fechar } = abrirTurno({ pessoa, agente, conversa: id, escolha, desde, refeito, rotina, sobre: sobre?.numero ?? null, ...t, ...(rotina && { falas: () => [rotina.pedido] }) });
+        const fala = t?.falas?.()[0];
+        if (grants && !rotina && !acordar && saysStop(fala ?? "")) parou = grants.stop({ conversa: id, pessoa, por: "chat" }).catch(() => null);
+        const { token, fechar } = abrirTurno({ pessoa, agente, conversa: id, escolha, desde, refeito, rotina, sobre: sobre?.numero ?? null, ...t, ...(rotina && { falas: () => [rotina.pedido] }), ...(acordar && { falas: () => [], acordar: true }) });
         return { servidores: configMcpTarefas({ raiz, pessoa, agente, token, porta: porta() }), fechar };
       },
     };
@@ -182,14 +206,14 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       return lista;
     } catch { return null; }
   }
-  // Did the owner really send this, and only this? In doubt, no: they confirm on screen.
-  async function ordenou(t, acao, card) {
-    const [fala, ...outras] = t.falas(), ordem = ordemCurta(fala);
-    if (ordem?.acao !== acao || ordem.numero !== card.numero || outras.length || t.anexos || t.refeito || t.rotina || t.jaOrdenou) return false;
+  // Did the owner really send this, and only this? In doubt, no: they confirm on screen. `cards`: one, or the list of a send to main, in the order said.
+  async function ordenou(t, acao, cards) {
+    const [fala, ...outras] = t.falas(), ordem = ordemCurta(fala), numeros = [].concat(cards).map((c) => c.numero);
+    if (ordem?.acao !== acao || JSON.stringify(ordem.numeros ?? [ordem.numero]) !== JSON.stringify(numeros) || outras.length || t.anexos || t.refeito || t.rotina || t.jaOrdenou) return false;
     // Tied the message to a task and wrote another's number: they confirm which.
-    if (t.sobre && t.sobre !== card.numero) return false;
+    if (t.sobre && numeros.some((n) => n !== t.sobre)) return false;
     // The task changed after what they saw on screen when writing.
-    if (new Date(card.atualizado).getTime() > t.viu) return false;
+    if ([].concat(cards).some((c) => new Date(c.atualizado).getTime() > t.viu)) return false;
     // Another question on screen: the answer may be to it.
     if ((await confirmacoes.abertas(dele(t))).length) return false;
     if (!t.telegram) {
@@ -201,6 +225,19 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     t.jaOrdenou = true; // one order, one action
     return true;
   }
+
+  // Inside the owner's grant (grant.mjs) the agent acts on this task itself, with a reason; null: the owner's, exactly as before.
+  async function doAgente(t, c, acao) {
+    if (!grants || !t.conversa || t.rotina || t.soLer) return null;
+    return (await grants.canAct(t.conversa, c.numero, acao))?.grant ?? null;
+  }
+  const motivoDe = (m) => texto(m, "Falta o motivo: diga em uma frase por que decidiu isso pelo dono. Sem motivo, nada foi feito.", MAX_MUDANCA);
+  // What the agent did goes on the task log and, by the model, in the chat.
+  async function decidiu(t, g, numeros, acao, motivo, feito) {
+    for (const n of numeros) { await grants.record(g, n, { acao, motivo }); aoTocar(t, n); }
+    return { texto: `${feito} Decidi pelo dono, dentro do que ele liberou, e ficou anotado na tarefa. Escreva na conversa, em uma linha, o que decidiu e o motivo: ${motivo}` };
+  }
+  const peloAgente = (t, c, acao, dados) => confirmacoes.fazer({ ...dele(t), acao, card: c.numero, dados });
 
   // Stores what the owner has to confirm and tells the model what is already on screen.
   async function pedirConfirmacao(t, { acao, card = null, dados = {} }) {
@@ -242,9 +279,13 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     async tarefa_ver(t, { numero }) {
       const c = await doDono(t, numero), v = await rotas.ler("/api/esteira/card", consulta(c.conversa), { dono: t.pessoa }), segredos = segredosPadrao(), idioma = idiomaDaPessoa(raiz, t.pessoa);
       v.card = naLingua(idioma, v.card);
-      const relato = relatoDoCard({ idioma, card: c, eventos: await eventos(banco, c.numero), etapas: v.etapas, pergunta: Boolean(v.perguntaAberta), parado: v.card.parado, modo: v.card.modo, limpar: (x) => mascarar(String(x), segredos), agora: agora() });
+      const lidos = await eventos(banco, c.numero);
+      const relato = relatoDoCard({ idioma, card: c, eventos: lidos, etapas: v.etapas, pergunta: Boolean(v.perguntaAberta), parado: v.card.parado, modo: v.card.modo, limpar: (x) => mascarar(String(x), segredos), agora: agora() });
       return { numero: c.numero, titulo: c.titulo, estado: v.card.parado ? "pausada" : c.estado, ...relato, andamento: andamento(v.card.progresso), falta: v.card.tempo, repo: c.repo, motivo: v.card.motivo ?? null, pr: c.pr ?? null,
-        duvida: v.perguntaAberta?.perguntas ?? null, plano: cortar(v.arquivos.spec), achados: [...v.achados, ...v.achadosSeguranca], discordancias: v.discordancias, agora: v.card.espera?.tipo ? v.card.espera.frase : v.fase?.texto ? fraseEm(idioma, v.fase.texto) : null };
+        duvida: v.perguntaAberta?.perguntas ?? null, plano: cortar(v.arquivos.spec), versao_do_plano: v.plano?.versao ?? null, achados: [...v.achados, ...v.achadosSeguranca], discordancias: v.discordancias,
+        // What the agent decided for the owner inside a grant (grant.mjs): the final summary lists them.
+        decisoes: lidos.filter((e) => e.tipo === "decided").map((e) => ({ acao: e.dados.acao, motivo: e.dados.motivo, quando: e.quando })),
+        agora: v.card.espera?.tipo ? v.card.espera.frase : v.fase?.texto ? fraseEm(idioma, v.fase.texto) : null };
     },
     async tarefa_criar(t, { pedido, repo, modo }) {
       pedido = texto(pedido, "Falta o pedido.", 10_000);
@@ -274,7 +315,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       aoTocar(t, card.numero);
       return { texto: `Criei a tarefa #${card.numero}: ${card.titulo}.${card.repo == null ? " Falta saber em qual repo: a pergunta já está na tarefa." : ""}` };
     },
-    async tarefa_responder(t, { numero, respostas }) {
+    async tarefa_responder(t, { numero, respostas, motivo }) {
       const c = await doDono(t, numero), aberta = await duvidaDe(t, c);
       if (!aberta?.id || !aberta.perguntas?.length) throw erro(409, "Esta tarefa não tem dúvida aberta.");
       if (!Array.isArray(respostas) || respostas.length !== aberta.perguntas.length) throw erro(400, `São ${aberta.perguntas.length} pergunta(s): mande uma resposta para cada, na ordem.`);
@@ -295,11 +336,28 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
         }
         prontas[p.question] = valor;
       }
+      // Creating a repo and undoing a change stay the owner's, even inside the grant.
+      const g = acao === "responder" ? await doAgente(t, c, "responder") : null;
+      if (g) {
+        const porque = motivoDe(motivo);
+        contarAcao(t, `agente:responder:${c.numero}`);
+        await peloAgente(t, c, "responder", { id: aberta.id, respostas: prontas });
+        return decidiu(t, g, [c.numero], "responder", porque, `Respondi à dúvida da tarefa #${c.numero}.`);
+      }
       return pedirConfirmacao(t, { acao, card: c, dados: { id: aberta.id, respostas: prontas } });
     },
-    async tarefa_aprovar_plano(t, { numero }) {
+    async tarefa_aprovar_plano(t, { numero, motivo, versao: lida }) {
       const c = await doDono(t, numero);
       if (c.estado !== "spec-para-aprovar") throw erro(409, `A tarefa #${c.numero} não está esperando aprovação.`);
+      // The version the agent read: a plan that changed after it is refused by the same route as the owner's.
+      const g = await doAgente(t, c, "aprovar-plano");
+      if (g) {
+        const porque = motivoDe(motivo);
+        if (typeof lida !== "string" || !lida) throw erro(400, "Falta a versão do plano que você leu: abra com tarefa_ver e compare com o pedido do dono antes.");
+        contarAcao(t, `agente:aprovar:${c.numero}`);
+        await escrever(t, "aprovar", { numero: c.numero, versao: lida });
+        return decidiu(t, g, [c.numero], "aprovar-plano", porque, `Aprovei o plano da tarefa #${c.numero}. A equipe começou.`);
+      }
       // The written yes counts for what they read: the last version the popup showed, if still the current one.
       const versao = (await ordenou(t, "aprovar", c)) ? await rotas.planoVisto({ pessoa: t.pessoa, numero: c.numero }) : null;
       if (!versao) return pedirConfirmacao(t, { acao: "aprovar", card: c });
@@ -307,14 +365,23 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       await escrever(t, "aprovar", { numero: c.numero, versao });
       return { texto: `Plano da tarefa #${c.numero} aprovado. A equipe começou.` };
     },
-    async tarefa_pedir_mudanca(t, { numero, texto: mudanca, parte }) {
+    async tarefa_pedir_mudanca(t, { numero, texto: mudanca, parte, motivo }) {
       const c = await doDono(t, numero), pedido = texto(mudanca, "Falta dizer o que mudar.", MAX_MUDANCA);
       // A loose "yes" on a task with a ready plan would be read as approval.
       if (ehUmSim(pedido)) throw erro(400, "Escreva o que mudar.");
       if (FECHADOS.includes(c.estado)) throw erro(409, `A tarefa #${c.numero} já terminou.`);
       await semDuvidaAberta(t, c);
       if (parte === "tela" && c.estado === "spec-para-aprovar" && !existsSync(join(pastaDeTrabalho(raiz, c.numero), "design.html"))) throw erro(400, "Esta tarefa não tem tela para mudar: peça a mudança no plano.");
-      return pedirConfirmacao(t, { acao: "mudar", card: c, dados: { texto: pedido, etapa: parte === "tela" ? "design" : "produto" } });
+      const dados = { texto: pedido, etapa: parte === "tela" ? "design" : "produto" };
+      // Resuming what the owner paused stays theirs.
+      const g = c.motivo === PARADO_PELO_DONO ? null : await doAgente(t, c, "pedir-mudanca");
+      if (g) {
+        const porque = motivoDe(motivo);
+        contarAcao(t, `agente:mudar:${c.numero}`);
+        await peloAgente(t, c, "mudar", dados);
+        return decidiu(t, g, [c.numero], "pedir-mudanca", porque, `Levei o ajuste para a equipe na tarefa #${c.numero}.`);
+      }
+      return pedirConfirmacao(t, { acao: "mudar", card: c, dados });
     },
     async tarefa_pausar(t, { numero }) {
       const c = await doDono(t, numero);
@@ -348,6 +415,57 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       aoTocar(t, c.numero);
       await escrever(t, "cancelar", { numero: c.numero });
       return { texto: `Cancelei a tarefa #${c.numero}.` };
+    },
+    // The task button's route, with its checks, for the commit ready when the owner released it. Only their whole message releases now.
+    async tarefa_mandar_na_main(t, { numeros, motivo }) {
+      if (!Array.isArray(numeros) || !numeros.length || numeros.length > MAX_ACOES || new Set(numeros).size !== numeros.length) throw erro(400, `Mande de 1 a ${MAX_ACOES} números de tarefa, sem repetir, na ordem que o dono disse.`);
+      const cards = [], envios = [];
+      let novaDepois = false;
+      for (const n of numeros) {
+        const c = await doDono(t, n), lidos = await eventos(banco, c.numero), commit = c.estado === "pr-pronta" ? commitDaPR(lidos) : null;
+        if (!commit) throw erro(409, `A tarefa #${c.numero} não está com a PR pronta.`);
+        // A PR that got a new commit after what the owner saw: they did not see this one ready.
+        const pr = lidos.findLast((e) => e.tipo === "pr");
+        if (pr && new Date(pr.quando).getTime() > t.viu) novaDepois = true;
+        cards.push(c); envios.push({ numero: c.numero, commit });
+      }
+      // All of them inside the grant: the agent sends, by the same route and checks as the button. Any outside: the owner's, as before.
+      const gs = await Promise.all(cards.map((c) => doAgente(t, c, "mandar-na-main")));
+      if (gs.every(Boolean)) {
+        const porque = motivoDe(motivo);
+        // One at a time, and the next only after main's tests are green for the previous one (grant.mjs).
+        if (envios.length > 1) throw erro(409, UMA_POR_VEZ);
+        const espera = await grants.mainHold(t.conversa);
+        if (espera) throw erro(409, espera);
+        contarAcao(t, `agente:main:${numeros.join(",")}`);
+        // Stop waits for it and says how it ended (grant.mjs stop).
+        const enviando = mandarEmOrdem(envios, (x) => escrever(t, "main", x));
+        grants.sending(t.conversa, enviando.then((x) => relatoDoEnvio("pt", x)));
+        const r = await enviando;
+        const tentadas = [...r.entraram, ...(r.parou ? [r.parou.numero] : [])];
+        // A blocking finding the team did not resolve: the agent stops on this task, and the owner decides.
+        const achado = r.parou?.motivo === RELEVANTE_ABERTO && (await grants.hold(gs[0], r.parou.numero, "achado"));
+        const feito = await decidiu(t, gs[0], tentadas, "mandar-na-main", porque, `${relatoDoEnvio("pt", r)}${r.parou ? " O que não entrou continua com a equipe." : ""}`);
+        return achado ? { texto: `${feito.texto}\n${PAREI_NO_ACHADO.replace("{0}", r.parou.numero)}` } : feito;
+      }
+      if (novaDepois || !(await ordenou(t, "mandar", cards))) return pedirConfirmacao(t, { acao: "mandar-main", card: cards.length === 1 ? cards[0] : null, dados: { envios } });
+      contarAcao(t, `main:${numeros.join(",")}`);
+      const r = await mandarEmOrdem(envios, (x) => { aoTocar(t, x.numero); return escrever(t, "main", x); });
+      return { texto: `${relatoDoEnvio("pt", r)} Conte isso ao dono em uma linha, sem dizer que entrou o que não entrou.` };
+    },
+    // The owner hands tasks to the agent. Only their message of this turn counts (grant.mjs); the model's numbers only narrow it.
+    async tarefa_cuidar(t, { numeros }) {
+      if (!grants) throw erro(404, "As tarefas pelo chat estão desligadas.");
+      // Only a turn that is one owner message alone may grant without the button (grant.mjs).
+      const falas = t.falas(), inteira = falas.length === 1 && !t.anexos && !t.refeito && !t.rotina && !t.acordar && !t.telegram;
+      const r = await grants.propose({ ...dele(t), falas, inteira, pedidas: Array.isArray(numeros) ? numeros : [] });
+      if (r.recusa) throw erro(409, r.recusa);
+      if (r.confirmar) {
+        const cuidar = r.confirmar.tarefas.map((x) => ({ numero: x.numero, titulo: soVisivel(x.titulo) }));
+        return pedirConfirmacao(t, { acao: "cuidar-tarefas", dados: { cuidar, texto: cuidar.map((x) => `#${x.numero} ${x.titulo}`).join("\n") } });
+      }
+      const lista = r.concedida.tarefas.map((n) => `#${n}`).join(", ");
+      return { texto: `Feito: o dono deixou você cuidar até o fim de ${lista}. O painel guardou quem liberou e quando, e o botão Parar já está na tela. Diga isso em uma linha.` };
     },
     // The preference goes into every stage's request, the Dev's too: only with the owner reading the text.
     async tarefa_lembrar(t, { texto: preferencia, vale }) {
@@ -392,6 +510,10 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     if (turno.soLer && !soLe) throw erro(403, SEM_DONO);
     if (turno.rotina && !soLe && nome !== "tarefa_criar") throw erro(403, NA_ROTINA);
     const dados = args && typeof args === "object" && !Array.isArray(args) ? args : {};
+    if (turno.acordar && !soLe) {
+      const g = NO_ACORDAR.has(nome) ? await grants?.active(turno.conversa) : null, ns = [].concat(dados.numeros ?? dados.numero);
+      if (!g || g.pessoa !== turno.pessoa || !ns.length || ns.some((n) => !g.tarefas.includes(n))) throw erro(403, AO_ACORDAR);
+    }
     const vez = (turno.vez ?? Promise.resolve()).then(() => acoes[nome](turno, dados));
     turno.vez = vez.catch(() => {});
     const r = await vez;

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { arquivoAgentes, arquivoPessoas, pastaEsteira } from '../../ops/common/paths.mjs';
 import { raizDoMotor } from '../../ops/common/roots.mjs';
-import { criarCard, evento } from '../../ops/pipeline/cards.mjs';
+import { criarCard, evento, lerCard } from '../../ops/pipeline/cards.mjs';
 import { guardarPedido, guardarReceita, pastaDoApp, pedidoDoRepo, receitaDoRepo } from '../../ops/pipeline/app-recipe.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { bancoDeTeste, semBanco } from '../../ops/tests/database-fixture.mjs';
@@ -95,6 +95,21 @@ test('conversation brings its apps: one per repo, on last entered card; without 
   // In another conversation, newer card of same repo: button moves to it.
   await card(banco, { origem: randomUUID() }); assert.deepEqual((await apps()).map((a) => a.numero), [semReceita.numero]);
   const r = await ana.mandar('/api/esteira/app/pedir', { numero: semReceita.numero }); assert.deepEqual(r.app, { numero: semReceita.numero, estado: 'descobrir', pedido: true }); assert.deepEqual(pedidoDoRepo(raiz, 'acme/blog'), { tipo: 'descobrir', numero: semReceita.numero });
+});
+
+test('ready PR opens its own version, says when the PR moved on, and stays apart from main', { skip: semBanco, timeout: 120_000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true }), raiz = workspace(t), abertos = [], daMain = await card(banco), c = await card(banco, { entrou: false }); receita(raiz, daMain);
+  const pronta = (estado) => banco.consultar('update esteira_cards set estado = $2, pr = $3 where numero = $1', [c.numero, estado, 'https://github.com/acme/loja/pull/4']); await pronta('pr-pronta'); await evento(banco, c.numero, 'pr', { pr: 'x', commit: 'c1' });
+  const abridor = { situacao: (r, n, tarefa) => (abertos.at(-1)?.numero === n && Boolean(abertos.at(-1).pr) === tarefa ? { estado: 'aberto', acesso: [], ...(tarefa && { prCommit: abertos.at(-1).pr.commit }) } : { estado: 'pronto' }), abrir: async (o) => { abertos.push(o); }, erroDe: () => null, parar: async () => {} };
+  const apps = criarAppsDaEsteira({ raiz, banco, abridor, porta: { onde: () => ({ nome: 'localhost:1' }) }, escutar: async () => true }), cards = async () => [await lerCard(banco, daMain.numero), await lerCard(banco, c.numero)], abrir = (numero) => apps.escrever('/api/esteira/app/abrir', { numero }, { dono: 'ana', pedinte: {} });
+  assert.deepEqual((await apps.dosCards(await cards(), 'ana')).sort((a, b) => a.numero - b.numero), [{ numero: daMain.numero, estado: 'pronto' }, { numero: c.numero, tarefa: true, estado: 'pronto' }]);
+  assert.deepEqual((await abrir(c.numero)).app, { numero: c.numero, tarefa: true, estado: 'aberto', acesso: [] });
+  assert.deepEqual([abertos[0].pr, abertos[0].receita.comando], [{ slug: 'acme/loja', numero: 4, commit: 'c1' }, 'node app.js {porta}']);
+  await evento(banco, c.numero, 'pr', { pr: 'x', commit: 'c2' }); assert.equal((await apps.ler(c.numero, 'ana')).app.antiga, true);
+  assert.equal((await abrir(c.numero)).app.antiga, undefined); assert.equal(abertos[1].pr.commit, 'c2');
+  await abrir(daMain.numero); assert.equal(abertos[2].pr, undefined);
+  // Back to work: there is no version to try, and only its owner ever could.
+  await assert.rejects(apps.ler(c.numero, 'bia'), { status: 404 }); await pronta('fazendo'); await assert.rejects(abrir(c.numero), { status: 404 }); assert.equal(abertos.length, 3);
 });
 
 test('without Full access nothing starts; without app address, dashboard says before starting', { skip: semBanco, timeout: 120_000 }, async (t) => {

@@ -111,6 +111,20 @@ export function guardarReceita({ raiz, card, codigo = null }) {
   return { ...nova, numero: card.numero };
 }
 
+/**
+ * How to open the version of a card that is still in its PR: its own recipe, or the one the repo already has. Saves nothing: the repo's only changes on the
+ * merge. null: nobody taught it yet, or there is nothing to open.
+ */
+export function receitaDaTarefa(raiz, card) {
+  if (!chaveDoRepo(card?.repo) || ehOBrain(card.repo)) return null;
+  return [lerReceitaDoCard(raiz, card.numero), receitaDoRepo(raiz, card.repo)].find((r) => r && r.abre !== false) ?? null;
+}
+/** The card's PR, as open-app.mjs wants it: { slug, numero }, or null while it is not ready or the address is not GitHub's. */
+export function prParaAbrir(card) {
+  const m = card?.estado === "pr-pronta" ? /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d{0,9})\/?$/.exec(String(card.pr ?? "")) : null;
+  return m && repoValido(m[1]) ? { slug: m[1], numero: Number(m[2]) } : null;
+}
+
 // The owner asked the Developer to fix the app, or to find out how to open it: { tipo: "arrumar" | "descobrir", numero }. Holds until it opens
 // again or another card enters. While it holds, the repo's QA writes the recipe even on a card without a screen: the fix may be only that.
 const arquivoDoPedido = (raiz, repo) => { const p = pastaDoApp(raiz, repo); return p ? join(p, "pedido.json") : null; };

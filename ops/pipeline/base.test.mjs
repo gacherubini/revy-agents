@@ -322,3 +322,40 @@ test("repo with default branch master: fetches and compares with origin/master, 
   const r = await rodarNaBase({ repoDir: clone, ref: "origin/master", comando: "npm test", buscar: true, rodar: async ({ cwd }) => { visto = readFileSync(join(cwd, "a.test.mjs"), "utf8").trim(); return { ok: false, saida: "not ok 1 - a", assinatura: "x" }; } });
   assert.equal(visto, "2"); assert.equal(r.ok, false);
 });
+
+// Output captured with Jest 30.2.0 (default reporter, one failing test and one passing).
+test("Jest retry: one suite and complete counts, only the failed test runs", () => {
+  const output = `FAIL ./queue.test.js
+  queue
+    ✕ retries one item (9 ms)
+    ✓ keeps other items (1 ms)
+
+  ● queue › retries one item
+
+    Expected: true
+    Received: false
+
+      at Object.toBe (queue.test.js:3:111)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 1 passed, 2 total
+Snapshots:   0 total
+Time:        0.532 s
+Ran all test suites.`;
+  const report = { ok: false, codigo: 1, comando: "npx --no-install jest", saida: output };
+  const retry = comandoParaRepetir(report);
+  assert.deepEqual(retry, { comando: 'npx --no-install jest --runInBand --json --testNamePattern="^queue retries one item$" --runTestsByPath "./queue.test.js"', nomes: ["queue retries one item"], runner: "jest" });
+  assert.equal(comandoParaRepetir({ ...report, saida: output.split("Test Suites:")[0] }), null);
+  assert.equal(comandoParaRepetir({ ...report, saida: output.replace("1 failed, 1 passed", "4 failed, 1 passed") }), null);
+  assert.equal(comandoParaRepetir({ ...report, saida: output.replace("1 failed, 1 passed", "2 failed, 1 passed") }), null);
+  assert.equal(comandoParaRepetir({ ...report, saida: output.replace("queue › retries one item", "queue › $(id)") }), null);
+  assert.equal(comandoParaRepetir({ ...report, saida: output.replace("./queue.test.js", "../queue.test.js") }), null);
+  assert.equal(comandoParaRepetir({ ...report, comando: "jest && echo ok" }), null);
+  const result = { success: true, numFailedTests: 0, numPassedTests: 1, testResults: [{ assertionResults: [
+    { status: "passed", fullName: "queue retries one item" }, { status: "pending", fullName: "queue keeps other items" },
+  ] }] };
+  assert.equal(passouNaRepeticao({ ok: true, saida: JSON.stringify(result) }, retry.nomes, retry.runner), true);
+  result.testResults[0].assertionResults[0].status = "pending";
+  assert.equal(passouNaRepeticao({ ok: true, saida: JSON.stringify(result) }, retry.nomes, retry.runner), false);
+  assert.equal(passouNaRepeticao({ ok: true, saida: "Tests: 1 passed, 1 total" }, retry.nomes, retry.runner), false);
+});

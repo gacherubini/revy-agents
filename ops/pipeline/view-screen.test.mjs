@@ -8,6 +8,7 @@ import test from "node:test";
 import { chromium } from "playwright-core";
 import { findChrome } from "../files/files.mjs";
 import { pedidoDaEtapa, pedidoDeRevisarTela, pronta } from "./stages.mjs";
+import { raizDoMotor } from "../common/roots.mjs";
 import { FONTES, PASTA_DAS_FONTES, comFontes, copiarFontes, telasDoHtml, verTela } from "./view-screen.mjs";
 
 const pasta = (t) => {
@@ -41,6 +42,20 @@ test("copiarFontes leaves in card folder only what screen uses", (t) => {
   assert.deepEqual(copiarFontes(p), ["figtree"]);
   assert.ok(existsSync(join(p, "fontes", "figtree.woff2")) && existsSync(join(p, "fontes", "figtree.LICENSE")));
   assert.ok(!existsSync(join(p, "fontes", "inter.woff2")));
+});
+
+test("the font is the project's: Design draws with it, Dev does not bring another, QA does not ask for the drawing's", () => {
+  const ask = (etapa) => pedidoDaEtapa({ card: { pedido: "x", tela: true }, etapa, pasta: "/p", mensagens: [] });
+  assert.match(ask("design"), /Fonte: a do projeto\./);
+  for (const f of FONTES) assert.ok(ask("design").includes(f), f);
+  assert.match(ask("dev"), /A fonte é a que o repo já usa, mesmo que o design\.html mostre outra/);
+  assert.match(ask("qa"), /A fonte certa é a que o projeto já usa/);
+});
+
+// Revy draws its own screens with this pipeline: with a font of its own missing here, Design used another one and it reached the product.
+test("the fonts of the dashboard's own design file can be drawn with", () => {
+  const design = readFileSync(join(raizDoMotor(), "site", "DESIGN.md"), "utf8"), own = design.match(/^Sora \(headings\).*$/m)?.[0] ?? "";
+  for (const [name, file] of [["Sora", "sora"], ["Manrope", "manrope"], ["JetBrains Mono", "jetbrains-mono"]]) assert.ok(own.includes(name) && FONTES.includes(file), name);
 });
 
 test("telasDoHtml reads meta, cleans names and stops at six", () => {

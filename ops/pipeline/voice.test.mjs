@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FASES, LI, LINHAS, avisoInterno, comecoDaRapida, linhaDaEtapa } from "./voice.mjs";
+import { fraseEm } from "../common/text.mjs";
 import { NADA_LIGADO, SEM_TESTES } from "./pipeline.mjs";
 
 test("server lines: singular, plural and no promise of return when card blocked", () => {
@@ -9,6 +10,8 @@ test("server lines: singular, plural and no promise of return when card blocked"
   assert.equal(LINHAS.qaDevolveu(1), "O teste achou 1 problema. Voltei para arrumar.");
   assert.equal(LINHAS.qaDevolveu(2), "O teste achou 2 problemas. Voltei para arrumar.");
   assert.equal(LINHAS.reviewDevolveu(3, false), "A revisão achou 3 problemas.");
+  assert.equal(LINHAS.naoConfirmou("review", ["R1"]), "A revisão não confirmou o achado R1. Segui como aprovado.");
+  assert.equal(fraseEm("en", LINHAS.naoConfirmou("seguranca", ["S1", "S2"])), "The security check did not confirm findings S1, S2. I went on as approved.");
 });
 
 test("rapid start uses title without trailing punctuation", () => {
@@ -27,6 +30,10 @@ test("who-read lines: time in BRT, with day when not today", () => {
   assert.equal(LI.naFase(FASES.testes), "Li. Estou rodando os testes e já te respondo.");
   assert.equal(LI.noLimite(new Date("2026-12-13T17:10:00Z"), agora), "Li. Bati o limite de uso. Volto às 14:10 e já te respondo.");
   assert.equal(LI.noLimite(new Date("2026-12-14T13:00:00Z"), agora), "Li. Bati o limite de uso. Volto em 14/12 às 10:00 e já te respondo.");
+  const retryLine = LI.retryAt(new Date("2026-12-13T17:10:00Z"), agora);
+  assert.equal(retryLine, "Li. Tive uma falha temporária. Tento de novo às 14:10 e já te respondo.");
+  assert.equal(fraseEm("en", retryLine), "Got it. There was a temporary issue. I'll try again at 14:10 and reply.");
+  assert.equal(fraseEm("en", LI.retryAt(new Date("2026-12-14T13:00:00Z"), agora)), "Got it. There was a temporary issue. I'll try again on 12/14 at 10:00 and reply.");
 });
 
 // Card notices: internal ones (pipeline solved and went on) go inside block; owner ones (only they solve) stay visible.

@@ -8,6 +8,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { criarClaudeCode } from "../../../site/server/claude-code.mjs";
 import { criarCiclo } from "../../claude-code/cycle.mjs";
+import { BINARIO, claudeIdentity } from "../../claude-code/login.mjs";
 import { matarClaudeOrfao } from "../../../site/server/resume-chat.mjs";
 import { pastaDeRepos } from "../../claude-code/repos.mjs";
 import { linhaJson, linhas } from "../../common/lines.mjs";
@@ -19,6 +20,7 @@ import { criarEsteira } from "../pipeline.mjs";
 import { criarLeitorGitHub } from "../watchdog.mjs";
 import { applyContext, contextVersion } from "./context.mjs";
 import { homeFiles } from "./files.mjs";
+import { homeApps } from "./home-apps.mjs";
 import { connectHome } from "./home.mjs";
 import { ACTIONS, LOOKS } from "./router.mjs";
 
@@ -45,14 +47,24 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
 
   const link = connectHome({ url, key, headers: () => headers, onState: (s) => { say("state", { status: s.status, ...(s.update && { update: s.update }) }); if (s.status === "removed") end({ removed: true }); },
     before: async (name, [one]) => { await opened; await refresh(); await files.down(Number(one?.numero ?? one)); },
-    onAction: async (name, args) => { await opened; return act(name, args); } });
+    // Who is signed in does not need the pipeline open, which takes a while the first time.
+    onAction: async (name, args) => { if (name === "look.claude") return whoIsHere(); await opened; return act(name, args); } });
   const files = homeFiles({ raiz, link, onError: fail });
   const refresh = async () => { const c = await link.ask("context", [contextVersion(raiz)]); if (c) applyContext(raiz, c); };
   // The card's files go up before what the card says about them: who reads "plan ready" finds the plan.
   const ABOUT = new Set(["mudar", "mudarComAntes", "evento"]);
   const banco = { call: async (name, args) => { if (ABOUT.has(name)) await files.up(args[0]); return link.banco.call(name, args); } };
 
+  // Which Claude account the cards spend here. The server asks when the person looks; it also goes with what is alive.
+  // "unknown" says that this app answers, but could not tell yet: without it the server takes it for an old one.
+  let claude = { state: "unknown" }, asking = null;
+  const whoIsHere = () => (asking ??= claudeIdentity({ bin: BINARIO(env), env }).then((v) => (claude = v ?? claude)).finally(() => { asking = null; }));
+
+  // The apps of the cards that ran here open here.
+  const apps = homeApps({ raiz, banco, env, ...options.apps });
+
   async function act(name, args) {
+    if (name.startsWith("look.app.")) return apps.act(name.slice("look.app.".length), args);
     if (name.startsWith("look.")) {
       const look = name.slice(5);
       if (!LOOKS.includes(look)) throw Object.assign(new Error("not on the list"), { status: 400 });
@@ -85,7 +97,9 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
   const tell = (n) => (...a) => link.ask(n, a);
   const running = (async () => {
     await refresh();
-    const claudeCode = criarClaudeCode({ raiz, env, estadoPassos: () => join(raiz, "estado"), aoPasso: step, ciclo, reposDir, vagas, vez });
+    const claudeCode = criarClaudeCode({ raiz, env, estadoPassos: () => join(raiz, "estado"), aoPasso: step, ciclo, reposDir, vagas, vez,
+      // There is no database here: the Monitor's row goes to the server. An older server refuses it, and the card goes on.
+      writeTurn: tell("turn") });
     esteira = criarEsteira({
       raiz, banco, claudeCode, ciclo, vagas, vez, env, github: criarLeitorGitHub(), matarOrfao: matarClaudeOrfao, atHome: true, registrarPasso: step,
       conversas: { registrar: tell("conversas.registrar"), renomear: tell("conversas.renomear") },
@@ -102,20 +116,22 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
     });
     for (const c of await listarCards(banco)) if (!OVER.includes(c.estado)) await files.down(c.numero).catch(fail);
     await esteira.recuperar();
+    await apps.start();
     esteira.naHora(() => !ending);
     ready();
 
     let last = "", told = 0, telling = false, working = "";
     const look = async () => {
-      const cards = esteira.retrato(), numbers = Object.keys(cards), talks = [...pessoas].flatMap((p) => claudeCode.andamento(p)), now = JSON.stringify([cards, talks]);
-      if (String(numbers) !== working) { working = String(numbers); say("working", { cards: numbers.length }); }
+      const cards = esteira.retrato(), numbers = Object.keys(cards), talks = [...pessoas].flatMap((p) => claudeCode.andamento(p)), app = apps.state(), now = JSON.stringify([cards, talks, claude, app]);
+      if (String(numbers) !== working) { working = String(numbers); say("working", { cards: numbers.length }); whoIsHere().catch(fail); }
       // One look at each folder at a time: with the server away they would pile up in front of what the card says next.
       for (const n of numbers) if (!sending.has(n)) { sending.add(n); files.up(Number(n)).then(() => files.up(Number(n), { large: true })).catch(() => {}).finally(() => sending.delete(n)); }
       if (telling || (now === last && Date.now() - told < SAY_MS)) return;
       telling = true;
-      try { await link.ask("alive", [{ cards, talks, now: Date.now() }]); last = now; told = Date.now(); } catch { /* next time */ } finally { telling = false; }
+      try { await link.ask("alive", [{ cards, talks, now: Date.now(), claude, app }]); last = now; told = Date.now(); } catch { /* next time */ } finally { telling = false; }
     };
     const tick = async () => {
+      whoIsHere().catch(fail);
       for (const c of await listarCards(banco)) pessoas.add(c.pessoa);
       await refresh(); await esteira.tique();
     };
@@ -131,6 +147,7 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
     for (const c of clocks) clearInterval(c);
     if (!removed) await Promise.race([link.ask("alive", [{ cards: {}, talks: [], now: Date.now(), pause }]).catch(() => {}), new Promise((ok) => setTimeout(ok, 2000))]);
     link.close();
+    await Promise.race([apps.close(), new Promise((ok) => setTimeout(ok, 2000))]).catch(() => {});
     say("ended", { ...(removed && { removed }), ...(pause && { pause }) });
     onEnd();
   }

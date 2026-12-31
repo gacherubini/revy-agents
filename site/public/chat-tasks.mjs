@@ -10,6 +10,8 @@ import { FECHADAS, nomesDosPapeis, papeisDaTarefa, quemEntregou } from './task-s
 import { classeDoPapel, rostoDoPapel } from './dev-team.mjs';
 import { criarAppsNoChat } from './open-app.mjs';
 import { avisarEspera } from './turn-wait.mjs';
+import { criarFaixaDoCuidado } from './chat-grant-strip.mjs';
+import { numeroDaTarefa } from './task-actions.mjs';
 import { esperaDoEnvio, linhaDaRecomendacao, linhasDoEnvio, listaDeAchados, oQueTrava, recomendacao } from './review-findings.mjs';
 
 const ANDANDO = ['grill', 'produto', 'fazendo'];
@@ -28,6 +30,8 @@ export function quemEsta(t) {
 
 // Such a confirmation is already the answer to what the task asks: showing both would make the owner answer the same thing twice.
 const DECIDE_A_TAREFA = ['aprovar', 'cancelar', 'responder', 'criar-repo', 'desfazer', 'mudar', 'retomar'];
+// Desfazer and Corrigir of a main break are asked and answered inside its card (cartaoDaQuebra).
+export const DA_QUEBRA = ['reverter-main', 'corrigir-main'];
 /** What waits for the owner, in order: confirmations, what blocks a task, what is ready for them to see. One entry per subject. */
 export function pedidosAbertos({ tarefas = [], confirmacoes = [] } = {}) {
   const porNumero = new Map(tarefas.map((t) => [t.numero, t]));
@@ -36,7 +40,7 @@ export function pedidosAbertos({ tarefas = [], confirmacoes = [] } = {}) {
   const dasTarefas = tarefas.map((t) => (!t.acao && t.contaParada && t.podeTrocarConta ? { ...t, acao: { tipo: 'conta' } } : t)).filter((t) => t.acao && !t.acao.parado && !decididas.has(t.numero))
     .sort((a, b) => Number(!BLOQUEIA.includes(a.acao.tipo)) - Number(!BLOQUEIA.includes(b.acao.tipo)) || String(a.atualizado ?? '').localeCompare(String(b.atualizado ?? '')) || a.numero - b.numero);
   return [
-    ...confirmacoes.map((c) => ({ chave: `conf-${c.id}`, tipo: 'confirmar', numero: c.numero ?? null, confirmacao: c, tarefa: porNumero.get(c.numero) ?? null })),
+    ...confirmacoes.filter((c) => !DA_QUEBRA.includes(c.tipo)).map((c) => ({ chave: `conf-${c.id}`, tipo: 'confirmar', numero: c.numero ?? null, confirmacao: c, tarefa: porNumero.get(c.numero) ?? null })),
     ...dasTarefas.map((t) => ({ chave: `${t.acao.tipo}-${t.numero}-${t.acao.pergunta?.id ?? ''}`, tipo: t.acao.tipo, numero: t.numero, confirmacao: null, tarefa: t })),
   ];
 }
@@ -54,6 +58,7 @@ export function marcosDaConversa(avisos = []) {
     if (a.tipo === 'duvida' && a.fechado) lista.push({ id: `${a.id}-fim`, numero: a.numero, titulo: a.titulo, tipo: 'nota', papel: a.papel?.id ?? 'pm', quando: Date.parse(a.fechado), texto: tx`você escolheu ${Object.values(a.respostas ?? {}).map((r) => `"${txPergunta(r)}"`).join(', ')}` });
     if (a.tipo === 'plano' && a.aprovado) lista.push({ id: `${a.id}-fim`, numero: a.numero, titulo: a.titulo, tipo: 'nota', papel: 'pm', quando: Date.parse(a.fechado), texto: tx('plano aprovado') });
     if (a.tipo === 'resolver') lista.push({ id: a.id, numero: a.numero, titulo: a.titulo, tipo: 'nota', papel: 'reviewer', quando: Date.parse(a.quando), texto: tx('você pediu para resolver o que a revisão deixou') });
+    if (a.tipo === 'main-quebrou') lista.push({ ...a, quando: Date.parse(a.quando) });
     if (a.tipo === 'na-main') lista.push({ id: a.id, numero: a.numero, titulo: a.titulo, tipo: 'na-main', quando: Date.parse(a.quando), pr: a.pr ?? null, noAr: a.noAr === true });
   }
   return lista.sort((a, b) => a.quando - b.quando);
@@ -100,13 +105,15 @@ export const EXEMPLOS = [['conserta', tx('Conserta um erro que eu achei')], ['qu
  * mandar(texto, tarefa) (the message to the agent a card button writes for the owner).
  */
 export function criarChatDeTarefas(d) {
-  const $ = d.$, vazio = () => ({ id: null, tarefas: [], avisos: [], confirmacoes: [] });
+  const $ = d.$, vazio = () => ({ id: null, tarefas: [], avisos: [], confirmacoes: [], cuidando: null });
   let dados = vazio(), ligado = null, vez = 0, lidoEm = 0, noTurno = false, relogio = null;
   let mostrado = null, escolhido = null, trocouEm = -Infinity, recado = '', assPedido = '', assAnda = '', vistas = null;
   let armado = null, desarma = null; // the two-tap button they already tapped once: `main-5`, `aprovar-3-<version>`
   const enviando = new Set(), resolvidas = new Set(), respostas = new Map(), ligadas = new Map(), marcos = new Map(), lugares = new Map();
   const tarefa = (n) => dados.tarefas.find((t) => t.numero === n) ?? null;
   const apps = criarAppsNoChat({ pedir: d.pedir, mandar: d.mandar, rosto, reler: () => ler() });
+  // The tasks the owner handed to the agent, under the top bar, with Stop.
+  const cuidado = criarFaixaDoCuidado({ pedir: d.pedir, conversa: d.conversa, aoParar: () => ler() });
 
   // The request and the running line stay in the conversation, at the time they happened: what is written after comes below. `m.quando` never
   // goes back: answering one request does not pull the other up, and a task changing stage does not move.
@@ -135,8 +142,8 @@ export function criarChatDeTarefas(d) {
       await abrir(numero, { volta, ...(aba && { aba }), aoMudar: () => ler(), conversa: d.conversa() });
     } catch { location.href = `/quadro?agente=${encodeURIComponent(d.agente().id)}&tarefa=${numero}`; }
   }
-  // The task name, which opens the popup; another conversation's is not in `tarefas`, and the popup opens it too.
-  const nomeDaTarefa = (numero, titulo, k) => { const b = el('button', 'ch-alvo', titulo ?? tx`Tarefa ${numero}`); b.type = 'button'; b.dataset.k = k; b.addEventListener('click', () => abrirTarefa(numero, b)); return b; };
+  // The task name, which opens the popup; another conversation's is not in `tarefas`, and the popup opens it too. With a title, its `#N` beside.
+  const nomeDaTarefa = (numero, titulo, k, comNumero = true) => { const b = el('button', 'ch-alvo', el('span', '', titulo ?? tx`Tarefa ${numero}`), comNumero && titulo != null ? numeroDaTarefa(numero) : null); b.type = 'button'; b.dataset.k = k; b.addEventListener('click', () => abrirTarefa(numero, b)); return b; };
   // What the review left, or what holds the task, is the Reviewer speaking.
   const daRevisao = (t) => Boolean(t.travando || (t.acao?.tipo === 'pr' && t.sobras));
   function topo(item) {
@@ -147,7 +154,7 @@ export function criarChatDeTarefas(d) {
 
   // ---------- the open request ----------
 
-  const mais = (texto, corpo, k) => { const s = el('summary', '', el('span', '', texto), icone('dir')); s.dataset.k = k; return el('details', 'ch-mais', s, corpo); };
+  const mais = (texto, corpo, k, setaAntes) => { const s = el('summary', '', ...(setaAntes ? [icone('dir'), el('span', '', texto)] : [el('span', '', texto), icone('dir')])); s.dataset.k = k; return el('details', 'ch-mais', s, corpo); };
   const verOPlano = (numero, rotulo = tx('Ver o plano')) => botao(rotulo, 'plano', (b) => { if (!cedo()) abrirTarefa(numero, b, 'plano'); }, 'cheio');
   const partes = (t) => (t?.plano?.partes?.length ? [el('ol', '', ...t.plano.partes.map((p) => el('li', '', p)))] : []);
   const acoes = (...bs) => el('div', 'ch-acoes', ...bs);
@@ -196,6 +203,8 @@ export function criarChatDeTarefas(d) {
     return [...(p.perguntas.length > 1 ? [linha(tx`${i + 1} de ${p.perguntas.length}`, 'ch-passo')] : []), el('h4', 'ch-cru', txPergunta(q.question)), el('div', 'ch-opcoes', ...opcoes),
       r.escrita === null ? acoes(enviar, botao(tx('Responder com texto'), 'liga', abrir, opcoes.length ? 'quieto' : '')) : campo()];
   }
+  // Trying what the PR brings, before accepting it.
+  const appDaTarefa = (t) => (apps.tem(t.numero, true) ? apps.para(t.numero) : null);
   const TAREFA = {
     responder: corpoDaDuvida,
     aprovar: (t) => [el('h4', '', tx('Plano para aprovar')), ...partes(t),
@@ -206,13 +215,13 @@ export function criarChatDeTarefas(d) {
       acoes(botao(tx('Responder'), 'liga', () => ligar(t.numero), 'cheio'), botao(tx('Retomar'), 'sim', () => mandar('/api/esteira/retomar', { numero: t.numero })))] : [el('h4', '', tx('Travou')), ...(t.motivo ? [linha(t.motivo)] : []),
       acoes(t.contaParada && t.podeTrocarConta ? botaoDaConta(t) : null, botao(tx('Retomar'), 'sim', () => mandar('/api/esteira/retomar', { numero: t.numero }), 'cheio'), botao(tx('Responder'), 'liga', () => ligar(t.numero)))],
     decidir: (t) => [el('h4', '', tx('Falta a sua decisão')), t.travando ? oQueTrava(t.travando) : linha(tx('O Dev e a revisão não concordaram num ponto.')), acoes(botao(t.travando ? tx('Ver e decidir') : tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b, 'revisao'), 'cheio'))],
-    comentario: (t) => [el('h4', '', tx('Comentaram na PR')), linha(tx('Escolha o que a equipe deve atender.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), linkDaPr(t))],
+    comentario: (t) => [el('h4', '', tx('Comentaram na PR')), linha(tx('Escolha o que a equipe deve atender.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), linkDaPr(t)), appDaTarefa(t)],
     conferir: (t) => [el('h4', '', tx('No ar, falta você conferir')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), botao(tx('Pedir ajuste'), 'liga', () => ligar(t.numero)))],
     pr: (t) => {
       const pr = prDe(t.acao.pr), indo = t.indoParaMain || enviando.has(mostrado), nomeDaPr = pr && tx`${pr.repo}, PR ${pr.numero}`;
       if (t.sobras && !indo) return corpoDasSobras(t, pr, nomeDaPr);
       return [el('h4', '', indo ? tx('Mandando para a main') : tx('PR pronta')), ...(pr ? [linha(nomeDaPr)] : []), ...(indo ? [] : linhasDoEnvio(t)),
-        acoes(t.podeMandarNaMain && !indo ? botaoDaMain(t) : null, linkDaPr(t, 'cheio'), botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), pr ? '' : 'cheio'))];
+        acoes(t.podeMandarNaMain && !indo ? botaoDaMain(t) : null, linkDaPr(t, 'cheio'), botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), pr ? '' : 'cheio')), indo ? null : appDaTarefa(t)];
     },
   };
   // The PR is ready with small findings open: each one, the advice, and the choice between solving and sending. The advised button comes first.
@@ -222,7 +231,7 @@ export function criarChatDeTarefas(d) {
     const main = t.podeMandarNaMain ? botaoDaMain(t, qual === 'mandar' ? 'verde' : '') : null, cheio = !main || (qual === 'resolver' && armado !== chaveDaMain(t));
     const resolver = botao(tx('Resolver'), 'resolver', () => { if (cedo()) return; desarmar(); mandar('/api/esteira/arrumar', { numero: t.numero, commit }); }, cheio ? 'cheio' : '');
     return [el('h4', '', fraseDasSobras(total)), diz, listaDeAchados(itens), ...linhasDoEnvio(t),
-      acoes(...(qual === 'mandar' ? [main, resolver] : [resolver, main]), t.aceitaMain === false || t.mudou || t.testes?.estado === 'parados' ? linkDaPr(t) : null)];
+      acoes(...(qual === 'mandar' ? [main, resolver] : [resolver, main]), t.aceitaMain === false || t.mudou || t.testes?.estado === 'parados' ? linkDaPr(t) : null), appDaTarefa(t)];
   }
   function linkDaPr(t, classe = '') {
     const pr = prDe(t.acao.pr ?? t.pr); if (!pr) return null;
@@ -269,7 +278,7 @@ export function criarChatDeTarefas(d) {
 
   // The card changed by itself under the finger: a click already coming does not count for the new one.
   const cedo = () => performance.now() - trocouEm < TROCOU_SOZINHO;
-  const assinaturaDe = (item) => JSON.stringify([item.chave, item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.prCommit, item.tarefa.indoParaMain, item.tarefa.sobras, item.tarefa.travando, item.tarefa.aceitaMain, esperaDoEnvio(item.tarefa), item.tarefa.contaParada, item.tarefa.podeTrocarConta, item.tarefa.retomarEm, item.tarefa.conta]]);
+  const assinaturaDe = (item) => JSON.stringify([item.chave, apps.tem(item.numero, true), item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.prCommit, item.tarefa.indoParaMain, item.tarefa.sobras, item.tarefa.travando, item.tarefa.aceitaMain, esperaDoEnvio(item.tarefa), item.tarefa.contaParada, item.tarefa.podeTrocarConta, item.tarefa.retomarEm, item.tarefa.conta]]);
   // An answered confirmation still hides the same task's request, until the next read says how it ended.
   const abertos = () => pedidosAbertos(dados).filter((x) => !resolvidas.has(x.chave));
   function pintarPedido(forcar = false) {
@@ -318,7 +327,7 @@ export function criarChatDeTarefas(d) {
   // ---------- what is running ----------
 
   function dizer(t) {
-    const q = quemEsta(t), vez = esperaDaVez(t) !== null, b = el('button', `ch-anda-um${vez ? ' na-vez' : ''}`, rostoPensando(q.ids[0], vez), el('span', '', el('b', '', q.nome), ` ${minuscula(t.progresso?.frase ?? '')}`, el('em', '', t.titulo)));
+    const q = quemEsta(t), vez = esperaDaVez(t) !== null, b = el('button', `ch-anda-um${vez ? ' na-vez' : ''}`, rostoPensando(q.ids[0], vez), el('span', '', el('b', '', q.nome), ` ${minuscula(t.progresso?.frase ?? '')}`, el('em', '', t.titulo)), numeroDaTarefa(t.numero));
     b.type = 'button'; b.title = t.titulo; b.dataset.k = `anda-${t.numero}`; b.addEventListener('click', () => abrirTarefa(t.numero, b)); return b;
   }
   function pintarAnda() { const l = emAndamento(dados.tarefas); linhaDoQueAnda(l); acertarHora(doQueAnda, l.map((t) => t.desde)); }
@@ -333,7 +342,7 @@ export function criarChatDeTarefas(d) {
     const um = dizer(l[0]), s = el('summary', '', ...um.childNodes, el('small', '', tx`mais ${l.length - 1}`), icone('dir')), n = el('details', 'ch-anda', s, el('ul', '', ...l.slice(1).map((t) => el('li', '', dizer(t)))));
     s.dataset.k = 'anda'; s.classList.toggle('na-vez', um.classList.contains('na-vez')); n.open = aberta;
     n.addEventListener('toggle', () => { if (n.open) n.scrollIntoView({ block: 'nearest' }); }); // opened at the screen foot, the list would be hidden
-    const nome = s.querySelector('em'), abre = nomeDaTarefa(l[0].numero, l[0].titulo, `anda-${l[0].numero}`);
+    const nome = s.querySelector('em'), abre = nomeDaTarefa(l[0].numero, l[0].titulo, `anda-${l[0].numero}`, false); // its #N is already on the line
     nome.replaceChildren(abre); abre.addEventListener('click', (e) => e.preventDefault());
     trocarFilhos(lugarAnda, [n]);
   }
@@ -342,7 +351,7 @@ export function criarChatDeTarefas(d) {
 
   function cartaoDaCriada(m) {
     // Finished, the face of who delivered it stays. On main, what says it ended is the green card: here only its name is left.
-    const t = tarefa(m.numero), q = quemEsta(t ?? {}), fechada = FECHADAS.includes(t?.estado), entrou = naMain(t), nome = el('span', 'ch-nome', t?.titulo ?? m.titulo), id = q.ids[0] ?? (fechada ? quemEntregou(t) : null), cara = id ? rosto(id, 28) : null;
+    const t = tarefa(m.numero), q = quemEsta(t ?? {}), fechada = FECHADAS.includes(t?.estado), entrou = naMain(t), nome = el('span', 'ch-linha', el('span', 'ch-nome', t?.titulo ?? m.titulo), numeroDaTarefa(m.numero)), id = q.ids[0] ?? (fechada ? quemEntregou(t) : null), cara = id ? rosto(id, 28) : null;
     const b = el('button', `ch-ct ${classeDoPapel(q.ids[0])}`.trim(), ...(entrou ? [el('span', 'ch-quem', cara, nome)] : [el('span', 'ch-quem', cara, el('b', '', q.nome)), nome]));
     b.type = 'button'; b.dataset.k = `ct-${m.numero}`; b.classList.toggle('sem-papel', !q.ids.length); b.classList.toggle('na-vez', esperaDaVez(t) !== null); b.addEventListener('click', () => abrirTarefa(m.numero, b)); return b;
   }
@@ -359,13 +368,76 @@ export function criarChatDeTarefas(d) {
     else if (pr) { const a = el('a', '', tx`Abrir a PR ${pr.numero}`); a.href = pr.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; s.append(a); }
     return s;
   }
+  // ---------- a main break (main-watch.mjs) ----------
+
+  // What the owner is sending from a break card: `${m.id}` -> 'propor' (asking for the confirmation) or the confirmed action.
+  const naQuebra = new Map();
+  const daQuebra = (m) => dados.confirmacoes.find((c) => DA_QUEBRA.includes(c.tipo) && c.numero === m.numero && c.entrou === m.entrou) ?? null;
+  // A confirmation of what is already done (the PR exists, the task was created, or the undo was refused) no longer asks.
+  const valeAinda = (m, c) => c && (c.tipo === 'reverter-main' ? !m.revert && !m.recusa : !m.correcao);
+  async function pedirNaQuebra(m, fase, rota, corpo) {
+    if (cedo() || naQuebra.has(m.id)) return;
+    naQuebra.set(m.id, fase); pintarMarcos();
+    try { await d.pedir(rota, corpo); } catch (e) { recado = e.message; pintarPedido(true); }
+    finally { naQuebra.delete(m.id); await ler(); pintarMarcos(); }
+  }
+  const proporNaQuebra = (m, acao) => pedirNaQuebra(m, 'propor', '/api/esteira/main-quebrou', { numero: m.numero, entrou: m.entrou, acao, conversa: d.conversa() });
+  const decidirNaQuebra = (m, c, sim) => pedirNaQuebra(m, sim ? c.tipo : 'propor', '/api/esteira/confirmacao', { id: c.id, sim, conversa: d.conversa() });
+  const nota = (ok, ...texto) => el('p', 'ch-qnota', el('span', `ch-ponto ${ok ? 'ok' : 'er'}`), el('span', '', ...texto));
+  const recusaDe = (r) => (r === 'sem-acesso' ? tx`Não deu para desfazer: ${d.agente().nome} não tem acesso de escrita neste repositório. Use Corrigir, ou desfaça no GitHub.` : tx('Não deu para desfazer: a main mudou depois do merge e o desfazer não se aplica mais. Use Corrigir.'));
+  function acoesDaQuebra(m) {
+    const fase = naQuebra.get(m.id), c = daQuebra(m), box = el('div', 'ch-acoes');
+    box.setAttribute('aria-live', 'polite');
+    if (fase === 'reverter-main' || fase === 'corrigir-main') {
+      const e = el('div', 'ch-espera', el('span', 'ch-anel'), fase === 'reverter-main' ? tx('Abrindo a PR que desfaz…') : tx('Criando a tarefa…'));
+      e.setAttribute('role', 'status'); box.append(e); return box;
+    }
+    if (valeAinda(m, c)) {
+      box.append(el('p', 'ch-qpergunta', c.pergunta), botao(c.sim, 'q-sim', () => decidirNaQuebra(m, c, true), 'cheio'), botao(c.nao, 'q-nao', () => decidirNaQuebra(m, c, false), 'quieto'));
+    } else {
+      if (m.revert) { const a = el('a', '', tx`PR ${m.revert.pr}`); a.href = m.revert.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; const [antes, depois] = tx`Abri a ${'\0'}, que desfaz o merge. Ela entra na main quando você mandar.`.split('\0'); box.append(nota(true, antes, a, depois)); }
+      else if (m.recusa) box.append(nota(false, recusaDe(m.recusa)));
+      if (m.correcao) {
+        const t = tarefa(m.correcao.numero), b = el('button', 'ch-qtarefa', el('span', 'ch-quem', el('span', '', quemEsta(t ?? { estado: 'na-fila' }).nome)), el('span', 'ch-linha', el('span', 'ch-nome', t?.titulo ?? m.correcao.titulo), numeroDaTarefa(m.correcao.numero)));
+        b.type = 'button'; b.addEventListener('click', () => abrirTarefa(m.correcao.numero, b));
+        box.append(nota(true, tx('Criei uma tarefa para corrigir.')), b);
+      }
+      const desfazer = !m.revert && !m.recusa, cheio = !m.correcao && !m.revert;
+      if (desfazer) box.append(botao(tx('Desfazer'), 'q-desfazer', () => proporNaQuebra(m, 'reverter-main'), cheio ? 'cheio' : ''));
+      if (!m.correcao) box.append(botao(tx('Corrigir'), 'q-corrigir', () => proporNaQuebra(m, 'corrigir-main'), cheio && !desfazer ? 'cheio' : ''));
+    }
+    if (fase === 'propor') for (const b of box.querySelectorAll('button')) b.disabled = true;
+    return box;
+  }
+  function cartaoDaQuebra(m) {
+    const ficha = d.agente(), cara = deHtml(avatarHtml(ficha, 28, 'deco')), titulo = tarefa(m.numero)?.titulo ?? m.titulo;
+    const [antes, depois] = tx`A main quebrou depois que ${'\0'} entrou.`.split('\0');
+    ajustarAvatares(el('i', '', cara));
+    const checks = el('ul', 'ch-checks', ...m.checks.map((c) => {
+      const x = deHtml('<span class="ch-xis" aria-hidden="true"><svg viewBox="0 0 10 10"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5"/></svg></span>'), li = el('li', '', x, el('span', 'ch-check', c.nome),
+        el('span', 'ch-antes', c.repetido ? tx('passava antes do merge · falhou de novo') : tx('passava antes do merge · não deu para repetir')));
+      li.title = c.nome; return li;
+    }));
+    const logs = m.checks.map((c) => c.log).filter(Boolean).join('\n\n');
+    let pode = null;
+    if (m.outra) { const [a, b] = (m.outra.min ? tx`Pode ser esta tarefa ou ${'\0'}, que entrou ${m.outra.min} min antes.` : tx`Pode ser esta tarefa ou ${'\0'}.`).split('\0'); pode = el('p', 'ch-pode', a, nomeDaTarefa(m.outra.numero, m.outra.titulo, `outra-${m.id}`), b); }
+    // The time, as in the conversation: on a line above the card and at the top right of it.
+    const hora = Number.isFinite(m.quando) ? new Date(m.quando).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
+    const s = el('section', 'ch-quebra', el('div', 'ch-quem', cara, el('b', '', ficha.nome), hora ? el('span', 'ch-hora', hora) : null), el('p', '', antes, nomeDaTarefa(m.numero, titulo, `quebra-${m.id}`), depois), pode, checks,
+      logs ? mais(tx('Ver o fim do log'), el('pre', 'ch-log', logs), `log-${m.id}`, true) : null, acoesDaQuebra(m));
+    s.setAttribute('aria-label', `${antes}${titulo}${depois}`);
+    return hora ? el('div', 'ch-quebra-caixa', el('div', 'ch-quando', hora), s) : s;
+  }
+  const assDaQuebra = (m) => m.tipo === 'main-quebrou' && [m.checks, m.outra, m.revert, m.correcao, m.recusa, daQuebra(m), naQuebra.get(m.id), m.correcao && quemEsta(tarefa(m.correcao.numero) ?? {}).nome];
+
   function pintarMarcos() {
     const lista = marcosDaConversa(dados.avisos), vivos = new Set(lista.map((m) => m.id));
     for (const [id, x] of marcos) if (!vivos.has(id)) { x.no.remove(); marcos.delete(id); }
     for (const m of lista) {
-      const t = tarefa(m.numero), ass = JSON.stringify([m.texto, m.pr, m.noAr, t?.titulo ?? m.titulo, m.tipo === 'criada' && [quemEsta(t ?? {}), t?.entregou, t?.etapa, naMain(t), esperaDaVez(t) !== null], temApp(m)]), ja = marcos.get(m.id);
+      const t = tarefa(m.numero), ass = JSON.stringify([m.texto, m.pr, m.noAr, t?.titulo ?? m.titulo, m.tipo === 'criada' && [quemEsta(t ?? {}), t?.entregou, t?.etapa, naMain(t), esperaDaVez(t) !== null], temApp(m), assDaQuebra(m)]), ja = marcos.get(m.id);
       if (ja?.ass === ass) continue;
-      const no = m.tipo === 'criada' ? cartaoDaCriada(m) : m.tipo === 'na-main' ? cartaoDaMain(m) : notaDo(m), foco = document.activeElement, focado = ja?.no.contains(foco);
+      const no = m.tipo === 'criada' ? cartaoDaCriada(m) : m.tipo === 'na-main' ? cartaoDaMain(m) : m.tipo === 'main-quebrou' ? cartaoDaQuebra(m) : notaDo(m), foco = document.activeElement, focado = ja?.no.contains(foco);
+      if (ja?.no.querySelector('details[open]')) { const k = ja.no.querySelector('details[open] > summary').dataset.k; const de = no.querySelector(`summary[data-k="${CSS.escape(k)}"]`); if (de) de.parentNode.open = true; }
       if (ja) { ja.no.replaceWith(no); if (focado) (no.contains(foco) ? foco : no.matches('button') ? no : no.querySelector('button')).focus({ preventScroll: true }); }
       marcos.set(m.id, { ...ja, m, no, ass });
     }
@@ -423,10 +495,10 @@ export function criarChatDeTarefas(d) {
   function receber(id, r, desde) {
     if (id !== d.conversa()) return;
     const primeira = dados.id !== id, naTela = dados.confirmacoes.find((c) => `conf-${c.id}` === mostrado);
-    dados = { id, tarefas: r.tarefas ?? [], avisos: r.avisos ?? [], confirmacoes: r.confirmacoes ?? [] }; lidoEm = performance.now(); apps.receber(r.apps, desde);
+    dados = { id, tarefas: r.tarefas ?? [], avisos: r.avisos ?? [], confirmacoes: r.confirmacoes ?? [], cuidando: r.cuidando ?? null }; lidoEm = performance.now(); apps.receber(r.apps, desde);
     if (Number.isFinite(Date.parse(r.agora))) desvio = Date.parse(r.agora) - Date.now();
     if (!ligado) return;
-    const chaves = dados.confirmacoes.filter((c) => !resolvidas.has(`conf-${c.id}`)).map((c) => `conf-${c.id}`);
+    const chaves = dados.confirmacoes.filter((c) => !resolvidas.has(`conf-${c.id}`) && !DA_QUEBRA.includes(c.tipo)).map((c) => `conf-${c.id}`);
     if (primeira) { d.jaVisto(chaves); vistas = null; }
     else {
       const novas = chaves.filter((k) => !vistas?.has(k));
@@ -438,7 +510,7 @@ export function criarChatDeTarefas(d) {
     }
     // The confirmation id does not return. The task may ask the same again: the new read says.
     for (const k of resolvidas) if (!k.startsWith('conf-')) resolvidas.delete(k);
-    d.lendoNoLugar(() => { pintarMarcos(); pintarPedido(); pintarAnda(); encaixar(); pintarLigada(); marcarFalas(); });
+    d.lendoNoLugar(() => { cuidado.pintar(dados.cuidando, dados.tarefas); pintarMarcos(); pintarPedido(); pintarAnda(); encaixar(); pintarLigada(); marcarFalas(); });
     avisarEspera(dados.tarefas, { quieto: primeira }); d.aoLer(dados.tarefas, primeira); ligarDoEndereco();
   }
   async function ler() {
@@ -496,12 +568,13 @@ export function criarChatDeTarefas(d) {
     if (sim === ligado) return;
     ligado = sim; $('painel-chat').classList.toggle('com-tarefas', sim);
     clearInterval(relogio); relogio = null;
-    if (!sim) { limpar(); for (const id of ['tarefas-rosto', 'tarefas-quadro']) $(id)?.remove(); $('chat-titulo').textContent = tx('Conversa'); return pintarLigada(); }
+    if (!sim) { limpar(); cuidado.no.remove(); for (const id of ['tarefas-rosto', 'tarefas-quadro']) $(id)?.remove(); $('chat-titulo').textContent = tx('Conversa'); return pintarLigada(); }
     const ficha = d.agente(), h1 = $('chat-titulo');
     // Both may already be on the page, from the stored copy (conversation-early.js).
     const r = deHtml(avatarHtml(ficha, 36, 'deco')), a = el('a', 'ch-quadro', tx('Quadro')); a.id = 'tarefas-quadro'; a.href = `/quadro?agente=${encodeURIComponent(ficha.id)}`;
     r.id = 'tarefas-rosto'; $('tarefas-rosto')?.remove(); h1.before(r); ajustarAvatares(r.parentNode);
     $('tarefas-quadro')?.remove(); $('tamanho').before(a);
+    $('painel-chat').querySelector('.cv-topo').after(cuidado.no);
     h1.textContent = ficha.nome; pintarExemplos();
     relogio = setInterval(tique, 1000);
   }
@@ -511,7 +584,7 @@ export function criarChatDeTarefas(d) {
   function limpar() {
     for (const x of marcos.values()) x.no.remove();
     for (const g of document.querySelectorAll('#conversa > .ch-criadas')) g.remove();
-    desarmar(); marcos.clear(); apps.limpar(); dados = vazio(); mostrado = escolhido = vistas = null; recado = assPedido = assAnda = ''; vez++; noTurno = false;
+    desarmar(); marcos.clear(); apps.limpar(); cuidado.limpar(); dados = vazio(); mostrado = escolhido = vistas = null; recado = assPedido = assAnda = ''; vez++; noTurno = false;
     for (const x of pontas) { x.no.replaceChildren(); acertarHora(x); }
   }
   document.addEventListener('tarefa-falar', (e) => { if (ligado) ligar(e.detail.numero, e.detail.titulo); });

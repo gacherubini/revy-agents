@@ -53,6 +53,9 @@ Some modules named `prospecting` are empty: they hold the place of an agent that
 - `npm ci`, then `node --test <file>`. One file at a time while you work.
 - Tests with Postgres need `BRAIN_DB_URL_TESTE`, a database only for tests. Without it they skip.
 - Screen tests (`site/server/*-layout.test.mjs`) need Chrome. Without it they skip.
+- A pull request that adds or slows down tests keeps the ten parts on GitHub even. A test file that takes 2 seconds or more there has its
+  time in `ops/operations/test-times.json`: read the seconds in "Time per file", at the end of the part's log, and add or correct its line.
+  One file never splits between parts, so start a new file before one passes 2 minutes.
 
 ## Rules the tests enforce
 

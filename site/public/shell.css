@@ -83,6 +83,7 @@
 .sb .cor-revy{--c:#2B2B2B}.sb .cor-trabalho{--c:#B44A12}.sb .cor-divulgacao{--c:#7C2C8C}.sb .cor-financas{--c:#1B6A3F}.sb .cor-agenda{--c:#0B6F74}
 .sb .cor-vendas{--c:#2F7034}.sb .cor-atendimento{--c:#1F4FA8}.sb .cor-carreira{--c:#2A3F86}.sb .cor-prospeccao{--c:#662A98}.sb .cor-ideias{--c:#3B3632}
 .sb .cor-saude{--c:#3F6212}.sb .cor-professor{--c:#8F1D1D}.sb .cor-advogado{--c:#4A0F20}.sb .cor-medico{--c:#2B7A9B}.sb .cor-chef{--c:#8A5A2B}.sb .cor-viagem{--c:#0E6E73}.sb .cor-designer{--c:#A3285F}.sb .cor-dados{--c:#8F6400}.sb .cor-economias{--c:#1D3FB8}
+.sb .cor-releases{--c:#4A4F57}.sb .cor-languages{--c:#2A6B57}.sb .cor-games{--c:#A0153E}.sb .cor-home{--c:#5C3317}.sb .cor-books{--c:#6B4A94}
 /* Acts on its own: a small triangle, the only alert color of the bar. */
 .sb-so{flex:none;width:1.2em;height:1.2em;margin-right:.6em;color:var(--perigo-txt)}
 .sb-so svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -114,8 +115,8 @@
    near-black text. What goes on top uses --sobre. */
 :root{--sobre:#fff}[data-theme=light]{--sobre:#0a0a0a}
 [class*=tom-]{--tom:#3a3a3a}[data-theme=light] [class*=tom-]{--tom:#d9d9d9}
-:is(.tom-revy,.de-revy){--tom:#ececec;--sobre:#0a0a0a}:is(.tom-financas,.de-financas){--tom:#1b6a3f}:is(.tom-agenda,.de-agenda){--tom:#0b6f74}:is(.tom-trabalho,.de-trabalho){--tom:#b44a12}:is(.tom-prospeccao,.de-prospeccao){--tom:#662a98}:is(.tom-atendimento,.de-atendimento){--tom:#1f4fa8}:is(.tom-carreira,.de-carreira){--tom:#2a3f86}:is(.tom-divulgacao,.de-divulgacao){--tom:#7c2c8c}:is(.tom-vendas,.de-vendas){--tom:#2f7034}:is(.tom-ideias,.de-ideias){--tom:#d8cfc4;--sobre:#0a0a0a}:is(.tom-saude,.de-saude){--tom:#4d6619}:is(.tom-professor,.de-professor){--tom:#a63d35}:is(.tom-advogado,.de-advogado){--tom:#7a2d42}:is(.tom-medico,.de-medico){--tom:#1f6580}:is(.tom-chef,.de-chef){--tom:#7d5f2c}:is(.tom-viagem,.de-viagem){--tom:#136a6d}:is(.tom-designer,.de-designer){--tom:#a3285f}:is(.tom-dados,.de-dados){--tom:#825a0b}:is(.tom-economias,.de-economias){--tom:#3d4cae}
-[data-theme=light] :is(.tom-revy,.de-revy){--tom:#e4e4e4}[data-theme=light] :is(.tom-financas,.de-financas){--tom:#8fdba9}[data-theme=light] :is(.tom-agenda,.de-agenda){--tom:#8fded9}[data-theme=light] :is(.tom-trabalho,.de-trabalho){--tom:#ff9d7c}[data-theme=light] :is(.tom-prospeccao,.de-prospeccao){--tom:#cdaaf8}[data-theme=light] :is(.tom-atendimento,.de-atendimento){--tom:#9ebfff}[data-theme=light] :is(.tom-carreira,.de-carreira){--tom:#93d9ee}[data-theme=light] :is(.tom-divulgacao,.de-divulgacao){--tom:#f3b0e0}[data-theme=light] :is(.tom-vendas,.de-vendas){--tom:#b9e27f}[data-theme=light] :is(.tom-ideias,.de-ideias){--tom:#ddd3c8}[data-theme=light] :is(.tom-saude,.de-saude){--tom:#c5e388}[data-theme=light] :is(.tom-professor,.de-professor){--tom:#ff9c9c}[data-theme=light] :is(.tom-advogado,.de-advogado){--tom:#e5a3b4}[data-theme=light] :is(.tom-medico,.de-medico){--tom:#9fd8ee}[data-theme=light] :is(.tom-chef,.de-chef){--tom:#e3bd94}[data-theme=light] :is(.tom-viagem,.de-viagem){--tom:#9be0c8}[data-theme=light] :is(.tom-designer,.de-designer){--tom:#ffadd0}[data-theme=light] :is(.tom-dados,.de-dados){--tom:#f7cf6a}[data-theme=light] :is(.tom-economias,.de-economias){--tom:#a9b8ff}
+:is(.tom-revy,.de-revy){--tom:#ececec;--sobre:#0a0a0a}:is(.tom-financas,.de-financas){--tom:#1b6a3f}:is(.tom-agenda,.de-agenda){--tom:#0b6f74}:is(.tom-trabalho,.de-trabalho){--tom:#b44a12}:is(.tom-prospeccao,.de-prospeccao){--tom:#662a98}:is(.tom-atendimento,.de-atendimento){--tom:#1f4fa8}:is(.tom-carreira,.de-carreira){--tom:#2a3f86}:is(.tom-divulgacao,.de-divulgacao){--tom:#7c2c8c}:is(.tom-vendas,.de-vendas){--tom:#2f7034}:is(.tom-ideias,.de-ideias){--tom:#d8cfc4;--sobre:#0a0a0a}:is(.tom-saude,.de-saude){--tom:#4d6619}:is(.tom-professor,.de-professor){--tom:#a63d35}:is(.tom-advogado,.de-advogado){--tom:#7a2d42}:is(.tom-medico,.de-medico){--tom:#1f6580}:is(.tom-chef,.de-chef){--tom:#7d5f2c}:is(.tom-viagem,.de-viagem){--tom:#136a6d}:is(.tom-designer,.de-designer){--tom:#a3285f}:is(.tom-dados,.de-dados){--tom:#825a0b}:is(.tom-economias,.de-economias){--tom:#3d4cae}:is(.tom-releases,.de-releases){--tom:#565b63}:is(.tom-languages,.de-languages){--tom:#2a6b57}:is(.tom-games,.de-games){--tom:#a0153e}:is(.tom-home,.de-home){--tom:#6e4225}:is(.tom-books,.de-books){--tom:#6f4f99}
+[data-theme=light] :is(.tom-revy,.de-revy){--tom:#e4e4e4}[data-theme=light] :is(.tom-financas,.de-financas){--tom:#8fdba9}[data-theme=light] :is(.tom-agenda,.de-agenda){--tom:#8fded9}[data-theme=light] :is(.tom-trabalho,.de-trabalho){--tom:#ff9d7c}[data-theme=light] :is(.tom-prospeccao,.de-prospeccao){--tom:#cdaaf8}[data-theme=light] :is(.tom-atendimento,.de-atendimento){--tom:#9ebfff}[data-theme=light] :is(.tom-carreira,.de-carreira){--tom:#93d9ee}[data-theme=light] :is(.tom-divulgacao,.de-divulgacao){--tom:#f3b0e0}[data-theme=light] :is(.tom-vendas,.de-vendas){--tom:#b9e27f}[data-theme=light] :is(.tom-ideias,.de-ideias){--tom:#ddd3c8}[data-theme=light] :is(.tom-saude,.de-saude){--tom:#c5e388}[data-theme=light] :is(.tom-professor,.de-professor){--tom:#ff9c9c}[data-theme=light] :is(.tom-advogado,.de-advogado){--tom:#e5a3b4}[data-theme=light] :is(.tom-medico,.de-medico){--tom:#9fd8ee}[data-theme=light] :is(.tom-chef,.de-chef){--tom:#e3bd94}[data-theme=light] :is(.tom-viagem,.de-viagem){--tom:#9be0c8}[data-theme=light] :is(.tom-designer,.de-designer){--tom:#ffadd0}[data-theme=light] :is(.tom-dados,.de-dados){--tom:#f7cf6a}[data-theme=light] :is(.tom-economias,.de-economias){--tom:#a9b8ff}[data-theme=light] :is(.tom-releases,.de-releases){--tom:#c9ced6}[data-theme=light] :is(.tom-languages,.de-languages){--tom:#aee8cb}[data-theme=light] :is(.tom-games,.de-games){--tom:#ff9db8}[data-theme=light] :is(.tom-home,.de-home){--tom:#d9b08f}[data-theme=light] :is(.tom-books,.de-books){--tom:#d9c2f5}
 .eu-av[class*=tom-]{background:var(--tom);color:var(--sobre);padding:2px;box-sizing:border-box}
 .eu-av[class*=tom-] img{border-radius:50%}
 /* Update pill, on top of the foot (update-pill.mjs): app ready to restart or new dashboard to reload.
@@ -125,6 +126,26 @@
 .sb .sb-atualizar-botao{flex:none;display:inline-flex;align-items:center;gap:.3em;min-height:2.1em;padding:0 .7em 0 .55em;border-radius:999px;background:var(--revy-branco,#FAFAFA);color:var(--revy-preto,#0A0A0A);font-weight:650;transition:transform .2s var(--mola),opacity .2s}
 .sb .sb-atualizar-botao:hover{background:#fff}
 .sb .sb-atualizar-botao:disabled{opacity:.6;cursor:progress}
+/* "Restart now?" (update-pill.mjs): what a restart would cut, Wait first. Figtree on the title, like its design (fonts/OFL-figtree.txt). */
+@font-face{font-family:Figtree;src:url(/fonts/figtree.woff2) format('woff2');font-weight:100 900;font-display:swap}
+.sb-certeza{width:min(520px,calc(100vw - 32px));padding:0;border:1px solid var(--line);border-radius:24px;background:var(--surface);color:var(--ink)}
+.sb-certeza::backdrop{background:rgb(0 0 0/.6)}
+.sb-certeza-topo{padding:24px 24px 4px}
+.sb-certeza h2{margin:0;font:700 22px/1.2 Figtree,sans-serif;letter-spacing:-.02em}
+.sb-certeza-topo p{margin:8px 0 0;color:var(--muted);font-size:15px}
+.sb-certeza ul{list-style:none;margin:12px 0 0;padding:0 24px}
+.sb-certeza li{display:flex;align-items:center;gap:12px;min-height:48px;border-top:1px solid var(--line)}
+.sb-certeza li:last-child{border-bottom:1px solid var(--line)}
+.sb-certeza li div{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-certeza li b{font-weight:600}.sb-certeza li span{color:var(--muted);font-size:14px}
+.sb-certeza-ponto{flex:none;width:8px;height:8px;margin:0 4px;border-radius:50%;background:var(--error);animation:sb-certeza-onda 1.6s ease-out infinite}
+@keyframes sb-certeza-onda{from{box-shadow:0 0 0 0 color-mix(in srgb,var(--error) 60%,transparent)}to{box-shadow:0 0 0 8px transparent}}
+@media (prefers-reduced-motion:reduce){.sb-certeza-ponto{animation:none}}
+.sb-certeza-dica{margin:0;padding:16px 24px 0;color:var(--muted);font-size:14px}
+.sb-certeza-pe{display:flex;flex-direction:row-reverse;flex-wrap:wrap;gap:8px;padding:20px 24px 24px}
+.sb-certeza-pe button{height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--raised);color:var(--ink);font:inherit;font-size:15px;font-weight:600;white-space:nowrap;cursor:pointer}
+.sb-certeza-pe button:hover{background:var(--hover)}
+.sb-certeza-pe button.cheio{background:var(--accent);color:var(--on-accent)}.sb-certeza-pe button.cheio:hover{background:color-mix(in srgb,var(--accent) 90%,var(--bg))}
 .sb .sb-atualizar-botao svg{width:1.05em;height:1.05em;stroke-width:2.1;transition:transform .4s var(--mola)}
 .sb .sb-atualizar-botao:hover svg{transform:rotate(90deg)}
 [data-theme=light] .sb-atualizar{background:color-mix(in srgb,var(--az) 10%,var(--surface));color:color-mix(in srgb,var(--az) 55%,var(--ink))}
