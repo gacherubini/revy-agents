@@ -217,12 +217,15 @@ test("rodar: gateway goes by Git bash, rest by node with .env, and exit code ret
   assert.equal(rodar("timer", opcoes), 2);
   rodar("resumo", opcoes);
   rodar("backup", opcoes);
+  rodar("backup", { ...opcoes, wait: true });
   assert.deepEqual(chamadas.map((c) => [c.comando, ...c.args]), [
     [bash, "-c", "exec bash \"$@\" >>\"$BRAIN_SERVICO_LOG\" 2>&1", "gateway", join(motor, "ops", "agent", "gateway.sh").split("\\").join("/")],
     [NODE, "--env-file=.env", join(motor, "site", "server", "server.mjs")],
     [NODE, "--env-file=.env", join(motor, "ops", "operations", "timer.mjs"), "--parte", "rapida"],
     [NODE, "--env-file=.env", join(motor, "ops", "operations", "watchdog.mjs"), "resumo"],
     [NODE, "--env-file=.env", join(motor, "ops", "operations", "backup.mjs"), "--scheduled"],
+    // By hand: with another copy running, waits for it instead of giving up.
+    [NODE, "--env-file=.env", join(motor, "ops", "operations", "backup.mjs")],
   ]);
   // cwd is workspace (.env and data); script comes from engine, child gets both roots.
   assert.equal(chamadas[0].opcoes.cwd, r);

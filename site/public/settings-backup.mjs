@@ -34,6 +34,7 @@ const SEND_FAILED = (reason) => ({
   'bucket-not-found': tx('O serviço não achou o bucket. Troque os dados da nuvem aqui embaixo.'),
   'no-permission': tx('As chaves não têm permissão nesse bucket. Troque os dados da nuvem aqui embaixo.'),
   'wrong-region': tx('O serviço usa outra região. Troque os dados da nuvem aqui embaixo.'),
+  interrupted: tx('O envio parou no meio. Teste de novo e deixe o Revy Agents ligado até o fim.'),
   unreachable: tx('Não consegui chegar ao serviço. Confira a internet e teste de novo.'),
 }[reason] ?? tx('O serviço recusou a cópia. Teste de novo daqui a pouco.'));
 
@@ -58,17 +59,20 @@ export async function mountBackup(place) {
   place.innerHTML = '<div id="bk-aviso"></div><div id="bk-copia" aria-live="polite"></div><div id="bk-onde"></div><div id="bk-chave"></div>';
   const $ = (id) => place.querySelector(`#${id}`);
   let data = null, choice = null, form = blankForm(), refusal = null; // `refusal`: { code, text, asked }
-  let typed = '', canPick = false, gone = false;
+  // `typed`: { change, password }, of a save the service refused. It only comes back filled in for that same save, with nothing changed.
+  let typed = null, canPick = false, gone = false;
 
   // ---- the warning and the last copy ----
   const failed = () => data.lastRun?.ok === false;
   function warning() {
     const box = (title, text, action = '', wrong = false) => `<div class="bk-aviso${wrong ? ' erro' : ''}" role="${wrong ? 'alert' : 'status'}">${svg('alerta')}<div class="aj-txt"><b>${title}</b><span>${text}</span></div>${action}</div>`;
     if (failed()) return box(isToday(data.lastRun.at) ? tx('A cópia de hoje falhou') : tx('A última cópia falhou'), esc(COPY_FAILED(data.lastRun.reason, data.folder)), data.running ? '' : botao('test', tx('Testar agora'), 'cheio'), true);
+    const turnOn = () => (choice ? '' : botao('open-cloud', tx('Ligar a nuvem'), 'cheio'));
+    if (!data.destination) return box(tx('O backup está desligado'), tx('Nenhuma cópia está sendo feita. Escolha aqui embaixo onde ela fica.'), turnOn());
     if (!data.onlyHere) return '';
     const only = tx('Seu backup existe só neste computador');
-    if (data.destination === 'here') return box(data.lastGood ? only : tx('Seu backup vai ficar só neste computador'), tx('Se o disco quebrar, a cópia se perde junto.'), choice ? '' : botao('open-cloud', tx('Ligar a nuvem'), 'cheio'));
-    return box(only, data.cloud.sent || data.lastRun?.cloud === 'failed' ? tx('O último envio para a nuvem falhou.') : tx('A nuvem está ligada, mas nenhuma cópia chegou lá ainda.'));
+    if (data.destination === 'here') return box(data.lastGood ? only : tx('Seu backup vai ficar só neste computador'), tx('Se o disco quebrar, a cópia se perde junto.'), turnOn());
+    return box(only, data.lastRun?.cloud === 'failed' ? tx('O último envio para a nuvem falhou.') : data.cloud.sent ? tx('A nuvem está ligada, mas a última cópia ainda não chegou lá.') : tx('A nuvem está ligada, mas nenhuma cópia chegou lá ainda.'));
   }
   function places() {
     const { running, lastRun, cloud, folder } = data, chosen = data.destination === 'folder';
@@ -88,9 +92,9 @@ export async function mountBackup(place) {
   function lastCopy() {
     const { running, lastGood } = data;
     const line = running ? `<b>${tx('Fazendo uma cópia agora')}</b><span>${tx`Começou às ${hour(running.since)}. Você pode sair desta tela.`}</span>`
-      : lastGood ? `<b>${when(lastGood.at)}</b><span>${tamanho(lastGood.bytes)}</span>` : `<span>${failed() ? tx('Nenhuma cópia ainda.') : tx('Nenhuma cópia ainda. Teste agora para fazer a primeira.')}</span>`;
+      : lastGood ? `<b>${when(lastGood.at)}</b><span>${tamanho(lastGood.bytes)}</span>` : `<span>${failed() || !data.destination ? tx('Nenhuma cópia ainda.') : tx('Nenhuma cópia ainda. Teste agora para fazer a primeira.')}</span>`;
     // With the red warning the button is there: only one "Testar agora" on the screen.
-    const test = running ? botao('test', `${anelHtml(18)}${tx('Copiando')}`, '', ' aria-disabled="true"') : failed() ? '' : botao('test', tx('Testar agora'));
+    const test = running ? botao('test', `${anelHtml(18)}${tx('Copiando')}`, '', ' aria-disabled="true"') : failed() || !data.destination ? '' : botao('test', tx('Testar agora'));
     return `<section class="aj-cartao aj-denso bk-copia"><header><div><h2>${failed() && !running && lastGood ? tx('Última cópia que deu certo') : tx('Última cópia')}</h2><div class="bk-quando">${line}</div></div>${test}</header>${lastGood || running || data.inFolder ? places() : ''}</section>`;
   }
   // Only what changed is painted again: the screen reader would repeat it, and the ring would start over.
@@ -125,8 +129,8 @@ export async function mountBackup(place) {
         ${field('bucket', tx('Bucket'), { example: 'backup-revy' })}${field('region', tx('Região'), { example: 'auto', optional: true })}
         ${field('accessKey', tx('Chave de acesso'))}${field('secretKey', tx('Chave secreta'), { type: 'password' })}</div>
         ${refused() || `<p>${data.cloud ? `${tx('Para mudar qualquer dado, preencha as duas chaves de novo.')} ` : ''}${tx('Antes de salvar, um arquivo pequeno é gravado e apagado no bucket, para conferir os dados.')}</p>`}`,
-      folder: () => `<div class="bk-campos">${field('path', tx('Pasta'), { whole: true, example: '/Volumes/HD Externo/Revy', hint: canPick ? '' : tx('O caminho completo, no computador onde o Revy Agents roda.'), beside: canPick ? botao('pick', tx('Escolher pasta')) : '' })}</div>${onlyIfElsewhere()}${leavesCloud()}${refused()}`,
-      here: () => (leavesCloud() || txHtml('<p>As próximas cópias voltam para a pasta padrão. As que estão na pasta de agora ficam lá.</p>')) + refused(),
+      folder: () => `<div class="bk-campos">${field('path', tx('Pasta'), { whole: true, example: tx('/Volumes/HD Externo/Revy'), hint: canPick ? '' : tx('O caminho completo, no computador onde o Revy Agents roda.'), beside: canPick ? botao('pick', tx('Escolher pasta')) : '' })}</div>${onlyIfElsewhere()}${leavesCloud()}${refused()}`,
+      here: () => (leavesCloud() || (!data.destination ? `<p>${esc(tx`Uma cópia por dia vai para a pasta ${data.folder}.`)}</p>` : '') || txHtml('<p>As próximas cópias voltam para a pasta padrão. As que estão na pasta de agora ficam lá.</p>')) + refused(),
     }[to]();
     return `<form class="bk-dentro" data-form="${to}" novalidate>${body}${buttons(to)}</form>`;
   }
@@ -138,17 +142,17 @@ export async function mountBackup(place) {
     $('bk-onde').innerHTML = `<section class="aj-cartao"><header><h2 id="bk-onde-t">${tx('Onde o backup fica')}</h2></header><div role="radiogroup" aria-labelledby="bk-onde-t">${options.map(([to, icon, tone, name, text]) => `<div class="bk-item"><label class="aj-linha">${selo(icon, tone)}<span class="aj-txt"><b>${name}${to === 'cloud' ? `<span class="bk-tag">${tx('Recomendada')}</span>` : ''}</b><span>${text}</span></span>${to === data.destination ? `<span class="bk-uso">${tx('Em uso')}</span>` : ''}<input class="bk-radio" type="radio" name="bk-onde" value="${to}"${to === marked ? ' checked' : ''}></label>${to === marked ? inside(to) : ''}</div>`).join('')}</div>${data.docker ? `<p class="bk-pe">${tx('No Docker, a pasta das cópias é escolhida na instalação.')}${guide(data.guides.docker, tx('Ver como trocar'))}</p>` : ''}</section>`;
   }
   const paintKey = () => { $('bk-chave').innerHTML = cartao(linha(selo('chave', 'laranja'), tx('Chave do backup'), tx('Sem ela, nenhuma cópia abre. Guarde fora deste computador.'), botao('see-key', tx('Ver a chave')), { classe: 'bk-chave-linha' })); };
-  const focusMarked = () => place.querySelector('.bk-radio:checked')?.focus({ preventScroll: true });
+  const focusMarked = () => (place.querySelector('.bk-radio:checked') ?? place.querySelector('.bk-radio'))?.focus({ preventScroll: true });
   const focusRefusal = () => (place.querySelector('#bk-onde [aria-invalid=true]') ?? place.querySelector('#bk-onde [type=submit]'))?.focus();
 
   function choose(to, atField = false) {
-    choice = to; refusal = null;
+    choice = to; refusal = typed = null;
     if (to === 'cloud' && data.cloud && !form.endpoint) Object.assign(form, { endpoint: data.cloud.endpoint, bucket: data.cloud.bucket, region: data.cloud.region });
     if (to === 'folder' && data.destination === 'folder' && !form.path) form.path = data.folder;
     paintCopy(); paintWhere();
     if (atField) place.querySelector('#bk-onde form input')?.focus(); else focusMarked();
   }
-  function cancel() { choice = refusal = null; typed = ''; form = blankForm(); paintCopy(); paintWhere(); focusMarked(); }
+  function cancel() { choice = refusal = typed = null; form = blankForm(); paintCopy(); paintWhere(); focusMarked(); }
 
   // ---- the window: the password, and then the key ----
   let afterClosing = null, keepTyped = false;
@@ -157,11 +161,12 @@ export async function mountBackup(place) {
   // Registered after the window's own: it gives the focus back to what opened it, and here the form may ask for it.
   box.el.addEventListener('close', () => {
     wipe();
-    if (!keepTyped) typed = '';
+    if (!keepTyped) typed = null;
     keepTyped = false;
     const next = afterClosing; afterClosing = null; next?.();
   });
-  function askPassword({ title, text, action, wait, send, done, refuse }) {
+  function askPassword({ title, text, action, wait, change = null, send, done, refuse }) {
+    if (typed?.change !== change) typed = null;
     const creating = data.noPassword;
     box.titulo.textContent = title;
     box.meio.innerHTML = `<form id="f-backup" novalidate><p>${creating ? tx('Você ainda não tem uma senha no painel. Crie uma agora: ela também serve para entrar.') : text}</p><div class="bk-campo"><label for="bk-senha">${tx('Sua senha do painel')}</label><input type="password" id="bk-senha" aria-describedby="bk-senha-erro"></div><p class="bk-erro" id="bk-senha-erro" role="alert" hidden></p><div class="bk-espera" role="status"></div></form>`;
@@ -170,7 +175,7 @@ export async function mountBackup(place) {
     const input = box.meio.querySelector('input'), error = box.meio.querySelector('.bk-erro'), waiting = box.meio.querySelector('.bk-espera');
     const password = campoDeSenha(input); password.pintar(creating);
     const inputs = [...box.meio.querySelectorAll('input')];
-    for (const i of inputs) i.value = typed;
+    for (const i of inputs) i.value = typed?.password ?? '';
     const deny = (sentence) => { error.textContent = sentence; error.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus(); input.select(); };
     const lock = (on) => { box.el.toggleAttribute('data-travado', on); for (const b of box.pe.children) b.disabled = on; for (const i of inputs) i.readOnly = on; waiting.innerHTML = on ? `${anelHtml(18)}<span>${wait}</span>` : ''; };
     box.meio.querySelector('form').addEventListener('submit', async (ev) => {
@@ -187,8 +192,8 @@ export async function mountBackup(place) {
       if (problem && !(refuse && problem.code)) return deny(problem.message);
       // The password was right: whoever had none has this one now.
       data.noPassword = false;
-      if (!problem) { typed = ''; return done(answer); }
-      typed = input.value; keepTyped = true;
+      if (!problem) { typed = null; return done(answer); }
+      typed = { change, password: input.value }; keepTyped = true;
       refuse(problem);
     });
     box.abrir(input);
@@ -223,11 +228,11 @@ export async function mountBackup(place) {
     refusal = code && { code, text: EMPTY()[code] };
     paintWhere();
     if (refusal) return focusRefusal();
-    const { path, ...cloud } = form;
+    const { path, ...cloud } = form, change = { to, ...(to === 'cloud' ? cloud : to === 'folder' ? { path } : {}) };
     askPassword({
-      title: actionOf(to), action: actionOf(to), text: tx('Digite a sua senha do painel para confirmar.'),
+      title: actionOf(to), action: actionOf(to), change: JSON.stringify(change), text: tx('Digite a sua senha do painel para confirmar.'),
       wait: { cloud: tx('Conferindo os dados com o serviço. Pode levar até 20 segundos.'), folder: tx('Conferindo a pasta.'), here: tx('Salvando.') }[to],
-      send: (senha) => pedir('/api/backup/destination', { to, ...(to === 'cloud' ? cloud : to === 'folder' ? { path } : {}), senha }),
+      send: (senha) => pedir('/api/backup/destination', { ...change, senha }),
       done(state) {
         reading++; // a read asked before this change is already old
         data = { ...data, ...state }; choice = refusal = null; form = blankForm();
@@ -286,7 +291,7 @@ export async function mountBackup(place) {
     }
   });
   // Another tab or another page: the key and the passwords don't stay behind, not even in the page the browser keeps for "back".
-  const clean = () => { wipe(); typed = ''; if (box.el.open) box.fechar(); };
+  const clean = () => { wipe(); typed = null; if (box.el.open) box.fechar(); };
   function leave() {
     gone = true; clearTimeout(timer); clean(); form = blankForm(); box.el.remove();
     removeEventListener('hashchange', leave); removeEventListener('pagehide', clean);

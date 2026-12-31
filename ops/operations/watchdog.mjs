@@ -27,7 +27,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { alertar, canalDoAlerta } from "./alert.mjs";
 import { bellForProblem, bellForReturn } from "./bell-texts.mjs";
-import { configDoBackup, localBackupConfig, ultimoBackup } from "./backup.mjs";
+import { configDoBackup, localBackupConfig, reportInterruptedUpload, ultimoBackup } from "./backup.mjs";
 import { readBackupResult } from "./backup-result.mjs";
 import { abrir, migracoesPendentes, saude, urlDoBanco } from "../common/database.mjs";
 import { pastaDeEstado, ultimaLenta, ultimaRodada } from "../approval/crons.mjs";
@@ -194,6 +194,7 @@ function lerEstado(raiz) {
 // A stuck agent does not wait for the second run: the log is accurate and only a new start frees the database.
 // `reiniciarGateway` is service.mjs's reiniciar() (systemd on Linux; where there is no restart, it throws and the notice stays); tests pass a fake.
 export async function rodadaDoVigia({ raiz, agora = Date.now(), enviar, ambiente, reiniciarGateway = async () => reiniciar(["gateway"]), ...opcoes }) {
+  await reportInterruptedUpload({ raiz, agora, ambiente, enviar });
   const { problemas, freeBytes } = await checkProblems({ raiz, agora, ambiente, ...opcoes });
   const estado = lerEstado(raiz);
   const emails = [];

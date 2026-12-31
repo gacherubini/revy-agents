@@ -9,46 +9,45 @@ const NOME = /^[A-Z_][A-Z0-9_]*$/;
 // as is; any other goes in single quotes, where all of them read it literally and bash runs nothing. One with a single quote goes
 // in double quotes, unless it also has what they would interpret there: that one is refused.
 const PLAIN = /^[A-Za-z0-9_./:@%+=,?-]*$/;
-function quoted(nome, valor) {
-  if (typeof valor !== "string" || /[\r\n]/.test(valor)) throw new Error("o valor não pode ter quebra de linha");
-  if (PLAIN.test(valor)) return valor;
-  const unsafe = /[\0\u2028\u2029]/.test(valor) || (valor.includes("'") && /["$`\\]/.test(valor));
-  if (unsafe) throw Object.assign(new Error("o valor tem uma combinação de caracteres que não dá para guardar com segurança"), { code: "unsafe-value", variable: nome });
-  return valor.includes("'") ? `"${valor}"` : `'${valor}'`;
+function quoted(name, value) {
+  if (typeof value !== "string" || /[\r\n]/.test(value)) throw new Error("o valor não pode ter quebra de linha");
+  if (PLAIN.test(value)) return value;
+  const unsafe = /[\0\u2028\u2029]/.test(value) || (value.includes("'") && /["$`\\]/.test(value));
+  if (unsafe) throw Object.assign(new Error("o valor tem uma combinação de caracteres que não dá para guardar com segurança"), { code: "unsafe-value", variable: name });
+  return value.includes("'") ? `"${value}"` : `'${value}'`;
 }
 
-export const definirVariavel = (raiz, nome, valor) => definirVariaveis(raiz, { [nome]: valor });
+export const definirVariavel = (raiz, nome, valor) => setVariables(raiz, { [nome]: valor });
 
 // Several at once ({ name: value or null }), in a single write: whoever reads meanwhile never sees half of the change. A refused one changes nothing.
-export function definirVariaveis(raiz, variaveis) {
-  const pedidas = Object.entries(variaveis).map(([nome, valor]) => {
-    if (!NOME.test(nome)) throw new Error(`nome de variável inválido: ${nome}`);
-    return [nome, valor === null ? null : quoted(nome, valor)];
+export function setVariables(raiz, variables) {
+  const changes = Object.entries(variables).map(([name, value]) => {
+    if (!NOME.test(name)) throw new Error(`nome de variável inválido: ${name}`);
+    return [name, value === null ? null : quoted(name, value)];
   });
-  const arquivo = join(raiz, ".env");
-  const existe = existsSync(arquivo);
-  if (!existe && pedidas.every(([, valor]) => valor === null)) return;
-  let linhas = existe ? readFileSync(arquivo, "utf8").split(/\r?\n/) : [];
-  if (linhas.length && linhas[linhas.length - 1] === "") linhas.pop();
-  for (const [nome, valor] of pedidas) linhas = comVariavel(linhas, nome, valor);
-  const temporario = arquivo + ".tmp";
-  writeFileSync(temporario, linhas.length ? linhas.join("\n") + "\n" : "", { mode: 0o600 });
-  if (process.platform !== "win32") chmodSync(temporario, 0o600);
-  renameSync(temporario, arquivo);
+  const file = join(raiz, ".env"), exists = existsSync(file);
+  if (!exists && changes.every(([, value]) => value === null)) return;
+  let lines = exists ? readFileSync(file, "utf8").split(/\r?\n/) : [];
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  for (const [name, value] of changes) lines = withVariable(lines, name, value);
+  const temporary = file + ".tmp";
+  writeFileSync(temporary, lines.length ? lines.join("\n") + "\n" : "", { mode: 0o600 });
+  if (process.platform !== "win32") chmodSync(temporary, 0o600);
+  renameSync(temporary, file);
 }
 
-function comVariavel(linhas, nome, valor) {
-  const dela = new RegExp(`^[ \t]*(export[ \t]+)?${nome}[ \t]*=`);
-  const novas = [];
-  let achou = false;
-  for (const l of linhas) {
-    if (!dela.test(l)) { novas.push(l); continue; }
-    if (valor === null || achou) continue; // repeated: only the first stays
-    novas.push(`${nome}=${valor}`);
-    achou = true;
+function withVariable(lines, name, value) {
+  const itsLine = new RegExp(`^[ \t]*(export[ \t]+)?${name}[ \t]*=`);
+  const result = [];
+  let found = false;
+  for (const line of lines) {
+    if (!itsLine.test(line)) { result.push(line); continue; }
+    if (value === null || found) continue; // repeated: only the first stays
+    result.push(`${name}=${value}`);
+    found = true;
   }
-  if (valor !== null && !achou) novas.push(`${nome}=${valor}`);
-  return novas;
+  if (value !== null && !found) result.push(`${name}=${value}`);
+  return result;
 }
 
 // Reads the root .env variables: name -> value (without outer quotes). Missing file: {}.

@@ -226,13 +226,16 @@ test('one copy at a time: a second click finds it running, and a new destination
 
 test('the button runs the real command, in another process and with what the .env says now', { skip: process.platform === 'win32' }, async (t) => {
   const s = await start(t, { run: null, envFile: '' });
-  const env = { PATH: process.env.PATH, HOME: s.home, BACKUP_DESTINO: '/old', BACKUP_S3_ENDPOINT: 'https://old.example' };
+  const spy = join(s.base, 'spy.cjs'), seen = join(s.base, 'seen.json');
+  writeFileSync(spy, `require('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(Object.keys(process.env).filter((n) => n.startsWith('BACKUP_'))));`);
+  const env = { PATH: process.env.PATH, HOME: s.home, NODE_OPTIONS: `--require "${spy}"`, BACKUP_DESTINO: '/old', BACKUP_S3_ENDPOINT: 'https://old.example' };
   const { startBackup, readBackup } = await import('../../ops/operations/backup-control.mjs');
   assert.deepEqual(startBackup({ raiz: s.raiz, casa: s.home, ambiente: env }), { started: true });
   const now = await s.idle();
   assert.deepEqual([now.lastRun.ok, now.lastRun.cloud, now.folder], [true, 'off', s.standard]);
   assert.equal(readdirSync(s.standard).filter((n) => n.endsWith('.tgz.gbb')).length, 1);
   assert.equal(readBackup({ raiz: s.raiz, casa: s.home, ambiente: env }).destination, 'here');
+  assert.deepEqual(JSON.parse(readFileSync(seen, 'utf8')), ['BACKUP_CHAVE'], 'what left the .env never reaches the other process');
 });
 
 test('in the container: no folder to choose, and a second copy of the day doesn\'t cover the first', async (t) => {
@@ -253,10 +256,12 @@ test('an installation from before: shows the newest file of the folder and says 
   const seen = await old.read();
   assert.deepEqual([seen.cloud.sent, seen.onlyHere, seen.lastRun, seen.lastGood], [null, false, null, { at: Math.round(statSync(join(old.standard, 'openclaw-2026-10-09.tgz.gbb')).mtimeMs), bytes: 27 }]);
 
-  const server = await start(t, { envFile: '', client: {} });
+  // Its daily backup doesn't run until there is a folder, so no option is in use.
+  const server = await start(t, { envFile: '', client: {} }), before = await server.read();
+  assert.deepEqual([before.destination, before.onlyHere, before.folder], [null, false, server.standard]);
   assert.equal((await server.post('run', {})).d.started, true);
   assert.equal((await server.idle()).lastRun.ok, true);
-  assert.equal(server.env().BACKUP_DESTINO, server.standard);
+  assert.deepEqual([server.env().BACKUP_DESTINO, (await server.read()).destination], [server.standard, 'here']);
 });
 
 test('the tab\'s links lead to a guide that exists, and to a title in it, in both languages', () => {

@@ -23,11 +23,11 @@ let browser;
 test.after(async () => { await browser?.close(); });
 
 // `env`: what the .env says besides the key; {disk} becomes a folder that exists. `result`: the saved result. `copies`: files in the
-// standard folder. `app`: what the desktop app says about this computer (null: an app from before; absent: the browser).
-async function open(t, { env = '', result = null, copies = 0, docker = false, app, owner = true, noPassword = false, language = null, width = 1280, height = 800, theme = 'dark', hash = '#backup' } = {}) {
+// standard folder. `server`: neither a local installation nor Docker. `app`: what the desktop app says about this computer (null: an app from before; absent: the browser).
+async function open(t, { env = '', result = null, copies = 0, docker = false, server = false, app, owner = true, noPassword = false, language = null, width = 1280, height = 800, theme = 'dark', hash = '#backup' } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'backup-screen-')), raiz = join(base, 'ws'), home = join(base, 'home'), disk = join(base, 'disk');
   for (const d of [join(raiz, 'config'), join(raiz, 'estado'), join(home, 'Revy-backups'), disk]) mkdirSync(d, { recursive: true });
-  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ local: !docker, modulos: { pessoas: true }, ...(language && { idioma: language }) }));
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ local: !docker && !server, modulos: { pessoas: true }, ...(language && { idioma: language }) }));
   writeFileSync(join(raiz, '.env'), `BACKUP_CHAVE=${KEY}\n${env.replaceAll('{disk}', disk)}`);
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true } }));
   definirSenha(raiz, 'ana', PASSWORD);
@@ -128,6 +128,8 @@ const STATES = {
   'so-aqui': [{ copies: 1, result: { lastRun: ran(), lastGood: GOOD } }, [ONLY, 'Se o disco quebrar'], [/Última cópia Hoje às 00:01 248,?0? MB Testar agora/, /Neste computador .+ Guardada$/]],
   'nada-enviado': [{ env: S3, copies: 1, result: { changedAt: GOOD.at + 1, lastRun: ran(), lastGood: GOOD } }, [ONLY, 'nenhuma cópia chegou lá ainda'], [/Bucket copies Nada enviado/]],
   'envio-falhou': [{ env: S3, copies: 1, result: { lastRun: ran({ cloud: 'failed', cloudReason: 'bad-keys' }), lastGood: GOOD, lastSent: { ...HERE, at: OLD.at } } }, [ONLY, 'O último envio para a nuvem falhou'], [/Guardada/, /não reconheceu as chaves.+Não chegou/]],
+  interrompido: [{ env: S3, copies: 1, result: { running: { since: GOOD.at, step: 'sending', made: GOOD }, lastRun: ran({ at: OLD.at, cloud: 'sent' }), lastGood: OLD, lastSent: { ...HERE, at: OLD.at } } }, [ONLY, 'O último envio para a nuvem falhou'], [/Hoje às 00:01 248/, /O envio parou no meio.+Não chegou/]],
+  'nuvem-de-volta': [{ env: S3, copies: 1, result: { changedAt: GOOD.at + 1, lastRun: ran(), lastGood: GOOD, lastSent: { ...HERE, at: OLD.at } } }, [ONLY, 'a última cópia ainda não chegou lá'], [/Bucket copies Não chegou/]],
   nuvem: [{ env: S3, copies: 1, result: { lastRun: ran({ cloud: 'sent' }), lastGood: GOOD, lastSent: { ...HERE, at: GOOD.at } } }, null, [/Hoje às 00:01/, /Guardada/, /Na nuvem Bucket copies Enviada/]],
   'pasta-em-uso': [{ env: 'BACKUP_DESTINO={disk}\n', result: { lastRun: ran(), lastGood: GOOD } }, null, [/Na pasta escolhida/]],
   'pasta-sumiu': [{ env: 'BACKUP_DESTINO=/gone/disk\n', result: { lastRun: ran({ ok: false, reason: 'folder-not-found', cloud: null }), lastGood: OLD } }, ['A cópia de hoje falhou', 'A pasta /gone/disk não está disponível'], [/Última cópia que deu certo \d+ de .+ 246,?0? MB/, /Não abre/]],
@@ -179,7 +181,10 @@ test('turning the cloud on: what is missing shows before the password; a refusal
   await password(p, null);
   await p.getByText('O serviço recusou o teste (erro 503).').waitFor();
   p.s3.answer = null;
-  await submit.click(); await password(p, null);
+  await p.fill('#bk-endpoint', 'https://s3.example');
+  await submit.click();
+  assert.equal(await p.inputValue('#bk-senha'), '', 'other details are another change: the password is asked again');
+  await password(p);
   await p.getByText('Nuvem ligada. A primeira cópia já começou.').waitFor();
   assert.deepEqual(await inUse(p), [['cloud', true]]);
   assert.match(await text(p, '#bk-copia'), /Fazendo uma cópia agora Começou às .+ Você pode sair desta tela\./);
@@ -208,7 +213,19 @@ test('a folder that can\'t be used says why; back to only this computer warns th
   await p.locator('#bk-e-path').getByText('Cole o caminho completo').waitFor();
   await p.fill('#bk-path', join(p.disk, 'none')); await p.locator('#bk-onde [type=submit]').click(); await password(p);
   await p.locator('#bk-e-path').getByText('Essa pasta não existe no computador onde o Revy Agents roda.').waitFor();
-  await p.fill('#bk-path', p.disk); await p.locator('#bk-onde [type=submit]').click(); await password(p, null);
+  // The dashboard left open after a refusal: the password typed for it confirms nothing else.
+  await button(p, 'Ver a chave').click();
+  assert.equal(await p.inputValue('#bk-senha'), '');
+  await password(p, null); await p.locator('#bk-senha-erro').getByText('Digite a sua senha.').waitFor();
+  assert.equal(await p.locator('.bk-a-chave').count(), 0);
+  await p.locator('#dlg-backup').getByRole('button', { name: 'Cancelar' }).click();
+  await p.locator('#bk-onde [type=submit]').click(); await password(p);
+  await p.waitForFunction(() => document.activeElement.id === 'bk-path');
+  await p.locator('.bk-radio[value=here]').check(); await p.locator('#bk-onde [type=submit]').click();
+  assert.equal(await p.inputValue('#bk-senha'), '', 'nor another option');
+  await p.locator('#dlg-backup').getByRole('button', { name: 'Cancelar' }).click();
+  await p.locator('.bk-radio[value=folder]').check();
+  await p.fill('#bk-path', p.disk); await p.locator('#bk-onde [type=submit]').click(); await password(p);
   await p.getByText('Pasta salva. A primeira cópia já começou.').waitFor();
   assert.deepEqual([await inUse(p), p.env()], [[['folder', true]], { BACKUP_CHAVE: KEY, BACKUP_DESTINO: p.disk }]);
   p.end({ reason: 'disk-full' });
@@ -230,6 +247,22 @@ test('a folder that can\'t be used says why; back to only this computer warns th
   const cloud = await open(t, { env: S3 });
   await cloud.locator('.bk-radio[value=here]').check();
   assert.match(await text(cloud, '#bk-onde'), /as chaves do bucket saem deste computador/);
+});
+
+test('a server that never chose a place: the tab says the backup is off, no option is in use, and "only this computer" can be saved', opts, async (t) => {
+  const p = await open(t, { server: true });
+  assert.match(await text(p, '#bk-aviso'), /O backup está desligado Nenhuma cópia está sendo feita\./);
+  assert.deepEqual([await inUse(p), await p.locator('.bk-radio:checked').count(), await button(p, 'Testar agora').count()], [[], 0, 0]);
+  await p.locator('.bk-radio[value=here]').check();
+  assert.ok((await text(p, '#bk-onde')).includes(p.standard));
+  await button(p, 'Cancelar').click();
+  assert.equal(await p.locator('.bk-radio:checked').count(), 0);
+  await p.locator('.bk-radio[value=here]').check();
+  await button(p, 'Deixar só neste computador').click(); await password(p);
+  await p.getByText('Salvo. Uma cópia já começou.').waitFor();
+  assert.deepEqual([await inUse(p), p.env().BACKUP_DESTINO, p.running.length], [[['here', true]], p.standard, 1]);
+  assert.match(await text(p, '#bk-aviso'), /Seu backup vai ficar só neste computador/);
+  assert.deepEqual(p.problems, []);
 });
 
 test('the key shows and is copied in the three options, after the password, and is gone from the page on closing or leaving the tab', opts, async (t) => {
@@ -282,7 +315,7 @@ test('whoever has no password creates one there; a read that failed can be tried
 test('in English no form, window or refusal is left in Portuguese, on a phone too', opts, async (t) => {
   const p = await open(t, { env: S3, language: 'en', theme: 'light', width: 390, height: 844, app: { local: true }, copies: 1, result: { lastRun: ran({ cloud: 'failed', cloudReason: 'no-permission' }), lastGood: GOOD } });
   const seen = async () => (await p.locator('.aj').innerText()) + (await p.locator('#dlg-backup').innerText()) + (await p.locator('input').evaluateAll((l) => l.map((i) => i.placeholder).join('\n')));
-  const clean = async (where) => { assert.doesNotMatch(await seen(), /[ãõçáéíóúâêô]|\b(cópia|nuvem|pasta|chave|senha|você|para|dados|hoje|conta)\b/i, where); assert.ok(await overflow(p) <= 0, where); };
+  const clean = async (where) => { assert.doesNotMatch(await seen(), /[ãõçáéíóúâêô]|\b(cópia|nuvem|pasta|chave|senha|você|para|dados|hoje|conta|externo)\b/i, where); assert.ok(await overflow(p) <= 0, where); };
   await clean('cloud in use');
   assert.match(await p.locator('#aj-abas').innerText(), /Backup/);
   await button(p, 'Change details').click(); await clean('cloud form');

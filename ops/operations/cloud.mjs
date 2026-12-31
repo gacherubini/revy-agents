@@ -33,7 +33,7 @@ export function configDaNuvem(ambiente = process.env) {
 }
 
 const sha256 = (dados) => createHash("sha256").update(dados).digest("hex");
-async function sha256DoArquivo(arquivo) {
+async function fileSha256(arquivo) {
   const hash = createHash("sha256");
   await pipeline(createReadStream(arquivo), hash);
   return hash.digest("hex");
@@ -96,7 +96,7 @@ export async function enviarArquivo(cfg, arquivo, { chave = basename(arquivo), b
   // keeping a second copy of everything it sent, in memory, for a redirect.
   // ponytail: a single PUT, which S3 takes up to 5 GB. Multipart upload if a backup gets there.
   const envio = { headers: { "content-length": String(bytes) }, body: (async function* () { yield* createReadStream(arquivo); })(), duplex: "half", window: null, redirect: "error" };
-  const r = await pedido(cfg, "PUT", chave, { hashCorpo: await sha256DoArquivo(arquivo), envio, tempoMs: Math.round(uploadTimeLimit(bytes)), buscar });
+  const r = await pedido(cfg, "PUT", chave, { hashCorpo: await fileSha256(arquivo), envio, tempoMs: Math.round(uploadTimeLimit(bytes)), buscar });
   if (!r.ok) throw await refused(r, "envio para a nuvem recusado");
   const h = await pedido(cfg, "HEAD", chave, { buscar });
   if (!h.ok || Number(h.headers.get("content-length")) !== bytes) throw falha("o arquivo na nuvem não tem o tamanho do local");
@@ -144,10 +144,10 @@ export const sufixoDo = (perfil) => (perfil ? `-${perfil}` : "");
 // Counts days, not files: every copy of this profile's `manter` newest days stays, with or without the time in the name. Returns how many left.
 export async function podarNuvem(cfg, perfil, manter, { buscar } = {}) {
   const padrao = new RegExp(`^openclaw${sufixoDo(perfil.replace(/[^A-Za-z0-9_-]/g, ""))}-(\\d{4}-\\d{2}-\\d{2})(-\\d{6})?\\.tgz(\\.gbb)?$`);
-  const copias = (await listarObjetos(cfg, `openclaw${sufixoDo(perfil)}-`, { buscar })).filter((k) => padrao.test(k));
-  const dia = (k) => padrao.exec(k)[1];
-  const ficam = new Set([...new Set(copias.map(dia))].sort().reverse().slice(0, manter));
-  const velhos = copias.filter((k) => !ficam.has(dia(k)));
-  for (const k of velhos) await apagarObjeto(cfg, k, { buscar });
-  return velhos.length;
+  const copies = (await listarObjetos(cfg, `openclaw${sufixoDo(perfil)}-`, { buscar })).filter((k) => padrao.test(k));
+  const dayOf = (k) => padrao.exec(k)[1];
+  const kept = new Set([...new Set(copies.map(dayOf))].sort().reverse().slice(0, manter));
+  const old = copies.filter((k) => !kept.has(dayOf(k)));
+  for (const k of old) await apagarObjeto(cfg, k, { buscar });
+  return old.length;
 }

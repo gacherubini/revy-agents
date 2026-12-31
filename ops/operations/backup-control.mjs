@@ -10,11 +10,11 @@ import { realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { lerCliente } from "../common/client.mjs";
-import { definirVariaveis } from "../common/env-file.mjs";
+import { setVariables } from "../common/env-file.mjs";
 import { ambienteComRaizes, raizDoMotor } from "../common/roots.mjs";
 import { configDoBackup, createDefaultFolder, currentBackupEnv, defaultFolder, dentroDe, failureMark, listarBackups, newBackupKey } from "./backup.mjs";
-import { runningBackup } from "./backup-lock.mjs";
-import { readBackupResult, recordChange, recordRun } from "./backup-result.mjs";
+import { lastResult, runningBackup } from "./backup-lock.mjs";
+import { recordChange, recordRun } from "./backup-result.mjs";
 import { checkCloud, configDaNuvem } from "./cloud.mjs";
 import { noDocker } from "./service.mjs";
 
@@ -41,7 +41,7 @@ export function saveDestination({ raiz, change, ambiente = process.env, casa = h
       // With forward slashes, a Windows path with an apostrophe can be written too.
       : process.platform === "win32" ? folder.replaceAll("\\", "/") : folder;
   }
-  definirVariaveis(raiz, values);
+  setVariables(raiz, values);
   recordChange(raiz, agora);
   rmSync(failureMark(raiz), { force: true }); // the wait after a failure belonged to the old destination
 }
@@ -87,11 +87,13 @@ function folderChange({ path }, { raiz, casa, ambiente }) {
 
 const profileOf = (raiz, ambiente) => ambiente.BRAIN_PERFIL ?? lerCliente(raiz).perfil ?? "";
 
-// The standard folder, for an installation that never set one. A local one and the container have theirs without this.
+// A server where nobody ever chose a folder: its daily backup doesn't run. A local installation and the container have theirs without choosing.
+const neverChosen = (raiz, ambiente) => !currentBackupEnv(raiz, ambiente).BACKUP_DESTINO?.trim() && !noDocker(ambiente) && lerCliente(raiz).local !== true;
+
 function fillInFolder({ raiz, ambiente, casa, agora }) {
-  if (currentBackupEnv(raiz, ambiente).BACKUP_DESTINO?.trim() || noDocker(ambiente) || lerCliente(raiz).local === true) return;
+  if (!neverChosen(raiz, ambiente)) return;
   createDefaultFolder(casa);
-  definirVariaveis(raiz, { BACKUP_DESTINO: defaultFolder(casa) });
+  setVariables(raiz, { BACKUP_DESTINO: defaultFolder(casa) });
   recordChange(raiz, agora);
 }
 
@@ -99,7 +101,7 @@ function fillInFolder({ raiz, ambiente, casa, agora }) {
 function runBackup({ raiz, ambiente }) {
   return new Promise((done) => {
     const command = ["--env-file=.env", join(raizDoMotor(), "ops", "operations", "backup.mjs"), "--raiz", raiz];
-    const child = spawn(process.execPath, command, { cwd: raiz, env: ambienteComRaizes(raiz, { env: ambiente }), stdio: "ignore", windowsHide: true });
+    const child = spawn(process.execPath, command, { cwd: raiz, env: ambienteComRaizes(raiz, { env: currentBackupEnv(raiz, ambiente) }), stdio: "ignore", windowsHide: true });
     child.once("error", done).once("exit", done);
     child.unref();
   });
@@ -115,15 +117,15 @@ function launch({ raiz, ambiente, casa, agora, run = runBackup }) {
   Promise.resolve().then(() => run({ raiz, ambiente, casa })).catch(() => {}).finally(() => {
     asked.set(raiz, asked.get(raiz).filter((c) => c !== copy));
     // Died before it could say what happened (killed, for one): without this the screen would show the previous result as if nothing had been asked.
-    if (!(readBackupResult(raiz).lastRun?.at >= agora)) recordRun(raiz, { at: agora, reason: "other" });
+    if (!(lastResult(raiz).lastRun?.at >= agora)) recordRun(raiz, { at: agora, reason: "other" });
   });
 }
 
-// What Settings shows. Only reads, and carries no key.
+// What Settings shows. Only reads, and carries no key. `destination` is null when no backup is being made: the person has yet to choose.
 export function readBackup({ raiz, ambiente = process.env, casa = homedir() }) {
-  const env = currentBackupEnv(raiz, ambiente), docker = noDocker(ambiente), nuvem = configDaNuvem(env), result = readBackupResult(raiz);
+  const env = currentBackupEnv(raiz, ambiente), docker = noDocker(ambiente), nuvem = configDaNuvem(env), result = lastResult(raiz);
   const { destino: folder, perfil } = configDoBackup({ BRAIN_PERFIL: profileOf(raiz, ambiente), BACKUP_DESTINO: env.BACKUP_DESTINO?.trim() || defaultFolder(casa) }, casa);
-  const destination = nuvem ? "cloud" : !docker && folder !== defaultFolder(casa) ? "folder" : "here";
+  const destination = neverChosen(raiz, ambiente) ? null : nuvem ? "cloud" : !docker && folder !== defaultFolder(casa) ? "folder" : "here";
   // An installation from before the results were kept: the newest file in the folder.
   const newest = () => {
     try {
@@ -177,6 +179,6 @@ export function readKey({ raiz, ambiente = process.env }) {
   const saved = currentBackupEnv(raiz, ambiente).BACKUP_CHAVE?.trim();
   if (saved) return saved;
   const key = newBackupKey();
-  definirVariaveis(raiz, { BACKUP_CHAVE: key });
+  setVariables(raiz, { BACKUP_CHAVE: key });
   return key;
 }

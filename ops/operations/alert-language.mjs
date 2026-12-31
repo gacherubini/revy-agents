@@ -52,6 +52,7 @@ export const EN = {
   "o terminal do dono ficou desligado": "the owner's terminal was turned off",
   "ele voltou ao padrão": "it went back to the default",
   // backup.mjs
+  "o envio parou no meio": "the upload stopped midway",
   "cópia do backup na nuvem falhou: {0}": "copying the backup to the cloud failed: {0}",
   "A cópia do backup noturno no bucket falhou: {0}.": "Copying the nightly backup to the bucket failed: {0}.",
   "O backup desta noite existe só na pasta local, nesta máquina.": "Tonight's backup exists only in the local folder, on this machine.",

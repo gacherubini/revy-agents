@@ -193,9 +193,9 @@ const ESPERA_DA_FALHA_MS = 3 * 60 * 60 * 1000;
 
 export const defaultFolder = (casa) => join(casa, "Revy-backups");
 export function createDefaultFolder(casa) {
-  const pasta = defaultFolder(casa);
-  mkdirSync(pasta, { recursive: true, mode: 0o700 });
-  writeFileSync(join(pasta, "LEIA-ME.txt"), LEIA_ME);
+  const folder = defaultFolder(casa);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  writeFileSync(join(folder, "LEIA-ME.txt"), LEIA_ME);
 }
 export const newBackupKey = () => randomBytes(32).toString("base64");
 export const failureMark = (raiz) => join(raiz, "estado", "backup-falhou");
@@ -203,10 +203,10 @@ export const failureMark = (raiz) => join(raiz, "estado", "backup-falhou");
 // `ambiente` with the BACKUP_* the workspace .env has now, read as `node --env-file` reads it. A process that is up for days (the
 // dashboard) holds the values of its start: they don't beat the file, not even those of a variable already removed from it.
 export function currentBackupEnv(raiz, ambiente = process.env) {
-  const arquivo = join(raiz, ".env");
-  if (!existsSync(arquivo)) return ambiente;
-  const ehDoBackup = ([nome]) => nome.startsWith("BACKUP_");
-  return Object.fromEntries([...Object.entries(ambiente).filter((v) => !ehDoBackup(v)), ...Object.entries(parseEnv(readFileSync(arquivo, "utf8"))).filter(ehDoBackup)]);
+  const file = join(raiz, ".env");
+  if (!existsSync(file)) return ambiente;
+  const ofBackup = ([name]) => name.startsWith("BACKUP_");
+  return Object.fromEntries([...Object.entries(ambiente).filter((v) => !ofBackup(v)), ...Object.entries(parseEnv(readFileSync(file, "utf8"))).filter(ofBackup)]);
 }
 
 // The environment of a local installation's backup, or null when it isn't one. Only reads.
@@ -432,13 +432,23 @@ const cloudName = (arquivo, agora) => basename(arquivo).replace(/\.tgz\.gbb$/, `
 // The code of a failure with a fixed cause; the code of any other error (ENOENT...) says nothing to the person.
 const codeOf = (err) => (err.causaFixa && err.code) || "other";
 
+const alertNotSent = (raiz, causa, options) => alertar(raiz, { chave: "backup-nuvem", bell: bellForBackup.cloud(), assunto: `cópia do backup na nuvem falhou: ${causa}`, linhas: [`A cópia do backup noturno no bucket falhou: ${causa}.`, "O backup desta noite existe só na pasta local, nesta máquina.", "Rodar à mão: node --env-file=.env ops/operations/backup.mjs"], ...options });
+
+// An upload that died midway couldn't ring the bell: the watchdog does it here. Only once, because having the lock settles the result.
+export async function reportInterruptedUpload({ raiz, ambiente = process.env, agora = Date.now(), enviar }) {
+  if (!readBackupResult(raiz).running?.made) return;
+  const interrupted = await oneBackupAtATime(raiz, () => readBackupResult(raiz).lastRun?.cloudReason === "interrupted");
+  if (interrupted === true) await alertNotSent(raiz, "o envio parou no meio", { agora, ambiente, enviar });
+}
+
 // After the local backup, the copy to the bucket (ops/operations/cloud.mjs), which keeps every copy of the `manter` newest days.
 // A failure here does not undo the local one: it becomes its own alert and `nuvem: "falhou"` in the result.
-async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, agora, enviar, buscar }) {
+async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, bytes, agora, enviar, buscar }) {
   const nuvem = configDaNuvem(ambiente);
   if (!nuvem) return { nuvem: "desligada", result: { cloud: "off" } };
+  // Before sending: if this process dies in the middle, `made` is what tells that the copy never arrived (backup-result.mjs).
   const { running } = readBackupResult(raiz);
-  if (running) recordRunning(raiz, { ...running, step: "sending" });
+  if (running) recordRunning(raiz, { ...running, step: "sending", made: { at: agora, bytes } });
   try {
     // Never uploads an unencrypted file: clear credentials do not leave this machine.
     if (!arquivo.endsWith(".gbb")) throw falha("BACKUP_CHAVE ausente");
@@ -447,7 +457,7 @@ async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, agora, enviar, bu
     return { nuvem: "enviado", removidosNuvem, result: { cloud: "sent", sentTo: nuvem } };
   } catch (err) {
     const causa = err.causaFixa ? err.message : "erro inesperado";
-    const email = await alertar(raiz, { chave: "backup-nuvem", bell: bellForBackup.cloud(), assunto: `cópia do backup na nuvem falhou: ${causa}`, linhas: [`A cópia do backup noturno no bucket falhou: ${causa}.`, "O backup desta noite existe só na pasta local, nesta máquina.", "Rodar à mão: node --env-file=.env ops/operations/backup.mjs"], agora, ambiente, enviar });
+    const email = await alertNotSent(raiz, causa, { agora, ambiente, enviar });
     return { nuvem: "falhou", causaNuvem: causa, emailNuvem: email, result: { cloud: "failed", cloudReason: codeOf(err) } };
   }
 }
@@ -474,7 +484,7 @@ export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora
     const url = ambiente.BRAIN_DB_URL?.trim();
     const dump = url ? () => (noDocker(ambiente) || doApp(ambiente) ? despejarPorUrl({ url, tmp }) : despejarBanco({ container, tmp })) : null;
     const r = await fazerBackup({ raiz, ...cfg, agora, executar, plataforma, tmp, casa, navegador: perfilDoNavegador(raiz, ambiente, casa), chave: ambiente.BACKUP_CHAVE?.trim() || "", despejar: despejar ?? dump, workspaceInteiro: noDocker(ambiente) || lerCliente(raiz).local === true });
-    const { result, ...nuvem } = await copiarParaNuvem({ raiz, ambiente, cfg, arquivo: r.arquivo, agora, enviar, buscar });
+    const { result, ...nuvem } = await copiarParaNuvem({ raiz, ambiente, cfg, arquivo: r.arquivo, bytes: r.bytes, agora, enviar, buscar });
     recordRun(raiz, { at: agora, bytes: r.bytes, ...result });
     return { status: "ok", ...r, ...nuvem };
   } catch (err) {

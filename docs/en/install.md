@@ -400,8 +400,8 @@ Ask the person to open **Settings › Backup** in the dashboard and do two thing
 
 Don't read, ask for or show that key or the cloud service's keys.
 
-One right now (it replaces today's, if there is one): `node ops/operations/service.mjs rodar backup --raiz "<workspace>"`. The
-result is in `<workspace>/.git/brain-servico-backup.log`.
+One right now (it replaces today's, if there is one): `node ops/operations/service.mjs rodar backup --wait --raiz "<workspace>"`.
+If one is already running, it waits for its turn. The result is in `<workspace>/.git/brain-servico-backup.log`.
 
 To open a backup in an empty folder, the person puts the key in the `BACKUP_CHAVE` variable of their own terminal and runs
 `node ops/operations/backup.mjs restaurar <file.gbb> <empty folder>` ([how to](backup.md#open-a-downloaded-backup)). Out come the workspace, the OpenClaw profile and

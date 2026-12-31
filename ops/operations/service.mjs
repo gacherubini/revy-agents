@@ -36,6 +36,7 @@
 //   node ops/operations/service.mjs plists [--saida <dir>]   macOS: writes the launchd plists (default estado/launchd/) and prints the launchctl commands; loads nothing
 //   node ops/operations/service.mjs units [--saida <dir>]    Linux: writes the systemd --user units (default estado/systemd/) and prints the commands; loads nothing
 //   node ops/operations/service.mjs rodar <name>       what each task calls; not for hand use
+//   node ops/operations/service.mjs rodar backup --wait   a backup now, by hand: with another one running, waits for it to end
 //   options: --raiz <dir>
 import { spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
@@ -143,8 +144,8 @@ function abrirLog(raiz, nome) {
 }
 
 // Runs a service in the foreground and returns the exit code. It is what the scheduled task calls.
-// `executar(command, args, options)` is spawnSync; tests pass a fake.
-export function rodar(nome, { raiz, motor = raizDoMotor(), node = process.execPath, ambiente = process.env, bash = acharBash({ ambiente }), cloudflared = acharCloudflared({ ambiente }), agora = Date.now(), executar = spawnSync } = {}) {
+// `executar(command, args, options)` is spawnSync; tests pass a fake. `wait`: a backup asked for by hand, not the scheduled one.
+export function rodar(nome, { raiz, motor = raizDoMotor(), node = process.execPath, ambiente = process.env, bash = acharBash({ ambiente }), cloudflared = acharCloudflared({ ambiente }), agora = Date.now(), executar = spawnSync, wait = false } = {}) {
   const servico = SERVICOS[nome];
   if (!servico) throw new Error(`serviço desconhecido: ${nome} (use ${Object.keys(SERVICOS).join(", ")})`);
   const { fd: log, arquivo } = abrirLog(raiz, nome);
@@ -176,7 +177,7 @@ export function rodar(nome, { raiz, motor = raizDoMotor(), node = process.execPa
     // Git Bash does not write to a handle node opened append-only: the output vanished and
     // gateway.sh's `set -e` exited with 1 on the first echo. bash itself opens the log with >>.
     if (servico.bash) env.BRAIN_SERVICO_LOG = arquivo;
-    const [script, ...resto] = servico.args;
+    const [script, ...resto] = wait ? servico.args.filter((a) => a !== "--scheduled") : servico.args;
     // Git Bash receives the script with forward slashes (the Windows path would come with "\").
     const doMotor = [servico.bash ? barra(join(motor, ...script.split("/"))) : join(motor, ...script.split("/")), ...resto];
     const [comando, args] = servico.bash
@@ -946,7 +947,7 @@ export function principal(args) {
   const raiz = resolve(arg("--raiz") ?? raizDoWorkspace());
   const seco = args.includes("--dry-run");
   try {
-    if (args[0] === "rodar") process.exit(rodar(args[1], { raiz }));
+    if (args[0] === "rodar") process.exit(rodar(args[1], { raiz, wait: args.includes("--wait") }));
     else if (args[0] === "plists") {
       const feitos = gerarPlists({ raiz, saida: arg("--saida") && resolve(arg("--saida")) });
       for (const f of feitos) console.log(`escrito ${f.arquivo}`);

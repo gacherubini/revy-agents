@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { acharBash } from "../operations/service.mjs";
-import { definirVariaveis, definirVariavel, lerVariaveis } from "./env-file.mjs";
+import { setVariables, definirVariavel, lerVariaveis } from "./env-file.mjs";
 
 const pasta = () => mkdtempSync(join(tmpdir(), "env-"));
 const COM = "# chaves\nA=1\nTS_TOKEN_ANA=velho\nB=2\n";
@@ -77,7 +77,7 @@ test("a value no quoting can hold is refused with a clear message, and the file 
   const r = pasta();
   try {
     writeFileSync(join(r, ".env"), COM);
-    for (const value of ["it's $5", "O'Brien\\x", "'\"", "a'`", "a\0b", "a\u2028b"]) assert.throws(() => definirVariaveis(r, { A: "9", B: value }), { code: "unsafe-value", variable: "B" }, value);
+    for (const value of ["it's $5", "O'Brien\\x", "'\"", "a'`", "a\0b", "a\u2028b"]) assert.throws(() => setVariables(r, { A: "9", B: value }), { code: "unsafe-value", variable: "B" }, value);
     assert.equal(readFileSync(join(r, ".env"), "utf8"), COM);
   } finally { rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });
@@ -86,7 +86,7 @@ test("several variables go in one write: replaces, removes and adds", () => {
   const r = pasta();
   try {
     writeFileSync(join(r, ".env"), COM);
-    definirVariaveis(r, { A: "9", TS_TOKEN_ANA: null, C: "3", ABSENT: null });
+    setVariables(r, { A: "9", TS_TOKEN_ANA: null, C: "3", ABSENT: null });
     assert.equal(readFileSync(join(r, ".env"), "utf8"), "# chaves\nA=9\nB=2\nC=3\n");
   } finally { rmSync(r, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }); }
 });

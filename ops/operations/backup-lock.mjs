@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { readBackupResult, recordRunning } from "./backup-result.mjs";
+import { readBackupResult, recordRunning, recordStart, settled } from "./backup-result.mjs";
 
 const fileOf = (raiz) => join(raiz, "estado", "backup.lock.sqlite");
 const BUSY = 5;
@@ -32,7 +32,7 @@ export async function oneBackupAtATime(raiz, fn, { wait = false, onWait } = {}) 
     while (!(lock = tryIt())) await new Promise((ok) => setTimeout(ok, ANOTHER_LOOK_MS));
   }
   try {
-    recordRunning(raiz, { since: Date.now(), step: "copying" });
+    recordStart(raiz);
     return await fn();
   } finally {
     recordRunning(raiz, undefined);
@@ -49,6 +49,14 @@ export function runningBackup(raiz) {
     db.exec("SELECT 1 FROM sqlite_master");
     return null;
   } catch (e) {
-    return e.errcode === BUSY ? readBackupResult(raiz).running ?? { since: Date.now(), step: "copying" } : null;
+    if (e.errcode !== BUSY) return null;
+    const { since, step } = readBackupResult(raiz).running ?? { since: Date.now(), step: "copying" };
+    return { since, step };
   } finally { db?.close(); }
+}
+
+// What became of the last copy, also of one that died in the middle of the upload.
+export function lastResult(raiz) {
+  const running = runningBackup(raiz), result = readBackupResult(raiz);
+  return running ? result : settled(result);
 }
