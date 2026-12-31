@@ -77,7 +77,7 @@ export const SERVICOS = {
   "timer-lento": { args: ["ops/operations/timer.mjs", "--parte", "lenta"] },
   vigia: { args: ["ops/operations/watchdog.mjs"] },
   resumo: { args: ["ops/operations/watchdog.mjs", "resumo"] },
-  backup: { args: ["ops/operations/backup.mjs"] },
+  backup: { args: ["ops/operations/backup.mjs", "--scheduled"] },
   deploy: { args: ["ops/operations/deploy.mjs"] },
   "whatsapp-pessoal": { args: ["ops/connections/personal-whatsapp/service.mjs"] },
   prospeccao: { args: ["ops/prospecting/service.mjs"] },

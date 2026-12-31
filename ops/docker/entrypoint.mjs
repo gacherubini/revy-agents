@@ -25,12 +25,12 @@ import { criarSupervisor, SERVICOS_DO_APP } from "../../desktop/local/supervisor
 import { abrir, migrar, saude } from "../common/database.mjs";
 import { arquivoConexao } from "../common/paths.mjs";
 import { lerCliente } from "../common/client.mjs";
-import { diaDe } from "../common/errors.mjs";
 import { definirVariavel, lerVariaveis } from "../common/env-file.mjs";
 import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../common/roots.mjs";
 import { lerEscondido } from "../common/terminal.mjs";
 import { gravarAtomico } from "../common/util.mjs";
-import { acessoDaUrl, configDoBackup, faltaBackupDeHoje, listarBackups, NOME_DUMP, restaurarBackup, rodadaDoBackup } from "../operations/backup.mjs";
+import { acessoDaUrl, backupNow, configDoBackup, faltaBackupDeHoje, NOME_DUMP, restaurarBackup, rodadaDoBackup, timeStamp } from "../operations/backup.mjs";
+import { oneBackupAtATime } from "../operations/backup-lock.mjs";
 import { ateDarCerto, dormirDeVerdade } from "../operations/install-common.mjs";
 import { rodarNpm } from "../operations/install-runtime.mjs";
 import { copiarModelo, donoDaInstalacao, garantirGit, identidadeDoGit, MODELO_WORKSPACE, prepararEnv, primeiroCommit, registrarDono } from "../operations/install-workspace.mjs";
@@ -341,24 +341,15 @@ export function readServiceLog(ws, name, { linhas = 50 } = {}) {
 
 // ---- backup and restore ----
 
-const timeStamp = (now) => new Date(now).toISOString().slice(0, 19).replaceAll(":", "");
-
-// The day's backup is never overwritten: the second of the same day (another update, or a manual request) goes to a folder with the time.
-export function backupDestination(profile, { pasta = BACKUPS, agora = Date.now() } = {}) {
-  return listarBackups(pasta, profile).some((name) => name.includes(diaDe(agora))) ? join(pasta, `extra-${timeStamp(agora)}`) : pasta;
-}
-
-// Of the extras the last 5 stay; the day ones follow BACKUP_MANTER. Only after a good backup.
-export function pruneExtras({ pasta = BACKUPS, manter = 5 } = {}) {
-  const extras = readdirSync(pasta).filter((n) => /^extra-\d{4}-\d{2}-\d{2}T\d{6}$/.test(n)).sort().reverse();
-  for (const old of extras.slice(manter)) rmSync(join(pasta, old), { recursive: true, force: true });
+const backupEnvironment = (ws) => ({ ...process.env, ...lerVariaveis(ws), BRAIN_PERFIL: lerCliente(ws).perfil ?? "" });
+function backupFile(r) {
+  if (r.status !== "ok") throw new Error(`o backup falhou: ${r.causa}`);
+  return r.arquivo;
 }
 
 async function keepBackup(ws, destination) {
   mkdirSync(destination, { recursive: true });
-  const r = await rodadaDoBackup({ raiz: ws, ambiente: { ...process.env, ...lerVariaveis(ws), BACKUP_DESTINO: destination, BRAIN_PERFIL: lerCliente(ws).perfil ?? "" } });
-  if (r.status !== "ok") throw new Error(`o backup falhou: ${r.causa}`);
-  return r.arquivo;
+  return backupFile(await oneBackupAtATime(ws, () => rodadaDoBackup({ raiz: ws, ambiente: { ...backupEnvironment(ws), BACKUP_DESTINO: destination } }), { wait: true }));
 }
 
 const revyIsUp = async () => { try { return (await fetch(`http://revy:${DASHBOARD_PORT}/saude`, { signal: AbortSignal.timeout(2_000) })).ok; } catch { return false; } };
@@ -437,9 +428,8 @@ async function main(argv) {
   if (command === "senha") { requireInstalled(); await pedirSenhaNova(ws, donoDe(lerPessoas(ws))); return log("senha trocada; vale no próximo login"); }
   if (command === "backup") {
     requireInstalled();
-    const file = await keepBackup(ws, backupDestination(lerCliente(ws).perfil ?? ""));
-    pruneExtras();
-    return log(`backup feito: ${file}`);
+    const r = await backupNow({ raiz: ws, ambiente: backupEnvironment(ws), onWait: () => log("outra cópia está em andamento; esta começa quando ela terminar") });
+    return log(`backup feito: ${backupFile(r)}`);
   }
   if (command === "registro") { requireInstalled(); return console.log(readServiceLog(ws, rest[0])); }
   if (command === "terminal") { requireInstalled(); return log(setTerminal(ws, rest[0])); }

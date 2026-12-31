@@ -34,6 +34,7 @@ const EN = {
   "o Revy Agents ainda não foi instalado aqui: docker compose up -d": "Revy Agents isn't installed here yet: docker compose up -d",
   "senha trocada; vale no próximo login": "password changed; it applies from the next sign-in",
   "backup feito: {0}": "backup done: {0}",
+  "outra cópia está em andamento; esta começa quando ela terminar": "another backup is running; this one starts when it ends",
   "Chave do backup: ": "Backup key: ",
   "uso: revy registro <serviço>. Com registro aqui: {0}": "usage: revy logs <service>. With a log here: {0}",
   "nenhum": "none",

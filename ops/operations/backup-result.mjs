@@ -4,6 +4,7 @@
 //   lastRun    { at, ok, reason, cloud, cloudReason }   `cloud`: "sent", "failed" or "off"; null when the copy itself failed
 //   lastGood   { at, bytes }                            the last copy that worked; a failure doesn't erase it
 //   lastSent   { at, endpoint, bucket }                 the last one that reached a bucket, and which
+//   running    { since, step }   the copy being made, "copying" or "sending"; only counts while backup-lock.mjs says there is one
 //   changedAt  when the destination last changed: the new folder starts empty, and the watchdog waits
 // Times in ms. What never happened isn't there.
 import { join } from "node:path";
@@ -28,6 +29,10 @@ export function recordRun(raiz, { at, reason = null, bytes, cloud = null, cloudR
       ...(cloud === "sent" && { lastSent: { at, endpoint: sentTo.endpoint, bucket: sentTo.bucket } }),
     });
   } catch { /* the backup itself is what matters */ }
+}
+
+export function recordRunning(raiz, running) {
+  try { update(raiz, { running }); } catch { /* only the screen misses it */ }
 }
 
 export const recordChange = (raiz, at) => update(raiz, { changedAt: at });

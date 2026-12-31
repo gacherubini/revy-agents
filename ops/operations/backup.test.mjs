@@ -235,7 +235,7 @@ test("each round leaves its result, without keys or the service's answer, and a 
   const bytes = statSync(join(c.destino, "openclaw-2026-10-10.tgz.gbb")).size, lastSent = { at: AGORA, endpoint: "https://s3.exemplo", bucket: "brain-backup" };
   assert.deepEqual(readBackupResult(c.raiz), { lastRun: { at: AGORA, ok: true, reason: null, cloud: "sent", cloudReason: null }, lastGood: { at: AGORA, bytes }, lastSent });
   await run(AGORA + 1000, fakeS3({ refuse: true }).buscar);
-  assert.deepEqual(readBackupResult(c.raiz), { lastRun: { at: AGORA + 1000, ok: true, reason: null, cloud: "failed", cloudReason: "other" }, lastGood: { at: AGORA + 1000, bytes }, lastSent });
+  assert.deepEqual(readBackupResult(c.raiz), { lastRun: { at: AGORA + 1000, ok: true, reason: null, cloud: "failed", cloudReason: "no-permission" }, lastGood: { at: AGORA + 1000, bytes }, lastSent });
   await run(AGORA + 2000, async () => { throw new Error("ENOTFOUND"); });
   assert.equal(readBackupResult(c.raiz).lastRun.cloudReason, "unreachable");
   assert.doesNotMatch(readFileSync(join(c.raiz, "estado", "backup-result.json"), "utf8"), /SEGREDO/);

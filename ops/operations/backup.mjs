@@ -33,8 +33,9 @@
 // BACKUP_MANTER counts days, not files. Then BACKUP_DESTINO may be a local folder outside the repo: the off-site copy is the bucket's.
 //
 // Usage:
-//   node --env-file=.env ops/operations/backup.mjs [--raiz <dir>]    exits with 2 if it failed, 1 without BACKUP_DESTINO,
-//                                                                  3 if only the cloud copy failed
+//   node --env-file=.env ops/operations/backup.mjs [--scheduled] [--raiz <dir>]    exits with 2 if it failed, 1 without BACKUP_DESTINO,
+//                                                                  3 if only the cloud copy failed. One copy at a time: with another
+//                                                                  running, it waits; with --scheduled (the daily one), leaves it for the next time
 //   node --env-file=.env ops/operations/backup.mjs restaurar <file.gbb> <folder>
 //                                       decrypts and extracts into an empty folder (refuses a folder with content)
 //
@@ -56,7 +57,8 @@ import { pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
 import { createGzip } from "node:zlib";
 import { alertar } from "./alert.mjs";
-import { recordRun } from "./backup-result.mjs";
+import { oneBackupAtATime } from "./backup-lock.mjs";
+import { readBackupResult, recordRun, recordRunning } from "./backup-result.mjs";
 import { bellForBackup } from "./bell-texts.mjs";
 import { bancosEm, copiarBancos, exclusoes } from "./sqlite-copy.mjs";
 import { escapar } from "../common/util.mjs";
@@ -239,9 +241,24 @@ export async function backupLocal({ raiz, ambiente = process.env, casa = homedir
   // Before the run: one that dies midway (computer turned off, time limit) also waits.
   mkdirSync(dirname(marca), { recursive: true });
   writeFileSync(marca, "");
-  const r = await rodada({ raiz, ambiente: env, casa, agora });
-  if (r.status === "ok") rmSync(marca, { force: true });
+  const r = await oneBackupAtATime(raiz, () => rodada({ raiz, ambiente: env, casa, agora }));
+  if (r.status !== "falhou") rmSync(marca, { force: true });
   return r;
+}
+
+// ---- in the container ----
+
+export const timeStamp = (now) => new Date(now).toISOString().slice(0, 19).replaceAll(":", "");
+
+// The day's backup is never overwritten: the second of the same day (an update, the command or the button) goes to a folder with the time.
+export function backupDestination(profile, { pasta, agora = Date.now() }) {
+  return listarBackups(pasta, profile).some((name) => name.includes(diaDe(agora))) ? join(pasta, `extra-${timeStamp(agora)}`) : pasta;
+}
+
+// Of the extras the last 5 stay; the day ones follow BACKUP_MANTER. Only after a good backup.
+export function pruneExtras({ pasta, manter = 5 }) {
+  const extras = readdirSync(pasta).filter((n) => /^extra-\d{4}-\d{2}-\d{2}T\d{6}$/.test(n)).sort().reverse();
+  for (const old of extras.slice(manter)) rmSync(join(pasta, old), { recursive: true, force: true });
 }
 
 // In the container the backup has no set time: a PC off at 2:30 would skip the day. The supervisor asks every hour.
@@ -252,7 +269,7 @@ export function faltaBackupDeHoje({ destino, perfil, agora = Date.now() }) {
 }
 
 // Cause in fixed text: it is what goes into the alert. The rest of the error (path, tar output) does not leave here.
-const dentroDe = (pasta, caminho) => {
+export const dentroDe = (pasta, caminho) => {
   const r = relative(pasta, caminho);
   return r === "" || (!r.startsWith("..") && !/^([A-Za-z]:|[\\/])/.test(r));
 };
@@ -419,6 +436,8 @@ const codeOf = (err) => (err.causaFixa && err.code) || "other";
 async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, agora, enviar, buscar }) {
   const nuvem = configDaNuvem(ambiente);
   if (!nuvem) return { nuvem: "desligada", result: { cloud: "off" } };
+  const { running } = readBackupResult(raiz);
+  if (running) recordRunning(raiz, { ...running, step: "sending" });
   try {
     // Never uploads an unencrypted file: clear credentials do not leave this machine.
     if (!arquivo.endsWith(".gbb")) throw falha("BACKUP_CHAVE ausente");
@@ -465,6 +484,22 @@ export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora
   }
 }
 
+// One backup now, on any installation: what this file's command, `revy backup` and the button in Settings do. Waits its turn, unless
+// `wait` is false, and only then reads the .env: the destination may have changed meanwhile.
+export function backupNow({ raiz, ambiente = process.env, casa = homedir(), agora, wait = true, onWait, ...rest }) {
+  return oneBackupAtATime(raiz, async () => {
+    const now = agora ?? Date.now(), env = ambienteDoLocal({ raiz, ambiente: currentBackupEnv(raiz, ambiente), casa }), cfg = configDoBackup(env, casa);
+    const inDocker = noDocker(ambiente) && cfg && existsSync(cfg.destino);
+    const destination = inDocker ? backupDestination(cfg.perfil, { pasta: cfg.destino, agora: now }) : null;
+    if (inDocker) mkdirSync(destination, { recursive: true });
+    const r = await rodadaDoBackup({ raiz, ambiente: inDocker ? { ...env, BACKUP_DESTINO: destination } : env, casa, agora: now, ...rest });
+    if (inDocker && r.status === "ok") pruneExtras({ pasta: cfg.destino });
+    // Nothing kept in that folder: an empty one would count among the 5.
+    else if (inDocker && destination !== cfg.destino) rmSync(destination, { recursive: true, force: true });
+    return r;
+  }, { wait, onWait });
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   if (process.argv[2] === "restaurar") {
     const [arquivo, pasta] = process.argv.slice(3);
@@ -483,7 +518,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   }
   const i = process.argv.indexOf("--raiz");
   const raiz = resolve(i > 0 && process.argv[i + 1] ? process.argv[i + 1] : raizDoWorkspace());
-  const r = await rodadaDoBackup({ raiz, ambiente: ambienteDoLocal({ raiz }) });
+  const r = await backupNow({ raiz, wait: !process.argv.includes("--scheduled"), onWait: () => console.log("outra cópia está em andamento; esta começa quando ela terminar") });
+  if (r.status === "em-andamento") {
+    console.log("outra cópia está em andamento; esta fica para a próxima vez");
+    process.exit(0);
+  }
   if (r.status === "sem-destino") {
     console.error("backup não configurado: preencha BACKUP_DESTINO no .env");
     process.exit(1);

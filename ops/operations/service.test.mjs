@@ -222,7 +222,7 @@ test("rodar: gateway goes by Git bash, rest by node with .env, and exit code ret
     [NODE, "--env-file=.env", join(motor, "site", "server", "server.mjs")],
     [NODE, "--env-file=.env", join(motor, "ops", "operations", "timer.mjs"), "--parte", "rapida"],
     [NODE, "--env-file=.env", join(motor, "ops", "operations", "watchdog.mjs"), "resumo"],
-    [NODE, "--env-file=.env", join(motor, "ops", "operations", "backup.mjs")],
+    [NODE, "--env-file=.env", join(motor, "ops", "operations", "backup.mjs"), "--scheduled"],
   ]);
   // cwd is workspace (.env and data); script comes from engine, child gets both roots.
   assert.equal(chamadas[0].opcoes.cwd, r);

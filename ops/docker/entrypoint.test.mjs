@@ -13,9 +13,10 @@ import { criarConta, criarContaComGoogle } from "../people/account.mjs";
 import { inLanguage } from "./language.mjs";
 import { definirSenha, lerSenhas, quemEntra } from "../people/password.mjs";
 import { proofHash, normalizeCode } from "./signin.mjs";
+import { backupDestination, pruneExtras } from "../operations/backup.mjs";
 import { saveDestination } from "../operations/backup-control.mjs";
 import { PEDIDOS_DO_APP } from "../operations/service.mjs";
-import { installationLanguage, portugueseName, serviceEnvironment, serveRequests, createSecrets, backupDestination, appsDomain, publicAddress, CLAUDE_WAITS_MS, installClaude, readServiceLog, connectGitToGithub, setTerminal, pruneExtras, prepareWorkspace, firstSignIn, restore, CONTAINER_SERVICES } from "./entrypoint.mjs";
+import { installationLanguage, portugueseName, serviceEnvironment, serveRequests, createSecrets, appsDomain, publicAddress, CLAUDE_WAITS_MS, installClaude, readServiceLog, connectGitToGithub, setTerminal, prepareWorkspace, firstSignIn, restore, CONTAINER_SERVICES } from "./entrypoint.mjs";
 
 function makeFolder(t) {
   const base = mkdtempSync(join(tmpdir(), "docker-"));

@@ -5,7 +5,7 @@ import { mkdtempSync, truncateSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { apagarObjeto, assinar, configDaNuvem, enviarArquivo, listarObjetos, podarNuvem, uploadTimeLimit } from "./cloud.mjs";
+import { apagarObjeto, assinar, checkCloud, configDaNuvem, enviarArquivo, listarObjetos, podarNuvem, uploadTimeLimit } from "./cloud.mjs";
 
 const VAZIO = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const CHAVES = { chave: "AKIAIOSFODNN7EXAMPLE", segredo: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", regiao: "us-east-1" };
@@ -147,4 +147,53 @@ test("podar counts days: every copy of the newest days stays, old names without 
     assert.equal(await podarNuvem(CFG, profile, 2, { buscar: s3.buscar }), 3);
     assert.deepEqual([...s3.objetos.keys()].sort(), [...ours(prefix).slice(3), ...ours(neighbour), ...others].sort());
   }
+});
+
+// What each service answers, by the code in its XML (AWS S3, R2 and B2 error lists).
+const refusal = (status, code) => new Response(code ? `<?xml version="1.0"?><Error><Code>${code}</Code><Message>SECRET-MESSAGE</Message></Error>` : null, { status });
+
+test("checking the cloud writes a small file, checks its size, lists and erases it; nothing is left", async () => {
+  const s3 = s3Falso();
+  await checkCloud(CFG, { buscar: s3.buscar });
+  assert.deepEqual(s3.pedidos.map((p) => p.metodo), ["PUT", "HEAD", "GET", "DELETE"]);
+  assert.equal(s3.objetos.size, 0);
+  // The cleanup of old backups never takes it for one.
+  const name = decodeURIComponent(s3.pedidos[0].caminho.split("/").pop());
+  s3.objetos.set(name, Buffer.from("x"));
+  assert.equal(await podarNuvem(CFG, "", 1, { buscar: s3.buscar }), 0);
+  assert.ok(s3.objetos.has(name));
+});
+
+test("each refusal of the cloud has its own code, taken from the service's code and never from its text", async () => {
+  const cases = [
+    [403, "InvalidAccessKeyId", "bad-keys"], [403, "SignatureDoesNotMatch", "bad-keys"], [401, "Unauthorized", "bad-keys"], [400, "InvalidArgument", "bad-keys"], [401, null, "bad-keys"],
+    [404, "NoSuchBucket", "bucket-not-found"], [400, "InvalidBucketName", "bucket-not-found"],
+    [403, "AccessDenied", "no-permission"], [403, null, "no-permission"],
+    [400, "AuthorizationHeaderMalformed", "wrong-region"], [400, "InvalidRegionName", "wrong-region"], [301, "PermanentRedirect", "wrong-region"], [301, null, "wrong-region"],
+    [403, "RequestTimeTooSkewed", "other"], [503, "SlowDown", "other"], [404, null, "other"], [500, "constructor", "other"],
+  ];
+  for (const [status, code, expected] of cases) {
+    await assert.rejects(checkCloud(CFG, { buscar: async () => refusal(status, code) }), (e) => {
+      assert.deepEqual([e.code, e.status], [expected, status], `${status} ${code}`);
+      assert.doesNotMatch(e.message, /SECRET-MESSAGE/);
+      return true;
+    });
+  }
+  await assert.rejects(checkCloud(CFG, { buscar: async () => { throw new TypeError("fetch failed"); } }), { code: "unreachable" });
+});
+
+test("a check that stops midway still tries to erase its file, and a key that can't erase is refused", async () => {
+  for (const [method, response, code] of [["HEAD", () => refusal(403), "no-permission"], ["GET", () => refusal(403, "AccessDenied"), "no-permission"], ["DELETE", () => refusal(403, "AccessDenied"), "no-permission"], ["HEAD", () => new Response(null, { status: 200, headers: { "content-length": "1" } }), "other"]]) {
+    const s3 = s3Falso(), asked = [];
+    await assert.rejects(checkCloud(CFG, { buscar: async (url, op) => { asked.push(op.method); return op.method === method ? response() : s3.buscar(url, op); } }), { code });
+    assert.equal(asked.at(-1), "DELETE", method);
+    assert.equal(s3.objetos.size, method === "DELETE" ? 1 : 0, method);
+  }
+});
+
+test("the whole check has 20 seconds, however slow each answer is", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const limits = t.mock.method(AbortSignal, "timeout"), s3 = s3Falso();
+  await checkCloud(CFG, { buscar: async (url, op) => { t.mock.timers.tick(6000); return s3.buscar(url, op); } });
+  assert.deepEqual(limits.mock.calls.map((c) => c.arguments[0]), [20_000, 14_000, 8000, 2000]);
 });
