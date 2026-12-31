@@ -518,11 +518,11 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
     return respondendo ? { respondendo } : null;
   };
   // Developer pipeline (delivery 1): only exists with the module on at start. Off, nothing changes on the dashboard.
-  // In production `banco` is the lazy function (ops/common/database.mjs); the pipeline and its routes expect the object with `consultar`.
+  // In production `banco` is the lazy function (ops/common/database.mjs); the pipeline and its routes expect the object with `consultar` and `transacao`.
   // Personal WhatsApp of the Connections screen (personal-whatsapp.mjs): the person's own, not Revy's WhatsApp channel.
   const autonomia = autonomiaDada ?? naTabela(typeof banco === 'function' ? banco : async () => banco);
   const whatsappPessoal = criarWhatsappPessoal({ raiz, abrirBanco: typeof banco === 'function' ? banco : async () => banco, paraSvg: (t) => QRCode.toString(t, { type: 'svg', margin: 1 }), agora });
-  const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a) } : banco;
+  const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a), transacao: async (...a) => (await banco()).transacao(...a) } : banco;
   // An agent's bot, in the owner's private chat (sendThroughAgentBot: only to the registered id, with the agent token). false without bot.
   const peloBotDoAgente = async (pessoa, agente, texto, mais) => {
     const entrada = idDaEntrada(pessoa, agente);
@@ -559,7 +559,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   // The Developer on the person's own computer: from here on `esteira` is one, wherever each card runs (ops/pipeline/link).
   const atHome = localPipeline ? developerAtHome({
     raiz, local: localPipeline, conversas, sincronizar, avisos: avisosDaEsteira(),
-    banco: typeof banco === 'function' ? { ...bancoEsteira, transacao: async (...a) => (await banco()).transacao(...a) } : banco,
+    banco: bancoEsteira,
     writeStep: (conversa, evento, t) => gravarPasso(estadoOpenClaw ?? estadoDoOpenClaw(), conversa, evento, { agora: t, segredos: segredosPadrao() }),
     placeOf: (id) => lerAgentes(raiz)[id]?.esteira?.place === 'computer',
   }) : null;
@@ -584,7 +584,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   // restart resume's path, with the server's text as the turn and no owner speech. It acts only on Claude Code: on the gateway its tools only read.
   const respostasDoTeto = new Set([FRASE_TETO_DIA, FRASE_TETO_AGENTE].flatMap((f) => [f, fraseEm('en', f)]));
   const acordarDoChat = rotasEsteira?.grants ? createWakeUps({
-    banco: typeof banco === 'function' ? { ...bancoEsteira, transacao: async (...a) => (await banco()).transacao(...a) } : banco,
+    banco: bancoEsteira,
     grants: rotasEsteira.grants, agora,
     run: async (w) => {
       const gravada = await gravadaDe(w.conversa, w.pessoa);
