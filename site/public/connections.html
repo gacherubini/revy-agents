@@ -18,10 +18,11 @@
 <body class="casa">
 <!--trilho-->
 <main class="loja">
-<section class="passo" id="passo" hidden></section>
 <p class="passo-aviso" id="aviso" role="status" hidden></p>
-<div class="loja-tela" id="tela">
 <header class="loja-cabeca"><h1>Conexões</h1><p>Conecte as ferramentas que seus agentes usam.</p></header>
+<div id="sistemas"></div>
+<section class="passo" id="passo" hidden></section>
+<div class="loja-tela" id="tela">
 <p class="conexoes-vazio" id="so-dono" hidden>Só o dono conecta apps do escritório.</p>
 <section class="catalogo" aria-labelledby="t-catalogo">
 <div class="catalogo-topo">
@@ -30,7 +31,6 @@
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
 <input type="search" id="filtro" placeholder="Buscar app" aria-label="Buscar app para conectar" autocomplete="off" spellcheck="false" maxlength="40">
 </form>
-<button type="button" class="acao catalogo-proprio" id="personalizado"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Adicionar personalizado</span></button>
 </div>
 <div class="catalogo-pilulas" id="pilulas" role="group" aria-label="Categorias de apps" hidden></div>
 <p class="catalogo-aviso" id="catalogo-aviso" role="status"></p>

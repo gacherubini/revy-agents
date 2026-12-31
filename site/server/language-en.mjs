@@ -194,6 +194,8 @@ export default {
   "Token inválido. Copie o token que a extensão mostra no Chrome.": "Invalid token. Copy the token the extension shows in Chrome.",
   "Login expirado. Comece de novo pelo painel.": "Sign-in expired. Start again from the dashboard.",
   "Entre no app primeiro.": "Sign in to the app first.",
+  "Este sistema não pede login, então a equipe não pode usar.": "This system asks for no sign-in, so the team can't use it.",
+  "Este sistema não está mais ligado.": "This system is no longer connected.",
   "Este app não tem ferramentas para liberar.": "This app has no tools to allow.",
   "Já existe uma integração com esse nome.": "There's already an integration with this name.",
   "Não foi possível liberar essas ferramentas.": "Couldn't allow these tools.",

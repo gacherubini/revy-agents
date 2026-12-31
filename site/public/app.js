@@ -359,7 +359,7 @@ function botaoComposio() {
 }
 // Search and connect a new app (site/public/connect-app.mjs). Created once: the 5 s read redraws the section, but what was typed stays.
 let adicionar;
-const criarAdicionar=()=>criarLigarApp({api,aoLigar:()=>atualizar()});
+const criarAdicionar=()=>criarLigarApp({api,aoLigar:()=>atualizar(),contexto:()=>({enderecoNaInternet:estado.enderecoNaInternet,guia:estado.teamLoginGuide})});
 // Accounts of a Composio app on the source card (site/public/app-accounts.mjs). Created once, like the add source one.
 const contasDoApp=criarContasDoApp({elemento,api,aoMudar:()=>atualizar()});
 const SECOES={
@@ -531,6 +531,6 @@ function voltaDoLogin() {
   // Coming from People ("Connect another app"): opens Connections already on Add source.
   if(q.get('nova')==='fonte'){history.replaceState(null,'','/mapa#conexoes');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).focar();return;}
   if(!q.has('fonte')&&!q.has('fonte_erro'))return;
-  history.replaceState(null,'','/mapa');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).retornar(q.get('fonte'));
+  history.replaceState(null,'','/mapa');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).retornar(q.get('fonte')??q.get('fonte_erro'),q.has('fonte_erro'));
 }
 abrirDoEndereco();delete document.documentElement.dataset.secao;atualizar(true).then(voltaDoLogin);setInterval(()=>{if(!document.hidden)atualizar();},5000);

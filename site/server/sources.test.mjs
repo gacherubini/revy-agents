@@ -41,7 +41,7 @@ test('sources: owner, CSRF, official search, OAuth login, summary and confirmati
   const { csrf } = await (await fetch(url + '/api/agente', { headers: h })).json();
   const post = (rota, corpo, cab = { 'x-painel-csrf': csrf }) => fetch(url + rota, { method: 'POST', headers: { ...h, 'content-type': 'application/json', ...cab }, body: JSON.stringify(corpo) });
 
-  for (const rota of ['buscar', 'entrar', 'token', 'ferramentas', 'confirmar', 'descartar']) {
+  for (const rota of ['buscar', 'entrar', 'token', 'ferramentas', 'confirmar', 'equipe', 'descartar']) {
     assert.equal((await post('/api/fontes/' + rota, { nome: 'linear' }, {})).status, 403, rota);
     assert.equal((await fetch(url + '/api/fontes/' + rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' })).status, 401, rota);
   }

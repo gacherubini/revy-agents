@@ -1,5 +1,5 @@
-/* Connections screen: title and one line of what it is; below, the app catalog by category at full width, in as many columns
-   as fit (one up to 760px). Personal WhatsApp opens in a dialog through the catalog app. The rest of the page comes from dashboard.css. */
+/* Connections screen: title and one line of what it is; below, the systems connected by their address (linked-systems.mjs) and the app
+   catalog by category at full width, in as many columns as fit (one up to 760px). Personal WhatsApp opens in a dialog through the catalog app. The rest of the page comes from dashboard.css. */
 .casa .brand-chip{width:40px;height:40px;border-radius:10px}
 .casa .brand-chip img,.casa .brand-chip svg{width:22px;height:22px}
 
@@ -10,8 +10,7 @@
 /* First step (composio-step.mjs): without Composio connected, its card and WhatsApp's side by side at full width;
    the WhatsApp title stays only for screen reader, because the card already says "Your WhatsApp" and both start on the same line. */
 .passo[hidden]{display:none}
-.passo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;align-items:start}
-.passo>h1{grid-column:1/-1;margin:0 0 22px}
+.passo{margin-top:40px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;align-items:start}
 .passo .wpp-secao>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:1000px){.passo{grid-template-columns:minmax(0,1fr);gap:32px}}
 .passo-aviso{margin:0 0 16px;font-size:14px;line-height:1.5;color:var(--amber)}
@@ -83,13 +82,66 @@
 @media(max-width:700px){.wpp-acoes .acao{flex:1 1 auto}}
 
 /* ---- Page ---- */
-.loja-cabeca{margin:0 0 36px}
+.loja-cabeca{margin:0 0 32px}
 .loja-cabeca p{margin-top:8px;font-size:16px;line-height:1.5;color:var(--muted)}
 .loja-conta{margin-left:4px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
 .loja-conta:empty{display:none}
 
+/* ---- Linked systems (linked-systems.mjs) ---- */
+.sistemas[hidden],.casa .sis-guia[hidden]{display:none}
+.sis-topo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;min-height:44px}
+.casa .sis-guia{font-size:14px;color:var(--muted);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-forte)}
+.casa .sis-guia:hover{color:var(--ink)}
+.casa .sis-ligar{display:inline-flex;align-items:center;gap:8px;min-height:36px;margin-left:auto;padding:0 14px;border-radius:10px;color:var(--ink)}
+.sis-ligar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.sis-cabeca,.sis-linha{display:grid;grid-template-columns:minmax(0,1fr) 176px 160px 112px;align-items:center;gap:0 20px}
+.sis-cabeca{height:32px;margin-top:12px;font-size:13px;color:var(--muted)}
+.sis-cabeca span:last-child{text-align:right}
+.sis-lista{list-style:none;margin:0;padding:0}
+.sis-linha{min-height:60px;padding:8px 0;border-top:1px solid var(--line)}
+.sis-nome{display:flex;align-items:center;gap:12px;min-width:0}
+.sis-nome>div{display:grid;min-width:0;line-height:1.35}
+.sis-nome strong{font-size:15px;font-weight:650;overflow-wrap:anywhere}
+.sis-nome small{overflow:hidden;font-size:13px;color:var(--muted);text-overflow:ellipsis}
+.sis-marca{flex:none;display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);border-radius:10px;background:var(--raised);font-size:15px;font-weight:650}
+.sis-marca img{width:20px;height:20px;object-fit:contain}
+.sis-faz,.sis-quem{font-size:14px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.casa :is(.sis-quem,.sis-nota) a{color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-forte)}
+.casa :is(.sis-quem,.sis-nota) a:hover{text-decoration-color:currentColor}
+.sis-chave{display:flex;align-items:center;justify-content:flex-end;gap:12px}
+.sis-rotulo{display:none}
+.casa .sis-nota{display:flex;align-items:baseline;gap:8px;font-size:14px;line-height:1.5}
+.sis-nota::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--warn);transform:translateY(-1px)}
+.sis-nota.erro::before{background:var(--error)}
+.sis-nota>span{max-width:76ch;text-wrap:pretty}
+.sis-linha>.sis-nota{grid-column:1/-1;margin:4px 0 4px 48px}
+.casa .sis-nota.caixa{margin-top:12px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.sis-vazio{display:grid;justify-items:start;gap:12px;margin-top:12px;padding:20px 0 4px;border-top:1px solid var(--line);font-size:15px;line-height:1.5}
+.sis-vazio>p:not(.sis-nota){max-width:68ch;color:var(--muted)}
+.sis-espera{margin-top:12px}
+.casa .sis-parar{width:min(480px,calc(100vw - 32px))}
+.casa .sis-parar>p{margin-top:12px;line-height:1.5;text-wrap:pretty}
+.sis-pe{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
+.casa .sis-pe .acao{min-height:44px;padding:0 18px;border-radius:10px}
+.casa .sis-tirar{border-color:var(--perigo-linha);background:none;color:var(--perigo-txt)}
+.casa .sis-tirar:hover{background:var(--perigo-fundo)}
+@media(max-width:760px){
+  .casa .sis-ligar{min-height:44px;margin-left:0}
+  .sis-guia{flex-basis:100%}
+  .sis-topo{gap:8px}
+  .sis-topo h2{flex-basis:100%}
+  .sis-cabeca{display:none}
+  .sis-lista{margin-top:12px}
+  .sis-linha{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;padding:12px 0}
+  .sis-linha .sis-chave{grid-column:2;grid-row:1}
+  .sis-rotulo{display:block;font-size:13px;color:var(--muted);white-space:nowrap}
+  .sis-quem{text-align:right}
+  .sis-linha>.sis-nota{margin-left:0}
+  .casa .sis-pe .acao{flex:1}
+}
+
 /* ---- Catalog ---- */
-.catalogo{margin-top:8px}
+.catalogo{margin-top:40px}
 .catalogo-topo{display:flex;align-items:center;gap:12px}
 .catalogo-topo h2{margin-right:20px}
 .catalogo-busca{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);transition:border-color .2s}
@@ -100,8 +152,6 @@
 .catalogo-busca input:focus,.catalogo-busca input:focus-visible{outline:0;box-shadow:none}
 .catalogo-busca input::placeholder{color:var(--muted)}
 .catalogo-busca input::-webkit-search-cancel-button{-webkit-appearance:none}
-.casa .catalogo-proprio{flex:none;display:inline-flex;align-items:center;gap:8px;height:48px;padding:0 18px 0 14px;border-radius:12px;font-size:14px;color:var(--ink)}
-.catalogo-proprio svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .catalogo-aviso{margin:4px 0 0;font-size:14px;line-height:1.5;color:var(--muted)}
 .catalogo-aviso:empty{display:none}
 
@@ -145,12 +195,10 @@ a.app-ja,a.app-conectar{text-decoration:none}
 .catalogo-vazio .acao{min-height:44px}
 
 @media(max-width:760px){
-  .loja-cabeca{margin-bottom:28px}
+  .loja-cabeca{margin-bottom:24px}
   .loja-cabeca p{font-size:15px}
   .catalogo-topo{flex-wrap:wrap}
   .catalogo-topo h2{flex-basis:100%;margin:0 0 4px}
-  .casa .catalogo-proprio{width:48px;padding:0;justify-content:center}
-  .catalogo-proprio span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .catalogo-grade{grid-template-columns:minmax(0,1fr)}
   /* One column: popular ones are six, so the page does not exceed one and a half screens; the rest is in the pills. */
   .catalogo-grade.populares>.app:nth-child(n+7){display:none}
@@ -163,12 +211,11 @@ a.app-ja,a.app-conectar{text-decoration:none}
 .ligar-dialogo{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 48px);padding:18px 22px 22px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);font-family:Manrope,system-ui,sans-serif;font-size:15px}
 .ligar-dialogo::backdrop{background:rgb(0 0 0 / .45)}
 .ligar-dialogo-topo{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.ligar-dialogo h2{margin:0;font-size:17px;font-weight:650;letter-spacing:-.025em}
-.ligar-fechar{display:grid;place-items:center;width:40px;height:40px;margin-right:-8px;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer}
+.ligar-dialogo h2{margin:0;font-size:20px;line-height:1.3;text-wrap:balance;font-weight:650;letter-spacing:-.025em}
+.ligar-fechar{flex:none;display:grid;place-items:center;width:44px;height:44px;margin-right:-12px;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer}
 .ligar-fechar:hover{background:var(--hover);color:var(--ink)}
 .ligar-fechar svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .ligar-dialogo .ligar{margin-top:4px}
 .ligar-dialogo .ligar-msg:empty{display:none}
 .ligar-procurando{margin:14px 0 0;font-size:14px;color:var(--muted)}
 .ligar-dialogo .ligar-cartao.vazio{border:0;padding:0;background:none}
-.ligar-dialogo .ligar-linha input:focus-visible{outline:0;box-shadow:none;border-color:var(--claro)}

@@ -2,13 +2,15 @@
 //
 // The catalog returns one app per search, and the first may take half a minute: the wait has its own face.
 // Composio login happens in a new tab; on focus return, accounts update and `aoLigar` warns
-// the screen. MCP OAuth login ends in the other tab (the server return falls on Connections).
+// the screen. The login of a system by its address comes back in the other tab, which hands it over to the one that was waiting
+// (BroadcastChannel) and closes; with nobody waiting, it goes on by itself.
 //
-//   criarLigarApp({ api, aoLigar, embutido, aoFechar })   api(route, body) -> json or throws Error with the sentence for the person
+//   criarLigarApp({ api, aoLigar, embutido, aoFechar, aoTitulo, contexto })   api(route, body) -> json or throws Error with the sentence for the person
 //
 // `embutido`: without own search field (the using screen already has search and catalog, and shows the component in a dialog).
-// "Search another" and "Connect another" become "Back to apps" and "Done" and call `aoFechar`.
-import { ocupar } from './waiting.mjs';
+// "Search another" and "Connect another" become "Back to apps" and "Done" and call `aoFechar`. `aoTitulo(text)`: the dialog's title at each step.
+// `contexto()`: { enderecoNaInternet, guia } from /api/estado, for what the team's login needs.
+import { anelHtml, ocupar } from './waiting.mjs';
 import { tx } from './language.mjs';
 const SUGESTOES = [tx('Notion'), tx('Slack'), tx('Trello'), 'HubSpot'];
 
@@ -20,11 +22,18 @@ function marca(nome, url) {
   else chip.textContent = nome[0].toUpperCase();
   return chip;
 }
+// The "the team uses it" switch. It flips by itself only when `aoTrocar` is given; the list decides after the server's answer.
+export function chaveDaEquipe(ligada, rotulo, aoTrocar) {
+  const b = botao('chave-equipe'); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(ligada === true)); b.setAttribute('aria-label', rotulo);
+  if (aoTrocar) b.addEventListener('click', () => { const nova = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(nova)); aoTrocar(nova); });
+  return b;
+}
+const CANAL = 'revy-login-do-sistema', MAX_FERRAMENTAS = 8;
 const LUPA = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>';
 
-export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFechar = () => {} }) {
+export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFechar = () => {}, aoTitulo = () => {}, contexto = () => ({}) }) {
   const OUTRO = embutido ? tx('Voltar aos apps') : tx('Buscar outro'), LIGAR_OUTRO = embutido ? tx('Concluir') : tx('Ligar outro');
-  const raiz = el('div', 'ligar');
+  const raiz = el('div', embutido ? 'ligar embutido' : 'ligar');
   const form = el('form', 'ligar-busca'); form.setAttribute('role', 'search');
   form.innerHTML = LUPA;
   const campo = el('input'); campo.type = 'search'; campo.placeholder = tx('Buscar app'); campo.setAttribute('aria-label', tx('Buscar app para ligar ao escritório'));
@@ -38,8 +47,34 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   if (embutido) raiz.append(palco, msg); else raiz.append(form, atalhos, palco, msg);
 
   let esperando = null; // Composio app whose login is open in another tab
+  let noLogin = null; // { r, corpo, canal }: the system whose login is open in another tab
   const dizer = (texto, erro = false) => { msg.textContent = texto ?? ''; msg.classList.toggle('erro', erro); };
-  const mostrar = (...filhos) => { palco.replaceChildren(...filhos); atalhos.hidden = filhos.length > 0; };
+  const largar = () => { noLogin?.canal.close(); noLogin = null; };
+  const mostrar = (...filhos) => { largar(); aoTitulo(tx('Conectar app')); palco.replaceChildren(...filhos); atalhos.hidden = filhos.length > 0; };
+  // A step with its own title: the dialog's, or, outside a dialog, on top of the content.
+  function janela(titulo, ...filhos) {
+    mostrar(el('div', 'ligar-janela'));
+    if (embutido) aoTitulo(titulo); else palco.firstChild.append(el('strong', 'ligar-titulo', titulo));
+    palco.firstChild.append(...filhos.filter(Boolean));
+  }
+  const pe = (...botoes) => { const d = el('div', 'ligar-pe'); d.append(...botoes.filter(Boolean)); return d; };
+  const cancelar = () => { const b = botao('text-button', tx('Cancelar')); b.addEventListener('click', limpar); return b; };
+  function linkDoGuia() {
+    const { guia } = contexto(); if (!guia) return null;
+    const a = el('a', 'ligar-guia-equipe', tx('Como funciona o login da equipe')); a.href = guia; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    return a;
+  }
+  // "The team uses it", with what is missing when the dashboard has no address on the internet. `.ligada()`: the choice.
+  function escolhaDaEquipe(inicial, travada) {
+    let ligada = inicial === true;
+    const caixa = el('div', 'ligar-equipe'), txt = el('div'), nota = el('p', 'ligar-atencao', tx('O painel não tem endereço na internet, então o link de entrada não sai. Você ainda pode colar o token de cada pessoa na ficha dela.'));
+    txt.append(el('strong', null, tx('A equipe usa')), el('small', null, travada ? tx('Desligado: o sistema não pede login.') : tx('Cada pessoa entra com a própria conta. Ninguém usa a sua.')));
+    const avisar = () => { nota.hidden = !ligada || contexto().enderecoNaInternet !== false; };
+    const chave = chaveDaEquipe(ligada, tx('A equipe usa'), (nova) => { ligada = nova; avisar(); });
+    chave.disabled = Boolean(travada); avisar();
+    const linha = el('div', 'ligar-equipe-linha'); linha.append(txt, chave); caixa.append(linha, nota);
+    return Object.assign(caixa, { ligada: () => ligada });
+  }
   const limpar = () => { esperando = null; mostrar(); dizer(''); campo.value = ''; if (embutido) aoFechar(); else campo.focus(); };
   const seguro = (b, fn, frase = tx('Conectando…')) => () => {
     dizer('');
@@ -68,10 +103,11 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     if (aba) aba.opener = null;
     try {
       const x = await api('/api/fontes/entrar', corpo);
-      if (x.pedeToken) { aba?.close(); return token(r); }
+      if (x.id) r = { ...r, id: x.id, nome: x.nome ?? r.nome }; // the server may give another name, when this one is taken
+      if (x.pedeToken) { aba?.close(); return token(r, corpo.equipe); }
       if (x.conectado) { aba?.close(); return confirmar(r); }
       if (aba) aba.location = x.url; else location.href = x.url;
-      aguardando(r);
+      aguardando(r, corpo);
     } catch (e) { aba?.close(); throw e; }
   }
 
@@ -102,35 +138,71 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   function naoAchou(nome, mensagem) {
     const c = el('div', 'ligar-cartao vazio');
     c.append(el('strong', null, tx`"${nome}" não está no catálogo`), el('p', 'ligar-nota', mensagem || tx('Ainda não dá para conectar este app pelo painel.')));
-    const det = el('details', 'ligar-manual'), sum = el('summary', null, tx('Tenho o endereço do servidor MCP do app'));
-    det.append(sum, formManual()); c.append(det);
+    const endereco = botao('text-button', tx('Ligar pelo endereço')); endereco.addEventListener('click', () => manual()); c.append(endereco);
     const outro = botao('text-button', OUTRO); outro.addEventListener('click', limpar); c.append(outro);
     mostrar(c);
   }
 
-  // Address of an MCP server (app not in the catalog): login follows the same path as a found app.
-  function formManual() {
-    const f = el('form', 'ligar-linha'), url = el('input'); url.type = 'url'; url.placeholder = 'https://…/mcp'; url.setAttribute('aria-label', tx('Endereço do servidor MCP')); url.required = true;
-    const ir = botao('primary-button', tx('Entrar')); ir.type = 'submit'; f.append(url, ir);
-    f.addEventListener('submit', (e) => { e.preventDefault(); seguro(ir, async () => {
-      let id = '';
-      try { const partes = new URL(url.value).hostname.split('.').filter((x) => !['www', 'mcp', 'api'].includes(x)); id = (partes.at(-2) || partes[0] || '').replace(/[^a-z0-9]/g, '_'); } catch { /* stays empty */ }
-      if (!id) throw new Error(tx('Endereço inválido. Ele começa com https://'));
+  // A system by its address: the login follows the same path as a found app. `antes`: what was typed, when coming back to it.
+  function manual(antes = {}) {
+    esperando = null; dizer('');
+    const f = el('form', 'ligar-form'); f.noValidate = true;
+    const rotulo = el('label', null, tx('Endereço MCP do sistema')), url = el('input'), erro = el('p', 'ligar-erro'), equipe = escolhaDaEquipe(antes.equipe);
+    url.type = 'url'; url.placeholder = 'https://…/mcp'; url.autocomplete = 'off'; url.spellcheck = false; url.id = 'ligar-url'; rotulo.htmlFor = url.id; url.value = antes.url ?? '';
+    erro.id = 'ligar-url-erro'; erro.setAttribute('role', 'alert'); erro.hidden = true;
+    const ir = el('button', 'primary-button', tx('Entrar no sistema')); ir.type = 'submit';
+    f.append(rotulo, url, erro, equipe, ...[linkDoGuia()].filter(Boolean), pe(cancelar(), ir));
+    f.addEventListener('submit', (e) => { e.preventDefault(); const endereco = url.value.trim(), id = nomeDoEndereco(endereco);
+      erro.hidden = Boolean(id); erro.textContent = id ? '' : tx('O endereço começa com https://. Confira com quem cuida do sistema.');
+      if (id) url.removeAttribute('aria-invalid'); else { url.setAttribute('aria-invalid', 'true'); url.setAttribute('aria-describedby', erro.id); url.focus(); return; }
       const r = { id, nome: id.replace(/^./, (l) => l.toUpperCase()), tipo: 'mcp' };
-      await entrar(r, { id, nome: r.nome, url: url.value.trim() });
-    })(); });
-    return f;
+      seguro(ir, () => entrar(r, { id, nome: r.nome, url: endereco, equipe: equipe.ligada() }))();
+    });
+    janela(tx('Ligar pelo endereço'), f); url.focus();
+  }
+  // The system's name, out of its address: "mcp.almoxa.example" is "almoxa". '' when it is not an https address.
+  function nomeDoEndereco(endereco) {
+    try {
+      const { protocol, hostname } = new URL(endereco), partes = hostname.split('.').filter((x) => !['www', 'mcp', 'api'].includes(x));
+      return protocol === 'https:' ? (partes.at(-2) || partes[0] || '').replace(/[^a-z0-9]/g, '_') : '';
+    } catch { return ''; }
   }
 
-  function aguardando(r) {
+  // The login of a system: this window waits, and goes on when the other tab comes back.
+  function aguardandoSistema(r, corpo) {
+    const espera = el('div', 'ligar-esperando'); espera.setAttribute('role', 'status'); espera.innerHTML = anelHtml(28);
+    espera.append(el('p', null, tx('Entre com a sua conta na aba que abriu. Esta janela segue sozinha quando você terminar.')));
+    janela(tx`Entre no ${r.nome}`, espera, pe(cancelar()));
+    const canal = new BroadcastChannel(CANAL); noLogin = { r, corpo, canal };
+    canal.onmessage = ({ data }) => {
+      if (data?.tipo !== 'voltou' || data.id !== r.id || !raiz.getClientRects().length) return; // a closed dialog does not go on
+      canal.postMessage({ tipo: 'assumi', id: r.id });
+      if (data.erro) falhou(r, corpo); else confirmar(r).catch((e) => dizer(e.message, true));
+    };
+  }
+  // In the tab that came back: does another one take it from here?
+  async function outraAbaSegue(id, erro) {
+    const canal = new BroadcastChannel(CANAL);
+    const assumiu = await new Promise((ok) => {
+      canal.onmessage = ({ data }) => { if (data?.tipo === 'assumi' && data.id === id) ok(true); };
+      canal.postMessage({ tipo: 'voltou', id, erro }); setTimeout(ok, 500, false);
+    });
+    canal.close(); return assumiu;
+  }
+  function falhou(r, corpo) {
+    const ir = botao('primary-button', tx('Tentar de novo'));
+    ir.addEventListener('click', corpo ? seguro(ir, () => entrar(r, corpo)) : () => manual());
+    janela(tx('O login não terminou'), el('p', null, corpo ? tx`O ${r.nome} não confirmou a sua entrada. Nada foi ligado, e o endereço e a escolha da equipe continuam guardados.` : tx`O ${r.nome} não confirmou a sua entrada. Nada foi ligado.`), pe(cancelar(), ir));
+    ir.focus();
+  }
+
+  function aguardando(r, corpo) {
+    if (r.tipo === 'mcp') return aguardandoSistema(r, corpo);
     const c = el('div', 'ligar-cartao espera'), txt = el('div', 'ligar-txt');
-    txt.append(el('strong', null, tx`Entre no ${r.nome} na aba que abriu`), el('span', 'ligar-nota', r.tipo === 'composio'
-      ? tx('Quando voltar para cá, ele aparece na lista para você escolher o acesso.')
-      : tx('O resto acontece naquela aba. Depois, recarregue esta página para ver o app na lista.')));
+    txt.append(el('strong', null, tx`Entre no ${r.nome} na aba que abriu`), el('span', 'ligar-nota', tx('Quando voltar para cá, ele aparece na lista para você escolher o acesso.')));
     const sair = botao('text-button', tx('Cancelar')); sair.addEventListener('click', limpar);
     c.append(marca(r.nome, r.marca), txt, sair);
-    if (r.tipo === 'composio') esperando = r;
-    mostrar(c);
+    mostrar(c); esperando = r;
   }
   addEventListener('focus', async () => {
     const r = esperando; if (!r) return;
@@ -145,29 +217,51 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     c.append(marca(r.nome, r.marca), txt, outro); mostrar(c); dizer('');
   }
 
-  function token(r) {
-    const c = el('div', 'ligar-cartao'), f = el('form', 'ligar-linha'), t = el('input');
-    t.type = 'password'; t.placeholder = tx('Cole o token do app'); t.setAttribute('aria-label', tx`Token do ${r.nome}`); t.required = true; t.autocomplete = 'off';
-    const ir = botao('primary-button', tx('Conectar')); ir.type = 'submit'; f.append(t, ir);
-    f.addEventListener('submit', (e) => { e.preventDefault(); seguro(ir, async () => { await api('/api/fontes/token', { id: r.id, token: t.value }); t.value = ''; await confirmar(r); })(); });
-    c.append(marca(r.nome, r.marca), el('strong', null, tx`${r.nome} não tem login automático`), el('p', 'ligar-nota', tx('Gere um token nas configurações do app e cole aqui.')), f);
-    mostrar(c); t.focus();
+  function token(r, equipe) {
+    const f = el('form', 'ligar-form'), rotulo = el('label', null, tx`Seu token do ${r.nome}`), t = el('input');
+    t.type = 'password'; t.required = true; t.autocomplete = 'off'; t.id = 'ligar-token'; rotulo.htmlFor = t.id;
+    const ir = el('button', 'primary-button', tx('Conferir e ligar')); ir.type = 'submit'; f.append(rotulo, t, pe(cancelar(), ir));
+    f.addEventListener('submit', (e) => { e.preventDefault(); seguro(ir, async () => { await api('/api/fontes/token', { id: r.id, token: t.value.trim() }); await confirmar(r); })(); });
+    janela(tx`${r.nome} não tem login automático`, el('p', null, equipe ? tx`Gere um token na sua conta do ${r.nome} e cole aqui. O de cada pessoa você cola na ficha dela, em Pessoas.` : tx`Gere um token na sua conta do ${r.nome} e cole aqui.`), f);
+    t.focus();
   }
 
+  function listaDeFerramentas(titulo, ferramentas) {
+    if (!ferramentas.length) return null;
+    const c = el('div'), ul = el('ul');
+    for (const f of ferramentas.slice(0, MAX_FERRAMENTAS)) ul.append(el('li', null, f.titulo));
+    if (ferramentas.length > MAX_FERRAMENTAS) ul.append(el('li', 'mais', tx`e mais ${ferramentas.length - MAX_FERRAMENTAS}`));
+    c.append(el('h3', null, titulo), ul); return c;
+  }
   async function confirmar(r) {
     dizer(tx('Lendo o que o app permite fazer…'));
     const f = await api('/api/fontes/ferramentas', { id: r.id }); dizer('');
-    const n = f.ferramentas.length, c = el('div', 'ligar-cartao'), txt = el('div', 'ligar-txt');
-    txt.append(el('strong', null, tx`${f.nome || r.nome} conectado`), el('span', 'ligar-nota', n ? tx`${n} ${n === 1 ? tx('coisa que o agente pode ler') : tx('coisas que o agente pode ler')}. Ele nunca altera nada por aqui.` : tx('Este app não tem nada que o agente possa ler.')));
-    const lista = el('ul', 'ligar-perms');
-    for (const p of f.ferramentas.slice(0, 8)) lista.append(el('li', null, p.titulo));
-    if (n > 8) lista.append(el('li', 'mais', tx`e mais ${n - 8}`));
-    const ok = botao('primary-button', tx('Confirmar')), nao = botao('text-button', tx('Cancelar')), acoes = el('div', 'ligar-acoes');
-    ok.hidden = !n; acoes.append(ok, nao);
-    ok.addEventListener('click', seguro(ok, async () => { await api('/api/fontes/confirmar', { id: r.id }); await aoLigar(r.id); pronto({ ...r, marca: f.marca ?? r.marca }); }));
-    nao.addEventListener('click', seguro(nao, async () => { await api('/api/fontes/descartar', { id: r.id }); limpar(); }, tx('Cancelando…')));
-    c.append(marca(f.nome || r.nome, f.marca ?? r.marca), txt, ...(n ? [lista] : []), acoes);
-    mostrar(c); (n ? ok : nao).focus();
+    const nome = f.nome || r.nome, tem = f.ferramentas.length > 0, mudam = f.ferramentas.filter((x) => x.muda), aberto = f.podeEquipe === false;
+    const colunas = el('div', 'ligar-ferramentas');
+    colunas.append(...[listaDeFerramentas(tx('Só leem'), f.ferramentas.filter((x) => !x.muda)), listaDeFerramentas(tx('Mudam algo'), mudam)].filter(Boolean));
+    const regra = [mudam.length && tx('As que mudam algo continuam pedindo aprovação.'), !aberto && tx('A lista vale para você e para a equipe.')].filter(Boolean).join(' ');
+    // Marked already: taking the mark off is done in the list, which says who loses the access.
+    const equipe = f.jaEquipe ? null : escolhaDaEquipe(f.equipe, aberto);
+    const nao = botao('text-button', tx('Cancelar')), ok = botao('primary-button', aberto ? tx('Ligar só para mim') : tx('Liberar ferramentas'));
+    nao.addEventListener('click', seguro(nao, async () => { if (!f.jaLigado) await api('/api/fontes/descartar', { id: r.id }); limpar(); }, tx('Cancelando…')));
+    ok.addEventListener('click', seguro(ok, async () => {
+      const feito = await api('/api/fontes/confirmar', { id: r.id, ...(equipe && { equipe: equipe.ligada() }) });
+      await aoLigar(r.id); ligado({ ...r, nome, marca: f.marca ?? r.marca }, { equipe: feito.equipe === true, aberto });
+    }));
+    janela(aberto ? tx`${nome} não pede login` : tx`O que os agentes podem fazer no ${nome}`,
+      aberto && el('p', null, tx`Dá para ligar, mas só para você. Sem login, o ${nome} não sabe quem está pedindo, e a equipe não teria como entrar cada um com a própria conta.`),
+      tem ? colunas : el('p', null, tx('Este app não tem ferramentas para os agentes.')), tem && regra && el('p', 'ligar-quieto', regra), tem && equipe, pe(nao, tem && ok));
+    (tem ? ok : nao).focus();
+  }
+
+  function ligado(r, { equipe, aberto }) {
+    if (!embutido && !equipe) return pronto(r); // on the person sheets, the next step is each one's access
+    const fim = botao('primary-button', tx('Concluir')), pessoas = el('a', 'secondary-button', tx('Abrir Pessoas')); pessoas.href = '/pessoas';
+    fim.addEventListener('click', limpar); dizer('');
+    janela(tx`${r.nome} ligado`, el('p', null, aberto ? tx('Só você usa este sistema.') : !equipe ? tx('Só você usa, com a sua conta. Para a equipe usar, ligue a chave “A equipe usa” na lista.')
+      : contexto().enderecoNaInternet === false ? tx('Falta colar o token de cada pessoa, na ficha dela em Pessoas.')
+      : tx`A equipe já pode pedir. Na primeira vez, cada pessoa recebe na conversa um link só dela para entrar no ${r.nome}.`), pe(equipe && pessoas, fim));
+    fim.focus();
   }
 
   // Screen catalog: "Connect" goes straight to login, without search by name. Called on click (the new tab opens before await).
@@ -179,18 +273,20 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     // Failed: the app card, with "Sign in with" to try again, and the error below.
     entrar(r, pedido(r)).catch((e) => { cartao({ ...r, selo: tx('via Composio') }); dizer(e.message || tx('Não foi possível abrir o login.'), true); });
   };
-  // "Add custom": the address of your own MCP server.
-  raiz.manual = () => {
-    esperando = null; dizer('');
-    const c = el('div', 'ligar-cartao vazio'), f = formManual(), voltar = botao('text-button', OUTRO);
-    voltar.addEventListener('click', limpar);
-    c.append(el('strong', null, tx('App pelo endereço do servidor MCP')), el('p', 'ligar-nota', tx('Para um app que não está na lista. Cole o endereço que o app informa; o login acontece numa aba nova.')), f, voltar);
-    mostrar(c); f.querySelector('input').focus();
-  };
+  // "Connect by address": a system that is not in the catalog.
+  raiz.manual = () => manual();
   // Another part of the screen may send a name to search (the list filter, when it finds nothing).
   raiz.procurar = (nome) => { campo.value = nome; raiz.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); procurar(); };
   raiz.focar = () => campo.focus();
-  // Return from MCP OAuth login (/mapa?fonte=<id> or /mapa?fonte_erro=1): checks permissions or warns.
-  raiz.retornar = (id) => { if (id) confirmar({ id, nome: id }).catch((e) => dizer(e.message, true)); else dizer(tx('O login não foi concluído. Tente de novo.'), true); };
+  // Return from a system's login (?fonte=<id>, or ?fonte_erro=<id>, "1" when nobody knows which): the tab that was waiting goes on, or this one does.
+  raiz.retornar = async (id, erro = false) => {
+    if (!id || id === '1') { dizer(tx('O login não foi concluído. Tente de novo.'), true); return; }
+    const r = { id, nome: id.replace(/^./, (l) => l.toUpperCase()), tipo: 'mcp' };
+    if (await outraAbaSegue(id, erro)) {
+      janela(tx('Continue na outra aba'), el('p', null, tx('O login voltou para a aba em que você começou. Esta aqui pode ser fechada.')));
+      window.close(); return;
+    }
+    if (erro) falhou(r); else await confirmar(r).catch((e) => dizer(e.message, true));
+  };
   return raiz;
 }

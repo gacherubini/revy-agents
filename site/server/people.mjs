@@ -6,7 +6,8 @@ import { slugDaPessoa, variavelDoToken } from '../../ops/people/person-base.mjs'
 import { definirVariavel, lerVariaveis } from '../../ops/common/env-file.mjs';
 import { fotoDe, nomeDe, preferenciasDe, salvarNome, validName } from './profile.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/approval/permissions.mjs';
-import { lerIntegracoesAtivas } from '../../ops/connections/integrations.mjs';
+import { lerIntegracoesAtivas, teamConnections } from '../../ops/connections/integrations.mjs';
+import { withoutTeamGrants } from './team-connections.mjs';
 import { erro } from './skills.mjs';
 import { lerAgentes } from '../../ops/agent/agents.mjs';
 import { naFila } from './agents.mjs';
@@ -69,6 +70,7 @@ function aplicativos(raiz) {
   const semComposio = moduloLigado('pessoas', raiz);
   for (const [nome, i] of Object.entries(integracoes)) {
     if (semComposio && nome === 'composio') continue;
+    if (i.equipe) continue; // each person has their own login: there is nothing to grant
     const grupos = nome === 'composio' ? Object.entries(i.toolkits ?? {}) : [[nome, i.tools]];
     for (const [slug, tools] of grupos) apps.push({ id: `${nome}:${slug}`, slug, nome: nome === 'composio' ? nomeToolkit(slug) : (i.nome ?? nome[0].toUpperCase() + nome.slice(1)), marca: marca(slug), tools: tools.map(t => `${nome}__${t}`) });
   }
@@ -104,7 +106,7 @@ export function salvarPessoa(raiz, dados, agora = Date.now()) {
     const donas = donasDasContas(raiz);
     contas = [...new Set(dados.contas)].filter(id => donas[id] === EMPRESA).sort();
   }
-  try { definirPermissoes(raiz, pessoa, { papel: dados.papel, desenvolvedor: dados.desenvolvedor, liberado, contas, agirSemAprovacao: dados.agirSemAprovacao }); }
+  try { definirPermissoes(raiz, pessoa, { papel: dados.papel, desenvolvedor: dados.desenvolvedor, liberado: withoutTeamGrants(liberado, teamConnections(raiz)), contas, agirSemAprovacao: dados.agirSemAprovacao }); }
   catch (e) { throw erro(e.status ?? 400, e.message.replace(/^[a-z][a-z0-9-]*: /, '')); }
   const todos = lerPessoas(raiz);
   return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos) };

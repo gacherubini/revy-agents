@@ -20,13 +20,16 @@ export const ROTAS_POST_DO_APP = Object.freeze(["/api/esteira/app/abrir", "/api/
 const NOME_DE_HOST = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
 const PROCURAR_DE_NOVO_MS = 5 * 60_000, MAX_SAIDA_NA_NOTA = 3000;
 const NAO_ACHEI = "Card não encontrado.";
-// The guide lives in the repo this installation came from: the address is that of the server installer, in one place only. Without it, the sentence goes without link.
+// The guides live in the repo this installation came from: the address is that of the server installer, in one place only. Without it, the sentence goes without link.
 const GUIAS = { pt: "docs/docker.md#abrir-os-apps-que-o-desenvolvedor-faz", en: "docs/en/docker.md#open-the-apps-the-developer-builds" };
 let repoDoGuia;
-export function guiaDosApps(idioma) {
+const TEAM_LOGIN_GUIDE = { pt: "docs/login-da-equipe.md", en: "docs/en/team-login.md" };
+function guideUrl(guides, idioma) {
   if (repoDoGuia === undefined) try { repoDoGuia = /^REPO=(https:\/\/github\.com\/[\w.-]+\/[\w.-]+?)(?:\.git)?$/m.exec(readFileSync(join(raizDoMotor(), "ops", "install-vps.sh"), "utf8"))?.[1] ?? null; } catch { repoDoGuia = null; }
-  return repoDoGuia && `${repoDoGuia}/blob/main/${GUIAS[idioma] ?? GUIAS.pt}`;
+  return repoDoGuia && `${repoDoGuia}/blob/main/${guides[idioma] ?? guides.pt}`;
 }
+export const guiaDosApps = (idioma) => guideUrl(GUIAS, idioma);
+export const teamLoginGuide = (idioma) => guideUrl(TEAM_LOGIN_GUIDE, idioma);
 
 /**
  * `abridor`: criarAbridor. `porta`: criarPortaDosApps. `escutar()`: opens the apps port, if not already open. `estadoDe(conversation)`: the

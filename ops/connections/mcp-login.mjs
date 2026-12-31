@@ -18,6 +18,8 @@ export function lerConexao(raiz, nome) {
   if (!temConexao(raiz, nome)) throw falha('Conexão não encontrada. Entre de novo pelo painel.');
   return JSON.parse(readFileSync(arquivoConexao(raiz, nome), 'utf8'));
 }
+/** Does this connection carry a login? A system that asks for none cannot tell who is asking, so the team cannot use it. */
+export const hasLogin = (raiz, nome) => { const c = temConexao(raiz, nome) ? doDisco(arquivoConexao(raiz, nome)) : null; return Boolean(c?.bearer || c?.access || c?.refresh); };
 export function gravarConexao(raiz, nome, dados) {
   mkdirSync(pastaConexoes(raiz), { recursive: true, mode: 0o700 });
   writeFileSync(arquivoConexao(raiz, nome), JSON.stringify(dados), { mode: 0o600 });

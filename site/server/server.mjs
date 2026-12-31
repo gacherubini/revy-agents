@@ -59,7 +59,7 @@ import { caminhoDaTarefa } from '../../ops/pipeline/path.mjs';
 import { criarLeitorDoDeploy } from '../../ops/operations/deploy-state.mjs';
 import { criarLeitorGitHub } from '../../ops/pipeline/watchdog.mjs';
 import { enviosDoMotor } from '../../ops/approval/engine-sends.mjs';
-import { ligarApps } from './pipeline-apps.mjs';
+import { ligarApps, teamLoginGuide } from './pipeline-apps.mjs';
 import { criarRotasEsteira, ligarEsteira, ROTAS_POST_ESTEIRA } from './pipeline.mjs';
 import { CSP_DA_TELA } from '../../ops/pipeline/view-screen.mjs';
 import { criarTarefasDoChat } from './chat-tasks-api.mjs';
@@ -76,6 +76,7 @@ import { retomarPedido } from '../../ops/approval/resume-request.mjs';
 import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidir, fraseDaTool, isEngineRequest, lerAprovacao, pendentesDaPessoa, publica, publicaComReview, registroNoBanco, todasDoAgente } from '../../ops/approval/approval.mjs';
 import { criarFontes } from './sources.mjs';
 import { TEAM_LOGIN, createTeamLoginPages } from './team-login.mjs';
+import { createTeamConnections } from './team-connections.mjs';
 import { createTeamAccess } from '../../ops/connections/team-access.mjs';
 import { createTeamLogin } from '../../ops/connections/team-login.mjs';
 import { pastaFontes } from '../../ops/connections/source-search.mjs';
@@ -853,7 +854,9 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   const telasAbertas = new Map();
   const fecharTelas = token => { for (const s of telasAbertas.get(token) ?? []) s.destroy(); telasAbertas.delete(token); };
   const sairDaSessao = token => { sessoes.delete(token); canalWhatsapp.encerrarSessao(token); fecharTelas(token); };
-  const teamLogin = createTeamLogin({ root: raiz, access: createTeamAccess({ root: raiz, fetch: buscarFontes, now: agora }), fetch: buscarFontes, now: agora, domain: dominio });
+  const teamAccess = createTeamAccess({ root: raiz, fetch: buscarFontes, now: agora });
+  const teamLogin = createTeamLogin({ root: raiz, access: teamAccess, fetch: buscarFontes, now: agora, domain: dominio });
+  const teamConnections = createTeamConnections({ root: raiz, access: teamAccess, login: teamLogin, sources: fontes, regenerate: () => regenerar() });
   // Whom the chat is with, for the button that goes back to it: the bot's @ or the number.
   const teamLoginPages = createTeamLoginPages({ root: raiz, login: teamLogin, version: VERSAO, now: agora, contact: async ({ channel, agent }) => (channel === 'whatsapp' ? canalWhatsapp.numero(whatsappAccount(agent))
     : agent === REVY ? (await telegram.estado()).bot : botDoAgente(lerAgentes(raiz)[agent])?.usuario ?? null) });
@@ -1145,7 +1148,8 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
           if (caminho === '/api/fontes/retorno') {
             dono();
             const q = new URL(pedido.url,'http://localhost').searchParams;
-            try { return ir(302,'/mapa?fonte=' + await fontes.retorno({code:q.get('code'),state:q.get('state')})); } catch { return ir(302,'/mapa?fonte_erro=1'); }
+            const login = fontes.loginDe(q.get('state'));
+            try { return ir(302,`${login.pagina}?fonte=` + await fontes.retorno({code:q.get('code'),state:q.get('state')})); } catch { return ir(302,`${login.pagina}?fonte_erro=${login.id}`); }
           }
           if (caminho.startsWith('/api/arquivos/')) {
             let nome; try { nome = decodeURIComponent(caminho.slice(14)); } catch { nome = ''; }
@@ -1582,7 +1586,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
-        const rotas = ['/api/version/check','/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/conversas/esperar','/api/conversas/cancelar-espera','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(isAnyWhatsappOn(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/acesso','/api/projetos/acesso/projeto','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/restore','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/edit','/api/pessoas/remove','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar',...(openSourceOn(raiz) ? ['/api/agentes/github-key','/api/agentes/github-key/remove'] : []),'/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(isMultiPersonTelegramOn(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/ajustes/skill','/api/ajustes/silencio','/api/ajustes/limite','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/google','/api/perfil/google-desligar','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
+        const rotas = ['/api/version/check','/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/conversas/esperar','/api/conversas/cancelar-espera','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/no-meio','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/esperar','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(isAnyWhatsappOn(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/equipe','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/acesso','/api/projetos/acesso/projeto','/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/restore','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/edit','/api/pessoas/remove','/api/pessoas/agentes','/api/agentes/melhorar','/api/agentes/criar','/api/agentes/salvar','/api/agentes/parte','/api/agentes/autonomia','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar',...(openSourceOn(raiz) ? ['/api/agentes/github-key','/api/agentes/github-key/remove'] : []),'/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(isMultiPersonTelegramOn(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/ajustes/skill','/api/ajustes/silencio','/api/ajustes/limite','/api/perfil/salvar','/api/perfil/preferencias','/api/perfil/fuso','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/google','/api/perfil/google-desligar','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
         // Voice: the five routes only exist with the module on; off, they fall to the unknown route 404.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -1667,6 +1671,10 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
             if (dados.tipo === 'composio') contasComposio.estado.lista = salvarContas(raiz, contasComposio.estado.lista.filter(c => c.toolkit !== r.id));
             return json(200, r);
           }
+          if (acao === 'confirmar' || acao === 'equipe') {
+            const { changed, ...r } = await (acao === 'equipe' ? teamConnections.set(dados) : teamConnections.release(dados));
+            return json(200,{...r,...(changed && {commit:await gravarNoGit(changed)})});
+          }
           if (acao === 'navegador') { const r = await fontes.guardarNavegador(dados, quem); return json(200, { ...r, ...(await religarNavegador()) }); }
           // Fact collection (piece 5): only with coletaFontesLigada; the account read is the one chosen in coleta-fontes.json, and only if it belongs to a company owner.
           if (acao === 'coletar') {
@@ -1680,7 +1688,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
             const { mexidos } = gravarChave(raiz,dados.id,dados.ligada,hojeEmSaoPaulo(agora()));
             return json(200,{ ligada: dados.ligada, ligadaEm: lerChaves(raiz)[dados.id].ligadaEm, commit: await gravarNoGit(mexidos) });
           }
-          return json(200,await ({buscar:fontes.procurar,token:fontes.guardarToken,ferramentas:fontes.ferramentas,confirmar:fontes.confirmar,descartar:fontes.descartar,remover:fontes.remover})[acao](dados));
+          return json(200,await ({buscar:fontes.procurar,token:fontes.guardarToken,ferramentas:fontes.ferramentas,descartar:fontes.descartar,remover:fontes.remover})[acao](dados));
         }
         // "Improve with AI": a new disposable session on the conversation default model; writes no conversation.
         // The text returns for the person to accept or discard; nothing is saved here.
@@ -2344,7 +2352,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
         // Name only of our sources: the others' is what the person connected.
         const daCasa = new Set(['brain', 'modelo', 'navegador']);
         if (Array.isArray(estado.conexoes)) estado.conexoes = estado.conexoes.map((c) => ({ ...c, ...(daCasa.has(c.id) && { nome: traduzirFrase(idioma(), c.nome) }), ...(c.nota && { nota: traduzirFrase(idioma(), c.nota) }) }));
-        return json(200, estado);
+        return json(200, { ...estado, teamLoginGuide: teamLoginGuide(idioma()) });
       }
       const marca = /^\/marcas\/composio\/([a-z0-9_]+)\.svg$/.exec(caminho);
       if (marca) {

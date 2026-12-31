@@ -1,10 +1,12 @@
 // Connections screen: Composio's app catalog by category (GET /api/composio/apps), with search filtering at once; without
-// result, search falls to the full catalog (connect-app.mjs). "Connect" and "Add custom" open the same
+// result, search falls to the full catalog (connect-app.mjs). Above it, the systems connected by their address (linked-systems.mjs), which do
+// not depend on Composio. "Connect" and "Connect by address" open the same
 // connect-app.mjs in a dialog. What is already connected (GET /api/estado) only marks the app as "Connected": who uses each
 // account, rename and remove are on the Map. Personal WhatsApp is the "WhatsApp" app of the catalog and opens its own dialog.
 import { tx } from './language.mjs';
 import { lerJson } from './reply.mjs';
 import { criarLigarApp } from '/connect-app.mjs';
+import { criarSistemas } from '/linked-systems.mjs';
 import { esperarTela } from '/waiting.mjs';
 import { criarPassoComposio } from '/composio-step.mjs';
 import { elemento, separarConexoes } from '/accounts-list.mjs';
@@ -30,7 +32,7 @@ const daRede = (url) => fetch(url, { cache: 'no-store' });
 // `leitura`: null when read; 'so-dono' on 403 (a collaborator does not read office accounts); 'falhou' on error or network down.
 async function lerConexoes(r) {
   try {
-    if (r.ok) { const e = await r.json(); return { todas: e.conexoes ?? [], leitura: null, composio: e.composioLigada !== false }; }
+    if (r.ok) { const e = await r.json(); return { todas: e.conexoes ?? [], leitura: null, composio: e.composioLigada !== false, enderecoNaInternet: e.enderecoNaInternet, guia: e.teamLoginGuide }; }
     return { todas: [], leitura: r.status === 403 ? 'so-dono' : 'falhou', composio: true };
   } catch { return { todas: [], leitura: 'falhou', composio: true }; }
 }
@@ -38,7 +40,7 @@ async function conexoes(ler = daRede) {
   try { return await lerConexoes(await ler('/api/estado')); } catch { return { todas: [], leitura: 'falhou', composio: true }; }
 }
 
-let itens = [], soApps = [], leitura = null;
+let itens = [], soApps = [], leitura = null, lido = false;
 const soDono = document.getElementById('so-dono');
 
 // ---- catalog ----
@@ -47,13 +49,16 @@ let catalogo = null, termo = new URLSearchParams(location.search).get('app')?.sl
 const caixa = document.getElementById('catalogo'), pilulas = document.getElementById('pilulas'), avisoCat = document.getElementById('catalogo-aviso'), filtro = document.getElementById('filtro');
 filtro.value = termo; // /conexoes?app=github (the Monitor's "Reconnect") opens with the app already in search
 const dialogo = document.getElementById('ligar');
-const ligar = criarLigarApp({ api, aoLigar: () => atualizar(), embutido: true, aoFechar: () => dialogo.close() });
+const tituloLigar = document.getElementById('t-ligar');
+let contexto = {}; // what the team's login needs: an address on the internet, and the guide
+const ligar = criarLigarApp({ api, aoLigar: () => atualizar(), embutido: true, aoFechar: () => dialogo.close(), aoTitulo: (t) => { tituloLigar.textContent = t; }, contexto: () => contexto });
 dialogo.append(ligar);
 document.getElementById('fechar-ligar').addEventListener('click', () => dialogo.close());
 dialogo.addEventListener('click', (e) => { if (e.target === dialogo) dialogo.close(); });
 // Opens the dialog and runs the step on the same click: login opens a new tab, and the browser only lets it within the click.
 const abrirLigar = (passo) => { if (!dialogo.open) dialogo.showModal(); passo(); };
-document.getElementById('personalizado').addEventListener('click', () => abrirLigar(() => ligar.manual()));
+const sistemas = criarSistemas({ api, abrir: () => abrirLigar(() => ligar.manual()), atualizar: () => atualizar() });
+document.getElementById('sistemas').replaceWith(sistemas.elemento);
 
 // GitHub is two accesses to the same account (the Developer's and the agents', via Composio), connected together on the GitHub
 // step of Settings. Here the app shows the same state and leads there. Without the read (`null`), stays like other apps.
@@ -194,12 +199,11 @@ async function lerCatalogo() {
   desenharCatalogo();
 }
 
-// Without Composio connected the page is only the first step card; connected, the normal screen returns.
+// Without Composio connected, its first step takes the place of the catalog; the linked systems stay.
 const passo = document.getElementById('passo'), duas = document.getElementById('tela'), aviso = document.getElementById('aviso');
 function mostrarPasso(sim) {
   if (sim && !passo.querySelector('.passo-composio')) {
-    const h1 = document.createElement('h1'); h1.textContent = tx('Conexões');
-    passo.append(h1, criarPassoComposio({ api, aoLigar: async ({ aviso: a } = {}) => { await atualizar(); aviso.textContent = a ?? ''; aviso.hidden = !a; } }));
+    passo.append(criarPassoComposio({ api, aoLigar: async ({ aviso: a } = {}) => { await atualizar(); aviso.textContent = a ?? ''; aviso.hidden = !a; } }));
   }
   if (!sim) passo.replaceChildren();
   passo.hidden = !sim; duas.hidden = sim;
@@ -216,7 +220,9 @@ zapDialogo.addEventListener('click', (e) => { if (e.target === zapDialogo) zapDi
 // Closed: the app shows the new state and focus returns to its button (the one that opened the dialog may have been swapped in the redraw).
 zapDialogo.addEventListener('close', () => { desenharCatalogo(); caixa.querySelector('.app-zap button')?.focus(); });
 
-function aplicar({ todas, leitura: l, composio }, { soSeMudou } = {}) {
+function aplicar({ todas, leitura: l, composio, enderecoNaInternet, guia }, { soSeMudou } = {}) {
+  if (!(soSeMudou && l && !leitura && lido)) { if (!l) contexto = { enderecoNaInternet, guia }; sistemas.mostrar({ todas, leitura: l, ...contexto }); }
+  lido = true;
   composioLigada = composio;
   mostrarPasso(!composio);
   if (!composio) return;
@@ -239,6 +245,9 @@ await esperarTela(async () => {
   if (!ja.conexoes) aplicar(c);
   await Promise.all([zap, gh]);
 });
+// Back from a system's login (/conexoes?fonte=<id> or ?fonte_erro=<id>).
+const volta = new URLSearchParams(location.search), fonte = volta.get('fonte') ?? volta.get('fonte_erro');
+if (fonte) { history.replaceState(null, '', '/conexoes'); abrirLigar(() => ligar.retornar(fonte, volta.has('fonte_erro'))); }
 // OAuth done in another tab: returning to this one, reads again.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizar({ soSeMudou: true }); });
 window.addEventListener('focus', () => atualizar({ soSeMudou: true }));
