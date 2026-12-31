@@ -39,7 +39,7 @@ import { criarContasComposio, visiveisPara } from './composio-accounts-api.mjs';
 import { paginaDePrints, CSP_DOS_PRINTS } from './card-screenshots.mjs';
 import { claudeNoChat, lerCliente, moduloLigado } from '../../ops/common/client.mjs';
 import { filaMultipessoa } from '../../ops/company/multiperson-queue.mjs';
-import { isRevyWhatsappOn, isAgentWhatsappOn, isAnyWhatsappOn } from '../../ops/channel/whatsapp.mjs';
+import { isRevyWhatsappOn, isAgentWhatsappOn, isAnyWhatsappOn, whatsappAccount } from '../../ops/channel/whatsapp.mjs';
 import { chamarGateway, criarCanalWhatsapp, TEXTOS as TEXTOS_ZAP } from './whatsapp-channel.mjs';
 import { estadoDoOpenClaw } from '../../ops/operations/spending.mjs';
 import { developerAtHome } from '../../ops/pipeline/link/developer.mjs';
@@ -75,6 +75,9 @@ import { retomarNoCanal } from './resume.mjs';
 import { retomarPedido } from '../../ops/approval/resume-request.mjs';
 import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidir, fraseDaTool, isEngineRequest, lerAprovacao, pendentesDaPessoa, publica, publicaComReview, registroNoBanco, todasDoAgente } from '../../ops/approval/approval.mjs';
 import { criarFontes } from './sources.mjs';
+import { TEAM_LOGIN, createTeamLoginPages } from './team-login.mjs';
+import { createTeamAccess } from '../../ops/connections/team-access.mjs';
+import { createTeamLogin } from '../../ops/connections/team-login.mjs';
 import { pastaFontes } from '../../ops/connections/source-search.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/people/password.mjs';
 import { editarMemoria, ensinarMemoria, esquecerMemoria, listarMemoria } from './owner-memory.mjs';
@@ -136,7 +139,7 @@ import { motorDoAgente, mesmoAgente } from './agent-conversation.mjs';
 import { criarAvisoDeAgente, preferenciasNoBanco, NIVEIS as NIVEIS_DE_AVISO, RESPONDEU, INTERROMPIDA, avisoDaVoz } from '../../ops/operations/agent-notice.mjs';
 import { nomeDaAcao } from '../../ops/approval/autonomy.mjs';
 import { comAutonomia, liberarSempre, mudarAutonomia, naTabela, tirarSempre } from '../../ops/approval/autonomy-database.mjs';
-import { definirCor, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agent/agents.mjs';
+import { botDoAgente, definirCor, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agent/agents.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './presentation.mjs';
 import { cuidarDasSessoesPeloGateway, entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operations/timer.mjs';
 import { criarValidador } from '../../ops/operations/validator.mjs';
@@ -280,6 +283,14 @@ const PUBLICOS = {
   '/icon-512.png': ['icon-512.png', 'image/png'],
   '/icon-maskable.png': ['icon-maskable.png', 'image/png'],
   '/icon-apple.png': ['icon-apple.png', 'image/png'],
+  // The team's login pages load everything from their own path (team-login.mjs).
+  '/team-login/static/page.css': ['team-login/static/page.css', 'text/css; charset=utf-8'],
+  '/team-login/static/page.js': ['team-login/static/page.js', 'text/javascript; charset=utf-8'],
+  '/team-login/static/revy-tokens.css': ['revy-tokens.css', 'text/css; charset=utf-8'],
+  '/team-login/static/manrope.ttf': ['fonts/manrope.ttf', 'font/ttf'],
+  '/team-login/static/sora.ttf': ['fonts/sora.ttf', 'font/ttf'],
+  '/team-login/static/jetbrains-mono.ttf': ['fonts/jetbrains-mono.ttf', 'font/ttf'],
+  '/team-login/static/favicon.svg': ['favicon.svg', 'image/svg+xml'],
 };
 // Addresses from before the English names, still asked for by a tab left open or an app installed on the phone. They answer with the
 // new file, under the new address's rules (session, cache).
@@ -842,6 +853,12 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   const telasAbertas = new Map();
   const fecharTelas = token => { for (const s of telasAbertas.get(token) ?? []) s.destroy(); telasAbertas.delete(token); };
   const sairDaSessao = token => { sessoes.delete(token); canalWhatsapp.encerrarSessao(token); fecharTelas(token); };
+  const teamLogin = createTeamLogin({ root: raiz, access: createTeamAccess({ root: raiz, fetch: buscarFontes, now: agora }), fetch: buscarFontes, now: agora, domain: dominio });
+  // Whom the chat is with, for the button that goes back to it: the bot's @ or the number.
+  const teamLoginPages = createTeamLoginPages({ root: raiz, login: teamLogin, version: VERSAO, now: agora, contact: async ({ channel, agent }) => (channel === 'whatsapp' ? canalWhatsapp.numero(whatsappAccount(agent))
+    : agent === REVY ? (await telegram.estado()).bot : botDoAgente(lerAgentes(raiz)[agent])?.usuario ?? null) });
+  const sweepTeamLogin = setInterval(() => { teamLogin.sweep().catch((e) => console.error(`Painel: os logins vencidos da equipe não foram limpos: ${e.message}`)); }, periodoVarredura);
+  sweepTeamLogin.unref();
   const varrerTelas = setInterval(() => {
     for (const token of [...telasAbertas.keys()]) { const sessao = sessoes.get(token); if (!(sessao?.validade > agora()) || !donoDaSessao(sessao)) fecharTelas(token); }
   }, periodoVarredura);
@@ -907,6 +924,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
         // The service worker goes out with the `?v=` of the sw-cache.js it loads: change one, the other changes, and the browser updates.
         return await terminarArquivo(caminho === '/sw.js' ? VERSAO.marcar(conteudo.toString('utf8'), caminho) : conteudo, PUBLICOS[caminho][1]);
       }
+      if (caminho.startsWith(TEAM_LOGIN)) return caminho.startsWith(`${TEAM_LOGIN}static/`) ? terminar(404, 'Página não encontrada.') : await teamLoginPages({ caminho, consulta, metodo: pedido.method, cookies: pedido.headers.cookie, resposta, terminar });
       // Without session too: the browser fetches it on its own, and the 302 to login became a console warning. It has no data.
       if (caminho === '/especulacao.json' && leitura) {
         resposta.setHeader('Content-Type', 'application/speculationrules+json');
@@ -2437,7 +2455,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
     telasAbertas.get(token).add(socket);
     socket.once('close', () => { const set = telasAbertas.get(token); set?.delete(socket); if (set?.size === 0) telasAbertas.delete(token); });
   });
-  servidor.on('close', () => clearInterval(varrerTelas));
+  servidor.on('close', () => { clearInterval(varrerTelas); clearInterval(sweepTeamLogin); });
   servidor.apps = appsDoPainel;
   servidor.on('close', () => { appsDoPainel?.encerrar(); atHome?.close(); });
   servidor.esteira = esteira;

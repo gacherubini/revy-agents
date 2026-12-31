@@ -220,6 +220,7 @@
   "site/server/task-buttons-layout.test.mjs": 14,
   "site/server/task-time-strip-layout.test.mjs": 35,
   "site/server/team-layout.test.mjs": 64,
+  "site/server/team-login-layout.test.mjs": 4,
   "site/server/telegram-dashboard.test.mjs": 4,
   "site/server/trace-layout.test.mjs": 101,
   "site/server/transcription.test.mjs": 7,

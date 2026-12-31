@@ -14,8 +14,8 @@ export const SYSTEM_RELEASED = ['acao_add_hours', 'list_hours'];
 
 export function createFakeSystem({ redirectLimit = Infinity } = {}) {
   const clients = new Map(), codes = new Map(), access = new Map(), refresh = new Map(), sessions = new Map();
-  // What the tests read (registrations, renewals, revoked, calls) and what they switch (refuseRenewal, down, beforeRenewal).
-  const system = { registrations: [], renewals: 0, revoked: [], calls: [], refuseRenewal: false, down: false, beforeRenewal: async () => {} };
+  // What the tests read (registrations, renewals, revoked, calls) and what they switch (refuseRenewal, down, beforeRenewal, beforeExchange).
+  const system = { registrations: [], renewals: 0, revoked: [], calls: [], refuseRenewal: false, down: false, beforeRenewal: async () => {}, beforeExchange: async () => {} };
   const issue = (account, clientId) => {
     const grant = { account, clientId, access: `access-${randomUUID()}`, refresh: `refresh-${randomUUID()}` };
     access.set(grant.access, grant); refresh.set(grant.refresh, grant);
@@ -34,6 +34,7 @@ export function createFakeSystem({ redirectLimit = Infinity } = {}) {
       drop(grant);
       return [200, issue(grant.account, grant.clientId)];
     }
+    await system.beforeExchange();
     const code = codes.get(form.get('code'));
     codes.delete(form.get('code'));
     const proof = createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url');

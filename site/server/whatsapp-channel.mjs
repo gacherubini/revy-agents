@@ -188,6 +188,12 @@ export function criarCanalWhatsapp({ raiz, chamar = chamarGateway(raiz), agora =
     try { const r = await comando(['directory', 'self', '--channel', 'whatsapp', '--account', conta, '--json'], { timeoutMs: 90_000 }); return numeroDoDiretorio(r.codigo, r.stdout); } catch { return null; }
   }
 
+  // The number a page may show now: without waiting for `directory self`, which takes too long. null when unknown.
+  async function numero(conta) {
+    if (conta === DEFAULT_ACCOUNT) { try { const n = numeroDoResumo(await chamar('channels.status', {}, { timeoutMs: 5_000 })); if (n) return n; } catch { /* the noted one */ } }
+    return lerChips(raiz)[conta] ?? null;
+  }
+
   // Connected: the number cannot be on another account. Repeated, this one leaves (logout) and the screen says with whom it is.
   // Without being able to read this account's number, it stays linked (the error record keeps the fixed sentence).
   async function depoisDeConectar(conta, pessoa) {
@@ -283,7 +289,7 @@ export function criarCanalWhatsapp({ raiz, chamar = chamarGateway(raiz), agora =
   }
 
   return {
-    estado, iniciar, esperar, desconectar,
+    estado, numero, iniciar, esperar, desconectar,
     // The QR image only for the dashboard session that asked, and of the account it asked for.
     qr: (sessao, conta = DEFAULT_ACCOUNT) => fluxo && fluxo.sessao === sessao && fluxo.conta === conta && fluxo.png && agora() - fluxo.inicio < VALIDADE_MS ? fluxo.png : null,
     encerrarSessao: (sessao) => { if (fluxo?.sessao === sessao) encerrar(); },

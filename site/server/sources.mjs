@@ -7,7 +7,7 @@ import { lerIntegracoes, validarIntegracoes } from '../../ops/connections/integr
 import { chamarComposio, removerToolkit, removerConta, nomeToolkit, baixarMarcas, registrarApp } from '../../ops/connections/composio.mjs';
 import { appDoCatalogo, semLoginPronto } from '../../ops/connections/composio-apps.mjs';
 import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFonte, marcaDaFonte, pastaFontes } from '../../ops/connections/source-search.mjs';
-import { TEAM_RETURN, apagarRegistro, iniciarLogin, trocarCodigo, revogar, lerConexao, gravarConexao, temConexao, arquivoConexao } from '../../ops/connections/mcp-login.mjs';
+import { returnAddresses, apagarRegistro, iniciarLogin, trocarCodigo, revogar, lerConexao, gravarConexao, temConexao, arquivoConexao } from '../../ops/connections/mcp-login.mjs';
 import { clienteMcp, cabecalhoDaConexao, definicoesDe, listarTools, nomeExposto } from '../../ops/connections/mcp-connection.mjs';
 import { gravarTokenNavegador, apagarTokenNavegador, limparTokenNavegador, TOKEN_NAVEGADOR } from '../../ops/connections/browser-mcp.mjs';
 import { arquivoIntegracoes, NOMES_DO_PAINEL } from "../../ops/common/paths.mjs";
@@ -84,8 +84,7 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
     try {
       // The team signs in with the same registration: the addresses on the domain go in it from the start.
       const dominio = String(env.PAINEL_DOMINIO ?? '').trim().toLowerCase();
-      const redirects = dominio ? [`https://${dominio}/api/fontes/retorno`, `https://${dominio}${TEAM_RETURN}`] : [];
-      const l = await iniciarLogin({ raiz, nome: a.id, url: a.url, doCatalogo: a.doCatalogo, redirect, redirects, buscar });
+      const l = await iniciarLogin({ raiz, nome: a.id, url: a.url, doCatalogo: a.doCatalogo, redirect, redirects: returnAddresses(dominio), buscar });
       if (l.oauth) { for (const [s, p] of pendentes) if (p.expira < agora()) pendentes.delete(s); pendentes.set(l.pendente.state, { ...l.pendente, id: a.id, nome: a.nome, expira: agora() + 600_000 }); return { url: l.url }; }
       if (l.aberto) { gravarConexao(raiz, a.id, { url: a.url, doCatalogo: a.doCatalogo, nome: a.nome }); return { conectado: true, id: a.id }; }
       return { pedeToken: true, id: a.id };

@@ -50,14 +50,18 @@ export async function descobrir({ url, doCatalogo, buscar: pedir }) {
 
 // Where the team's login comes back to, on the installation's own domain.
 export const TEAM_RETURN = '/team-login/return';
+/** Every return address on the domain, the owner's and the team's: they go together in one registration. */
+export const returnAddresses = (domain) => (domain ? [`https://${domain}/api/fontes/retorno`, `https://${domain}${TEAM_RETURN}`] : []);
 
-// How Revy is known in each system: estado/conexoes/registrations/<name>.json, [{ registro, clientId, clientSecret, redirects }], used by the
+// How Revy is known in each system: estado/conexoes/registrations/<name>.json, [{ registro, site, clientId, clientSecret, redirects }], used by the
 // owner and by everyone on the team. Each access keeps the client it was born with, so the ones from before this file go on as they were.
 export const arquivoRegistro = (raiz, nome) => join(pastaConexoes(raiz), 'registrations', nome + '.json');
 const lerRegistros = (raiz, nome) => { const r = doDisco(arquivoRegistro(raiz, nome)); return Array.isArray(r) ? r : []; };
 const gravarRegistros = (raiz, nome, lista) => gravarAtomico(arquivoRegistro(raiz, nome), JSON.stringify(lista), 0o600);
 const esquecerRegistro = (raiz, nome, clientId) => gravarRegistros(raiz, nome, lerRegistros(raiz, nome).filter((r) => r.clientId !== clientId));
 export const apagarRegistro = (raiz, nome) => rmSync(arquivoRegistro(raiz, nome), { force: true });
+/** Where the person types the password: the host of the login page, which may not be the MCP's. Before the first registration, the MCP's. */
+export const loginHost = (raiz, nome, url) => lerRegistros(raiz, nome).at(-1)?.site ?? new URL(url).host;
 
 function enderecoDoLogin({ d, clientId, redirect, verifier, state }) {
   const a = new URL(d.autorizacao);
@@ -77,7 +81,7 @@ export async function iniciarLogin({ raiz, nome, url, doCatalogo, redirect, redi
   const registrar = async (enderecos) => {
     const r = await pedir(d.registro, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Revy', redirect_uris: enderecos, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }), signal: AbortSignal.timeout(15_000) }).catch(() => null);
     const c = r?.ok ? await r.json().catch(() => null) : null;
-    return typeof c?.client_id === 'string' ? { registro: d.registro, clientId: c.client_id, clientSecret: c.client_secret, redirects: enderecos } : null;
+    return typeof c?.client_id === 'string' ? { registro: d.registro, site: new URL(d.autorizacao).host, clientId: c.client_id, clientSecret: c.client_secret, redirects: enderecos } : null;
   };
   // An unknown client only shows up on the system's page, in the person's browser, which never comes back here. So the page is opened once before,
   // with a `state` nobody waits for.
