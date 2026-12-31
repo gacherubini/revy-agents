@@ -1,4 +1,4 @@
-import { locale, tx, txDado } from './language.mjs';
+import { listNames, locale, tx, txDado } from './language.mjs';
 import { tecnicoLigado } from './preferences.mjs';
 import { lerJson } from './reply.mjs';
 import { atividadePara, errosPara, rotinasDoAgente } from './view.mjs';
@@ -6,7 +6,7 @@ import { iconeFonte, marcaFonte } from './galaxy.mjs';
 import { criarMapa, VISTAS } from './map.mjs';
 import { chipDoModelo, dolar, nomeDoModelo } from './models-ui.js';
 import { paraEditar } from './numbers.mjs';
-import { criarLigarApp } from './connect-app.mjs';
+import { accessLost, criarLigarApp } from './connect-app.mjs';
 import { criarContasDoApp } from './app-accounts.mjs';
 import { avatarHtml, ajustarAvatares } from './characters.mjs';
 import { mostrarAviso } from './toast.mjs';
@@ -255,12 +255,15 @@ function removerConexao(item,detalhe=false) {
   const ok=elemento('button',ehComposio?tx('Desconectar'):t==='navegador'?tx('Apagar'):tx('Remover'),'acao perigo cheio'),nao=elemento('button',tx('Cancelar'),'acao fantasma'),bts=elemento('div',undefined,'remover-bts');
   ok.type=nao.type='button';bts.append(ok,nao);dentro.append(texto,msg,bts);area.append(dentro);area.inert=true;
   const linhaLi=()=>area.parentElement;
-  const abrir=()=>{fecharConfirmacao?.(false);msg.textContent='';area.inert=false;area.classList.add('aberta');if(detalhe)gatilho.parentElement.hidden=true;fecharConfirmacao=fechar;ok.focus({preventScroll:true});};
+  // A system the team uses: who loses the access, by the state of now.
+  const warning=elemento('p',undefined,'remover-txt');warning.hidden=true;texto.after(warning);
+  const showWhoLosesAccess=()=>{const s=estado?.conexoes.find(c=>c.id===item.id)?.sistema??item.sistema;warning.hidden=!s?.equipe;if(s?.equipe)warning.textContent=accessLost(s.entraram).join('');};
+  const abrir=()=>{fecharConfirmacao?.(false);msg.textContent='';showWhoLosesAccess();area.inert=false;area.classList.add('aberta');if(detalhe)gatilho.parentElement.hidden=true;fecharConfirmacao=fechar;ok.focus({preventScroll:true});};
   const fechar=(foco=true)=>{area.classList.remove('aberta');area.inert=true;if(detalhe)gatilho.parentElement.hidden=false;if(fecharConfirmacao===fechar)fecharConfirmacao=null;if(foco)gatilho.focus();};
   gatilho.onclick=abrir;nao.onclick=()=>fechar();
   area.addEventListener('keydown',e=>{if(e.key==='Escape'&&!ok.disabled){e.stopPropagation();fechar();}});
   ok.onclick=async()=>{ok.disabled=nao.disabled=true;ok.textContent=tx('Desconectando…');msg.textContent='';
-    try{const r=await api('/api/fontes/remover',{id:item.remocao?.id??item.id.replaceAll('-','_'),tipo:item.remocao?.tipo});fecharConfirmacao=null;await atualizar();mostrarAviso(r.tipo==='navegador'?(r.reiniciar?tx('Código apagado. Vale quando o agente reiniciar.'):tx('Código apagado. O agente já reiniciou sem o navegador.')):r.tipo||r.revogado?tx('Removida.'):tx('Removida. Para cortar o acesso de vez, remova também nas configurações do app.'),{ms:5000});}
+    try{const r=await api('/api/fontes/remover',{id:item.remocao?.id??item.id.replaceAll('-','_'),tipo:item.remocao?.tipo});fecharConfirmacao=null;await atualizar();if(r.unconfirmed?.length)mostrarAviso(tx`Removida. O ${nome} não confirmou o corte de ${listNames(r.unconfirmed)}. Confira lá se o acesso saiu.`,{ms:15000});else mostrarAviso(r.tipo==='navegador'?(r.reiniciar?tx('Código apagado. Vale quando o agente reiniciar.'):tx('Código apagado. O agente já reiniciou sem o navegador.')):r.tipo||r.revogado?tx('Removida.'):tx('Removida. Para cortar o acesso de vez, remova também nas configurações do app.'),{ms:5000});}
     catch(e){msg.textContent=e.message||tx('Não foi possível remover.');ok.disabled=nao.disabled=false;ok.textContent=ehComposio?tx('Desconectar'):tx('Remover');}};
   return {gatilho,area};
 }
@@ -359,7 +362,7 @@ function botaoComposio() {
 }
 // Search and connect a new app (site/public/connect-app.mjs). Created once: the 5 s read redraws the section, but what was typed stays.
 let adicionar;
-const criarAdicionar=()=>criarLigarApp({api,aoLigar:()=>atualizar()});
+const criarAdicionar=()=>criarLigarApp({api,aoLigar:()=>atualizar(),context:()=>({enderecoNaInternet:estado.enderecoNaInternet,guia:estado.teamLoginGuide})});
 // Accounts of a Composio app on the source card (site/public/app-accounts.mjs). Created once, like the add source one.
 const contasDoApp=criarContasDoApp({elemento,api,aoMudar:()=>atualizar()});
 const SECOES={
@@ -531,6 +534,6 @@ function voltaDoLogin() {
   // Coming from People ("Connect another app"): opens Connections already on Add source.
   if(q.get('nova')==='fonte'){history.replaceState(null,'','/mapa#conexoes');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).focar();return;}
   if(!q.has('fonte')&&!q.has('fonte_erro'))return;
-  history.replaceState(null,'','/mapa');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).retornar(q.get('fonte'));
+  history.replaceState(null,'','/mapa');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).retornar(q.get('fonte')??q.get('fonte_erro'),q.has('fonte_erro'));
 }
 abrirDoEndereco();delete document.documentElement.dataset.secao;atualizar(true).then(voltaDoLogin);setInterval(()=>{if(!document.hidden)atualizar();},5000);

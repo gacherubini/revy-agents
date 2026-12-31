@@ -113,7 +113,7 @@ export async function sendWhatsapp({ chat, conta }, texto, { raiz, env = process
     const path = resolve(outputFile);
     if (!dentroDeEstado(raiz, path)) throw new Error("BRAIN_WHATSAPP_SAIDA fora de estado/");
     mkdirSync(dirname(path), { recursive: true });
-    appendFileSync(path, JSON.stringify({ quando: new Date().toISOString(), chat, texto }) + "\n");
+    appendFileSync(path, JSON.stringify({ quando: new Date().toISOString(), chat, ...(conta && { conta }), texto }) + "\n");
     return;
   }
   await new Promise((ok, reject) => {

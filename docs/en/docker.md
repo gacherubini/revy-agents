@@ -194,6 +194,9 @@ TUNNEL_TOKEN=<the token>
 One token, one installation: with the same token in two places, Cloudflare splits the visits between them. If this terminal
 already has a `TUNNEL_TOKEN` in its environment, that one wins over the one in `.env`.
 
+If your team signs in to the company's systems with their own accounts, Access also stops the link they get. What to release, and nothing
+more, is in [team-login.md](team-login.md#behind-cloudflare-access).
+
 ### Directly on the VPS
 
 Revy gets and renews the certificate by itself. **The dashboard password is the only lock between the internet and everything

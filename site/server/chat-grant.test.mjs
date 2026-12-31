@@ -9,7 +9,7 @@ import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
 import { opcaoDeCriar } from "../../ops/pipeline/new-repo.mjs";
 import { PARADO_PELO_DONO, RELEVANTE_ABERTO } from "../../ops/pipeline/pipeline.mjs";
 import { commitDaPR } from "../../ops/pipeline/verification.mjs";
-import { numbersIn, saysStop } from "../../ops/pipeline/grant.mjs";
+import { GRANT_ACTIONS, numbersIn, saysStop } from "../../ops/pipeline/grant.mjs";
 import { NOMES_DE_TAREFA, REGRA_DO_CHAT, REGRA_DO_CHAT_COM_TERMINAL } from "../../ops/pipeline/tasks-tools.mjs";
 import { S, comBanco, montar, nunca } from "../../ops/tests/pipeline-fixture.mjs";
 import test from "node:test";
@@ -135,6 +135,8 @@ comBanco("vague request: a button lists the tasks; only the tap grants, a typed 
   assert.match(cartao.pergunta, new RegExp(`#${a.numero}, #${b.numero}`));
   assert.match(cartao.texto, new RegExp(`#${a.numero} Arruma o login\\n#${b.numero} Arruma o login`));
   assert.doesNotMatch(cartao.texto, new RegExp(`#${feita.numero}\\b`));
+  // The screen draws a row per task and says what the yes allows.
+  assert.deepEqual([cartao.itens, cartao.pode], [[a, b].map((x) => ({ numero: x.numero, titulo: "Arruma o login" })), [...GRANT_ACTIONS]]);
   // "sim" typed in the chat, and the model asking again, do not grant.
   await m.disse("sim", []);
   assert.deepEqual(await m.grants(), []);

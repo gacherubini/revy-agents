@@ -102,12 +102,18 @@ async function pagina(t, casa, mundo, { largura = 1440, altura = 900, tema = 'da
 const foto = async (p, nome) => { if (FOTOS) { mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, `${nome}.png`) }); } };
 const semSobra = (p) => p.evaluate(() => {
   const c = document.querySelector('#conversa'), fora = [], largo = document.documentElement.clientWidth;
-  for (const e of document.querySelectorAll('.ch-ct,.ch-pede,.ch-pede *,.ch-anda *,.ch-outro,.ch-nota,.ch-main,.ch-main *,.ch-liga,.cv-topo > *,.cv-sugestoes button')) { const r = e.getBoundingClientRect(); if (r.width && (r.right > largo + 1 || r.left < -1)) fora.push(`${e.className || e.tagName} ${Math.round(r.left)}-${Math.round(r.right)}`); }
+  const strip = (e) => e.closest('.ch-abas') && getComputedStyle(e.closest('.ch-abas')).overflowX === 'auto'; // on the phone the strip of numbers scrolls sideways
+  for (const e of document.querySelectorAll('.ch-ct,.ch-pede,.ch-pede *,.ch-anda *,.ch-outro,.ch-nota,.ch-main,.ch-main *,.ch-liga,.cv-topo > *,.cv-sugestoes button')) { const r = e.getBoundingClientRect(); if (r.width && !strip(e) && (r.right > largo + 1 || r.left < -1)) fora.push(`${e.className || e.tagName} ${Math.round(r.left)}-${Math.round(r.right)}`); }
   return { pagina: document.documentElement.scrollWidth - largo, conversa: c.scrollWidth - c.clientWidth, fora: fora.slice(0, 5) };
 });
 // The text a person reads around a task name, without its `#N` (that one has its own test, 'task number').
 const lido = async (l) => (await l.innerText()).replace(/\n?#\d+\n(?:Tarefa|Task) \d+\n?/g, '');
 const reler = async (p) => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(250); };
+const botoes = (p) => p.locator('.ch-pane .ch-bt').allTextContents();
+// A send waits 5 s for a change of mind; leaving the page sends it at once, which spares the tests the wait (the hold itself: pending-requests-layout).
+const leave = (p) => p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; });
+// Answered, the request stays in place with the result.
+const done = async (p, state = 'sent') => { await p.locator(`.ch-pe .ch-estado.${state}`).waitFor(); return p.locator('.ch-pe .ch-estado > span').innerText(); };
 const ordem = (p) => p.evaluate(() => [...document.querySelectorAll('#conversa > :is(.cv-msg,.ch-criadas,.ch-nota)')].map((n) => (n.matches('.cv-msg') ? (n.classList.contains('user') ? 'eu' : 'dele') : n.matches('.ch-nota') ? 'nota' : `cartoes ${n.children.length}`)));
 
 test('conversation: cards where born, one open request, line of what runs and top', sem, async (t) => {
@@ -117,7 +123,7 @@ test('conversation: cards where born, one open request, line of what runs and to
   assert.equal(await p.locator('.ch-pede').count(), 1);
   assert.equal(await p.locator('.ch-pede h4').textContent(), 'Plano para aprovar');
   assert.deepEqual(await p.locator('.ch-pede ol li').allTextContents(), PLANO.partes);
-  assert.equal(await p.locator('.ch-outro').innerText(), 'Mais 1 esperando você');
+  assert.deepEqual(await p.locator('.ch-aba .ch-nome').allTextContents(), [tarefas[2].titulo, tarefas[3].titulo]);
   assert.match(await lido(p.locator('.ch-anda summary')), /^Dev escrevendo o código, parte 3 de 4\s*(·\s*)?mais 1$/);
   assert.equal(await p.locator('.ch-de').innerText(), 'Entrar com o Google', 'a fala ligada traz a tarefa em cima');
   assert.equal(await p.locator('#tarefas-quadro').getAttribute('href'), '/quadro?agente=dev');
@@ -128,7 +134,7 @@ test('conversation: cards where born, one open request, line of what runs and to
   assert.equal(await p.locator(`#historico [data-id="${OUTRA}"] .hist-abrir[aria-label*="Esperando você"]`).count(), 0);
   for (const x of ['#mais', '#seletor', '#ajustes', '#tamanho', '#enviar']) assert.equal(await p.locator(x).isVisible(), true, x);
   // Neutral: paper color only on card strip.
-  assert.deepEqual(await p.evaluate(() => ['.ch-pede', '.ch-ct'].map((s) => { const n = document.querySelector(s), cs = getComputedStyle(n); return [cs.backgroundImage, getComputedStyle(n, '::before').width]; })), [['none', '3px'], ['none', '3px']]);
+  assert.deepEqual(await p.evaluate(() => ['.ch-ct'].map((s) => { const n = document.querySelector(s), cs = getComputedStyle(n); return [cs.backgroundImage, getComputedStyle(n, '::before').width]; })), [['none', '3px']]);
   await foto(p, 'conversa-1909');
   const rolar = (fim) => p.locator('#conversa').evaluate((c, f) => c.scrollTo({ top: f ? c.scrollHeight : 0, behavior: 'instant' }), fim);
   await rolar(false); await p.waitForTimeout(150); await foto(p, 'cartoes-1909'); await rolar(true); await p.waitForTimeout(150);
@@ -146,7 +152,8 @@ test('conversation: cards where born, one open request, line of what runs and to
   await reler(p);
   assert.deepEqual(await ordem(p), ['eu', 'dele', 'cartoes 4', 'eu', 'dele', 'nota', 'eu', 'dele']);
   assert.equal(await p.locator('.ch-ct .ch-quem b').nth(2).textContent(), 'Dev');
-  assert.equal(await p.locator('.ch-pede h4').textContent(), FRETE.question);
+  assert.equal(await p.locator('.ch-aba.aberta small').textContent(), 'Plano aprovado', 'approved elsewhere, it says so in its place');
+  await p.locator('.ch-aba').nth(1).click(); assert.equal(await p.locator('.ch-pede h4').textContent(), FRETE.question);
   await foto(p, 'duvida-1909');
   assert.deepEqual(m.erros, []);
 });
@@ -253,23 +260,23 @@ test('plan by popup: card and confirmation open it, and approving there closes b
   const s = p.locator('.ch-pede'), postou = (rota) => m.posts.filter(([r]) => r === rota).map(([, c]) => c);
   assert.equal(await s.count(), 1); assert.equal(await s.locator('h4').textContent(), 'Aprovar o plano da tarefa #3?');
   assert.deepEqual(await s.locator('ol li').allTextContents(), PLANO.partes);
-  assert.deepEqual(await s.locator('.ch-bt').allTextContents(), ['Aprovar', 'Ver o plano', 'Agora não']);
-  assert.equal(await p.locator('.ch-outro').innerText(), 'Mais 1 esperando você', 'o pedido da própria tarefa 3 não aparece junto');
+  assert.deepEqual(await botoes(p), ['Aprovar', 'Ver o plano', 'Agora não']);
+  assert.equal(await p.locator('.ch-aba').count(), 2, 'o pedido da própria tarefa 3 não aparece junto');
   await p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; }); await p.waitForTimeout(150); await foto(p, 'plano-para-confirmar-1909');
   await s.locator('[data-k=plano]').click(); await p.locator('dialog[open] .ta-cru').first().waitFor();
   assert.equal(await p.locator('dialog[open] .ta-cru').first().textContent(), PEDIDO); assert.match(await p.locator('dialog[open] .ta-aba h3').first().innerText(), /O pedido\s*De você, no chat/);
   assert.equal(await p.evaluate(() => window.furou), undefined); await p.waitForTimeout(150); await foto(p, 'popup-com-o-pedido-1909');
   assert.deepEqual([postou('/api/esteira/confirmacao'), postou('/api/esteira/aprovar'), postou('/api/esteira/plano-visto')], [[], [], [{ numero: 3, versao: 'v1' }]]);
-  m.responder = async (rota) => { if (rota !== '/api/esteira/aprovar') return null; m.dados.confirmacoes = []; Object.assign(m.dados.tarefas[2], { esperandoVoce: false, estado: 'fazendo', acao: null, plano: null }); m.card = daTres({ card: { ...TRES, estado: 'fazendo', acao: null, origem: CHAT, noChat: true, agente: 'dev' }, plano: null }); return { corpo: { card: {} } }; };
+  m.responder = async (rota) => { if (rota !== '/api/esteira/aprovar') return null; m.dados.confirmacoes = []; m.dados.avisos.push({ id: 'fato-9', numero: 3, titulo: 'x', tipo: 'plano', quando: em(-20), aprovado: true, fechado: em(0) }); Object.assign(m.dados.tarefas[2], { esperandoVoce: false, estado: 'fazendo', acao: null, plano: null }); m.card = daTres({ card: { ...TRES, estado: 'fazendo', acao: null, origem: CHAT, noChat: true, agente: 'dev' }, plano: null }); return { corpo: { card: {} } }; };
   await p.locator('dialog[open]').getByRole('button', { name: 'Aprovar', exact: true }).click();
-  await p.waitForFunction((q) => document.querySelector('.ch-pede h4')?.textContent === q, FRETE.question);
+  assert.equal(await done(p, 'gone'), 'Plano aprovado');
   assert.deepEqual(postou('/api/esteira/aprovar'), [{ numero: 3, versao: 'v1' }]); assert.equal(await p.locator('.ch-recado').count(), 0, 'ele mesmo aprovou: não há o que avisar');
   assert.deepEqual(m.erros, []);
 });
 
 test('plan card without confirmation: Approve, See plan and Change; seeing plan does not approve', sem, async (t) => {
   const casa = await subir(t), m = { card: daTres() }, p = await pagina(t, casa, m), s = p.locator('.ch-pede');
-  assert.deepEqual(await s.locator('.ch-bt').allTextContents(), ['Aprovar', 'Ver o plano', 'Mudar']); await foto(p, 'cartao-do-plano-1440');
+  assert.deepEqual(await botoes(p), ['Aprovar', 'Ver o plano', 'Mudar']); await foto(p, 'cartao-do-plano-1440');
   await s.locator('[data-k=plano]').click(); await p.locator('dialog[open] .ta-cru').first().waitFor();
   assert.equal(await p.locator('dialog[open] [role=tab][aria-selected=true]').innerText().then((x) => x.split('\n')[0]), 'Plano'); assert.ok(!m.posts.some(([r]) => r === '/api/esteira/aprovar'));
   await p.keyboard.press('Escape'); assert.equal(await p.evaluate(() => document.activeElement.dataset.k), 'plano', 'o foco volta ao botão');
@@ -296,41 +303,37 @@ test('confirmations in words; 409 shows reason and rereads; expired leaves with 
   assert.equal(await s.locator('.ch-vale').textContent(), 'Vale para todos os agentes.');
   m.dados.confirmacoes = [conf({ id: 'b', tipo: 'mudar', texto: 'Troca a cor', parte: 'tela', pergunta: 'Pedir esta mudança na tela da tarefa #3?', sim: 'Pedir a mudança' })];
   await reler(p);
+  // A new one comes to the front, because it answers what they just asked; the one that fell stays, and says why.
   assert.equal(await s.locator('.ch-vale').textContent(), 'A mudança é na tela.');
-  assert.match(await p.locator('.ch-recado').innerText(), /não vale mais/);
+  await p.locator('.ch-aba').first().click(); assert.match(await p.locator('.ch-aviso').innerText(), /não vale mais/); assert.equal(await p.locator('.ch-recado').count(), 0);
+  await p.locator('[data-k=esconde]').click(); assert.equal(await p.locator('.ch-aba').count(), 0, 'one left: no list');
   m.dados.confirmacoes = [conf({ id: 'c', tipo: 'criar', numero: null, titulo: null, pergunta: 'Criar mais 2 tarefas?', sim: 'Criar as tarefas', tarefas: [{ titulo: 'Troca a cor', pedido: 'Troca a cor do botão de comprar\npara verde', repo: 'acme/loja', modo: 'cuidadosa' }, { titulo: 'Sobe o node', pedido: 'Sobe o node', repo: null, modo: null }] })];
-  await p.locator('.ch-recado .ch-x').click(); await reler(p);
+  await m.ir(); await s.waitFor();
   assert.deepEqual(await s.locator('.ch-novas li > b').allTextContents(), ['Troca a cor', 'Sobe o node']);
   assert.equal(await s.locator('.ch-novas li small').first().textContent(), 'acme/loja, Cuidadosa');
   await s.locator('.ch-mais summary').click(); assert.match(await s.locator('.ch-mais .ch-texto').innerText(), /para verde$/);
   // 409: server reason, and screen rereads.
-  await p.locator('.ch-recado .ch-x').click(); await p.waitForTimeout(500);
   m.responder = async () => { m.dados.confirmacoes = []; return { status: 409, corpo: { erro: 'A tarefa mudou depois deste pedido. Peça de novo no chat.' } }; };
-  await s.locator('[data-k=sim]').click(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
-  assert.equal(await p.locator('.ch-recado span').textContent(), 'A tarefa mudou depois deste pedido. Peça de novo no chat.');
+  await s.locator('[data-k=sim]').click(); await leave(p); assert.equal(await done(p, 'gone'), 'Não vale mais');
+  assert.equal(await p.locator('.ch-aviso').textContent(), 'A tarefa mudou depois deste pedido. Peça de novo no chat.'); assert.equal(await p.locator('[data-k=repete]').count(), 0);
   // Expired with screen open.
   m.dados.confirmacoes = [conf({ id: 'd', vence: em(-0.01), retoma: true, tipo: 'retomar', pergunta: 'Retomar a tarefa #3, que você pausou?', sim: 'Retomar a tarefa' })];
-  await reler(p); assert.equal(await s.locator('.ch-vale').textContent(), 'A tarefa volta a andar.');
-  await p.locator('.ch-recado .ch-x').click();
-  m.dados.confirmacoes = []; await reler(p);
-  assert.equal(await p.locator('.ch-recado span').textContent(), 'Este pedido venceu. Peça de novo no chat.');
+  await m.ir(); await s.waitFor(); assert.equal(await s.locator('.ch-vale').textContent(), 'A tarefa volta a andar.');
+  m.dados.confirmacoes = []; await reler(p); assert.equal(await done(p, 'gone'), 'Venceu');
+  assert.equal(await p.locator('.ch-aviso').textContent(), 'Este pedido venceu. Peça de novo no chat.');
   assert.deepEqual(m.erros, []);
 });
 
-test('question: one click answers; several questions, one at a time, with multiple choice; failed, can retry', sem, async (t) => {
+test('question: one click answers; several questions, together, with multiple choice; failed, can retry', sem, async (t) => {
   const casa = await subir(t), duas = T(4, 'Entrar com o Google', { estado: 'grill', papeis: ['pm'], acao: { tipo: 'responder', pergunta: PERGUNTA('q4', FRETE, { header: 'Telas', question: 'Em quais telas?', multiSelect: true, options: [{ label: 'Entrar' }, { label: 'Criar conta' }, { label: 'Carrinho' }] }) } });
   const m = { dados: { tarefas: [duas], avisos: [criada(duas, -29.5)], confirmacoes: [] } }, p = await pagina(t, casa, m, { largura: 390, altura: 844 });
-  assert.equal(await p.locator('.ch-passo').innerText(), '1 de 2');
-  await p.locator('.ch-opcao').first().click();
-  assert.equal(await p.locator('.ch-pede h4').textContent(), 'Em quais telas?');
-  assert.equal(await p.locator('.ch-pede [data-k=enviar]').isDisabled(), true);
-  await p.locator('.ch-opcao').nth(0).click(); await p.locator('.ch-opcao').nth(2).click();
+  assert.deepEqual(await p.locator('.ch-passo').allTextContents(), ['1 de 2', '2 de 2']); const enviar = p.locator('.ch-pede [data-k=enviar]');
+  await p.locator('[data-k=op-0]').click(); assert.equal(await enviar.isDisabled(), true);
+  await p.locator('[data-k="1-op-0"]').click(); await p.locator('[data-k="1-op-2"]').click();
   await foto(p, 'duvida-varias-390');
   let falha = true;
-  m.responder = async (rota) => { if (rota !== '/api/esteira/responder') return null; if (falha) { falha = false; return { status: 409, corpo: { erro: 'Não deu.' } }; } Object.assign(m.dados.tarefas[0], { esperandoVoce: false, acao: null }); return null; };
-  await p.locator('.ch-pede [data-k=enviar]').click(); await p.waitForSelector('.ch-recado');
-  await p.locator('.ch-opcao').nth(0).click(); await p.locator('.ch-opcao').nth(2).click(); await p.locator('.ch-pede [data-k=enviar]').click();
-  await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  m.responder = async (rota) => { if (rota !== '/api/esteira/responder') return null; if (falha) { falha = false; return { status: 502, corpo: { erro: 'Não deu.' } }; } Object.assign(m.dados.tarefas[0], { esperandoVoce: false, acao: null }); return null; };
+  await enviar.click(); await leave(p); await p.locator('.ch-pede [data-k=repete]').click(); assert.equal(await done(p), 'Enviada: Tabela fixa, Entrar, Carrinho');
   assert.deepEqual(m.posts.filter(([r]) => r === '/api/esteira/responder').map(([, c]) => c), Array(2).fill({ numero: 4, id: 'q4', respostas: { 'Qual frete usar no Norte?': 'Tabela fixa', 'Em quais telas?': 'Entrar, Carrinho' } }));
   assert.deepEqual(m.erros, []);
 });
@@ -342,15 +345,14 @@ test('question: answering with text types on card and goes direct, without confi
   const campo = p.locator('.ch-escrita'), enviar = p.locator('.ch-pede [data-k=envia-texto]');
   assert.equal(await campo.evaluate((n) => n === document.activeElement), true); assert.equal(await enviar.isDisabled(), true);
   await campo.press('Escape'); assert.equal(await campo.count(), 0);
-  await p.locator('.ch-pede [data-k=liga]').click(); await campo.fill('Grátis acima'); await campo.press('Home');
+  await p.locator('.ch-pede [data-k=liga]').click(); await campo.fill('Grátis acima'); await campo.evaluate((n) => n.setSelectionRange(0, 0));
   m.dados.tarefas[0].titulo = 'Entrar com Google'; await reler(p);
   assert.equal(await campo.inputValue(), 'Grátis acima'); assert.equal(await campo.evaluate((n) => n === document.activeElement && n.selectionStart), 0);
   await foto(p, 'duvida-texto-390');
   let falha = true;
   m.responder = async (rota) => { if (rota !== '/api/esteira/responder') return null; if (falha) { falha = false; return { status: 409, corpo: { erro: 'Não deu.' } }; } Object.assign(m.dados.tarefas[0], { esperandoVoce: false, acao: null }); return null; };
-  await enviar.click(); await p.waitForSelector('.ch-recado'); assert.equal(await campo.inputValue(), 'Grátis acima', 'falhou, o texto continua lá');
-  await campo.fill('Grátis acima de R$ 200'); await campo.press('Enter');
-  await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  await enviar.click(); await leave(p); await p.locator('.ch-aviso', { hasText: 'Não deu.' }).waitFor(); assert.equal(await campo.inputValue(), 'Grátis acima', 'falhou, o texto continua lá');
+  await campo.fill('Grátis acima de R$ 200'); await campo.press('Enter'); await leave(p); await done(p);
   assert.deepEqual(m.posts.filter(([r]) => r === '/api/esteira/responder').at(-1)[1], { numero: 4, id: 'q4', respostas: { 'Qual frete usar no Norte?': 'Grátis acima de R$ 200' } });
   assert.equal(m.posts.some(([r]) => r === '/api/claude-code/mensagem'), false); assert.deepEqual(m.erros, []);
 });
@@ -415,8 +417,6 @@ test('with real popup: tapping card opens, "Falar no chat" closes and links', se
 const PRONTA = (x = {}) => T(5, 'Aviso de estoque baixo', { estado: 'pr-pronta', etapa: 'pr', papeis: [], acao: { tipo: 'pr', pr: 'https://github.com/acme/loja/pull/41' }, podeMandarNaMain: true, prCommit: 'c1', indoParaMain: false, ...x });
 const soPronta = (x) => { const t = PRONTA(x); return { tarefas: [t], avisos: [criada(t, -29.5)], confirmacoes: [] }; };
 const naMain = (m) => m.posts.filter(([r]) => r === '/api/esteira/main').map(([, c]) => c);
-const botoes = (p) => p.locator('.ch-pede .ch-bt').allTextContents();
-const PASSOU = 500; // tap right after card or button swaps does not count (TROCOU_SOZINHO)
 
 // Green button: dashboard color, and text over background, by WCAG math.
 const verdeDoPainel = (b) => b.evaluate((n) => { const x = document.createElement('i'); x.style.color = 'var(--ok)'; n.append(x); const igual = getComputedStyle(x).color === getComputedStyle(n).backgroundColor; x.remove(); return igual; });
@@ -435,11 +435,11 @@ test('send to main by card: two taps, one send, and note it went', sem, async (t
   m.dados.tarefas[0].titulo = 'Aviso de estoque no fim'; await reler(p); await p.locator('.ch-pede .ch-alvo', { hasText: 'no fim' }).waitFor();
   assert.equal(await b.textContent(), 'Confirmar: mandar na main?');
   let soltar; m.responder = (rota) => (rota === '/api/esteira/main' ? new Promise((ok) => { soltar = () => { m.dados.tarefas[0] = { ...m.dados.tarefas[0], estado: 'feito', acao: null, esperandoVoce: false, podeMandarNaMain: false }; m.dados.avisos.push({ id: 'main-9', numero: 5, titulo: 'x', tipo: 'na-main', quando: em(0), aberto: false }); ok({ corpo: { card: { numero: 5, estado: 'feito' } } }); }; }) : null);
-  await p.waitForTimeout(PASSOU); await b.click();
+  await b.click(); await leave(p);
   await p.locator('.ch-pede h4', { hasText: 'Mandando para a main' }).waitFor();
   assert.deepEqual(await botoes(p), ['Abrir a PR', 'Ver detalhes'], 'enviando, não há o que tocar de novo');
   await foto(p, 'main-enviando-1440');
-  soltar(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  soltar(); assert.equal(await done(p), 'Entrou na main');
   assert.equal(await lido(p.locator('.ch-main p')), 'Pronto, Aviso de estoque no fim entrou na main.');
   assert.deepEqual(naMain(m), [{ numero: 5, commit: 'c1' }]); assert.equal(await p.locator('.ch-recado').count(), 0);
   await foto(p, 'main-foi-1440'); assert.deepEqual(m.erros, []);
@@ -461,16 +461,16 @@ test('PR card with findings: each one with advice and reason, advised button fir
   assert.deepEqual(await card.locator('li').allTextContents(), [MES_VAZIO, PALAVRA, CONTA].map((i) => `${i.texto}${i.vale ? 'Vale a pena' : 'Não precisa'}: ${i.motivo}`));
   assert.deepEqual(await linhasDaPR(p), ['Os testes passaram.']); assert.deepEqual(await botoes(p), ['Resolver', 'Mandar na main']);
   await foto(p, 'sobras-chat-1280');
-  await p.waitForTimeout(PASSOU); await card.locator('[data-k=main]').click();
+  await card.locator('[data-k=main]').click();
   assert.deepEqual(await botoes(p), ['Resolver', 'Confirmar: mandar na main?']); await p.mouse.move(0, 0); assert.equal(await verdeDoPainel(card.locator('[data-k=main]')), true); assert.deepEqual(naMain(m), []);
   m.responder = async (rota) => (rota === '/api/esteira/arrumar' ? { status: 409, corpo: { erro: 'A PR mudou desde que você viu. Confira de novo.' } } : null);
-  await p.waitForTimeout(PASSOU); await card.locator('[data-k=resolver]').click(); await p.waitForSelector('.ch-recado'); assert.match(await p.locator('.ch-recado').innerText(), /A PR mudou/);
+  await card.locator('[data-k=resolver]').click(); await leave(p); await p.locator('.ch-aviso', { hasText: 'A PR mudou' }).waitFor(); assert.equal(await p.locator('[data-k=repete]').count(), 0);
   m.posts.length = 0; m.responder = async (rota) => { if (rota === '/api/esteira/arrumar') Object.assign(m.dados.tarefas[0], { estado: 'na-fila', etapa: 'dev', acao: null, sobras: null, podeMandarNaMain: false }); return null; };
-  await p.waitForTimeout(PASSOU); await card.locator('[data-k=resolver]').dblclick(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  await card.locator('[data-k=resolver]').dblclick(); await leave(p); assert.equal(await done(p), 'Pedido enviado para a equipe');
   assert.deepEqual(m.posts.filter(([r]) => /arrumar|main/.test(r)), [['/api/esteira/arrumar', { numero: 5, commit: 'c1' }]]);
   // Something is left after it: asks again. None worth it: sending comes first, in green.
   Object.assign(m.dados.tarefas[0], PRONTA({ ...TESTES('verdes'), prCommit: 'c2', sobras: { ...sobras(PALAVRA), commit: 'c2' } })); m.dados.avisos.push({ id: 'resolver-7', numero: 5, titulo: 'x', tipo: 'resolver', quando: em(-1), aberto: false });
-  await reler(p); assert.match(await card.locator('.ch-diz').textContent(), /^Recomendo mandar assim\. Não atrapalha quem usa\./);
+  await reler(p); await p.locator('.ch-outro').click(); assert.match(await card.locator('.ch-diz').textContent(), /^Recomendo mandar assim\. Não atrapalha quem usa\./);
   await p.mouse.move(0, 0); assert.deepEqual(await botoes(p), ['Mandar na main', 'Resolver']); assert.equal(await verdeDoPainel(card.locator('[data-k=main]')), true);
   assert.match(await p.locator('.ch-nota').innerText(), /você pediu para resolver o que a revisão deixou/);
   Object.assign(m.dados.tarefas[0], { sobras: null }); await reler(p); assert.equal(await card.locator('h4').textContent(), 'PR pronta'); assert.equal(await card.locator('.rf-achados').count(), 0);
@@ -516,8 +516,8 @@ test('stuck on a review finding: the card says the problem and what is missing, 
   const casa = await subir(t), p = await pagina(t, casa, m, { largura: 390, altura: 844 }), card = p.locator('.ch-pede');
   assert.equal(await card.locator('h4').textContent(), 'Travou num problema da revisão'); assert.match(await card.locator('dl').innerText(), /O problema\s+Quando há devolução[\s\S]*O que falta\s+O Dev tentou e não conseguiu fechar/);
   assert.doesNotMatch(await card.innerText(), /mesma falha/); assert.deepEqual(await botoes(p), ['Responder', 'Retomar']); await foto(p, 'travou-390');
-  await p.waitForTimeout(PASSOU); await card.getByRole('button', { name: 'Responder' }).click(); assert.equal(await p.locator('#tarefa-ligada span').textContent(), 'Baixar as vendas do mês');
-  m.dados.tarefas[0] = presa('decidir', { discorda: true, texto: O_QUE, falta: 'O pedido inclui a devolução.' }); await reler(p);
+  await card.getByRole('button', { name: 'Responder' }).click(); assert.equal(await p.locator('#tarefa-ligada span').textContent(), 'Baixar as vendas do mês');
+  m.dados.tarefas[0] = presa('decidir', { discorda: true, texto: O_QUE, falta: 'O pedido inclui a devolução.' }); await reler(p); await p.locator('.ch-outro').click();
   assert.match(await card.locator('dl').innerText(), /Por que o Dev discorda\s+O pedido inclui a devolução\./); assert.deepEqual(await botoes(p), ['Ver e decidir']); await foto(p, 'discorda-390');
   assert.deepEqual(m.erros, []);
 });
@@ -540,14 +540,14 @@ test('send to main by card: vanishes on repo not accepting, and already going do
 
 test('send to main by card: failed, shows reason and lets retry; conflict says Dev fixes', sem, async (t) => {
   const casa = await subir(t), m = { dados: soPronta() }, p = await pagina(t, casa, m), b = p.locator('.ch-pede [data-k=main]');
-  const mandar = async () => { await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(PASSOU); await b.click(); };
+  const mandar = async () => { await b.click(); await b.click(); await leave(p); };
   m.responder = async (rota) => (rota === '/api/esteira/main' ? { status: 409, corpo: { erro: 'A main andou no GitHub.' } } : null);
-  await mandar(); await p.waitForSelector('.ch-recado');
-  assert.equal(await p.locator('.ch-recado span').textContent(), 'A main andou no GitHub.'); assert.equal(await b.textContent(), 'Mandar na main');
+  await mandar(); await p.locator('.ch-aviso').waitFor();
+  assert.equal(await p.locator('.ch-aviso').textContent(), 'A main andou no GitHub.'); assert.equal(await b.textContent(), 'Mandar na main');
   await foto(p, 'main-falhou-1440');
   m.responder = async (rota) => { if (rota !== '/api/esteira/main') return null; Object.assign(m.dados.tarefas[0], { estado: 'na-fila', etapa: 'dev', acao: null, esperandoVoce: false, podeMandarNaMain: false }); return { corpo: { card: { numero: 5, estado: 'na-fila' } } }; };
-  await mandar(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
-  assert.equal(await p.locator('.ch-recado span').textContent(), 'A main mudou no mesmo lugar e deu conflito. O Dev vai arrumar. Quando a PR ficar pronta de novo, toque em Mandar na main outra vez.');
+  await mandar(); assert.equal(await done(p), 'Deu conflito com a main');
+  assert.equal(await p.locator('.ch-aviso').textContent(), 'A main mudou no mesmo lugar e deu conflito. O Dev vai arrumar. Quando a PR ficar pronta de novo, toque em Mandar na main outra vez.');
   assert.equal(naMain(m).length, 2); assert.deepEqual(m.erros, []);
 });
 
@@ -555,7 +555,7 @@ for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`s
   const casa = await subir(t), m = { dados: soPronta() }, p = await pagina(t, casa, m, { tema, idioma, largura: 360, altura: 780 }), b = p.locator('.ch-pede [data-k=main]');
   assert.equal(await verdeDoPainel(b), true, 'o verde do painel');
   assert.ok(await contraste(b) >= 4.5); await foto(p, `main-${idioma}-${tema}-360`);
-  await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(100);
+  await b.click(); await p.waitForTimeout(100);
   assert.equal(await b.textContent(), idioma === 'en' ? 'Confirm: send to main?' : 'Confirmar: mandar na main?'); assert.ok(await contraste(b) >= 4.5); await foto(p, `main-confirmar-${idioma}-${tema}-360`);
   for (const largura of [320, 360, 1440]) { await p.setViewportSize({ width: largura, height: 780 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, String(largura)); }
   await foto(p, `main-confirmar-${idioma}-${tema}-1440`);
@@ -584,8 +584,8 @@ for (const [nome, confirmacoes, resto] of [['o da tarefa', [], 'Mudar'], ['o da 
   // Titles card showed from send on: approved by confirmation, task request does not flash in its place.
   await p.evaluate(() => { window.titulos = []; new MutationObserver(() => { const h = document.querySelector('.ch-pede h4'); if (h) window.titulos.push(h.textContent); }).observe(document.querySelector('#conversa'), { childList: true, subtree: true }); });
   m.responder = async (rota) => (rota === '/api/esteira/aprovar' ? aprovado(m) : null);
-  await p.waitForTimeout(PASSOU); await b.click(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
-  assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v1' }]); assert.deepEqual(await p.evaluate(() => window.titulos), []);
+  const h4 = await p.locator('.ch-pede h4').textContent(); await b.click(); await leave(p); assert.equal(await done(p), 'Plano aprovado');
+  assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v1' }]); assert.deepEqual(await p.evaluate(() => [...new Set(window.titulos)]), [h4]);
   assert.equal(await p.locator('.ch-nota > span:last-child').innerText(), 'plano aprovado'); assert.equal(await p.locator('.ch-recado').count(), 0);
   assert.ok(!m.posts.some(([r]) => r === '/api/esteira/plano-visto' || r === '/api/esteira/confirmacao'), 'nem abriu o plano, nem respondeu a confirmação por fora');
   assert.deepEqual(m.erros, []);
@@ -593,18 +593,18 @@ for (const [nome, confirmacoes, resto] of [['o da tarefa', [], 'Mudar'], ['o da 
 
 test('approve plan by card: question counts for one version only, and refusal shows reason and restarts', sem, async (t) => {
   const casa = await subir(t), m = { dados: soPlano() }, p = await pagina(t, casa, m), b = p.locator('.ch-pede [data-k=aprovar]'), PERGUNTA_DO_SIM = 'Confirmar: aprovar o plano?';
-  await p.waitForTimeout(PASSOU); await b.click(); assert.equal(await b.textContent(), PERGUNTA_DO_SIM);
+  await b.click(); assert.equal(await b.textContent(), PERGUNTA_DO_SIM);
   // Plan changed between two taps, and screen saw: back to first.
   m.dados.tarefas[0].plano = { ...PLANO, versao: 'v2' }; await reler(p); assert.equal(await b.textContent(), 'Aprovar');
-  await p.waitForTimeout(PASSOU); await b.click(); assert.equal(await b.textContent(), PERGUNTA_DO_SIM); assert.deepEqual(aprovacoes(m), []);
+  await b.click(); assert.equal(await b.textContent(), PERGUNTA_DO_SIM); assert.deepEqual(aprovacoes(m), []);
   // Changed without screen seeing: server refuses.
   const MOTIVO = 'O plano mudou depois que você abriu. Leia de novo antes de aprovar.';
   m.responder = async (rota) => { if (rota !== '/api/esteira/aprovar') return null; m.dados.tarefas[0].plano = { versao: 'v3', partes: [...PLANO.partes, 'Mais uma'] }; return { status: 409, corpo: { erro: MOTIVO } }; };
-  await p.waitForTimeout(PASSOU); await b.click(); await p.locator('.ch-pede li', { hasText: 'Mais uma' }).waitFor();
-  assert.equal(await p.locator('.ch-recado span').textContent(), MOTIVO); assert.equal(await b.textContent(), 'Aprovar'); await foto(p, 'aprovar-recusado-1440');
+  await b.click(); await leave(p); await p.locator('.ch-pede li', { hasText: 'Mais uma' }).waitFor();
+  assert.equal(await p.locator('.ch-aviso').textContent(), MOTIVO); assert.equal(await b.textContent(), 'Aprovar'); await foto(p, 'aprovar-recusado-1440');
   // Again, with plan on screen.
   m.responder = async (rota) => (rota === '/api/esteira/aprovar' ? aprovado(m) : null);
-  await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(PASSOU); await b.click(); await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+  await b.click(); await b.click(); await leave(p); await done(p);
   assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v2' }, { numero: 3, versao: 'v3' }]); assert.deepEqual(m.erros, []);
 });
 
@@ -612,35 +612,33 @@ test('approve plan by card: asked in other conversation, without task in list, h
   const casa = await subir(t), pedida = (versao, partes = PLANO.partes) => ({ tarefas: [], avisos: [], confirmacoes: [conf({ plano: { partes, versao } })] }), NADA = { tarefas: [], avisos: [], confirmacoes: [] };
   const m = { dados: pedida('v1') }, p = await pagina(t, casa, m), b = p.locator('.ch-pede [data-k=aprovar]');
   await b.waitFor(); assert.deepEqual(await botoes(p), ['Aprovar', 'Ver o plano', 'Agora não']); assert.deepEqual(await p.locator('.ch-pede ol li').allTextContents(), PLANO.partes);
-  const armar = async () => { await p.waitForTimeout(PASSOU); await b.click(); assert.equal(await b.textContent(), 'Confirmar: aprovar o plano?'); };
+  const armar = async () => { await b.click(); assert.equal(await b.textContent(), 'Confirmar: aprovar o plano?'); };
   // Plan changed between two taps, and screen saw: same card, back to first tap.
   await armar(); m.dados = pedida('v2'); await reler(p); assert.equal(await b.textContent(), 'Aprovar'); assert.deepEqual(aprovacoes(m), []);
   // Changed without screen seeing: server refuses, and card keeps reason and new parts.
   const MOTIVO = 'O plano mudou depois que você abriu. Leia de novo antes de aprovar.';
   m.responder = async (rota) => { if (rota !== '/api/esteira/aprovar') return null; m.dados = pedida('v3', [...PLANO.partes, 'Mais uma']); return { status: 409, corpo: { erro: MOTIVO } }; };
-  await armar(); await p.waitForTimeout(PASSOU); await b.click(); await p.locator('.ch-pede li', { hasText: 'Mais uma' }).waitFor();
-  assert.equal(await p.locator('.ch-recado span').textContent(), MOTIVO); assert.deepEqual(await botoes(p), ['Aprovar', 'Ver o plano', 'Agora não']); await foto(p, 'aprovar-recusado-outra-conversa-1440');
+  await armar(); await b.click(); await leave(p); await p.locator('.ch-pede li', { hasText: 'Mais uma' }).waitFor();
+  assert.equal(await p.locator('.ch-aviso').textContent(), MOTIVO); assert.deepEqual(await botoes(p), ['Aprovar', 'Ver o plano', 'Agora não']); await foto(p, 'aprovar-recusado-outra-conversa-1440');
   // Task left waiting between two taps: then request falls, and screen says why.
-  await p.locator('.ch-recado .ch-x').click(); await armar();
-  m.dados = NADA; await reler(p); assert.equal(await p.locator('.ch-pede').count(), 0); assert.match(await p.locator('.ch-recado span').textContent(), /não vale mais/);
-  // Asked again: approved, card leaves. Note stays in task conversation; here, only notice.
-  await p.locator('.ch-recado .ch-x').click(); m.dados = pedida('v4'); m.dados.confirmacoes[0].id = 'nova'; await reler(p); assert.equal(await b.textContent(), 'Aprovar');
+  await armar(); m.dados = NADA; await reler(p); assert.equal(await done(p, 'gone'), 'Não vale mais'); assert.match(await p.locator('.ch-aviso').textContent(), /não vale mais/);
+  // Asked again: approved, card says so. Note stays in task conversation.
+  await p.locator('[data-k=esconde]').click(); m.dados = pedida('v4'); m.dados.confirmacoes[0].id = 'nova'; await reler(p); assert.equal(await b.textContent(), 'Aprovar');
   m.responder = async (rota) => { if (rota !== '/api/esteira/aprovar') return null; m.dados = NADA; return { corpo: { card: {} } }; };
-  await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(PASSOU); await b.click(); await p.getByText('Plano aprovado.', { exact: true }).waitFor();
-  assert.equal(await p.locator('.ch-pede').count(), 0); assert.equal(await p.locator('.ch-recado').count(), 0);
+  await b.click(); await b.click(); await leave(p); assert.equal(await done(p), 'Plano aprovado'); assert.equal(await p.locator('.ch-recado').count(), 0);
   assert.deepEqual(aprovacoes(m), [{ numero: 3, versao: 'v2' }, { numero: 3, versao: 'v4' }]); assert.deepEqual(m.erros, []);
 });
 
 test('approve plan by card: without plan text no button, on request or confirmation', sem, async (t) => {
   const casa = await subir(t), m = { dados: soPlano([], { partes: [] }) }, p = await pagina(t, casa, m);
   assert.deepEqual(await botoes(p), ['Ver o plano', 'Mudar']);
-  m.dados.confirmacoes = [conf({})]; await reler(p); assert.deepEqual(await botoes(p), ['Ver o plano', 'Agora não']); assert.deepEqual(m.erros, []);
+  m.dados.confirmacoes = [conf({})]; await m.ir(); await p.waitForSelector('.ch-pede'); assert.deepEqual(await botoes(p), ['Ver o plano', 'Agora não']); assert.deepEqual(m.erros, []);
 });
 
 for (const idioma of ['pt', 'en']) for (const tema of ['dark', 'light']) test(`approve plan by card: readable green and fits phone (${idioma}, ${tema})`, sem, async (t) => {
   const casa = await subir(t), m = { dados: soPlano() }, p = await pagina(t, casa, m, { tema, idioma, largura: 360, altura: 780 }), b = p.locator('.ch-pede [data-k=aprovar]');
   assert.equal(await verdeDoPainel(b), true); assert.ok(await contraste(b) >= 4.5); assert.equal(await b.textContent(), idioma === 'en' ? 'Approve' : 'Aprovar'); await foto(p, `aprovar-${idioma}-${tema}-360`);
-  await p.waitForTimeout(PASSOU); await b.click(); await p.waitForTimeout(100);
+  await b.click(); await p.waitForTimeout(100);
   assert.equal(await b.textContent(), idioma === 'en' ? 'Confirm: approve the plan?' : 'Confirmar: aprovar o plano?'); assert.ok(await contraste(b) >= 4.5); await foto(p, `aprovar-confirmar-${idioma}-${tema}-360`);
   for (const largura of [320, 360, 1440]) { await p.setViewportSize({ width: largura, height: 780 }); await p.waitForTimeout(60); assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }, String(largura)); }
   await foto(p, `aprovar-confirmar-${idioma}-${tema}-1440`); assert.deepEqual(m.erros, []);
@@ -755,10 +753,10 @@ test('order is time: message and its thinking sit below what was there, with two
   const agora = new Date().toISOString();
   Object.assign(m.dados.tarefas[1], { estado: 'fazendo', acao: null, esperandoVoce: false, papeis: [{ id: 'dev' }], desde: agora });
   m.dados.avisos.push({ id: 'fato-3', numero: 3, titulo: plano.titulo, tipo: 'plano', quando: em(-3), aprovado: true, fechado: agora }); await reler(p);
-  const noFim = ['eu', 'dele', 'criadas 2', 'eu', 'dele', 'eu', 'dele', 'nota', 'anda'];
+  const noFim = ['eu', 'dele', 'criadas 2', 'eu', 'dele', 'pedido', 'eu', 'dele', 'nota', 'anda']; // approved elsewhere, the request says so in its place until they hide it
   assert.deepEqual(await linhaDoTempo(p), noFim);
   await mandarNoChat(p, 'boa'); await p.waitForSelector('.cv-msg.digitando'); assert.deepEqual(await linhaDoTempo(p), [...noFim, 'eu', 'pensando']);
-  soltar[1](); await acabou(p); await m.ir(); await p.waitForSelector('.ch-anda'); assert.deepEqual(await linhaDoTempo(p), [...noFim, 'eu', 'dele']);
+  soltar[1](); await acabou(p); await m.ir(); await p.waitForSelector('.ch-anda'); assert.deepEqual(await linhaDoTempo(p), [...noFim.filter((x) => x !== 'pedido'), 'eu', 'dele'], 'a new page only has what still waits');
   assert.deepEqual(m.erros, []);
 });
 
@@ -1101,13 +1099,13 @@ test('main broke: red card with each check, the log end, and Undo opens a PR onl
   assert.equal(await card.locator('summary').evaluate((e) => e.firstElementChild.tagName), 'svg');
   assert.match(await card.locator('.ch-hora').innerText(), /^\d{1,2}:\d{2}/); assert.equal(await p.locator('.ch-quebra-caixa > .ch-quando').innerText(), await card.locator('.ch-hora').innerText());
   await foto(p, 'quebrou-1280');
-  await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-desfazer]').click();
+  await card.locator('[data-k=q-desfazer]').click();
   await p.locator('.ch-qpergunta').waitFor(); assert.match(await p.locator('.ch-qpergunta').innerText(), /^Abrir uma PR que desfaz/);
   assert.deepEqual(await botoesDaQuebra(p), ['Abrir a PR', 'Agora não']); assert.equal(await p.locator('.ch-pede').count(), 0, 'the confirmation is not repeated as an open request');
   assert.equal(await card.locator('.ch-log').isVisible(), true, 'the open log stays open');
   assert.deepEqual(m.posts.filter(([r]) => r === '/api/esteira/main-quebrou').map(([, c]) => [c.numero, c.entrou, c.acao, c.conversa]), [[5, 29, 'reverter-main', CHAT]]);
   await foto(p, 'confirmar-1280');
-  await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-sim]').click();
+  await card.locator('[data-k=q-sim]').click();
   await p.locator('.ch-qnota a').waitFor();
   assert.equal(await p.locator('.ch-qnota').innerText(), 'Abri a PR 318, que desfaz o merge. Ela entra na main quando você mandar.');
   assert.equal(await p.locator('.ch-qnota a').getAttribute('href'), 'https://github.com/acme/loja/pull/318');
@@ -1121,14 +1119,14 @@ test('main broke: Fix creates the task, a refused Undo says why, and the card fi
   const card = p.locator('.ch-quebra'); await card.waitFor();
   assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] });
   await foto(p, 'quebrou-390');
-  await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-corrigir]').click(); await p.locator('.ch-qpergunta').waitFor();
+  await card.locator('[data-k=q-corrigir]').click(); await p.locator('.ch-qpergunta').waitFor();
   assert.deepEqual(await botoesDaQuebra(p), ['Criar a tarefa', 'Agora não']);
   assert.deepEqual(await semSobra(p), { pagina: 0, conversa: 0, fora: [] }); await foto(p, 'confirmar-390');
-  await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-sim]').click(); await p.locator('.ch-qtarefa').waitFor();
+  await card.locator('[data-k=q-sim]').click(); await p.locator('.ch-qtarefa').waitFor();
   assert.match(await lido(p.locator('.ch-qtarefa')), /Fila\s+Corrigir Testes \/ node 22 na main/);
   assert.deepEqual(await botoesDaQuebra(p), ['FilaCorrigir Testes / node 22 na main#6Tarefa 6', 'Desfazer']);
-  m.semAcesso = true; await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-desfazer]').click(); await p.locator('.ch-qpergunta').waitFor();
-  await p.waitForTimeout(PASSOU); await card.locator('[data-k=q-sim]').click(); await p.locator('.ch-ponto.er').waitFor();
+  m.semAcesso = true; await card.locator('[data-k=q-desfazer]').click(); await p.locator('.ch-qpergunta').waitFor();
+  await card.locator('[data-k=q-sim]').click(); await p.locator('.ch-ponto.er').waitFor();
   assert.match(await p.locator('.ch-qnota:has(.ch-ponto.er)').innerText(), /^Não deu para desfazer: Desenvolvedor não tem acesso de escrita/);
   assert.equal(await p.locator('.ch-quebra [data-k=q-desfazer]').count(), 0); await foto(p, 'recusado-390');
   // English: the same card, from the same record.

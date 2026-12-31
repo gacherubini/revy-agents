@@ -626,7 +626,7 @@ test("agirSemAprovacao counts for level 3 script: person own yes releases execut
   assert.equal(pedido.aprovacao.titulo, sim.titulo);
   assert.deepEqual(await decidir(e, { id: pedido.aprovacao.id, pessoa: "chefe", decisao: "aceitar" }, 1001), { erro: "Pedido não encontrado." });
   await decidir(e, { id: pedido.aprovacao.id, pessoa: "ana", decisao: "aceitar" }, 1002);
-  // passes with the request id: the plugin uses it to call contarScript (ops/agent/plugin/index.js)
+  // passes with the request id: the plugin uses it to call countScriptRun (ops/agent/plugin/index.js)
   const depois = await avaliarChamada(e, { entrada: "ana", pessoas, agentes: {}, chamada }, 1003);
   assert.deepEqual([depois.passa, depois.id], [true, pedido.aprovacao.id]);
   // without the mark, the same request goes to the owner

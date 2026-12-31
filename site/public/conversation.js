@@ -105,9 +105,12 @@ const cardParavel = () => Boolean(cardAtual?.podeParar && !emCurso.has(conversa)
 const filas = criarFilas();
 // Tab beat every 20 s; the takeover picks items of a dead tab (reload) when 180 s pass.
 setInterval(() => { filas.bater(); seguirFila(conversa); }, 20_000);
-// A hidden tab has a throttled timer: beats on return and on leaving ('saiu' lets the id be reassumed after reload).
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { filas.bater(); seguirFila(conversa); } else filas.bater(); });
-addEventListener('pagehide', () => filas.sair());
+// A hidden tab has a throttled timer: beats on return and on leaving ('saiu' lets the id be reassumed after reload). A page that leaves
+// becomes hidden after `pagehide`: that beat would erase 'saiu', and the reload would wait 3 min for what is its own.
+let pageLeft = false;
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { filas.bater(); seguirFila(conversa); } else if (!pageLeft) filas.bater(); });
+addEventListener('pagehide', () => { pageLeft = true; filas.sair(); });
+addEventListener('pageshow', () => { pageLeft = false; });
 // Another tab changed this conversation's queue (put, sent, removed, edited): the drawing follows, so no action applies to an item
 // no longer there. `key` null: the whole localStorage was cleared.
 addEventListener('storage', (e) => { if (conversa && (e.key === null || e.key === filas.chaveDe(conversa))) { pintarFila(); controles(); } });
@@ -942,7 +945,7 @@ const escrevendo = () => { const a = document.activeElement; return Boolean(a ==
 // pulls it, so the next can be clicked without searching. The last answer, a message from the field, the end button, or scrolling to the
 // end past the questions, follow the end again.
 let falaComPerguntas = null;
-const perguntasQueFaltam = () => (falaComPerguntas?.isConnected ? [...falaComPerguntas.querySelectorAll('.cv-perg:not(.respondida)')] : []);
+const perguntasQueFaltam = () => (falaComPerguntas?.isConnected ? [...falaComPerguntas.querySelectorAll('.cv-perg:not(.respondida), .ch-pede.espera')] : []);
 const faltaPergunta = () => perguntasQueFaltam().length > 0;
 function rolar(forcar = false) {
   const c = $('conversa');
@@ -2473,14 +2476,14 @@ async function renovarCsrf() {
   const d = await (await fetch('/api/agente', { cache: 'no-store' })).json();
   if (typeof d?.csrf === 'string' && d.csrf) csrf = d.csrf;
 }
-async function pedir(url, dados, signal, { junto = false, deNovo = false } = {}) {
+async function pedir(url, dados, signal, { junto = false, deNovo = false, keepalive = false } = {}) {
   const resposta = await (!dados && junto ? lerJunto(url) : fetch(url, dados ? {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify(dados), signal,
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify(dados), signal, keepalive,
   } : { cache: 'no-store' }));
   let resultado;
   try { resultado = await resposta.json(); } catch { throw Object.assign(new Error(semJson(resposta.status)), { caminho: caiuNoCaminho(resposta.status), status: resposta.status }); }
   if (resposta.status === 401) { location.href = '/entrar'; throw new Error(resultado.erro || tx('Sessão encerrada.')); }
-  if (resposta.status === 403 && resultado?.codigo === 'csrf' && dados && !deNovo) { await renovarCsrf(); return pedir(url, dados, signal, { deNovo: true }); }
+  if (resposta.status === 403 && resultado?.codigo === 'csrf' && dados && !deNovo) { await renovarCsrf(); return pedir(url, dados, signal, { deNovo: true, keepalive }); }
   // The status stays on error: the voice screen closes when the server no longer knows the call (403/404/410).
   if (!resposta.ok) throw Object.assign(new Error(resultado.erro || resultado.error || tx('Não foi possível concluir. Tente novamente.')), { status: resposta.status, ...(resultado.codigo && { codigo: resultado.codigo }), ...(resultado.podeEsperar && Number.isFinite(resultado.voltaEm) && { voltaEm: resultado.voltaEm }), ...(resultado.outra && { outra: resultado.outra }) });
   return resultado;
@@ -3614,7 +3617,8 @@ async function conferirConversa() {
 }
 // The Developer chat slots. Only the owner gets the agent sheet with `esteira` (/api/agentes), and routes check again.
 const tarefas = criarChatDeTarefas({
-  $, pedir, lendoNoLugar, tocar, jaVisto, avisar: mostrarAviso,
+  $, pedir, lendoNoLugar, tocar, jaVisto,
+  stored: criarFilas({ chave: id => `vb:resposta:${id}`, aba: filas.aba }), stay: el => { falaComPerguntas = el; },
   agente: () => agenteFixo, conversa: () => conversa, turno: () => emCurso.get(conversa) ?? null, vivo: () => emCurso.get(conversa)?.pendente ?? null,
   cortada: () => janela.maisAntigas, focar: focarSemTeclado, aoLigar: () => controles(),
   // What they are typing in the field stays: the button message goes to the queue, like any other.

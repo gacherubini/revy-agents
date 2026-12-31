@@ -26,8 +26,8 @@ import { fraseDaOferta } from "../agent/skill-offer.mjs";
 import { TIPOS } from "./facts.mjs";
 import { memoriaProjetosLigada } from "./project-memory.mjs";
 import { conversaValida, sessaoDaConversa, sessaoValida, textoDaPropostaNaConversa } from "./skill-in-conversation.mjs";
-import { executar } from "../skills/scripts-execution.mjs";
-import { anotarLog } from "../skills/skills.mjs";
+import { runSkillScript } from "../skills/scripts-execution.mjs";
+import { addLogEntry } from "../skills/skills.mjs";
 import { marcarLeitura } from "./cleanup.mjs";
 import { ferramentasDaProspeccao } from "../prospecting/tool-list.mjs";
 import { delegar } from "../agent/delegation.mjs";
@@ -185,7 +185,7 @@ const TOOLS = [
     name: "anotar_log",
     description: "Anota no LOGS.md da skill o que aconteceu ao usá-la: pedido atendido, erro, exceção, dado que faltou. Grava direto, sem aprovação, uma linha. Não é para regra nem fato da empresa: descoberta reutilizável vai por propor em Skills/<nome>/LEARNINGS.md, e mudança de método por propor no SKILL.md. Sem segredo e sem dado pessoal sensível; até 30 por dia em cada skill.",
     inputSchema: { type: "object", properties: { skill: texto("nome da skill, por exemplo fechamento-mes"), texto: texto("o que aconteceu, em uma linha de até 300 caracteres") }, required: ["skill", "texto"] },
-    rodar: (a) => `Anotado em ${anotarLog(RAIZ, { pessoa: PESSOA, skill: a.skill, texto: a.texto })}.`,
+    rodar: (a) => `Anotado em ${addLogEntry(RAIZ, { pessoa: PESSOA, skill: a.skill, texto: a.texto })}.`,
   },
   {
     name: "propor",
@@ -433,7 +433,7 @@ const TOOLS = [
     // The script reads disk on its own, outside the projects rule.
     rodar: (a) => {
       if (restritoNoPedido(RAIZ)) throw new Error("script de skill não roda para agente que não vê todos os projetos");
-      return executar(RAIZ, { pessoa: PESSOA, skill: a.skill, acao: a.acao, entrada: a.entrada ?? {} });
+      return runSkillScript(RAIZ, { pessoa: PESSOA, skill: a.skill, acao: a.acao, entrada: a.entrada ?? {} });
     },
   },
   // The Developer chat looks after tasks: the dashboard is what checks and runs. They belong to all projects: at the request of an

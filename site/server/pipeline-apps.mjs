@@ -21,7 +21,9 @@ const NOME_DE_HOST = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[
 const PROCURAR_DE_NOVO_MS = 5 * 60_000, MAX_SAIDA_NA_NOTA = 3000;
 const NAO_ACHEI = "Card não encontrado.";
 const GUIAS = { pt: "docs/docker.md#abrir-os-apps-que-o-desenvolvedor-faz", en: "docs/en/docker.md#open-the-apps-the-developer-builds" };
+const TEAM_LOGIN_GUIDE = { pt: "docs/login-da-equipe.md", en: "docs/en/team-login.md" };
 export const guiaDosApps = (idioma) => guideAddress(GUIAS, idioma);
+export const teamLoginGuide = (idioma) => guideAddress(TEAM_LOGIN_GUIDE, idioma);
 
 /**
  * `abridor`: criarAbridor. `porta`: criarPortaDosApps. `escutar()`: opens the apps port, if not already open. `estadoDe(conversation)`: the

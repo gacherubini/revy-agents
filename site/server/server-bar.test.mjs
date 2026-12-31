@@ -53,7 +53,8 @@ test('owner: bar has Team, Connections and Map (Routines only with module), New 
   // Bell stays outside bar, with today's markup, and person menu too.
   assert.match(html, /<\/aside>[\s\S]*id="notif-botao"/);
   assert.doesNotMatch(b, /notif-botao|id="eu-menu"/);
-  assert.deepEqual(menu(html), ['perfil', 'pessoas', 'projetos', 'memoria', 'ajustes', 'configuracoes', 'tela', 'monitor']);
+  // Two people registered: Proposals (`fila`) comes by itself.
+  assert.deepEqual(menu(html), ['perfil', 'pessoas', 'projetos', 'memoria', 'ajustes', 'configuracoes', 'tela', 'fila', 'monitor']);
 });
 
 test('owner with Routines on: Routines enters bar and lights on its page', async (t) => {

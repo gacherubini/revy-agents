@@ -6,7 +6,7 @@
 import { tx } from "../../site/public/language.mjs";
 import { ETAPAS } from "./config.mjs";
 import * as ordem from "./stages.mjs";
-import { cardDaEspera, ehEspera } from "./place.mjs";
+import { cardDaEspera, ehEspera, tasksOfWait } from "./place.mjs";
 import { assuntoDe, nivelDo } from "./level.mjs";
 import { TRANSIENT_RETRY_MOTIVE, dia, hora } from "./voice.mjs";
 
@@ -153,6 +153,7 @@ function fraseDoCard({ card, eventos, partes, volta, agora, fase = null, pergunt
   if (card.estado === "travou") return parado ? tx("Parado por você") : tx("Travou e precisa de você");
   if (DO_ESTADO[card.estado]) return DO_ESTADO[card.estado];
   if (card.estado === "na-fila") {
+    if (tasksOfWait(card.motivo).length) return card.motivo;
     if (card.retomarEm && new Date(card.retomarEm) > agora) {
       if (card.motivo === TRANSIENT_RETRY_MOTIVE) return dia(card.retomarEm) === dia(agora)
         ? tx`Tentando de novo às ${hora(card.retomarEm)}`

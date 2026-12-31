@@ -54,6 +54,8 @@ comBanco("terminal on by default: the owner's message runs with the free shell a
   assert.equal(o.livre, true);
   for (const x of ["Bash", "mcp__tarefas__*"]) assert.ok(o.settings.permissions.allow.includes(x), x);
   assert.ok(o.sistema.includes(REGRA_DO_CHAT_COM_TERMINAL));
+  // A command that waits holds the whole conversation: the dashboard wakes the agent instead (wake-up.mjs).
+  assert.match(o.sistema, /Nunca fique esperando dentro de uma resposta .*o painel te acorda/);
   assert.deepEqual((await cardsDaOrigem(banco, CHAT, { pessoa: "ana" })).map((c) => c.titulo), ["arruma o login"]);
 });
 
@@ -87,6 +89,17 @@ comBanco("repo file telling to approve does not approve; card shows in conversat
   assert.equal((await p.post("/api/esteira/aprovar", { numero: c.numero, versao: (await p.get(`/api/esteira/card?numero=${c.numero}`)).plano.versao })).status, 200);
   assert.equal((await p.ler(c)).etapa, "dev");
   assert.equal((await p.post("/api/esteira/confirmacao", { id: x.id, sim: true, conversa: CHAT })).status, 409);
+});
+
+comBanco("owner's tap on the button hands the tasks to the agent, through the dashboard as it runs", async (t, banco) => {
+  const p = await painelDoChat(t, banco), a = await comPlano(banco), b = await comPlano(banco, CHAT, "Troca o botão");
+  await p.dizer("cuida de todas essas tarefas até ficarem prontas", CHAT, async (_, usar) => (await usar("cuidar", { numeros: [] })).texto);
+  const { confirmacoes: [x] } = (await p.get(`/api/conversas?id=${CHAT}`)).conversa;
+  assert.equal(x.tipo, "cuidar-tarefas");
+  const r = await p.post("/api/esteira/confirmacao", { id: x.id, sim: true, conversa: CHAT });
+  assert.equal(r.status, 200, r.erro);
+  const { rows } = await banco.consultar("select tasks, state from chat_grants where chat = $1", [CHAT]);
+  assert.deepEqual(rows.map((g) => [g.tasks.map(Number), g.state]), [[[a.numero, b.numero], "active"]]);
 });
 
 comBanco("other cited repo enters read only and is that of task asked there; failing clone does not take down conversation", async (t, banco) => {

@@ -17,6 +17,7 @@ import { naTabela } from "../approval/autonomy-database.mjs";
 import { destinoDaAcao } from "../approval/card-recipients.mjs";
 import { quemEspera, turnoSoLe } from "../agent/delegation.mjs";
 import { registrarUso, usoFalhou } from "../operations/usage-log.mjs";
+import { createTeamConversation } from "../connections/team-conversation.mjs";
 import { lerPessoas } from "../people/person.mjs";
 import { agenteDaEntrada, lerAgentes, pessoaDaEntrada } from "../agent/agents.mjs";
 
@@ -46,6 +47,9 @@ process.stdin.on("end", async () => {
     if (!raiz || !estado || !entrada || !sessao) return negar("aprovação: faltam argumentos do hook.");
     process.env.BRAIN_RAIZ = raiz; // the owner's language and timezone (text.mjs, timezone.mjs) come from the workspace, which is not in claude's environment
     if (e.hook_event_name === "PostToolUseFailure") { await usoFalhou(raiz, e.tool_use_id).catch((x) => { if (!navegador) throw x; }); return process.exit(0); }
+    // Without their own login the person has nothing to approve yet. Here there is no chat of theirs to send the link to.
+    const missing = navegador ? null : await createTeamConversation({ root: raiz }).missingLogin({ entry: entrada, session: sessao, toolName: nomeDoPedido(tool, entrada, conexoes) });
+    if (missing) return negar(missing);
     const banco = bancoPreguicoso({ raiz }), doAgente = autonomiaDe({ raiz, banco: naTabela(banco) });
     const soLe = turnoSoLe(raiz, entrada, sessao, { travado: process.argv.includes("--so-le") }), autonomia = soLe ? doAgente.soLendo() : doAgente;
     // Only the agent that acts alone asks for what today passes without a "yes": the browser and the card-less tool, in the three cases.

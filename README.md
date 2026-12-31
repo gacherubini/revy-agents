@@ -142,6 +142,8 @@ Updating, a VPS by hand and your own domain with HTTPS are in [docs/en/docker.md
 [docs/en/backup.md](docs/en/backup.md). To install straight on
 your computer, point your code agent at [docs/en/install.md](docs/en/install.md) (in Portuguese, [INSTALAR.md](INSTALAR.md)).
 
+How your team uses the company's systems, each person with their own account, is in [docs/en/team-login.md](docs/en/team-login.md).
+
 ## How it works
 
 ```

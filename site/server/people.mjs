@@ -6,7 +6,10 @@ import { slugDaPessoa, variavelDoToken } from '../../ops/people/person-base.mjs'
 import { definirVariavel, lerVariaveis } from '../../ops/common/env-file.mjs';
 import { fotoDe, nomeDe, preferenciasDe, salvarNome, validName } from './profile.mjs';
 import { hojeEmSaoPaulo, vigente } from '../../ops/approval/permissions.mjs';
-import { lerIntegracoesAtivas } from '../../ops/connections/integrations.mjs';
+import { lerIntegracoesAtivas, teamConnections } from '../../ops/connections/integrations.mjs';
+import { systemsOf } from './people-systems.mjs';
+import { withoutTeamGrants } from './team-connections.mjs';
+import { anyWayTo } from '../../ops/connections/team-conversation.mjs';
 import { erro } from './skills.mjs';
 import { lerAgentes } from '../../ops/agent/agents.mjs';
 import { naFila } from './agents.mjs';
@@ -56,6 +59,8 @@ const daPessoa = (raiz, id, perfil, agora, registro) => ({
   // Owner: "todos". Collaborator: "todos" or the ids that still exist (without field, empty list: only Revy).
   agentes: perfil.dono === true || perfil.agentes === 'todos' ? 'todos' : agentesDaPessoa(perfil, lerAgentes(raiz)),
   liberado: (perfil.liberado ?? []).map(({ tool, modo, ate }) => ({ tool, modo, ate: ate ?? null, vigente: vigente({ ate }, agora) })),
+  sistemas: systemsOf(raiz, id, agora),
+  recebeLink: Boolean(anyWayTo(raiz, id)), // is there a chat to send a login link to?
 });
 
 // The tools of the connected integrations, grouped by app for the screen: on Composio the app is the
@@ -69,6 +74,7 @@ function aplicativos(raiz) {
   const semComposio = moduloLigado('pessoas', raiz);
   for (const [nome, i] of Object.entries(integracoes)) {
     if (semComposio && nome === 'composio') continue;
+    if (i.equipe) continue; // each person has their own login: there is nothing to grant
     const grupos = nome === 'composio' ? Object.entries(i.toolkits ?? {}) : [[nome, i.tools]];
     for (const [slug, tools] of grupos) apps.push({ id: `${nome}:${slug}`, slug, nome: nome === 'composio' ? nomeToolkit(slug) : (i.nome ?? nome[0].toUpperCase() + nome.slice(1)), marca: marca(slug), tools: tools.map(t => `${nome}__${t}`) });
   }
@@ -104,7 +110,7 @@ export function salvarPessoa(raiz, dados, agora = Date.now()) {
     const donas = donasDasContas(raiz);
     contas = [...new Set(dados.contas)].filter(id => donas[id] === EMPRESA).sort();
   }
-  try { definirPermissoes(raiz, pessoa, { papel: dados.papel, desenvolvedor: dados.desenvolvedor, liberado, contas, agirSemAprovacao: dados.agirSemAprovacao }); }
+  try { definirPermissoes(raiz, pessoa, { papel: dados.papel, desenvolvedor: dados.desenvolvedor, liberado: withoutTeamGrants(liberado, teamConnections(raiz)), contas, agirSemAprovacao: dados.agirSemAprovacao }); }
   catch (e) { throw erro(e.status ?? 400, e.message.replace(/^[a-z][a-z0-9-]*: /, '')); }
   const todos = lerPessoas(raiz);
   return { pessoa: daPessoa(raiz, pessoa, todos[pessoa], agora, todos) };
@@ -130,7 +136,12 @@ export function adicionarPessoa(raiz, { nome, celular }, agora = Date.now()) {
 }
 
 // The same, waiting its turn in the queue: a number that `editPerson` may still give back is not free for someone new.
-export const addPerson = (raiz, dados, agora) => naFila(raiz, () => adicionarPessoa(raiz, dados, agora));
+// `disconnect`, as in removePerson: a login that a removal failed to delete is not for someone new with the same name.
+export const addPerson = (raiz, dados, agora, disconnect) => naFila(raiz, async () => {
+  const pessoa = slugDoNome(String(dados.nome ?? '').trim());
+  if (pessoa && !Object.hasOwn(registro(raiz), pessoa)) await disconnect(pessoa);
+  return adicionarPessoa(raiz, dados, agora);
+});
 
 // Asks the gateway for the config of the registry just written. If it refuses, `undo` takes only this change out of the current file:
 // what other screens wrote in the meantime stays.
@@ -166,17 +177,20 @@ export function editPerson({ raiz, pessoa, nome, celular, regenerar, agora = Dat
 }
 
 // Out of the registry, and without password or timesheet token. The private folder and the routines stay; `routines` says how many.
-// Password and token only go after the gateway accepted: they do not come back.
-export function removePerson({ raiz, pessoa, regenerar }) {
+// Password, token and the logins to the team's systems only go after the gateway accepted: they do not come back.
+// `disconnect(person)`: { unconfirmed: [system name] }, of the systems that did not confirm the cut, which the owner has to check there.
+export function removePerson({ raiz, pessoa, regenerar, disconnect }) {
   return naFila(raiz, async () => {
     pessoaValida(raiz, pessoa);
     const { [pessoa]: removed, ...rest } = lerPessoas(raiz);
     if (removed.dono === true) throw erro(409, 'O dono não pode ser removido.');
-    const routines = routinesOf(raiz, pessoa).length;
+    const routines = routinesOf(raiz, pessoa).length, held = systemsOf(raiz, pessoa, Date.now()).filter((x) => x.estado !== 'nao-entrou').map((x) => x.nome);
     gravarPessoas(raiz, rest);
     await regenerateOrUndo(raiz, regenerar, (current) => { current[pessoa] ??= removed; });
     dropAccess(raiz, pessoa);
-    return { removed: pessoa, routines, mexidos: [relativo.pessoas] };
+    // The person is already out: a failure here does not bring them back, it only asks the owner to check.
+    const { unconfirmed } = await disconnect(pessoa).catch((e) => { console.error(`Painel: os acessos de @${pessoa} não foram apagados: ${e.message}`); return { unconfirmed: held }; });
+    return { removed: pessoa, routines, ...(unconfirmed.length && { unconfirmed }), mexidos: [relativo.pessoas] };
   });
 }
 

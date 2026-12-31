@@ -178,6 +178,7 @@ export default {
   "É uma tarefa rápida. Já vou fazer: {0}. Se não for isso, me fala.": "This is a quick task. I'm starting now: {0}. If that's not it, tell me.",
   "Li. Estou {0} e já te respondo.": "Got it. I'm in the middle of a step and will answer you shortly.",
   "Li. Começo assim que {0} terminar.": "Got it. I'll start as soon as {0} finishes.",
+  "Li. Espero {0} entrar na main e já te respondo.": "Got it. I'm waiting for {0} to be on main and will answer you then.",
   "Li. Bati o limite de uso. Volto às {0} e já te respondo.": "Got it. I hit the usage limit. I'll be back at {0} and will answer you then.",
   "Li. Bati o limite de uso. Volto em {0} às {1} e já te respondo.": "Got it. I hit the usage limit. I'll be back on {0} at {1} and will answer you then.",
   "Li. Já vou começar.": "Got it. Starting now.",

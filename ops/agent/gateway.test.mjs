@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { raizDoMotor } from "../common/roots.mjs";
-import { ambienteDoPerfil, argumentosDoGateway, prepararPerfilDoCaso } from "../skills/skills-quality.mjs";
+import { profileEnv, gatewayArgs, prepareCaseProfile } from "../skills/skills-quality.mjs";
 import { acharBash } from "../operations/service.mjs";
 
 const BASH = acharBash();
@@ -149,13 +149,13 @@ test("skills gate on local install: disposable profile gets config, and brain ~/
   mkdirSync(join(staging, "config"));
   writeFileSync(join(staging, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true } }));
   // The skills-qualidade --todas path: the case profile, its config and environment with which it calls gateway.sh.
-  const alvo = prepararPerfilDoCaso({ raiz: ws, staging, caso: { perfil: "cliente", pedido: "oi" } });
-  const [, ...args] = argumentosDoGateway({ perfil: alvo.perfil, sessao: "s1", pedido: "oi" });
+  const alvo = prepareCaseProfile({ raiz: ws, staging, caso: { perfil: "cliente", pedido: "oi" } });
+  const [, ...args] = gatewayArgs({ perfil: alvo.perfil, sessao: "s1", pedido: "oi" });
   const script = join(motor, "ops", "agent", "gateway.sh").replaceAll("\\", "/");
   const rodar = (env) => spawnSync(BASH, [script, ...args], { env, cwd: ws, encoding: "utf8", timeout: 60_000 });
   const limpo = ambienteLimpo({ casa, caminhos: [dirname(process.execPath)] });
 
-  const r = rodar(ambienteDoPerfil(ws, alvo, limpo));
+  const r = rodar(profileEnv(ws, alvo, limpo));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, new RegExp(`OPENCLAW-FALSO --profile ${alvo.perfil} agent`));
   assert.equal(readFileSync(vivo, "utf8"), '{"vivo": true}');

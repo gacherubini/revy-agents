@@ -12,6 +12,7 @@ import { fraseEm } from "../common/text.mjs";
 import { erro } from "../common/util.mjs";
 import { aprender } from "../company/preferences.mjs";
 import { evento, eventos, lerCard } from "./cards.mjs";
+import { GRANT_ACTIONS } from "./grant.mjs";
 import { fixBreak } from "./main-undo.mjs";
 import { ABRA_O_PLANO, planoDoDono } from "./owner-plan.mjs";
 import { opcaoDeCriar } from "./new-repo.mjs";
@@ -152,11 +153,14 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
     // What the text alone does not say: who the preference applies to, which part changes, and that the paused task moves again.
     const vai = { vale: c.acao === "lembrar" ? d.vale : null, parte: c.acao === "mudar" && card?.estado === "spec-para-aprovar" ? (d.etapa === "design" ? "tela" : "plano") : null,
       retoma: c.acao === "retomar" || (c.acao === "mudar" && card?.estado === "travou" && card.motivo === PARADO_PELO_DONO) };
+    // The tasks it is about, for the screen to show one per row, and what handing them over allows. Telegram reads `texto`.
+    const itens = d.cuidar ?? (d.envios && await Promise.all(d.envios.map(async ({ numero }) => ({ numero, titulo: soVisivel((await lerCard(banco, numero))?.titulo ?? "") }))));
     return {
       id: c.id, tipo: c.acao, numero: c.card, titulo: card ? soVisivel(card.titulo) : null, pergunta: diz(f.pergunta(c, vai)),
       texto: d.texto ?? null, ...vai,
       respostas: DA_DUVIDA.includes(c.acao) ? Object.entries(d.respostas).map(([pergunta, resposta]) => ({ pergunta, resposta })) : [],
       tarefas: (d.tarefas ?? []).map((t) => ({ titulo: t.titulo, pedido: t.pedido, repo: t.repo ?? null, modo: t.nivel ?? null })),
+      ...(itens && { itens: itens.map(({ numero, titulo }) => ({ numero, titulo })) }), ...(c.acao === "cuidar-tarefas" && { pode: GRANT_ACTIONS }),
       ...(DA_MAIN.includes(c.acao) && { entrou: d.entrou }), // the break card (chat-tasks.mjs) shows it under its own merge
       sim: diz(f.sim), nao: diz(NAO), quando: c.criada, vence: new Date(new Date(c.criada).getTime() + VALE_MS),
     };
@@ -183,10 +187,10 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
     return { id: r.id, nova: true, tela: await paraATela(linha(r)) };
   }
 
-  /** Creates a chat task: `t` is { titulo, pedido, repo, nivel, escolha }, and `pedido` is already the whole text the card receives. */
+  /** Creates a chat task: `t` is { titulo, pedido, repo, repoSugerido, falaDoDono, nivel, escolha }, and `pedido` is already the whole text the card receives. */
   async function nascer({ pessoa, agente, conversa, turno = null, rotina = null }, crua) {
     const t = limpar(crua);
-    const { card } = await escrever("/api/esteira/criar", { agente, repo: t.repo ?? null, pedido: t.pedido, ...(t.escolha ?? {}) }, { dono: pessoa, doChat: { origem: conversa, nivel: t.nivel ?? null, marca: { conversa, turno, pedido: t.resumo ?? t.pedido, ...(rotina && { rotina: rotina.id, nomeDaRotina: rotina.nome ?? null }) } } });
+    const { card } = await escrever("/api/esteira/criar", { agente, repo: t.repo ?? null, pedido: t.pedido, ...(t.escolha ?? {}) }, { dono: pessoa, doChat: { origem: conversa, nivel: t.nivel ?? null, repoSugerido: t.repoSugerido ?? null, falaDoDono: t.falaDoDono ?? null, marca: { conversa, turno, pedido: t.resumo ?? t.pedido, ...(rotina && { rotina: rotina.id, nomeDaRotina: rotina.nome ?? null }) } } });
     return card;
   }
 

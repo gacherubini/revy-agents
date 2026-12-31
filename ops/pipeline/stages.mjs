@@ -203,6 +203,11 @@ const SEM_COMMIT = "Não faça commit nem push: o servidor commita.";
 // Tests and the browser wait in one queue per computer (heavy-turn.mjs): the hook refuses what does not have the turn, and says so.
 const VEZ_DE_TESTAR = "Testes e navegador esperam a vez, numa fila só com as outras tarefas. Rode teste sempre em primeiro plano. Se vier o aviso de que a vez ainda não chegou, rode de novo o mesmo comando, sem mudar nada, quantas vezes for preciso. " +
   "Abra o navegador só no fim e feche com browser_close assim que terminar: aberto, ele segura as outras tarefas.";
+// The check can fail because of the computer: another project's database on the port the tests use. Dev asked the owner to start a database and set
+// a variable, which the check never gets (its environment is a closed list, check.mjs), and the card locked with the code right.
+const FALHA_DO_COMPUTADOR = "Se um teste ou a checagem falhar por causa deste computador e não do código (porta ocupada, banco ou serviço que falta), resolver também é seu. A checagem roda o mesmo comando, num ambiente que ninguém configura por fora: " +
+  "arrume no próprio repositório, de um jeito que funcione em qualquer computador e sem mudar como o CI roda, como subir um banco descartável numa porta livre e apagar no fim. " +
+  "Não pare nem mude o que é de outro projeto. Não peça ao dono para rodar comando nem configurar variável: só pergunte se faltar algo que só ele tem, como uma chave. Nunca pule nem enfraqueça um teste para passar.";
 // The tests the server check will run after this loop (null: the repo does not use `node --test` with files). Dev does not run them
 // before: it would be the same minutes twice, and what fails comes back to the same session.
 export function linhaDosTestes(testes) {
@@ -397,7 +402,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
         "Se a mudança tem lógica, escreva um teste para ela; texto e estilo não precisam.",
         SO_A_AREA,
         ...(linhaDosTestes(extras.testes) ? [linhaDosTestes(extras.testes)] : []),
-        VEZ_DE_TESTAR,
+        VEZ_DE_TESTAR, FALHA_DO_COMPUTADOR,
         SEM_COMMIT,
         SEM_ATALHO,
         ...(card.tela ? [
@@ -418,7 +423,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
       SO_A_AREA,
       ...(linhaDosTestes(extras.testes) ? [linhaDosTestes(extras.testes)] : []),
-      VEZ_DE_TESTAR,
+      VEZ_DE_TESTAR, FALHA_DO_COMPUTADOR,
       SEM_COMMIT,
       SEM_ATALHO,
       VIDEO_PARA_O_DONO(pasta),
@@ -642,7 +647,7 @@ function pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, sit
     if (mensagens?.length) partes.push(blocoDeMensagens("dev", mensagens, "", idioma));
   } else partes.push(fimDoRetorno({ ...retorno, itens: [...[retorno.itens].flat(), ...(mensagens ?? [])] }, idioma));
   if (estado) partes.push(estado);
-  partes.push(["Se mudar código:", "Rode só os testes da área que mudou, nunca a suíte inteira.", VEZ_DE_TESTAR, SEM_COMMIT, SEM_ATALHO, LINHA_DO_COMMIT].join("\n"));
+  partes.push(["Se mudar código:", "Rode só os testes da área que mudou, nunca a suíte inteira.", VEZ_DE_TESTAR, FALHA_DO_COMPUTADOR, SEM_COMMIT, SEM_ATALHO, LINHA_DO_COMMIT].join("\n"));
   return partes.join("\n\n");
 }
 
@@ -658,6 +663,7 @@ export function pedidoDeContinuacao({ card, motivo, retorno, ticket, tickets, at
       const fim = r ? fimDoRetorno(r, idioma) : "";
       if (fim) partes.push(fim);
     }
+    partes.push(FALHA_DO_COMPUTADOR);
   } else {
     const n = (card?.subcard ?? 0) + 1;
     if (Number.isInteger(ate) && ate > n) {

@@ -155,8 +155,8 @@ test('search filters catalog at once; no result, searches full catalog; "Conecta
   // The sign-in site cannot reach the dashboard's tab. waitForFunction, because the new tab may still be going to its address.
   await aba.waitForFunction(() => window.opener === null);
   await p.locator('#fechar-ligar').click();
-  // "Add custom": MCP server address.
-  await p.locator('#personalizado').click();
+  // "Connect by address": MCP server address.
+  await p.locator('#ligar-endereco').click();
   assert.equal(await p.locator('#ligar input[type=url]').evaluate(e => e === document.activeElement), true);
 });
 

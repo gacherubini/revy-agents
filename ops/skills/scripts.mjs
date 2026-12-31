@@ -18,139 +18,139 @@ import { relativo, arquivoScriptsSim, pastaBackups } from "../common/paths.mjs";
 // Permission mode does NOT block the network: that is checked before the queue.
 // Protocol in JSON lines: stdin receives {"entrada":...} and then bridge answers; stdout returns
 // {"ponte":{id,tool,params}} (tool request, level 2 only) and finally {"saida":...}.
-export const LIMITE_SAIDA = 1024 * 1024;
-export const ARQUIVO_PONTE = fileURLToPath(new URL("./scripts-bridge.mjs", import.meta.url));
-export const ARQUIVO_PRELOAD = fileURLToPath(new URL("./scripts-preload.mjs", import.meta.url));
+export const MAX_OUTPUT_CHARS = 1024 * 1024;
+export const BRIDGE_FILE = fileURLToPath(new URL("./scripts-bridge.mjs", import.meta.url));
+export const PRELOAD_FILE = fileURLToPath(new URL("./scripts-preload.mjs", import.meta.url));
 
-export function scriptDaSkill(raiz, skill, acao) {
-  if (typeof skill !== "string" || !NOME_SKILL.test(skill)) throw new Error(`Nome de skill inválido: ${skill}`);
-  if (typeof acao !== "string" || !NOME_ACAO.test(acao)) throw new Error(`Nome de ação inválido: ${acao}`);
-  let pasta = resolve(raiz, "Skills", skill);
-  if (existsSync(pasta)) pasta = realpathSync(pasta); // permission mode compares the real path (macOS: /var -> /private/var)
-  const md = join(pasta, "SKILL.md");
+export function skillScript(root, skill, acao) {
+  if (typeof skill !== "string" || !SKILL_NAME.test(skill)) throw new Error(`Nome de skill inválido: ${skill}`);
+  if (typeof acao !== "string" || !ACTION_NAME.test(acao)) throw new Error(`Nome de ação inválido: ${acao}`);
+  let folder = resolve(root, "Skills", skill);
+  if (existsSync(folder)) folder = realpathSync(folder); // permission mode compares the real path (macOS: /var -> /private/var)
+  const md = join(folder, "SKILL.md");
   if (!existsSync(md)) throw new Error(`Skill inexistente: ${skill}`);
-  const def = scriptsDoCabecalho(readFileSync(md, "utf8")).find((s) => s.acao === acao);
+  const def = scriptsFromHeader(readFileSync(md, "utf8")).find((s) => s.acao === acao);
   if (!def) throw new Error(`A skill ${skill} não declara o script ${acao}`);
-  const arquivo = join(pasta, "scripts", `${acao}.mjs`);
+  const arquivo = join(folder, "scripts", `${acao}.mjs`);
   if (!existsSync(arquivo)) throw new Error(`Arquivo do script ausente: Skills/${skill}/scripts/${acao}.mjs`);
-  if (!realpathSync(arquivo).startsWith(realpathSync(pasta) + sep)) throw new Error("O script precisa ficar dentro da pasta da skill");
+  if (!realpathSync(arquivo).startsWith(realpathSync(folder) + sep)) throw new Error("O script precisa ficar dentro da pasta da skill");
   return { skill, acao, nivel: def.nivel, dominios: def.dominios, tools: def.tools, chaves: def.chaves, grava: def.grava, arquivo };
 }
 
 // What Windows (or Unix) needs for a Node process to work; no .env key.
-const AMBIENTE_DO_SISTEMA = ["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "LANG", "TZ"];
+const SYSTEM_ENV = ["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "LANG", "TZ"];
 
 // Level 3 receives only this. The name is compared case-insensitively (on Windows, Path and PATH are the same variable).
-export function ambienteDoNivel3(chaves = [], env = process.env) {
-  const quer = new Set([...AMBIENTE_DO_SISTEMA, ...chaves].map((k) => k.toUpperCase()));
-  return Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && quer.has(k.toUpperCase())));
+export function level3Env(chaves = [], env = process.env) {
+  const wanted = new Set([...SYSTEM_ENV, ...chaves].map((k) => k.toUpperCase()));
+  return Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && wanted.has(k.toUpperCase())));
 }
 
-function sandboxDoNode(def, { tmp, ponte }) {
+function nodeSandbox(def, { tmp, ponte }) {
   return def.nivel === 3 ? [] : [
     "--permission",
     `--allow-fs-read=${dirname(dirname(def.arquivo))}`,
     `--allow-fs-read=${ponte}`,
     `--allow-fs-write=${tmp}`,
-    `--allow-fs-read=${ARQUIVO_PRELOAD}`,
+    `--allow-fs-read=${PRELOAD_FILE}`,
     "--disallow-code-generation-from-strings",
-    `--import=${pathToFileURL(ARQUIVO_PRELOAD).href}`,
+    `--import=${pathToFileURL(PRELOAD_FILE).href}`,
   ];
 }
 
-export function argumentosDoNode(def, { tmp, ponte = ARQUIVO_PONTE }) {
-  return [...sandboxDoNode(def, { tmp, ponte }), def.arquivo, pathToFileURL(ponte).href];
+export function nodeArgs(def, { tmp, ponte = BRIDGE_FILE }) {
+  return [...nodeSandbox(def, { tmp, ponte }), def.arquivo, pathToFileURL(ponte).href];
 }
 
-// Runs a script's cases through rodarScript (outside the sandbox; the script, inside it, in the level's isolation).
-// With `codigo`, tests in a copy of the skill folder with the declared script; without it, tests what is already in `raiz`.
+// Runs a script's cases through runScript (outside the sandbox; the script, inside it, in the level's isolation).
+// With `codigo`, tests in a copy of the skill folder with the declared script; without it, tests what is already in `root`.
 // Returns { ok, saida }: saida lists the failed cases (name, expected, received), trimmed.
-export async function rodarCasos(raiz, { skill, acao, nivel, dominios = [], tools = [], chaves = [], grava = [], codigo, casos, tempoMs = TEMPO_MAXIMO_MS, tmpBase }) {
-  let lista;
-  try { lista = validarCasos(casos); } catch (e) { return { ok: false, saida: e.message }; }
+export async function runCases(root, { skill, acao, nivel, dominios = [], tools = [], chaves = [], grava = [], codigo, casos, tempoMs = MAX_RUN_MS, tmpBase }) {
+  let list;
+  try { list = validateCases(casos); } catch (e) { return { ok: false, saida: e.message }; }
   const tmp = realpathSync(mkdtempSync(join(tmpBase ?? tmpdir(), "casos-script-")));
   try {
-    let base = raiz;
+    let baseRoot = root;
     if (codigo !== undefined) {
-      const pasta = join(tmp, "Skills", skill);
-      cpSync(join(raiz, "Skills", skill), pasta, { recursive: true });
-      const md = join(pasta, "SKILL.md");
-      writeFileSync(md, comScriptDeclarado(readFileSync(md, "utf8"), { acao, nivel, dominios, tools, chaves, grava }));
-      mkdirSync(join(pasta, "scripts"), { recursive: true });
-      writeFileSync(join(pasta, "scripts", `${acao}.mjs`), codigo);
-      base = tmp;
+      const folder = join(tmp, "Skills", skill);
+      cpSync(join(root, "Skills", skill), folder, { recursive: true });
+      const md = join(folder, "SKILL.md");
+      writeFileSync(md, withDeclaredScript(readFileSync(md, "utf8"), { acao, nivel, dominios, tools, chaves, grava }));
+      mkdirSync(join(folder, "scripts"), { recursive: true });
+      writeFileSync(join(folder, "scripts", `${acao}.mjs`), codigo);
+      baseRoot = tmp;
     }
-    const falhas = [];
-    const fim = Date.now() + tempoMs;
-    const mostra = (v) => JSON.stringify(v) ?? "undefined";
-    for (const c of lista) {
-      const fixa = c.ponte ?? {};
+    const failures = [];
+    const deadline = Date.now() + tempoMs;
+    const show = (v) => JSON.stringify(v) ?? "undefined";
+    for (const c of list) {
+      const fixedReplies = c.ponte ?? {};
       const ponte = async (tool) => {
-        if (!Object.hasOwn(fixa, tool)) throw new Error(`a ponte do caso não responde a ${tool}`);
-        return fixa[tool];
+        if (!Object.hasOwn(fixedReplies, tool)) throw new Error(`a ponte do caso não responde a ${tool}`);
+        return fixedReplies[tool];
       };
       // Level 3 runs directly on the machine: cases go in rehearsal, so the check touches nothing.
-      const r = await rodarScript(base, { skill, acao, entrada: c.entrada, ponte, tempoMs: Math.max(1, fim - Date.now()), tmpBase, ensaio: nivel === 3 });
+      const r = await runScript(baseRoot, { skill, acao, entrada: c.entrada, ponte, tempoMs: Math.max(1, deadline - Date.now()), tmpBase, ensaio: nivel === 3 });
       if ("erro" in c) {
-        if (r.ok) falhas.push(`${c.nome}: esperava erro com "${c.erro}", recebeu saída ${mostra(r.saida)}`);
-        else if (!r.erro.includes(c.erro)) falhas.push(`${c.nome}: esperava erro com "${c.erro}", recebeu "${r.erro}"`);
-      } else if (!r.ok) falhas.push(`${c.nome}: esperava ${mostra(c.saida)}, deu erro "${r.erro}"`);
-      else if (!isDeepStrictEqual(r.saida, c.saida)) falhas.push(`${c.nome}: esperava ${mostra(c.saida)}, recebeu ${mostra(r.saida)}`);
+        if (r.ok) failures.push(`${c.nome}: esperava erro com "${c.erro}", recebeu saída ${show(r.saida)}`);
+        else if (!r.erro.includes(c.erro)) failures.push(`${c.nome}: esperava erro com "${c.erro}", recebeu "${r.erro}"`);
+      } else if (!r.ok) failures.push(`${c.nome}: esperava ${show(c.saida)}, deu erro "${r.erro}"`);
+      else if (!isDeepStrictEqual(r.saida, c.saida)) failures.push(`${c.nome}: esperava ${show(c.saida)}, recebeu ${show(r.saida)}`);
     }
-    return { ok: !falhas.length, saida: falhas.map((f) => f.slice(0, 300)).join(" | ").slice(0, 1000) };
+    return { ok: !failures.length, saida: failures.map((f) => f.slice(0, 300)).join(" | ").slice(0, 1000) };
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 
 // `ensaio`: the script receives ensaio() true and must change nothing (level 3: first run and cases).
-export async function rodarScript(raiz, { skill, acao, entrada, ponte = null, tempoMs = TEMPO_MAXIMO_MS, tmpBase, env = process.env, ensaio }) {
-  const t0 = Date.now();
-  const ms = () => Date.now() - t0;
+export async function runScript(root, { skill, acao, entrada, ponte = null, tempoMs = MAX_RUN_MS, tmpBase, env = process.env, ensaio }) {
+  const startedAt = Date.now();
+  const elapsed = () => Date.now() - startedAt;
   let def;
-  try { def = scriptDaSkill(raiz, skill, acao); } catch (e) { return { ok: false, erro: e.message, ms: ms() }; }
+  try { def = skillScript(root, skill, acao); } catch (e) { return { ok: false, erro: e.message, ms: elapsed() }; }
   const tmp = mkdtempSync(join(tmpBase ?? tmpdir(), "script-"));
   try {
-    return await new Promise((fim) => {
-      const filho = spawn(process.execPath, argumentosDoNode(def, { tmp: realpathSync(tmp) }), {
-        cwd: tmp, env: def.nivel === 3 ? ambienteDoNivel3(def.chaves, env) : {}, stdio: ["pipe", "pipe", "pipe"],
+    return await new Promise((done) => {
+      const child = spawn(process.execPath, nodeArgs(def, { tmp: realpathSync(tmp) }), {
+        cwd: tmp, env: def.nivel === 3 ? level3Env(def.chaves, env) : {}, stdio: ["pipe", "pipe", "pipe"],
       });
-      let saida, buf = "", err = "", estourou = false, acabou = false;
-      const terminar = (r) => { if (acabou) return; acabou = true; clearTimeout(timer); fim({ ...r, ms: ms() }); };
-      const timer = setTimeout(() => { estourou = true; filho.kill("SIGKILL"); }, tempoMs);
-      const escrever = (obj) => { if (!filho.stdin.destroyed) filho.stdin.write(linhaJson(obj)); };
-      filho.stdin.on("error", () => {});
-      escrever({ entrada, ensaio: ensaio === true });
+      let output, buf = "", err = "", exceeded = false, finished = false;
+      const finish = (r) => { if (finished) return; finished = true; clearTimeout(timer); done({ ...r, ms: elapsed() }); };
+      const timer = setTimeout(() => { exceeded = true; child.kill("SIGKILL"); }, tempoMs);
+      const send = (obj) => { if (!child.stdin.destroyed) child.stdin.write(linhaJson(obj)); };
+      child.stdin.on("error", () => {});
+      send({ entrada, ensaio: ensaio === true });
 
-      async function tratarPonte(p) {
+      async function handleBridge(p) {
         const id = p?.id;
         try {
           if (def.nivel !== 2 || typeof ponte !== "function") throw new Error("este script não tem ponte");
           if (typeof p.tool !== "string" || !def.tools.includes(p.tool)) throw new Error(`tool não declarada no script: ${p.tool}`);
-          escrever({ ponte: { id, resultado: await ponte(p.tool, p.params ?? {}) } });
-        } catch (e) { escrever({ ponte: { id, erro: String(e?.message ?? e).slice(0, 300) } }); }
+          send({ ponte: { id, resultado: await ponte(p.tool, p.params ?? {}) } });
+        } catch (e) { send({ ponte: { id, erro: String(e?.message ?? e).slice(0, 300) } }); }
       }
-      const linha = (l) => {
+      const handleLine = (l) => {
         let j; try { j = JSON.parse(l); } catch { return; }
-        if (j && typeof j === "object" && j.ponte) tratarPonte(j.ponte);
-        else if (j && typeof j === "object" && "saida" in j) saida = j;
+        if (j && typeof j === "object" && j.ponte) handleBridge(j.ponte);
+        else if (j && typeof j === "object" && "saida" in j) output = j;
       };
-      filho.stdout.on("data", (d) => {
+      child.stdout.on("data", (d) => {
         buf += d;
-        if (buf.length > LIMITE_SAIDA) { estourou = "saida"; filho.kill("SIGKILL"); return; }
-        const partes = buf.split("\n"); buf = partes.pop();
-        partes.forEach(linha);
+        if (buf.length > MAX_OUTPUT_CHARS) { exceeded = "saida"; child.kill("SIGKILL"); return; }
+        const parts = buf.split("\n"); buf = parts.pop();
+        parts.forEach(handleLine);
       });
-      filho.stderr.on("data", (d) => { err = (err + d).slice(-LIMITE_SAIDA); });
-      filho.on("error", (e) => terminar({ ok: false, erro: `não consegui iniciar o script: ${e.message}` }));
-      filho.on("close", (codigo) => {
-        if (buf.trim()) linha(buf);
-        if (estourou === true) return terminar({ ok: false, erro: "tempo esgotado" });
-        if (estourou === "saida") return terminar({ ok: false, erro: "saída grande demais" });
-        if (codigo !== 0) {
-          const ultima = err.split("\n").filter((x) => x.trim() && !/^\s+at /.test(x) && !/^Node\.js v/.test(x) && !/^[\s^~]+$/.test(x)).pop() ?? "";
-          return terminar({ ok: false, erro: `script saiu com código ${codigo}${ultima ? `: ${ultima.trim().slice(0, 300)}` : ""}` });
+      child.stderr.on("data", (d) => { err = (err + d).slice(-MAX_OUTPUT_CHARS); });
+      child.on("error", (e) => finish({ ok: false, erro: `não consegui iniciar o script: ${e.message}` }));
+      child.on("close", (code) => {
+        if (buf.trim()) handleLine(buf);
+        if (exceeded === true) return finish({ ok: false, erro: "tempo esgotado" });
+        if (exceeded === "saida") return finish({ ok: false, erro: "saída grande demais" });
+        if (code !== 0) {
+          const lastLine = err.split("\n").filter((x) => x.trim() && !/^\s+at /.test(x) && !/^Node\.js v/.test(x) && !/^[\s^~]+$/.test(x)).pop() ?? "";
+          return finish({ ok: false, erro: `script saiu com código ${code}${lastLine ? `: ${lastLine.trim().slice(0, 300)}` : ""}` });
         }
-        if (!saida) return terminar({ ok: false, erro: "saída não é JSON" });
-        terminar({ ok: true, saida: saida.saida });
+        if (!output) return finish({ ok: false, erro: "saída não é JSON" });
+        finish({ ok: true, saida: output.saida });
       });
     });
   } finally { rmSync(tmp, { recursive: true, force: true }); }
@@ -166,85 +166,85 @@ export async function rodarScript(raiz, { skill, acao, entrada, ponte = null, te
 // a list of 1 to 50 cases { nome, entrada, saida } or { nome, entrada, erro: "excerpt" } (level 2: optional "ponte",
 // { "<tool>": fixed result }). The brain runs each case through the executor and compares the output by deep equality.
 // Receives JSON on standard input and returns JSON on standard output; level 2 calls tools through the bridge.
-export const NIVEIS = [1, 2, 3];
-export const TEMPO_MAXIMO_MS = 60_000;
-export const NOME_ACAO = /^[a-z][a-z0-9-]{0,39}$/;
-export const NOME_SKILL = /^[a-z][a-z0-9-]{0,59}$/;
-export const NOME_CHAVE = /^[A-Z][A-Z0-9_]{0,63}$/;
+export const LEVELS = [1, 2, 3];
+export const MAX_RUN_MS = 60_000;
+export const ACTION_NAME = /^[a-z][a-z0-9-]{0,39}$/;
+export const SKILL_NAME = /^[a-z][a-z0-9-]{0,59}$/;
+export const KEY_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 // Returns the validated list, [] when the skill declares no scripts, or throws with the reason.
-export function scriptsDoCabecalho(texto) {
-  const fm = String(texto).match(/^---\r?\n([\s\S]*?)\r?\n---/);
+export function scriptsFromHeader(text) {
+  const fm = String(text).match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!fm) return [];
-  const linha = fm[1].split(/\r?\n/).find((l) => /^scripts:/.test(l));
-  if (!linha) return [];
-  let lista;
-  try { lista = JSON.parse(linha.slice("scripts:".length).trim()); }
+  const line = fm[1].split(/\r?\n/).find((l) => /^scripts:/.test(l));
+  if (!line) return [];
+  let list;
+  try { list = JSON.parse(line.slice("scripts:".length).trim()); }
   catch { throw new Error("scripts: precisa ser uma lista em JSON numa linha só"); }
-  if (!Array.isArray(lista) || !lista.length) throw new Error("scripts: lista vazia ou não é lista");
-  const vistas = new Set();
-  return lista.map((s, i) => {
-    const onde = `scripts[${i}]`;
-    if (s === null || typeof s !== "object" || Array.isArray(s)) throw new Error(`${onde}: precisa ser objeto`);
+  if (!Array.isArray(list) || !list.length) throw new Error("scripts: lista vazia ou não é lista");
+  const seen = new Set();
+  return list.map((s, i) => {
+    const where = `scripts[${i}]`;
+    if (s === null || typeof s !== "object" || Array.isArray(s)) throw new Error(`${where}: precisa ser objeto`);
     const extra = Object.keys(s).filter((k) => !["acao", "nivel", "dominios", "tools", "chaves", "grava"].includes(k));
-    if (extra.length) throw new Error(`${onde}: campo desconhecido ${extra.join(", ")}`);
-    if (typeof s.acao !== "string" || !NOME_ACAO.test(s.acao)) throw new Error(`${onde}: acao em minúsculas, números e hífen`);
-    if (vistas.has(s.acao)) throw new Error(`${onde}: acao repetida ${s.acao}`);
-    vistas.add(s.acao);
-    if (!NIVEIS.includes(s.nivel)) throw new Error(`${onde}: nivel 1, 2 ou 3`);
-    for (const campo of ["dominios", "tools", "chaves", "grava"]) {
-      if (s[campo] === undefined) continue;
-      if (!Array.isArray(s[campo]) || s[campo].some((v) => typeof v !== "string" || !v)) throw new Error(`${onde}: ${campo} é lista de texto`);
+    if (extra.length) throw new Error(`${where}: campo desconhecido ${extra.join(", ")}`);
+    if (typeof s.acao !== "string" || !ACTION_NAME.test(s.acao)) throw new Error(`${where}: acao em minúsculas, números e hífen`);
+    if (seen.has(s.acao)) throw new Error(`${where}: acao repetida ${s.acao}`);
+    seen.add(s.acao);
+    if (!LEVELS.includes(s.nivel)) throw new Error(`${where}: nivel 1, 2 ou 3`);
+    for (const field of ["dominios", "tools", "chaves", "grava"]) {
+      if (s[field] === undefined) continue;
+      if (!Array.isArray(s[field]) || s[field].some((v) => typeof v !== "string" || !v)) throw new Error(`${where}: ${field} é lista de texto`);
     }
-    if (s.nivel === 1 && (s.dominios?.length || s.tools?.length)) throw new Error(`${onde}: nível 1 não usa dominios nem tools`);
-    if (s.nivel !== 3 && s.chaves?.length) throw new Error(`${onde}: só o nível 3 recebe chaves`);
-    if (s.nivel !== 3 && s.grava?.length) throw new Error(`${onde}: só o nível 3 declara grava`);
-    const fora = (s.grava ?? []).find((g) => g.replaceAll("\\", "/").split("/").includes(".."));
-    if (fora) throw new Error(`${onde}: grava sem "..": ${fora}`);
-    const ruim = (s.chaves ?? []).find((c) => !NOME_CHAVE.test(c));
-    if (ruim) throw new Error(`${onde}: chave em maiúsculas, números e _: ${ruim}`);
+    if (s.nivel === 1 && (s.dominios?.length || s.tools?.length)) throw new Error(`${where}: nível 1 não usa dominios nem tools`);
+    if (s.nivel !== 3 && s.chaves?.length) throw new Error(`${where}: só o nível 3 recebe chaves`);
+    if (s.nivel !== 3 && s.grava?.length) throw new Error(`${where}: só o nível 3 declara grava`);
+    const outside = (s.grava ?? []).find((g) => g.replaceAll("\\", "/").split("/").includes(".."));
+    if (outside) throw new Error(`${where}: grava sem "..": ${outside}`);
+    const bad = (s.chaves ?? []).find((c) => !KEY_NAME.test(c));
+    if (bad) throw new Error(`${where}: chave em maiúsculas, números e _: ${bad}`);
     return { acao: s.acao, nivel: s.nivel, dominios: s.dominios ?? [], tools: s.tools ?? [], chaves: [...new Set(s.chaves ?? [])].sort(), grava: [...new Set(s.grava ?? [])] };
   });
 }
 
 // Puts (or swaps) the script on the frontmatter `scripts:` line; the rest of the text stays byte for byte equal.
-export function comScriptDeclarado(texto, { acao, nivel, dominios = [], tools = [], chaves = [], grava = [] }) {
-  const fm = String(texto).match(/^---(\r?\n)([\s\S]*?)\r?\n---/);
+export function withDeclaredScript(text, { acao, nivel, dominios = [], tools = [], chaves = [], grava = [] }) {
+  const fm = String(text).match(/^---(\r?\n)([\s\S]*?)\r?\n---/);
   if (!fm) throw new Error("o SKILL.md não tem frontmatter");
   const nl = fm[1];
-  const existentes = scriptsDoCabecalho(texto).filter((s) => s.acao !== acao);
-  const enxuto = (s) => ({ acao: s.acao, nivel: s.nivel, ...(s.dominios?.length ? { dominios: s.dominios } : {}), ...(s.tools?.length ? { tools: s.tools } : {}), ...(s.chaves?.length ? { chaves: s.chaves } : {}), ...(s.grava?.length ? { grava: s.grava } : {}) });
-  const nova = `scripts: ${JSON.stringify([...existentes, { acao, nivel, dominios, tools, chaves, grava }].map(enxuto))}`;
-  scriptsDoCabecalho(`---\n${nova}\n---`); // checks the result is valid
-  const linhas = fm[2].split(/\r?\n/);
-  const i = linhas.findIndex((l) => /^scripts:/.test(l));
-  if (i >= 0) linhas[i] = nova; else linhas.push(nova);
-  return `---${nl}${linhas.join(nl)}${nl}---${texto.slice(fm[0].length)}`;
+  const existing = scriptsFromHeader(text).filter((s) => s.acao !== acao);
+  const compact = (s) => ({ acao: s.acao, nivel: s.nivel, ...(s.dominios?.length ? { dominios: s.dominios } : {}), ...(s.tools?.length ? { tools: s.tools } : {}), ...(s.chaves?.length ? { chaves: s.chaves } : {}), ...(s.grava?.length ? { grava: s.grava } : {}) });
+  const newLine = `scripts: ${JSON.stringify([...existing, { acao, nivel, dominios, tools, chaves, grava }].map(compact))}`;
+  scriptsFromHeader(`---\n${newLine}\n---`); // checks the result is valid
+  const lines = fm[2].split(/\r?\n/);
+  const i = lines.findIndex((l) => /^scripts:/.test(l));
+  if (i >= 0) lines[i] = newLine; else lines.push(newLine);
+  return `---${nl}${lines.join(nl)}${nl}---${text.slice(fm[0].length)}`;
 }
 
-export const MAX_CASOS = 50;
+export const MAX_CASES = 50;
 
 // Checks the text (or list) of a script's cases. Returns the list or throws with the reason in Portuguese.
-export function validarCasos(texto) {
-  let lista = texto;
-  if (typeof texto === "string") {
-    try { lista = JSON.parse(texto); } catch { throw new Error("casos: precisa ser JSON válido"); }
+export function validateCases(text) {
+  let list = text;
+  if (typeof text === "string") {
+    try { list = JSON.parse(text); } catch { throw new Error("casos: precisa ser JSON válido"); }
   }
-  if (!Array.isArray(lista) || !lista.length) throw new Error("casos: precisa ser uma lista com pelo menos 1 caso");
-  if (lista.length > MAX_CASOS) throw new Error(`casos: no máximo ${MAX_CASOS} casos`);
-  const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-  lista.forEach((c, i) => {
-    const onde = `casos[${i}]`;
-    if (!objeto(c)) throw new Error(`${onde}: precisa ser objeto`);
+  if (!Array.isArray(list) || !list.length) throw new Error("casos: precisa ser uma lista com pelo menos 1 caso");
+  if (list.length > MAX_CASES) throw new Error(`casos: no máximo ${MAX_CASES} casos`);
+  const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  list.forEach((c, i) => {
+    const where = `casos[${i}]`;
+    if (!isObject(c)) throw new Error(`${where}: precisa ser objeto`);
     const extra = Object.keys(c).filter((k) => !["nome", "entrada", "saida", "erro", "ponte"].includes(k));
-    if (extra.length) throw new Error(`${onde}: campo desconhecido ${extra.join(", ")}`);
-    if (typeof c.nome !== "string" || !c.nome.trim()) throw new Error(`${onde}: nome é texto não vazio`);
-    if (!("entrada" in c)) throw new Error(`${onde}: falta entrada`);
-    if (("saida" in c) === ("erro" in c)) throw new Error(`${onde}: informe saida ou erro, só um dos dois`);
-    if ("erro" in c && (typeof c.erro !== "string" || !c.erro)) throw new Error(`${onde}: erro é um trecho de texto`);
-    if ("ponte" in c && !objeto(c.ponte)) throw new Error(`${onde}: ponte é objeto { tool: resultado }`);
+    if (extra.length) throw new Error(`${where}: campo desconhecido ${extra.join(", ")}`);
+    if (typeof c.nome !== "string" || !c.nome.trim()) throw new Error(`${where}: nome é texto não vazio`);
+    if (!("entrada" in c)) throw new Error(`${where}: falta entrada`);
+    if (("saida" in c) === ("erro" in c)) throw new Error(`${where}: informe saida ou erro, só um dos dois`);
+    if ("erro" in c && (typeof c.erro !== "string" || !c.erro)) throw new Error(`${where}: erro é um trecho de texto`);
+    if ("ponte" in c && !isObject(c.ponte)) throw new Error(`${where}: ponte é objeto { tool: resultado }`);
   });
-  return lista;
+  return list;
 }
 
 // ---- scripts-sim ----
@@ -256,129 +256,139 @@ export function validarCasos(texto) {
 //   liberado     an owner released before the 5
 //   revogado     { por, em }: an owner cut it: the script does not run until a new proposal is approved
 // A level 3 script without approval of the current version (edited outside the queue, for example) does not run.
-export const ARQUIVO_SIM = relativo.scriptsSim;
+export const SCRIPT_APPROVALS_FILE = relativo.scriptsSim;
 
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-const lerSim = (raiz) => { try { const j = JSON.parse(readFileSync(arquivoScriptsSim(raiz), "utf8")); return objeto(j) ? j : {}; } catch { return {}; } };
-export const versaoDoScript = (def) => createHash("sha256").update(readFileSync(def.arquivo)).update(`\0${JSON.stringify(def.chaves ?? [])}\0${JSON.stringify(def.grava ?? [])}`).digest("hex").slice(0, 16);
-const chaveDe = (def) => `${def.skill}/${def.acao}`;
-const doScript = (raiz, def) => {
-  const versao = versaoDoScript(def), e = lerSim(raiz)[chaveDe(def)];
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const readApprovals = (root) => { try { const j = JSON.parse(readFileSync(arquivoScriptsSim(root), "utf8")); return isObject(j) ? j : {}; } catch { return {}; } };
+export const scriptVersion = (def) => createHash("sha256").update(readFileSync(def.arquivo)).update(`\0${JSON.stringify(def.chaves ?? [])}\0${JSON.stringify(def.grava ?? [])}`).digest("hex").slice(0, 16);
+const keyOf = (def) => `${def.skill}/${def.acao}`;
+const scriptEntry = (root, def) => {
+  const versao = scriptVersion(def), e = readApprovals(root)[keyOf(def)];
   return e?.versao === versao ? e : { versao, aprovacao: null, aprovadas: 0, liberado: false };
 };
-function gravarSim(raiz, def, e) {
-  mkdirSync(dirname(arquivoScriptsSim(raiz)), { recursive: true });
-  gravarAtomico(arquivoScriptsSim(raiz), JSON.stringify({ ...lerSim(raiz), [chaveDe(def)]: e }, null, 2) + "\n");
+function writeApproval(root, def, e) {
+  mkdirSync(dirname(arquivoScriptsSim(root)), { recursive: true });
+  gravarAtomico(arquivoScriptsSim(root), JSON.stringify({ ...readApprovals(root), [keyOf(def)]: e }, null, 2) + "\n");
 }
-const passaSozinho = (e) => e.liberado === true || e.aprovadas >= EXECUCOES_COM_SIM;
+const passesAlone = (e) => e.liberado === true || e.aprovadas >= EXECUCOES_COM_SIM;
 
 // Why this level 3 script cannot run now, or null. Levels 1 and 2 are never barred here.
-export function bloqueioDoScript(raiz, skill, acao) {
+export function scriptBlockReason(root, skill, action) {
   let def;
-  try { def = scriptDaSkill(raiz, skill, acao); } catch { return null; }
+  try { def = skillScript(root, skill, action); } catch { return null; }
   if (def.nivel !== 3) return null;
-  const e = doScript(raiz, def);
+  const e = scriptEntry(root, def);
   if (e.revogado) return `script revogado por @${e.revogado.por} em ${e.revogado.em.slice(0, 10)}; precisa de nova proposta`;
   if (!e.aprovacao) return "esta versão do script não foi aprovada por um dono e um desenvolvedor";
   return null;
 }
 
 // Called when the level 3 proposal is applied: keeps who approved this version and resets the count.
-export function registrarAprovacao(raiz, skill, acao, { proposta, aprovacoes, agora = Date.now() }) {
-  const def = scriptDaSkill(raiz, skill, acao);
-  gravarSim(raiz, def, { versao: versaoDoScript(def), aprovacao: { proposta, por: aprovacoes, em: new Date(agora).toISOString(), chaves: def.chaves, grava: def.grava }, ensaiado: false, aprovadas: 0, liberado: false });
-  return ARQUIVO_SIM;
+export function recordScriptApproval(root, skill, action, { proposta, aprovacoes, agora = Date.now() }) {
+  const def = skillScript(root, skill, action);
+  writeApproval(root, def, { versao: scriptVersion(def), aprovacao: { proposta, por: aprovacoes, em: new Date(agora).toISOString(), chaves: def.chaves, grava: def.grava }, ensaiado: false, aprovadas: 0, liberado: false });
+  return SCRIPT_APPROVALS_FILE;
 }
 
 // An approved level 3 script that still asks for the "yes" returns the card. Barred, passing alone or another level: null.
-export function simDoScript(raiz, skill, acao, entrada) {
+export function scriptApprovalCard(root, skill, action, input) {
   let def;
-  try { def = scriptDaSkill(raiz, skill, acao); } catch { return null; }
-  if (def.nivel !== 3 || bloqueioDoScript(raiz, skill, acao) || passaSozinho(doScript(raiz, def))) return null;
-  const e = JSON.stringify(entrada ?? {});
-  const ensaio = precisaDeEnsaio(raiz, skill, acao);
+  try { def = skillScript(root, skill, action); } catch { return null; }
+  if (def.nivel !== 3 || scriptBlockReason(root, skill, action) || passesAlone(scriptEntry(root, def))) return null;
+  const e = JSON.stringify(input ?? {});
+  const rehearsal = needsRehearsal(root, skill, action);
   return {
-    titulo: ensaio ? `Ensaiar o script ${skill}/${acao} (primeira vez: não muda nada)` : `Rodar o script ${skill}/${acao}`,
+    titulo: rehearsal ? `Ensaiar o script ${skill}/${action} (primeira vez: não muda nada)` : `Rodar o script ${skill}/${action}`,
     onde: "Script de skill (roda na máquina)",
-    detalhes: [["Entrada", e.length > 160 ? `${e.slice(0, 159)}…` : e], ["Chaves", def.chaves.join(", ") || "nenhuma"], ...(def.grava.length && !ensaio ? [["Copia antes", def.grava.join(", ")]] : [])],
+    detalhes: [["Entrada", e.length > 160 ? `${e.slice(0, 159)}…` : e], ["Chaves", def.chaves.join(", ") || "nenhuma"], ...(def.grava.length && !rehearsal ? [["Copia antes", def.grava.join(", ")]] : [])],
   };
 }
 // The first run of an approved version runs in rehearsal. An entry without the field has passed this phase.
-export function precisaDeEnsaio(raiz, skill, acao) {
+export function needsRehearsal(root, skill, action) {
   let def;
-  try { def = scriptDaSkill(raiz, skill, acao); } catch { return false; }
-  return def.nivel === 3 && doScript(raiz, def).ensaiado === false;
+  try { def = skillScript(root, skill, action); } catch { return false; }
+  return def.nivel === 3 && scriptEntry(root, def).ensaiado === false;
 }
-export function marcarEnsaio(raiz, skill, acao) {
-  const def = scriptDaSkill(raiz, skill, acao);
-  gravarSim(raiz, def, { ...doScript(raiz, def), ensaiado: true });
+export function markRehearsed(root, skill, action) {
+  const def = skillScript(root, skill, action);
+  writeApproval(root, def, { ...scriptEntry(root, def), ensaiado: true });
 }
-export function contarScript(raiz, skill, acao) {
-  const def = scriptDaSkill(raiz, skill, acao), e = doScript(raiz, def);
-  gravarSim(raiz, def, { ...e, aprovadas: e.aprovadas + 1 });
+export function countScriptRun(root, skill, action) {
+  const def = skillScript(root, skill, action), e = scriptEntry(root, def);
+  writeApproval(root, def, { ...e, aprovadas: e.aprovadas + 1 });
 }
-export function liberarScript(raiz, skill, acao, { por, ehDono }) {
+export function releaseScript(root, skill, action, { por, ehDono }) {
   if (!ehDono(por)) throw new Error("só um dono libera script de nível 3");
-  const def = scriptDaSkill(raiz, skill, acao), e = doScript(raiz, def);
+  const def = skillScript(root, skill, action), e = scriptEntry(root, def);
   if (!e.aprovacao) throw new Error("esta versão do script não foi aprovada");
   if (e.aprovadas < EXECUCOES_COM_SIM) throw new Error(`faltam execuções aprovadas: ${e.aprovadas} de ${EXECUCOES_COM_SIM}`);
-  gravarSim(raiz, def, { ...e, liberado: true });
+  writeApproval(root, def, { ...e, liberado: true });
 }
-export function revogarScript(raiz, skill, acao, { por, ehDono, agora = Date.now() }) {
+export function revokeScript(root, skill, action, { por, ehDono, agora = Date.now() }) {
   if (!ehDono(por)) throw new Error("só um dono revoga script de nível 3");
-  const def = scriptDaSkill(raiz, skill, acao);
+  const def = skillScript(root, skill, action);
   if (def.nivel !== 3) throw new Error("só script de nível 3 é revogado");
-  gravarSim(raiz, def, { ...doScript(raiz, def), liberado: false, revogado: { por, em: new Date(agora).toISOString() } });
-  return ARQUIVO_SIM;
+  writeApproval(root, def, { ...scriptEntry(root, def), liberado: false, revogado: { por, em: new Date(agora).toISOString() } });
+  return SCRIPT_APPROVALS_FILE;
 }
-export const aprovadasDoScript = (raiz, skill, acao) => doScript(raiz, scriptDaSkill(raiz, skill, acao)).aprovadas;
+export const approvedScriptRuns = (root, skill, action) => scriptEntry(root, skillScript(root, skill, action)).aprovadas;
 
 // What the dashboard shows of a skill's scripts. A declared script without file appears with `erro`.
-export function estadoDosScripts(raiz, skill) {
-  let lista;
-  try { lista = scriptsDoCabecalho(readFileSync(join(raiz, "Skills", skill, "SKILL.md"), "utf8")); } catch { return []; }
-  return lista.map((s) => {
+export function scriptsStatus(root, skill) {
+  let list;
+  try { list = scriptsFromHeader(readFileSync(join(root, "Skills", skill, "SKILL.md"), "utf8")); } catch { return []; }
+  return list.map((s) => {
     let def;
-    try { def = scriptDaSkill(raiz, skill, s.acao); } catch (e) { return { acao: s.acao, nivel: s.nivel, erro: e.message }; }
-    const base = { acao: def.acao, nivel: def.nivel, tools: def.tools, chaves: def.chaves, ...(def.nivel === 3 ? { grava: def.grava } : {}) };
-    if (def.nivel !== 3) return base;
-    const e = doScript(raiz, def);
-    return { ...base, versao: e.versao, aprovacao: e.aprovacao, aprovadas: e.aprovadas, ensaiado: e.ensaiado !== false, passaSozinho: passaSozinho(e), revogado: e.revogado ?? null, bloqueio: bloqueioDoScript(raiz, skill, s.acao) };
+    try { def = skillScript(root, skill, s.acao); } catch (e) { return { acao: s.acao, nivel: s.nivel, erro: e.message }; }
+    const summary = { acao: def.acao, nivel: def.nivel, tools: def.tools, chaves: def.chaves, ...(def.nivel === 3 ? { grava: def.grava } : {}) };
+    if (def.nivel !== 3) return summary;
+    const e = scriptEntry(root, def);
+    return { ...summary, versao: e.versao, aprovacao: e.aprovacao, aprovadas: e.aprovadas, ensaiado: e.ensaiado !== false, passaSozinho: passesAlone(e), revogado: e.revogado ?? null, bloqueio: scriptBlockReason(root, skill, s.acao) };
   });
 }
 
 // ---- scripts-backup ----
 // Copy of what a level 3 script declares in `grava`, before each real run.
-// Kept in estado/backups/scripts/<skill>-<action>/<when>/, outside git and out of the agent's reach; keeps the last MAX_COPIAS.
+// Kept in estado/backups/scripts/<skill>-<action>/<when>/, outside git and out of the agent's reach; keeps the last MAX_COPIES.
 // A relative path belongs to the brain folder; an absolute one counts as is. What does not exist is skipped.
-export const MAX_COPIAS = 5;
+export const MAX_COPIES = 5;
 export const MAX_BYTES = 100 * 1024 * 1024;
 
-function tamanho(caminho, limite) {
-  const st = lstatSync(caminho);
+function sizeOf(path, limit) {
+  const st = lstatSync(path);
   if (st.isSymbolicLink()) return 0;
   if (!st.isDirectory()) return st.size;
   let total = 0;
-  for (const nome of readdirSync(caminho)) {
-    total += tamanho(join(caminho, nome), limite - total);
-    if (total > limite) break;
+  for (const name of readdirSync(path)) {
+    total += sizeOf(join(path, name), limit - total);
+    if (total > limit) break;
   }
   return total;
 }
 
 // Returns the copy folder, or null when there is nothing to copy. Too big: throws, and the script does not run.
-export function copiarAntes(raiz, def, agora = Date.now()) {
-  const alvos = (def.grava ?? []).map((g) => (isAbsolute(g) ? g : join(raiz, g))).filter((c) => existsSync(c));
-  if (!alvos.length) return null;
+export function copyBeforeRun(root, def, now = Date.now()) {
+  const targets = (def.grava ?? []).map((g) => (isAbsolute(g) ? g : join(root, g))).filter((c) => existsSync(c));
+  if (!targets.length) return null;
   let total = 0;
-  for (const c of alvos) {
-    total += tamanho(c, MAX_BYTES - total);
+  for (const c of targets) {
+    total += sizeOf(c, MAX_BYTES - total);
     if (total > MAX_BYTES) throw new Error(`o que o script grava passa de ${MAX_BYTES / 1024 / 1024} MB; não deu para copiar antes`);
   }
-  const base = join(pastaBackups(raiz), "scripts", `${def.skill}-${def.acao}`);
-  const pasta = join(base, new Date(agora).toISOString().replace(/[:.]/g, "-"));
-  mkdirSync(pasta, { recursive: true });
-  alvos.forEach((c, i) => cpSync(c, join(pasta, `${i + 1}-${basename(c)}`), { recursive: true, verbatimSymlinks: true }));
-  for (const velha of readdirSync(base).sort().slice(0, -MAX_COPIAS)) rmSync(join(base, velha), { recursive: true, force: true });
-  return pasta;
+  const copiesFolder = join(pastaBackups(root), "scripts", `${def.skill}-${def.acao}`);
+  const copyFolder = join(copiesFolder, new Date(now).toISOString().replace(/[:.]/g, "-"));
+  mkdirSync(copyFolder, { recursive: true });
+  targets.forEach((c, i) => cpSync(c, join(copyFolder, `${i + 1}-${basename(c)}`), { recursive: true, verbatimSymlinks: true }));
+  for (const oldCopy of readdirSync(copiesFolder).sort().slice(0, -MAX_COPIES)) rmSync(join(copiesFolder, oldCopy), { recursive: true, force: true });
+  return copyFolder;
 }
+
+// The old names, for an installation from before the English folders: during the update its code still runs and finds this file
+// at the same path (ops/operations/handover.mjs).
+export {
+  LEVELS as NIVEIS, ACTION_NAME as NOME_ACAO, SKILL_NAME as NOME_SKILL, withDeclaredScript as comScriptDeclarado,
+  validateCases as validarCasos, runCases as rodarCasos, recordScriptApproval as registrarAprovacao, runScript as rodarScript,
+  skillScript as scriptDaSkill, scriptBlockReason as bloqueioDoScript, markRehearsed as marcarEnsaio, needsRehearsal as precisaDeEnsaio,
+  copyBeforeRun as copiarAntes, approvedScriptRuns as aprovadasDoScript, countScriptRun as contarScript, releaseScript as liberarScript,
+  revokeScript as revogarScript, scriptApprovalCard as simDoScript, scriptsStatus as estadoDosScripts,
+};

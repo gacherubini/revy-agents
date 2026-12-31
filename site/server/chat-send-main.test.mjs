@@ -139,6 +139,7 @@ comBanco("button with several: one card, in order; stops at the first refusal an
   await m.disse("pode mandar essas")([a.numero, b.numero, c.numero]);
   const [x, ...resto] = await m.abertas();
   assert.deepEqual([resto.length, x.pergunta], [0, `Mandar na main as tarefas #${a.numero}, #${b.numero}, #${c.numero}, nesta ordem?`]);
+  assert.deepEqual(x.itens.map((y) => [y.numero, typeof y.titulo]), [a, b, c].map((y) => [y.numero, "string"]));
   m.como.set(b.numero, falha(409, "Os testes ainda não passaram."));
   await assert.rejects(m.clicar(x.id), recusa(409, new RegExp(`Entraram na main: #${a.numero}\\..*#${b.numero} não entrou: Os testes ainda não passaram`)));
   assert.deepEqual(m.envios.map(([n]) => n), [a.numero, b.numero]);

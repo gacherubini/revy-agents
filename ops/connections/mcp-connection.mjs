@@ -57,6 +57,9 @@ export async function listarTools(rpc) {
 }
 export const soLeitura = tools => tools.filter(t => t.annotations?.readOnlyHint === true);
 
+// What is kept of a connection the team uses (`definitions`, integrations.mjs): whoever has not signed in yet sees the tools from here.
+export const definitionsOf = tools => tools.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations }));
+
 // Name the agent sees: reads with the app name; the rest as acao_<name>, which always asks for the "yes" (precisaDeSim).
 export const nomeExposto = t => t.annotations?.readOnlyHint === true ? t.name : 'acao_' + t.name;
 
@@ -87,11 +90,8 @@ export function criarLeituras({ tools, rpc, aoListar = () => {} }) {
   return { listar, executar };
 }
 
-async function iniciar() {
-  const raiz = raizDoWorkspace(), nome = process.env.CONEXAO ?? '';
-  const i = validarIntegracoes(lerIntegracoes(raiz))[nome];
-  if (!i || i.login !== 'oauth') throw new Error('Conexão não configurada');
-  const leituras = criarLeituras({ tools: i.tools, aoListar: tools => gravarDicas(raiz, nome, tools), rpc: comQueda(clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome }) }), { raiz, nome, apps: [nome] }) });
+// Answers the MCP client on stdin/stdout. `describeError(error)`: what the agent reads when a call fails.
+export async function serve({ nome, listar, executar, describeError }) {
   for await (const linha of linhas(process.stdin)) {
     let msg;
     try { msg = JSON.parse(linha); } catch { continue; }
@@ -99,13 +99,21 @@ async function iniciar() {
     let result, error;
     try {
       if (msg.method === 'initialize') result = { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: nome, version: '1' } };
-      else if (msg.method === 'tools/list') result = { tools: await leituras.listar() };
+      else if (msg.method === 'tools/list') result = { tools: await listar() };
       else if (msg.method === 'tools/call') {
-        try { result = await leituras.executar(msg.params?.name, msg.params?.arguments ?? {}); }
-        catch { result = { isError: true, content: [{ type: 'text', text: 'Não foi possível concluir esta leitura. Confira o login deste app no painel.' }] }; }
+        try { result = await executar(msg.params?.name, msg.params?.arguments ?? {}); }
+        catch (e) { result = { isError: true, content: [{ type: 'text', text: describeError(e) }] }; }
       } else error = { code: -32601, message: 'Método não disponível' };
     } catch { error = { code: -32603, message: 'Não foi possível consultar as leituras' }; }
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, ...(error ? { error } : { result }) }) + '\n');
   }
+}
+
+async function iniciar() {
+  const raiz = raizDoWorkspace(), nome = process.env.CONEXAO ?? '';
+  const i = validarIntegracoes(lerIntegracoes(raiz))[nome];
+  if (!i || i.login !== 'oauth') throw new Error('Conexão não configurada');
+  const leituras = criarLeituras({ tools: i.tools, aoListar: tools => gravarDicas(raiz, nome, tools), rpc: comQueda(clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome }) }), { raiz, nome, apps: [nome] }) });
+  await serve({ nome, ...leituras, describeError: () => 'Não foi possível concluir esta leitura. Confira o login deste app no painel.' });
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) iniciar().catch(() => { console.error('Conexão indisponível'); process.exitCode = 1; });

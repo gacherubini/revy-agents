@@ -147,7 +147,9 @@ for (const idioma of ['pt', 'en']) for (const [tela, [largura, altura]] of Objec
     await botao.click(); await p.locator('.tf-menu [role=menuitemradio]').first().waitFor(); await dentroDaConversa(p, botao, largura);
     await foto(p, `chat-menu-${motivo}-${tela}-${idioma}`);
     await p.locator('.tf-menu [role=menuitemradio]').nth(1).click();
-    await p.waitForFunction(() => !document.querySelector('.ch-pede'));
+    // Held 5 s, so it can be undone; then the block says it is done, until they hide it.
+    await bloco.locator('.ch-estado.held').waitFor(); assert.equal(estado.posts.length, 0);
+    await bloco.locator('.ch-estado.sent').waitFor(); await bloco.locator('[data-k=esconde]').click(); assert.equal(await bloco.count(), 0);
     assert.deepEqual(estado.posts.at(-1), ['/api/esteira/conta', { numero: 7, conta: 'trabalho' }]);
     assert.deepEqual(estado.erros, []);
   });

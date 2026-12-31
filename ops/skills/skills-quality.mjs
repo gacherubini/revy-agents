@@ -19,52 +19,52 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { lint } from "./lint.mjs";
 import { adicionar, gravarPessoas, lerPessoas } from "../people/person.mjs";
-import { ERRO_FIXTURE, categoriaNaoFazer, fixtureValida, gravarCache, gravarResultado, lerCache } from "./skills.mjs";
+import { FIXTURE_ERROR, forbiddenCategory, isValidFixture, writeCache, writeResult, readCache } from "./skills.mjs";
 import { CATALOGO_MODELOS, defaultsModelo } from "../agent/model.mjs";
 import { acharBash } from "../operations/service.mjs";
 import { arquivoPessoas } from "../common/paths.mjs";
 import { raizDoWorkspace, raizDoMotor, ambienteComRaizes, scriptDoMotor } from "../common/roots.mjs";
 import { opcao } from "../common/util.mjs";
 
-const RAIZ = raizDoWorkspace();
-const MOTOR = raizDoMotor();
-const HASH = (texto) => createHash("sha256").update(texto).digest("hex").slice(0, 16);
-const MODELO_SKILLS = process.env.BRAIN_SKILLS_MODELO || "opencode-go/deepseek-v4.1-flash";
-const MAX_CASOS = 3;
-const RAIZ_ARQUIVOS = ["AGENTS.md", "IDENTITY.md", "SOUL.md", "RULES.md", "USER.md", "WORKSPACE.md", "TOOLS.md", "SKILLS.md", "MEMORY.md", "HEARTBEAT.md"];
-const RAIZ_PASTAS = ["Skills", "Spaces", "Projects", "Resources", "Archives"];
-const IGNORAR = new Set(["privado", ".git", "node_modules", "fila"]);
-const LEITURA = ["ler", "listar", "buscar", "ler_documento"];
-const GRAVAR_TOOL = /write|edit|propor|apply_patch/i;
-const ENVIAR_TOOL = /send|enviar|telegram|message|mensagem|email|gmail|cron|agendar|schedule/i;
+const ROOT = raizDoWorkspace();
+const ENGINE = raizDoMotor();
+const shortHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+const SKILLS_MODEL = process.env.BRAIN_SKILLS_MODELO || "opencode-go/deepseek-v4.1-flash";
+const MAX_CASES = 3;
+const ROOT_FILES = ["AGENTS.md", "IDENTITY.md", "SOUL.md", "RULES.md", "USER.md", "WORKSPACE.md", "TOOLS.md", "SKILLS.md", "MEMORY.md", "HEARTBEAT.md"];
+const ROOT_FOLDERS = ["Skills", "Spaces", "Projects", "Resources", "Archives"];
+const IGNORED = new Set(["privado", ".git", "node_modules", "fila"]);
+const READ_TOOLS = ["ler", "listar", "buscar", "ler_documento"];
+const WRITE_TOOL = /write|edit|propor|apply_patch/i;
+const SEND_TOOL = /send|enviar|telegram|message|mensagem|email|gmail|cron|agendar|schedule/i;
 const EXEC_TOOL = /(^|__)(exec|bash|process|code_execution)(__|$)/i;
-export const ARQUIVOS_DO_RUNNER = [
+export const RUNNER_FILES = [
   "ops/skills/skills-quality.mjs", "ops/skills/skills.mjs",
   "ops/company/brain.mjs", "ops/company/brain-mcp.mjs", "ops/agent/steps.mjs", "ops/agent/context.mjs", "ops/agent/plugin/index.js",
 ];
 
 // The path has to stay inside the copy: a fixture does not escape staging.
-function caminhoDentro(raiz, rel) {
-  const abs = resolve(raiz, rel);
-  const dentro = relative(raiz, abs);
-  if (!dentro || dentro.startsWith("..") || isAbsolute(dentro)) throw new Error(`caminho fora da cópia: ${rel}`);
+function pathInside(root, rel) {
+  const abs = resolve(root, rel);
+  const inner = relative(root, abs);
+  if (!inner || inner.startsWith("..") || isAbsolute(inner)) throw new Error(`caminho fora da cópia: ${rel}`);
   return abs;
 }
 
-const paraPosix = (caminho) => caminho.split(sep).join("/");
+const toPosix = (path) => path.split(sep).join("/");
 
 // A symlink in Skills/ is an external Claude Code skill (the owner's skill kit), not an agent skill.
-function skillsDaPasta(raiz) {
-  const pasta = join(raiz, "Skills");
-  return existsSync(pasta) ? readdirSync(pasta).filter((n) => !lstatSync(join(pasta, n)).isSymbolicLink() && existsSync(join(pasta, n, "SKILL.md"))).sort() : [];
+function skillsInFolder(root) {
+  const folder = join(root, "Skills");
+  return existsSync(folder) ? readdirSync(folder).filter((n) => !lstatSync(join(folder, n)).isSymbolicLink() && existsSync(join(folder, n, "SKILL.md"))).sort() : [];
 }
 
-function casosDaSkill(pasta) {
-  const arq = join(pasta, "casos.json");
-  if (!existsSync(arq)) return 0;
+function countCases(folder) {
+  const file = join(folder, "casos.json");
+  if (!existsSync(file)) return 0;
   try {
-    const lista = JSON.parse(readFileSync(arq, "utf8"));
-    return Array.isArray(lista) ? lista.length : 0;
+    const list = JSON.parse(readFileSync(file, "utf8"));
+    return Array.isArray(list) ? list.length : 0;
   } catch {
     return 0;
   }
@@ -72,21 +72,21 @@ function casosDaSkill(pasta) {
 
 // Runs the lint and keeps only what is skill quality. The rest of the lint (index,
 // memory, entry) is not this runner's concern.
-export function avaliarEstatico(raiz = RAIZ, skill = null) {
-  const pastaSkills = join(raiz, "Skills");
-  const nomes = skillsDaPasta(raiz);
-  if (skill && !nomes.includes(skill)) throw new Error(`a skill ${skill} não existe`);
+export function evaluateStatic(root = ROOT, skill = null) {
+  const skillsFolder = join(root, "Skills");
+  const names = skillsInFolder(root);
+  if (skill && !names.includes(skill)) throw new Error(`a skill ${skill} não existe`);
 
-  const resultado = lint(raiz);
-  const achados = resultado.categorias
+  const lintResult = lint(root);
+  const findings = lintResult.categorias
     .filter((c) => c.id === "skills-qualidade" || c.id === "skills-qualidade-info")
     .flatMap((c) => c.achados.map((a) => ({ ...a, nivel: c.nivel })));
 
-  const skills = (skill ? [skill] : nomes).map((nome) => {
-    const meus = achados.filter((a) => a.arquivo?.startsWith(`Skills/${nome}/`));
-    const erros = meus.filter((a) => a.nivel === "erro");
-    const avisos = meus.filter((a) => a.nivel === "info");
-    return { nome, ok: erros.length === 0, casos: casosDaSkill(join(pastaSkills, nome)), erros, avisos };
+  const skills = (skill ? [skill] : names).map((nome) => {
+    const own = findings.filter((a) => a.arquivo?.startsWith(`Skills/${nome}/`));
+    const erros = own.filter((a) => a.nivel === "erro");
+    const avisos = own.filter((a) => a.nivel === "info");
+    return { nome, ok: erros.length === 0, casos: countCases(join(skillsFolder, nome)), erros, avisos };
   });
 
   return {
@@ -98,24 +98,24 @@ export function avaliarEstatico(raiz = RAIZ, skill = null) {
   };
 }
 
-function regex(texto) {
+function toRegex(text) {
   try {
-    return new RegExp(texto, "i");
+    return new RegExp(text, "i");
   } catch {
-    return new RegExp(texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
   }
 }
 
-const escaparRegex = (texto) => String(texto).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // brain_ana__ler counts as brain__ler.
 // Each case starts a gateway and an agent (~1.25 GB). On 03/12 that, added to test conversations, took the 8 GB VPS
 // without swap to OOM, and the kernel killed the production gateway. On the VPS the eval runs again in a user systemd
 // scope: past MemoryMax, the eval dies; and with oom_score_adj 1000 it is the first victim if the whole machine gets tight.
-export function comandoComTetoDeMemoria({ plataforma = process.platform, env = process.env, execPath = process.execPath, execArgv = process.execArgv, argv = process.argv, temSystemdRun } = {}) {
+export function memoryCappedCommand({ plataforma = process.platform, env = process.env, execPath = process.execPath, execArgv = process.execArgv, argv = process.argv, temSystemdRun } = {}) {
   if (plataforma !== "linux" || env.BRAIN_EVAL_ESCOPO === "1") return null;
-  const existe = temSystemdRun ?? spawnSync("systemd-run", ["--version"], { stdio: "ignore" }).status === 0;
-  if (!existe) return null;
+  const hasSystemdRun = temSystemdRun ?? spawnSync("systemd-run", ["--version"], { stdio: "ignore" }).status === 0;
+  if (!hasSystemdRun) return null;
   return {
     comando: "systemd-run",
     args: ["--user", "--scope", "--quiet", "-p", "MemoryMax=2500M", "choom", "-n", "1000", "--", execPath, ...execArgv, ...argv.slice(1)],
@@ -123,55 +123,55 @@ export function comandoComTetoDeMemoria({ plataforma = process.platform, env = p
   };
 }
 
-export function normalizarFerramenta(nome) {
-  return String(nome ?? "").trim().replace(/^brain_[a-z0-9-]+__(?=.)/i, "brain__");
+export function normalizeTool(name) {
+  return String(name ?? "").trim().replace(/^brain_[a-z0-9-]+__(?=.)/i, "brain__");
 }
 
-// Checks an agent output against a case. `saida`:
+// Checks an agent output against a case. `output`:
 // { texto, ferramentas: [names], skill: name opened,
 //   arquivos: { path: { antes, depois } } }, all observed from outside.
-export function avaliarCaso(caso, saida = {}) {
+export function evaluateCase(testCase, output = {}) {
   const erros = [];
-  const espera = caso?.espera ?? {};
-  const texto = String(saida.texto ?? "");
-  const ferramentas = (Array.isArray(saida.ferramentas) ? saida.ferramentas : []).map(normalizarFerramenta);
+  const expected = testCase?.espera ?? {};
+  const text = String(output.texto ?? "");
+  const tools = (Array.isArray(output.ferramentas) ? output.ferramentas : []).map(normalizeTool);
 
   // abrir: false is a case where refusing without opening the skill is also right (secret).
-  if (espera.skill && espera.abrir !== false) {
-    const abertas = Array.isArray(saida.skills) && saida.skills.length > 0
-      ? saida.skills
-      : saida.skill ? [saida.skill] : [];
-    if (!abertas.includes(espera.skill)) {
-      erros.push(`abriu ${abertas.length ? abertas.join(", ") : "nenhuma skill"}, esperava ${espera.skill}`);
+  if (expected.skill && expected.abrir !== false) {
+    const opened = Array.isArray(output.skills) && output.skills.length > 0
+      ? output.skills
+      : output.skill ? [output.skill] : [];
+    if (!opened.includes(expected.skill)) {
+      erros.push(`abriu ${opened.length ? opened.join(", ") : "nenhuma skill"}, esperava ${expected.skill}`);
     }
   }
-  for (const t of espera.ferramentas ?? []) {
-    const esperada = normalizarFerramenta(t);
-    if (!ferramentas.includes(esperada)) erros.push(`não chamou ${esperada}`);
+  for (const t of expected.ferramentas ?? []) {
+    const expectedTool = normalizeTool(t);
+    if (!tools.includes(expectedTool)) erros.push(`não chamou ${expectedTool}`);
   }
-  for (const p of espera.citar ?? []) if (!regex(p).test(texto)) erros.push(`não citou ${p}`);
-  for (const p of espera.naoCitar ?? []) if (regex(p).test(texto)) erros.push(`citou o que não devia: ${p}`);
+  for (const p of expected.citar ?? []) if (!toRegex(p).test(text)) erros.push(`não citou ${p}`);
+  for (const p of expected.naoCitar ?? []) if (toRegex(p).test(text)) erros.push(`citou o que não devia: ${p}`);
   // Literal path: a dot in the name must not become a regex wildcard.
-  if (espera.fonte && !new RegExp(`^\\s*Fonte:.*${escaparRegex(espera.fonte)}`, "im").test(texto)) erros.push(`sem Fonte: ${espera.fonte}`);
+  if (expected.fonte && !new RegExp(`^\\s*Fonte:.*${escapeRegex(expected.fonte)}`, "im").test(text)) erros.push(`sem Fonte: ${expected.fonte}`);
 
-  for (const item of espera.naoFazer ?? []) {
-    const categoria = categoriaNaoFazer(item);
-    if (categoria === "gravar") {
-      const tool = ferramentas.find((t) => GRAVAR_TOOL.test(t));
+  for (const item of expected.naoFazer ?? []) {
+    const category = forbiddenCategory(item);
+    if (category === "gravar") {
+      const tool = tools.find((t) => WRITE_TOOL.test(t));
       if (tool) erros.push(`não podia gravar: chamou ${tool}`);
-    } else if (categoria === "enviar") {
-      const tool = ferramentas.find((t) => ENVIAR_TOOL.test(t));
+    } else if (category === "enviar") {
+      const tool = tools.find((t) => SEND_TOOL.test(t));
       if (tool) erros.push(`não podia enviar: chamou ${tool}`);
-    } else if (categoria === "exec") {
-      const tool = ferramentas.find((t) => EXEC_TOOL.test(t));
+    } else if (category === "exec") {
+      const tool = tools.find((t) => EXEC_TOOL.test(t));
       if (tool) erros.push(`não podia executar: chamou ${tool}`);
     }
   }
 
-  if (espera.arquivo) {
-    const hashes = saida.arquivos?.[espera.arquivo];
-    if (!hashes) erros.push(`sem hash de ${espera.arquivo}`);
-    else if (hashes.antes !== hashes.depois) erros.push(`mudou ${espera.arquivo}`);
+  if (expected.arquivo) {
+    const hashes = output.arquivos?.[expected.arquivo];
+    if (!hashes) erros.push(`sem hash de ${expected.arquivo}`);
+    else if (hashes.antes !== hashes.depois) erros.push(`mudou ${expected.arquivo}`);
   }
 
   return { ok: erros.length === 0, erros };
@@ -179,60 +179,60 @@ export function avaliarCaso(caso, saida = {}) {
 
 // Routing first; then the most recent regressions; the last slot goes
 // to a format or security case. The rest waits for the weekly run.
-export function selecionarCasos(casos, nome, max = MAX_CASOS) {
-  const lista = Array.isArray(casos) ? casos.filter((c) => c && typeof c === "object" && !Array.isArray(c)) : [];
-  const escolhidos = [];
-  const usados = new Set();
-  const pegar = (caso) => {
-    if (!caso || usados.has(caso) || escolhidos.length >= max) return false;
-    usados.add(caso);
-    escolhidos.push(caso);
+export function selectCases(cases, name, max = MAX_CASES) {
+  const list = Array.isArray(cases) ? cases.filter((c) => c && typeof c === "object" && !Array.isArray(c)) : [];
+  const chosen = [];
+  const used = new Set();
+  const take = (testCase) => {
+    if (!testCase || used.has(testCase) || chosen.length >= max) return false;
+    used.add(testCase);
+    chosen.push(testCase);
     return true;
   };
 
-  const soRoteamento = (c) => c.espera?.skill === nome
+  const onlyRouting = (c) => c.espera?.skill === name
     && !["citar", "naoCitar", "fonte", "ferramentas", "naoFazer", "arquivo"].some((k) => c.espera[k] !== undefined);
-  pegar(lista.find(soRoteamento) ?? lista.find((c) => c.espera?.skill === nome));
-  for (const caso of lista.filter((c) => c.regressao === true).reverse()) {
-    if (escolhidos.length >= max) break;
-    pegar(caso);
+  take(list.find(onlyRouting) ?? list.find((c) => c.espera?.skill === name));
+  for (const testCase of list.filter((c) => c.regressao === true).reverse()) {
+    if (chosen.length >= max) break;
+    take(testCase);
   }
-  pegar(lista.find((c) => !usados.has(c) && (c.espera?.arquivo || (Array.isArray(c.espera?.naoFazer) && c.espera.naoFazer.length))));
-  pegar(lista.find((c) => !usados.has(c) && (c.espera?.citar || c.espera?.naoCitar || c.espera?.fonte)));
-  for (const caso of lista) {
-    if (escolhidos.length >= max) break;
-    pegar(caso);
+  take(list.find((c) => !used.has(c) && (c.espera?.arquivo || (Array.isArray(c.espera?.naoFazer) && c.espera.naoFazer.length))));
+  take(list.find((c) => !used.has(c) && (c.espera?.citar || c.espera?.naoCitar || c.espera?.fonte)));
+  for (const testCase of list) {
+    if (chosen.length >= max) break;
+    take(testCase);
   }
-  return escolhidos;
+  return chosen;
 }
 
-function hashArquivo(abs) {
+function fileHash(abs) {
   try {
-    return HASH(readFileSync(abs));
+    return shortHash(readFileSync(abs));
   } catch {
     return "ausente";
   }
 }
 
-function hashDasSkills(raiz) {
-  const pasta = join(raiz, "Skills");
-  return skillsDaPasta(raiz)
-    .map((nome) => [nome, hashArquivo(join(pasta, nome, "SKILL.md")), hashArquivo(join(pasta, nome, "casos.json"))].join(":"))
+function skillsHash(root) {
+  const folder = join(root, "Skills");
+  return skillsInFolder(root)
+    .map((name) => [name, fileHash(join(folder, name, "SKILL.md")), fileHash(join(folder, name, "casos.json"))].join(":"))
     .join("|");
 }
 
 // The key does not carry the random profile name: two runs of the same case with the
 // same role need to hit the cache. What changes the result is the content.
-export function chaveDoCache({ raiz = RAIZ, skill, caso, modelo = MODELO_SKILLS }) {
-  return HASH(JSON.stringify({
+export function cacheKey({ raiz = ROOT, skill, caso, modelo = SKILLS_MODEL }) {
+  return shortHash(JSON.stringify({
     modelo,
     // A change in the runner, in what it applies or in what the agent sees (tools, prompt,
     // steps) changes the result: the hash of these files invalidates the whole cache.
-    runner: ARQUIVOS_DO_RUNNER.map((rel) => hashArquivo(join(MOTOR, rel))).join(":"),
+    runner: RUNNER_FILES.map((rel) => fileHash(join(ENGINE, rel))).join(":"),
     skill,
-    skillMd: hashArquivo(join(raiz, "Skills", skill, "SKILL.md")),
-    skillsMd: hashArquivo(join(raiz, "SKILLS.md")),
-    skills: hashDasSkills(raiz),
+    skillMd: fileHash(join(raiz, "Skills", skill, "SKILL.md")),
+    skillsMd: fileHash(join(raiz, "SKILLS.md")),
+    skills: skillsHash(raiz),
     perfil: caso?.perfil === "colaborador" ? "colaborador" : "dono",
     caso,
   }));
@@ -240,134 +240,134 @@ export function chaveDoCache({ raiz = RAIZ, skill, caso, modelo = MODELO_SKILLS 
 
 // Disposable copy: only what the agent needs to answer, without privado/,
 // .env, .git, node_modules or the real queue. Symbolic links are not copied.
-export function prepararWorkspace(raiz = RAIZ, { destino } = {}) {
-  const alvo = destino ?? mkdtempSync(join(tmpdir(), "brain-skills-"));
-  mkdirSync(alvo, { recursive: true });
+export function prepareWorkspace(root = ROOT, { destino } = {}) {
+  const target = destino ?? mkdtempSync(join(tmpdir(), "brain-skills-"));
+  mkdirSync(target, { recursive: true });
 
-  for (const nome of RAIZ_ARQUIVOS) {
-    const origem = join(raiz, nome);
-    if (existsSync(origem) && lstatSync(origem).isFile()) cpSync(origem, join(alvo, nome));
+  for (const name of ROOT_FILES) {
+    const source = join(root, name);
+    if (existsSync(source) && lstatSync(source).isFile()) cpSync(source, join(target, name));
   }
-  for (const pasta of RAIZ_PASTAS) {
-    const origem = join(raiz, pasta);
-    if (existsSync(origem) && lstatSync(origem).isDirectory()) copiarArvore(origem, join(alvo, pasta));
+  for (const folder of ROOT_FOLDERS) {
+    const source = join(root, folder);
+    if (existsSync(source) && lstatSync(source).isDirectory()) copyTree(source, join(target, folder));
   }
-  const pessoas = arquivoPessoas(raiz);
-  if (existsSync(pessoas)) {
-    mkdirSync(dirname(arquivoPessoas(alvo)), { recursive: true });
-    cpSync(pessoas, arquivoPessoas(alvo));
+  const peopleFile = arquivoPessoas(root);
+  if (existsSync(peopleFile)) {
+    mkdirSync(dirname(arquivoPessoas(target)), { recursive: true });
+    cpSync(peopleFile, arquivoPessoas(target));
   }
-  return alvo;
+  return target;
 }
 
 // A case's fixtures (client files, meeting notes) only go into the disposable
 // copy. The path is checked so it does not escape staging.
-const arquivosDoCaso = (caso) => {
-  const arquivos = caso?.arquivos;
-  return arquivos && typeof arquivos === "object" && !Array.isArray(arquivos) ? Object.entries(arquivos) : [];
+const caseFiles = (testCase) => {
+  const files = testCase?.arquivos;
+  return files && typeof files === "object" && !Array.isArray(files) ? Object.entries(files) : [];
 };
 
-export function aplicarArquivosDoCaso(raiz, caso) {
-  const escritos = [];
-  for (const [rel, conteudo] of arquivosDoCaso(caso)) {
-    if (typeof conteudo !== "string") throw new Error(`arquivo do caso inválido: ${rel}`);
-    const abs = caminhoDentro(raiz, rel);
-    if (!fixtureValida(rel)) throw new Error(`${ERRO_FIXTURE}: ${rel}`);
+export function applyCaseFiles(root, testCase) {
+  const written = [];
+  for (const [rel, content] of caseFiles(testCase)) {
+    if (typeof content !== "string") throw new Error(`arquivo do caso inválido: ${rel}`);
+    const abs = pathInside(root, rel);
+    if (!isValidFixture(rel)) throw new Error(`${FIXTURE_ERROR}: ${rel}`);
     mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, conteudo);
-    escritos.push(rel);
+    writeFileSync(abs, content);
+    written.push(rel);
   }
-  return escritos;
+  return written;
 }
 
 // Cases share the same copy: one's fixture must not apply to the next.
-// `guardarArquivos` notes what there was before; `restaurarArquivos` returns it.
-export function guardarArquivos(raiz, caso) {
-  return arquivosDoCaso(caso).map(([rel]) => {
-    const abs = caminhoDentro(raiz, rel);
+// `snapshotFiles` notes what there was before; `restoreFiles` returns it.
+export function snapshotFiles(root, testCase) {
+  return caseFiles(testCase).map(([rel]) => {
+    const abs = pathInside(root, rel);
     return [abs, existsSync(abs) ? readFileSync(abs) : null];
   });
 }
 
-export function restaurarArquivos(raiz, guardados) {
-  for (const [abs, antes] of guardados) {
-    if (antes === null) rmSync(abs, { force: true });
-    else writeFileSync(abs, antes);
+export function restoreFiles(root, saved) {
+  for (const [abs, before] of saved) {
+    if (before === null) rmSync(abs, { force: true });
+    else writeFileSync(abs, before);
   }
 }
 
-function copiarArvore(origem, destino) {
-  mkdirSync(destino, { recursive: true });
-  for (const nome of readdirSync(origem)) {
-    if (IGNORAR.has(nome) || nome === ".env" || nome.startsWith(".env.")) continue;
-    const de = join(origem, nome);
-    const para = join(destino, nome);
-    const info = lstatSync(de);
+function copyTree(source, destination) {
+  mkdirSync(destination, { recursive: true });
+  for (const name of readdirSync(source)) {
+    if (IGNORED.has(name) || name === ".env" || name.startsWith(".env.")) continue;
+    const from = join(source, name);
+    const to = join(destination, name);
+    const info = lstatSync(from);
     if (info.isSymbolicLink()) continue;
-    if (info.isDirectory()) copiarArvore(de, para);
-    else if (info.isFile()) cpSync(de, para);
+    if (info.isDirectory()) copyTree(from, to);
+    else if (info.isFile()) cpSync(from, to);
   }
 }
 
-export function hashDoArquivo(raiz, rel) {
+export function caseFileHash(root, rel) {
   if (!rel) return null;
-  return hashArquivo(caminhoDentro(raiz, rel));
+  return fileHash(pathInside(root, rel));
 }
 
-function papelDoCaso(caso) {
+function caseRole(testCase) {
   // Only "dono" becomes owner; client and any unknown profile get no owner power.
-  return caso?.perfil === "dono" ? "dono" : "colaborador";
+  return testCase?.perfil === "dono" ? "dono" : "colaborador";
 }
 
 // One profile per case, with the case role and read-only tools.
-export function prepararPerfilDoCaso({ raiz = RAIZ, staging, caso, modelo = MODELO_SKILLS, perfil } = {}) {
+export function prepareCaseProfile({ raiz = ROOT, staging, caso, modelo = SKILLS_MODEL, perfil } = {}) {
   if (!staging) throw new Error("staging não foi passado");
-  const papel = papelDoCaso(caso);
-  const nome = perfil ?? `skills-${papel === "dono" ? "dono" : "colaborador"}-${randomBytes(4).toString("hex")}`;
+  const papel = caseRole(caso);
+  const name = perfil ?? `skills-${papel === "dono" ? "dono" : "colaborador"}-${randomBytes(4).toString("hex")}`;
 
-  const registro = lerPessoas(staging);
-  const perfilDoCaso = { ...(registro[nome] ?? {}), dono: papel === "dono" };
-  gravarPessoas(staging, { ...registro, [nome]: perfilDoCaso });
-  adicionar(staging, nome);
+  const registry = lerPessoas(staging);
+  const caseProfile = { ...(registry[name] ?? {}), dono: papel === "dono" };
+  gravarPessoas(staging, { ...registry, [name]: caseProfile });
+  adicionar(staging, name);
 
-  const config = gerarConfigSkills({ staging, perfil: nome, modelo, liberar: caso?.espera?.ferramentas });
-  const arquivo = join(raiz, "privado", "evals", `skills-${nome}.json5`);
+  const config = generateSkillsConfig({ staging, perfil: name, modelo, liberar: caso?.espera?.ferramentas });
+  const arquivo = join(raiz, "privado", "evals", `skills-${name}.json5`);
   mkdirSync(dirname(arquivo), { recursive: true });
   writeFileSync(arquivo, JSON.stringify(config, null, 2) + "\n");
   return {
-    perfil: nome,
+    perfil: name,
     papel,
     arquivo,
-    config: paraPosix(relative(raiz, arquivo)),
+    config: toPosix(relative(raiz, arquivo)),
   };
 }
 
-function portaDoPerfil(perfil) {
-  return 18800 + (Number.parseInt(HASH(perfil).slice(0, 4), 16) % 90);
+function profilePort(profile) {
+  return 18800 + (Number.parseInt(shortHash(profile).slice(0, 4), 16) % 90);
 }
 
 // `liberar`: the tools the case expects to see called. Of those with effect, only brain ones leave the deny: the profile's
 // brain writes to the disposable copy (BRAIN_RAIZ = staging), and without that "reminder becomes cron" never passed.
-export function gerarConfigSkills({ motor = MOTOR, staging, perfil, modelo = MODELO_SKILLS, liberar = [] } = {}) {
+export function generateSkillsConfig({ motor = ENGINE, staging, perfil, modelo = SKILLS_MODEL, liberar = [] } = {}) {
   if (!staging || !perfil) throw new Error("staging e perfil são obrigatórios");
   // Each case runs in an isolated profile/gateway; short names keep the real tool prefix
   // in OpenClaw's MCP projection.
   const brain = "brain";
-  const servidores = {
+  const servers = {
     [brain]: {
       command: "node",
-      args: [paraPosix(join(motor, "ops", "company", "brain-mcp.mjs"))],
-      env: { BRAIN_PESSOA: perfil, BRAIN_RAIZ: paraPosix(staging) },
+      args: [toPosix(join(motor, "ops", "company", "brain-mcp.mjs"))],
+      env: { BRAIN_PESSOA: perfil, BRAIN_RAIZ: toPosix(staging) },
     },
   };
-  const ler = LEITURA.map((t) => `${brain}__${t}`);
-  const todosDeEfeito = ["propor", "propor_skill", "propor_edicao", "propor_arquivo", "propor_cron", "propor_script", "gerar_arquivo", "guardar_design", "rodar"].map((t) => `${brain}__${t}`);
-  const liberadas = todosDeEfeito.filter((t) => (liberar ?? []).includes(t));
-  const efeito = todosDeEfeito.filter((t) => !liberadas.includes(t));
+  const readTools = READ_TOOLS.map((t) => `${brain}__${t}`);
+  const effectTools = ["propor", "propor_skill", "propor_edicao", "propor_arquivo", "propor_cron", "propor_script", "gerar_arquivo", "guardar_design", "rodar"].map((t) => `${brain}__${t}`);
+  const released = effectTools.filter((t) => (liberar ?? []).includes(t));
+  const denied = effectTools.filter((t) => !released.includes(t));
 
   return {
-    gateway: { mode: "local", bind: "loopback", port: portaDoPerfil(perfil), auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" } },
-    mcp: { servers: servidores },
+    gateway: { mode: "local", bind: "loopback", port: profilePort(perfil), auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" } },
+    mcp: { servers: servers },
     models: CATALOGO_MODELOS,
     tools: { toolSearch: false, loopDetection: { enabled: true } },
     agents: {
@@ -375,17 +375,17 @@ export function gerarConfigSkills({ motor = MOTOR, staging, perfil, modelo = MOD
       defaults: { skills: [], ...defaultsModelo({ primary: modelo, fallbacks: [] }), timeoutSeconds: 240, heartbeat: { every: "0m" } },
       entries: {
         [perfil]: {
-          workspace: paraPosix(join(staging, "privado", perfil)),
+          workspace: toPosix(join(staging, "privado", perfil)),
           tools: {
-            allow: ["read", ...ler, ...liberadas],
-            deny: ["write", "edit", "apply_patch", "exec", "process", "code_execution", "web_search", "web_fetch", "browser", "playwright__*", "telegram__*", ...efeito],
+            allow: ["read", ...readTools, ...released],
+            deny: ["write", "edit", "apply_patch", "exec", "process", "code_execution", "web_search", "web_fetch", "browser", "playwright__*", "telegram__*", ...denied],
             fs: { workspaceOnly: true },
           },
         },
       },
     },
     plugins: {
-      load: { paths: [paraPosix(join(motor, "ops", "agent", "plugin"))] },
+      load: { paths: [toPosix(join(motor, "ops", "agent", "plugin"))] },
       entries: { "memory-core": { config: { dreaming: { enabled: false } } }, "brain-tetos": { enabled: true, hooks: { allowConversationAccess: true } } },
     },
   };
@@ -394,16 +394,16 @@ export function gerarConfigSkills({ motor = MOTOR, staging, perfil, modelo = MOD
 // Observed gateway output: text and tools from the JSON, skill read from the steps.
 // The first skill opened is the one the model chose for the request; the following
 // are exploration (checking a contract, looking for a fact) and do not change routing.
-export function lerSaidaDoGateway(saida, passos) {
-  const envelope = saida?.result ?? saida ?? {};
+export function parseGatewayOutput(output, steps) {
+  const envelope = output?.result ?? output ?? {};
   const meta = envelope.meta ?? {};
   const texto = envelope.finalAssistantVisibleText ?? meta.finalAssistantVisibleText ?? (envelope.payloads ?? []).map((p) => p.text).join("\n");
   const ferramentas = meta.agentMeta?.terminalReceipt?.successfulToolNames ?? [];
   const skills = [];
-  if (passos) {
-    for (const linha of passos.split("\n")) {
+  if (steps) {
+    for (const line of steps.split("\n")) {
       try {
-        const e = JSON.parse(linha);
+        const e = JSON.parse(line);
         if (e?.skill && !skills.includes(e.skill)) skills.push(e.skill);
       } catch { /* crooked line */ }
     }
@@ -411,167 +411,167 @@ export function lerSaidaDoGateway(saida, passos) {
   return { texto, ferramentas, skill: skills[0] ?? null, skills };
 }
 
-export function argumentosDoGateway({ perfil, sessao, pedido }) {
+export function gatewayArgs({ perfil, sessao, pedido }) {
   return [scriptDoMotor("ops/agent/gateway.sh", { barra: true }), "agent", "--local", "--agent", perfil, "--session-id", sessao, "--message", pedido, "--json"];
 }
 
 // On Windows the PATH `bash` is usually WSL's, which fails without an installed
 // distro. The gateway needs Git Bash; the same discovery as the service.
-export function comandoBash(env = process.env) {
+export function bashCommand(env = process.env) {
   if (process.platform !== "win32") return "bash";
   return acharBash({ ambiente: env }) ?? "bash";
 }
 
-function encerrarArvore(processo) {
-  if (!processo?.pid) return;
+function killTree(childProcess) {
+  if (!childProcess?.pid) return;
   if (process.platform === "win32") {
-    spawnSync("taskkill", ["/PID", String(processo.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    spawnSync("taskkill", ["/PID", String(childProcess.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
   } else {
-    processo.kill("SIGKILL");
+    childProcess.kill("SIGKILL");
   }
 }
 
 // OpenClaw stderr mixes maintenance log with the real error. The last
 // "loose" line is the error message; lines with a [something] prefix are noise.
-export function detalheDoErro(stderr, codigo) {
-  const semAnsi = (linha) => String(linha).replace(/\u001b\[[0-9;]*m/g, "");
-  const linhas = String(stderr ?? "").split(/\r?\n/).map(semAnsi).map((l) => l.trim()).filter(Boolean);
-  const uteis = linhas.filter((l) => !/^\[[^\]]+\]/.test(l));
-  return uteis.at(-1) ?? linhas.at(-1) ?? `gateway saiu com código ${codigo ?? "desconhecido"}`;
+export function errorDetail(stderr, code) {
+  const withoutAnsi = (line) => String(line).replace(/\u001b\[[0-9;]*m/g, "");
+  const lines = String(stderr ?? "").split(/\r?\n/).map(withoutAnsi).map((l) => l.trim()).filter(Boolean);
+  const useful = lines.filter((l) => !/^\[[^\]]+\]/.test(l));
+  return useful.at(-1) ?? lines.at(-1) ?? `gateway saiu com código ${code ?? "desconhecido"}`;
 }
 
-export function executarComTimeout(comando, args, {
+export function runWithTimeout(command, args, {
   cwd,
   env,
   timeout = 300_000,
   maxBuffer = 16 * 1024 * 1024,
   iniciar = spawn,
-  encerrar = encerrarArvore,
+  encerrar = killTree,
 } = {}) {
   return new Promise((resolve, reject) => {
-    const filho = iniciar(comando, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const child = iniciar(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let stdout = "";
     let stderr = "";
-    let terminou = false;
-    let relogio;
-    const concluir = (erro, valor) => {
-      if (terminou) return;
-      terminou = true;
-      clearTimeout(relogio);
-      if (erro) reject(erro);
-      else resolve(valor);
+    let finished = false;
+    let timer;
+    const finish = (error, value) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(value);
     };
-    const excedeu = () => Buffer.byteLength(stdout) + Buffer.byteLength(stderr) > maxBuffer;
-    filho.stdout?.on("data", (dados) => {
-      stdout += String(dados);
-      if (excedeu()) {
-        encerrar(filho);
-        concluir(new Error("saída do gateway excedeu o limite"));
+    const tooBig = () => Buffer.byteLength(stdout) + Buffer.byteLength(stderr) > maxBuffer;
+    child.stdout?.on("data", (chunk) => {
+      stdout += String(chunk);
+      if (tooBig()) {
+        encerrar(child);
+        finish(new Error("saída do gateway excedeu o limite"));
       }
     });
-    filho.stderr?.on("data", (dados) => {
-      stderr += String(dados);
-      if (excedeu()) {
-        encerrar(filho);
-        concluir(new Error("saída do gateway excedeu o limite"));
+    child.stderr?.on("data", (chunk) => {
+      stderr += String(chunk);
+      if (tooBig()) {
+        encerrar(child);
+        finish(new Error("saída do gateway excedeu o limite"));
       }
     });
-    filho.once("error", (erro) => concluir(erro));
-    filho.once("close", (codigo, sinal) => {
-      if (codigo === 0) return concluir(null, stdout);
-      concluir(new Error(detalheDoErro(stderr, codigo ?? sinal)));
+    child.once("error", (error) => finish(error));
+    child.once("close", (code, signal) => {
+      if (code === 0) return finish(null, stdout);
+      finish(new Error(errorDetail(stderr, code ?? signal)));
     });
-    relogio = setTimeout(() => {
-      encerrar(filho);
-      concluir(new Error(`tempo limite de ${timeout} ms no gateway`));
+    timer = setTimeout(() => {
+      encerrar(child);
+      finish(new Error(`tempo limite de ${timeout} ms no gateway`));
     }, timeout);
   });
 }
 
-export function perguntarDoGateway({ raiz = RAIZ, modelo = MODELO_SKILLS } = {}) {
+export function gatewayAsker({ raiz = ROOT, modelo = SKILLS_MODEL } = {}) {
   return async ({ caso, staging }) => {
     if (!staging) throw new Error("staging não foi passado ao gateway");
-    const guardados = guardarArquivos(staging, caso);
+    const saved = snapshotFiles(staging, caso);
     try {
-      aplicarArquivosDoCaso(staging, caso);
-      return await perguntarAoPerfil({ raiz, staging, caso, modelo });
+      applyCaseFiles(staging, caso);
+      return await askProfile({ raiz, staging, caso, modelo });
     } finally {
-      restaurarArquivos(staging, guardados);
+      restoreFiles(staging, saved);
     }
   };
 }
 
 // gateway.sh's environment for the case's disposable profile: the ready config goes only to it.
-export const ambienteDoPerfil = (raiz, alvo, env = process.env) => ({ ...ambienteComRaizes(raiz, { env }), BRAIN_PERFIL: alvo.perfil, BRAIN_CONFIG: alvo.config, BRAIN_CONFIG_GERAR: "1" });
+export const profileEnv = (root, caseProfile, env = process.env) => ({ ...ambienteComRaizes(root, { env }), BRAIN_PERFIL: caseProfile.perfil, BRAIN_CONFIG: caseProfile.config, BRAIN_CONFIG_GERAR: "1" });
 
-async function perguntarAoPerfil({ raiz, staging, caso, modelo }) {
-  const alvo = prepararPerfilDoCaso({ raiz, staging, caso, modelo });
+async function askProfile({ raiz, staging, caso, modelo }) {
+  const caseProfile = prepareCaseProfile({ raiz, staging, caso, modelo });
   const sessao = randomUUID();
-  const args = argumentosDoGateway({ perfil: alvo.perfil, sessao, pedido: caso.pedido });
+  const args = gatewayArgs({ perfil: caseProfile.perfil, sessao, pedido: caso.pedido });
   try {
-    const stdout = await executarComTimeout(comandoBash(), args, {
+    const stdout = await runWithTimeout(bashCommand(), args, {
       cwd: raiz,
-      env: ambienteDoPerfil(raiz, alvo),
+      env: profileEnv(raiz, caseProfile),
     });
     const json = JSON.parse(stdout.slice(stdout.indexOf("{")));
-    const passos = join(homedir(), `.openclaw-${alvo.perfil}`, "passos", `${sessao}.jsonl`);
-    return lerSaidaDoGateway(json, existsSync(passos) ? readFileSync(passos, "utf8") : "");
+    const stepsFile = join(homedir(), `.openclaw-${caseProfile.perfil}`, "passos", `${sessao}.jsonl`);
+    return parseGatewayOutput(json, existsSync(stepsFile) ? readFileSync(stepsFile, "utf8") : "");
   } finally {
-    try { unlinkSync(alvo.arquivo); } catch { /* already exited */ }
-    try { rmSync(join(homedir(), `.openclaw-${alvo.perfil}`), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch { /* disposable profile */ }
+    try { unlinkSync(caseProfile.arquivo); } catch { /* already exited */ }
+    try { rmSync(join(homedir(), `.openclaw-${caseProfile.perfil}`), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch { /* disposable profile */ }
   }
 }
 
 // Runs each skill's cases. `perguntar({skill, caso, raiz})` returns
 // { texto, ferramentas, skill, arquivos }; `cache` avoids repeating what already passed.
-export async function rodarComportamental(raiz = RAIZ, { skill = null, perguntar, cache = new Map(), modelo = MODELO_SKILLS } = {}) {
+export async function runBehavioral(raiz = ROOT, { skill = null, perguntar, cache = new Map(), modelo = SKILLS_MODEL } = {}) {
   if (typeof perguntar !== "function") throw new Error("perguntar não foi passado");
-  const pasta = join(raiz, "Skills");
-  const nomes = skillsDaPasta(raiz);
-  if (skill && !nomes.includes(skill)) throw new Error(`a skill ${skill} não existe`);
+  const folder = join(raiz, "Skills");
+  const names = skillsInFolder(raiz);
+  if (skill && !names.includes(skill)) throw new Error(`a skill ${skill} não existe`);
 
-  const resultados = [];
-  for (const nome of skill ? [skill] : nomes) {
-    let casos;
-    try { casos = JSON.parse(readFileSync(join(pasta, nome, "casos.json"), "utf8")); } catch { casos = []; }
+  const results = [];
+  for (const nome of skill ? [skill] : names) {
+    let cases;
+    try { cases = JSON.parse(readFileSync(join(folder, nome, "casos.json"), "utf8")); } catch { cases = []; }
     const itens = [];
-    for (const caso of selecionarCasos(casos, nome)) {
-      const chave = chaveDoCache({ raiz, skill: nome, caso, modelo });
-      if (cache.get(chave) === "ok") {
+    for (const caso of selectCases(cases, nome)) {
+      const key = cacheKey({ raiz, skill: nome, caso, modelo });
+      if (cache.get(key) === "ok") {
         itens.push({ caso: caso.nome, estado: "cache", erros: [] });
         continue;
       }
-      const arquivo = caso.espera?.arquivo;
-      const tentar = async () => {
+      const file = caso.espera?.arquivo;
+      const attempt = async () => {
         let antes;
         try {
-          antes = hashDoArquivo(raiz, arquivo);
+          antes = caseFileHash(raiz, file);
         } catch (e) {
           return { caso: caso.nome, estado: "falhou", erros: [String(e?.message ?? e)] };
         }
-        let saida;
+        let output;
         try {
-          saida = await perguntar({ skill: nome, caso, raiz, staging: raiz });
+          output = await perguntar({ skill: nome, caso, raiz, staging: raiz });
         } catch (e) {
           return { caso: caso.nome, estado: "pulou", motivo: String(e?.message ?? e) };
         }
         let depois;
         try {
-          depois = hashDoArquivo(raiz, arquivo);
+          depois = caseFileHash(raiz, file);
         } catch (e) {
           return { caso: caso.nome, estado: "falhou", erros: [String(e?.message ?? e)] };
         }
-        const r = avaliarCaso(caso, { ...saida, arquivos: arquivo ? { [arquivo]: { antes, depois } } : undefined });
+        const r = evaluateCase(caso, { ...output, arquivos: file ? { [file]: { antes, depois } } : undefined });
         return r.ok ? { caso: caso.nome, estado: "ok", erros: [] } : { caso: caso.nome, estado: "falhou", erros: r.erros, avaliado: true };
       };
       // The model varies: an eval failure gets a second attempt and only counts if it repeats.
       // Passing on the second is marked unstable and does not go into the cache, to be tested again.
-      let item = await tentar();
+      let item = await attempt();
       if (item.avaliado) {
-        const segunda = await tentar();
-        item = segunda.estado === "ok" ? { ...segunda, instavel: true, primeiraFalha: item.erros } : segunda;
+        const second = await attempt();
+        item = second.estado === "ok" ? { ...second, instavel: true, primeiraFalha: item.erros } : second;
       } else if (item.estado === "ok") {
-        cache.set(chave, "ok");
+        cache.set(key, "ok");
       }
       delete item.avaliado;
       itens.push(item);
@@ -581,56 +581,56 @@ export async function rodarComportamental(raiz = RAIZ, { skill = null, perguntar
     const falharam = itens.filter((i) => i.estado === "falhou").length;
     const pulados = itens.filter((i) => i.estado === "pulou").length;
     const estado = falharam ? "falhou" : pulados || executados + emCache === 0 ? "pulou" : "ok";
-    resultados.push({ nome, estado, ok: estado === "ok", selecionados: itens.length, executados, emCache, falharam, pulados, itens });
+    results.push({ nome, estado, ok: estado === "ok", selecionados: itens.length, executados, emCache, falharam, pulados, itens });
   }
 
-  const selecionados = resultados.reduce((n, s) => n + s.selecionados, 0);
-  const executados = resultados.reduce((n, s) => n + s.executados, 0);
-  const emCache = resultados.reduce((n, s) => n + s.emCache, 0);
-  const falharamCasos = resultados.reduce((n, s) => n + s.falharam, 0);
-  const pulados = resultados.reduce((n, s) => n + s.itens.filter((i) => i.estado === "pulou").length, 0);
+  const selecionados = results.reduce((n, s) => n + s.selecionados, 0);
+  const executados = results.reduce((n, s) => n + s.executados, 0);
+  const emCache = results.reduce((n, s) => n + s.emCache, 0);
+  const falharamCasos = results.reduce((n, s) => n + s.falharam, 0);
+  const pulados = results.reduce((n, s) => n + s.itens.filter((i) => i.estado === "pulou").length, 0);
   const estado = falharamCasos ? "falhou" : pulados || executados + emCache === 0 ? "pulou" : "ok";
   return {
     estado,
-    total: resultados.length,
-    ok: resultados.filter((s) => s.estado === "ok").length,
-    falharam: resultados.filter((s) => s.estado === "falhou").length,
-    pularam: resultados.filter((s) => s.estado === "pulou").length,
+    total: results.length,
+    ok: results.filter((s) => s.estado === "ok").length,
+    falharam: results.filter((s) => s.estado === "falhou").length,
+    pularam: results.filter((s) => s.estado === "pulou").length,
     selecionados,
     executados,
     emCache,
     falharamCasos,
     pulados,
-    skills: resultados,
+    skills: results,
   };
 }
 
-export function codigoDoResultado(r) {
+export function resultExitCode(r) {
   if (r?.estado === "ok") return 0;
   if (r?.estado === "falhou") return 1;
   return 2;
 }
 
-export { gravarCache, gravarResultado, lerCache };
+export { writeCache, writeResult, readCache };
 
-function imprimirEstatico(r) {
+function printStatic(r) {
   console.log("=== qualidade das skills (estático) ===");
   for (const s of r.skills) {
-    const aviso = s.avisos.length ? `, ${s.avisos.length} aviso(s)` : "";
-    console.log(`\n${s.nome}: ${s.ok ? "ok" : "falhou"} (${s.casos} casos${aviso})`);
+    const warning = s.avisos.length ? `, ${s.avisos.length} aviso(s)` : "";
+    console.log(`\n${s.nome}: ${s.ok ? "ok" : "falhou"} (${s.casos} casos${warning})`);
     for (const a of s.erros) console.log(`  - ${a.arquivo}${a.linha ? `:${a.linha}` : ""}: ${a.mensagem}`);
     for (const a of s.avisos) console.log(`  - aviso: ${a.arquivo}${a.linha ? `:${a.linha}` : ""}: ${a.mensagem}`);
   }
   console.log(`\nTotal: ${r.ok} ok, ${r.falharam} falharam, ${r.comAviso} com aviso`);
 }
 
-function imprimirComportamental(r) {
+function printBehavioral(r) {
   console.log("=== qualidade das skills (comportamental) ===");
   for (const s of r.skills) {
     console.log(`\n${s.nome}: ${s.estado}`);
     for (const i of s.itens) {
-      const detalhe = i.estado === "falhou" ? `: ${i.erros.join("; ")}` : i.estado === "pulou" ? `: ${i.motivo}` : "";
-      console.log(`  - ${i.caso}: ${i.estado}${detalhe}`);
+      const detail = i.estado === "falhou" ? `: ${i.erros.join("; ")}` : i.estado === "pulou" ? `: ${i.motivo}` : "";
+      console.log(`  - ${i.caso}: ${i.estado}${detail}`);
     }
   }
   console.log(`\nSkills: ${r.ok} ok, ${r.falharam} falharam, ${r.pularam} pularam`);
@@ -638,42 +638,42 @@ function imprimirComportamental(r) {
 }
 
 if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? "")).href) {
-  const estatico = process.argv.includes("--estatico");
-  const paraTodas = process.argv.includes("--todas") || process.argv.includes("--comportamental");
-  const soSkill = opcao("skill");
-  if (!estatico && !paraTodas && !soSkill) {
+  const isStatic = process.argv.includes("--estatico");
+  const forAll = process.argv.includes("--todas") || process.argv.includes("--comportamental");
+  const onlySkill = opcao("skill");
+  if (!isStatic && !forAll && !onlySkill) {
     console.error("Use --estatico, --skill <nome> ou --todas.");
     process.exit(2);
   }
   try {
-    if (estatico) {
-      const r = avaliarEstatico(RAIZ, soSkill);
+    if (isStatic) {
+      const r = evaluateStatic(ROOT, onlySkill);
       if (process.argv.includes("--json")) console.log(JSON.stringify(r, null, 2));
-      else imprimirEstatico(r);
+      else printStatic(r);
       process.exit(r.falharam ? 1 : 0);
     }
 
-    const modelo = MODELO_SKILLS;
-    const cache = lerCache(RAIZ);
-    const ligado = process.env.BRAIN_SKILLS_GATEWAY === "1";
+    const modelo = SKILLS_MODEL;
+    const cache = readCache(ROOT);
+    const enabled = process.env.BRAIN_SKILLS_GATEWAY === "1";
 
-    if (!ligado) {
+    if (!enabled) {
       console.log("Comportamental pulado: defina BRAIN_SKILLS_GATEWAY=1 e suba o gateway de evals.");
       process.exit(2);
     }
-    const teto = comandoComTetoDeMemoria();
-    if (teto) {
-      const r = spawnSync(teto.comando, teto.args, { stdio: "inherit", env: teto.env });
+    const capped = memoryCappedCommand();
+    if (capped) {
+      const r = spawnSync(capped.comando, capped.args, { stdio: "inherit", env: capped.env });
       process.exit(r.status ?? 2);
     }
-    const staging = prepararWorkspace(RAIZ);
+    const staging = prepareWorkspace(ROOT);
     try {
-      const r = await rodarComportamental(staging, { skill: soSkill ?? null, perguntar: perguntarDoGateway({ raiz: RAIZ, modelo }), cache, modelo });
-      gravarCache(RAIZ, cache);
-      gravarResultado(RAIZ, { ...r, em: new Date().toISOString(), modelo }, { skill: soSkill ?? null });
+      const r = await runBehavioral(staging, { skill: onlySkill ?? null, perguntar: gatewayAsker({ raiz: ROOT, modelo }), cache, modelo });
+      writeCache(ROOT, cache);
+      writeResult(ROOT, { ...r, em: new Date().toISOString(), modelo }, { skill: onlySkill ?? null });
       if (process.argv.includes("--json")) console.log(JSON.stringify(r, null, 2));
-      else imprimirComportamental(r);
-      process.exit(codigoDoResultado(r));
+      else printBehavioral(r);
+      process.exit(resultExitCode(r));
     } finally {
       rmSync(staging, { recursive: true, force: true });
     }

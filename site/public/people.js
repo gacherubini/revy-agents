@@ -1,7 +1,7 @@
 // People screen: the cards of who uses it on top; below, the tabs Agents (who the person sees), Access (role, permissions and
 // applications) and Activity (what they did last and what they confirmed alone).
 // The draft stays in the tab until Save; switching person with a pending change asks to save or discard.
-import { locale, tx } from './language.mjs';
+import { listNames, locale, tx } from './language.mjs';
 import { lerJson } from './reply.mjs';
 import { marcaFonte } from '/galaxy.mjs';
 import { criarLigarApp } from '/connect-app.mjs';
@@ -11,7 +11,9 @@ import { PERSONAGENS } from '/characters.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { esperarTela } from '/waiting.mjs';
 import { FUSO } from './timezone.mjs';
+import { createPersonSystems } from '/person-systems.mjs';
 const $ = id => document.getElementById(id);
+let internet = {}; // { address, guide }: does the dashboard have an address on the internet, and the page that explains it
 let conexoes = { itens: [], soApps: [] }; // the office connections (GET /api/estado, owner only), the same as the Connections screen
 let csrf = null, dados = null, sel = null, rascunho = null, original = '', salvando = false;
 
@@ -118,6 +120,7 @@ function ficha() {
   $('ficha-ligacoes').replaceChildren(lig(p.telegram, p.telegram ? tx('Telegram ligado') : tx('Sem Telegram')), ...('whatsapp' in p ? [lig(p.whatsapp, p.whatsapp ? tx('WhatsApp ligado') : tx('Sem WhatsApp'))] : []));
   $('record-phone').textContent = p.phoneEnd ? tx`Celular terminado em ${p.phoneEnd}` : tx('Sem celular salvo');
   $('remove-open').hidden = p.papel === 'dono'; // the saved role, not the draft's
+  teamSystems.show({ person: p, ...internet });
   telegram(p);
   timesheet(p);
   for (const b of document.querySelectorAll('[data-papel]')) b.setAttribute('aria-checked', String(b.dataset.papel === rascunho.papel));
@@ -137,6 +140,16 @@ function ficha() {
   agentes(p);
   barra();
 }
+
+// The systems the team uses, each person with their own login. A reread only brings the logins: the draft of the sheet stays.
+async function refreshSystems() {
+  const read = await buscar('/api/pessoas');
+  dados.pessoas = dados.pessoas.map(p => { const now = read.pessoas.find(x => x.id === p.id); return now ? { ...p, sistemas: now.sistemas, recebeLink: now.recebeLink } : p; });
+  if (sel) teamSystems.show({ person: pessoa(sel), ...internet });
+  return read;
+}
+const teamSystems = createPersonSystems({ api: pedir, refresh: refreshSystems });
+$('painel-acesso').prepend(teamSystems.element);
 
 // Telegram id (piece 4): only with the module on and for who is not the bot owner. The id never comes from the server: the field is born empty.
 let telegramOcupado = false;
@@ -621,6 +634,8 @@ const removeWindow = sheetWindow('remove', tx('Removendo…'), async id => {
     sel = null; rascunho = null; // the draft of who left goes along
     const next = dados.pessoas.find(p => p.papel === 'dono') ?? dados.pessoas[0];
     if (next) escolher(next.id, true); else { elenco(); $('ficha').hidden = true; history.replaceState(null, '', '/pessoas'); }
+    // Outside the notice that goes away by itself: there is something to check in the system.
+    aviso('erro', d.unconfirmed && tx`Os acessos de ${nome} foram apagados aqui, mas nem todo sistema confirmou o corte: ${listNames(d.unconfirmed)}. Confira lá se o acesso saiu.`);
     mostrarAviso(d.routines ? tx`${nome} saiu. Rotinas que continuam guardadas: ${d.routines}.` : tx`${nome} saiu.`, { ms: 4000 });
   };
 });
@@ -630,10 +645,16 @@ $('edit-open').addEventListener('click', () => {
   $('edit-hint').textContent = p.phoneEnd ? tx`O celular salvo termina em ${p.phoneEnd}. Deixe em branco para manter.` : tx('Sem celular salvo');
   editWindow.showModal(); $('edit-name').focus();
 });
-$('remove-open').addEventListener('click', () => { $('remove-title').textContent = tx`Remover ${pessoa(sel).nome}?`; removeWindow.showModal(); $('remove-cancel').focus(); });
+$('remove-open').addEventListener('click', () => {
+  const p = pessoa(sel), held = (p.sistemas ?? []).filter(x => x.estado !== 'nao-entrou').map(x => x.nome);
+  $('remove-title').textContent = tx`Remover ${p.nome}?`;
+  $('remove-systems').hidden = !held.length;
+  $('remove-systems').textContent = held.length ? tx`O Revy apaga os acessos de ${p.nome} (${listNames(held)}) e pede a cada sistema para cortar também.` : '';
+  removeWindow.showModal(); $('remove-cancel').focus();
+});
 
 async function lerConexoes() {
-  try { conexoes = separarConexoes((await buscar('/api/estado')).conexoes ?? []); } catch { /* without read: the list stays empty */ }
+  try { const e = await buscar('/api/estado'); conexoes = separarConexoes(e.conexoes ?? []); internet = { address: e.enderecoNaInternet, guide: e.teamLoginGuide }; } catch { /* without read: the list stays empty */ }
 }
 
 // ---- start ----
@@ -649,7 +670,7 @@ for (const b of document.querySelectorAll('[data-papel]')) b.addEventListener('c
 $('filtro-apps').addEventListener('input', apps);
 $('filtro-apps').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = ''; apps(); } });
 // An app connected here enters the list at once, without losing what changed on the sheet.
-$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { dados.apps = (await buscar('/api/pessoas')).apps; await lerConexoes(); apps(); } }), { id: 'ligar-app' }));
+$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { await lerConexoes(); dados.apps = (await refreshSystems()).apps; apps(); }, context: () => ({ enderecoNaInternet: internet.address, guia: internet.guide }) }), { id: 'ligar-app' }));
 $('desenvolvedor').addEventListener('change', e => { rascunho.desenvolvedor = e.target.checked; ficha(); });
 $('agir-sem-aprovacao').addEventListener('change', e => { rascunho.agirSemAprovacao = e.target.checked; barra(); });
 $('salvar').addEventListener('click', salvar);

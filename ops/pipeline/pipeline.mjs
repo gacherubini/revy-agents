@@ -54,7 +54,7 @@ import { FALLBACK, lastTested, openDraft, owesLastCheck, testWorkflows, verdict,
 import { numeroDaPR } from "./watchdog.mjs";
 import { avaliarCI, estadoDosTestes, separarComentarios } from "./watchdog-rules.mjs";
 import { cabeMais, medirRecursos } from "./resources.mjs";
-import { ENTRE_PARTIDAS, cabeOutroCard, cardDaEspera, ehEspera, ESPERA } from "./place.mjs";
+import { ENTRE_PARTIDAS, cabeOutroCard, cardDaEspera, ehEspera, ESPERA, tasksOfWait } from "./place.mjs";
 import { limitesDaMaquina } from "./machine-limits.mjs";
 import { FRASE_DA_ESPERA, SAIU, esperaAberta } from "./heavy-turn.mjs";
 import { situacaoAgora } from "./situation.mjs";
@@ -3384,9 +3384,11 @@ export function criarEsteira({
   // in the log, without a slot and without grill. `conta`, `modelo` and `esforco` stay on the card to the end; DeepSeek uses no account.
   // `origem`: the chat conversation that asked for the task (tasks.mjs). Several requests in one message become several cards: without the slot with the owner,
   // the card is born anyway and its Grill starts when it frees up. `nivel`: the mode the owner asked; Grill does not change it.
+  // `falaDoDono`: in a chat request, the part the owner wrote. The rest is the model's: a repo named only there, or in `repoSugerido`, is an option
+  // of the question and never the choice (a request that cites another repo as context would start in it).
   // `at`: { computer, ciclo }, the card is of the person's computer (link/router.mjs): born here, but nothing of it runs here, and GitHub is looked at by the login of
   // that computer (`ciclo` null: it is off).
-  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null, exigePlano = null, marca = null, at = null }) {
+  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null, exigePlano = null, marca = null, repoSugerido = null, falaDoDono = null, at = null }) {
     const olhos = at ? (at.ciclo ?? {}) : ciclo;
     if (typeof pessoa !== "string" || !pessoa) throw erro(400, "Pessoa inválida.");
     const esteira = typeof agente === "string" ? esteiraDe(agente) : null;
@@ -3404,15 +3406,16 @@ export function criarEsteira({
       // a loose owner/name only counts with a known owner: that of the repos already used or one of donosMain.
       const usados = await reposUsados(banco, { agente });
       const conhecidos = [...usados.map((r) => r.split("/")[0]), ...(lerCliente(raiz).esteira?.donosMain ?? [])];
-      const candidatos = reposDoPedido(pedido, { conhecidos });
+      const candidatos = reposDoPedido(falaDoDono ?? pedido, { conhecidos }), sugerido = repoSugerido === null ? null : repoValido(repoSugerido);
+      const doModelo = [...(sugerido ? [sugerido] : []), ...(falaDoDono === null ? [] : reposDoPedido(pedido, { conhecidos }))];
       // New project: the first option is to create the repo, with the name in view. "New project like x/y" does not end up in x/y.
       const criar = await opcaoDoPedido(pedido, olhos);
       if (candidatos.length === 1 && !(criar.length && pedeRepoNovo(pedido))) slug = candidatos[0];
       else {
         const recentes = await reposRecentes(olhos);
-        opcoes = [...criar, ...usados, ...candidatos, ...recentes.slice(0, MAX_REPOS_NA_PERGUNTA)];
+        opcoes = [...criar, ...(sugerido ? [sugerido] : []), ...usados, ...candidatos, ...doModelo, ...recentes.slice(0, MAX_REPOS_NA_PERGUNTA)];
         // Only one possible repo: starts in it and says which. A gh that does not reach it goes back to the question.
-        const unico = criar.length ? null : repoUnico({ pedido, usados, candidatos, recentes, projetos: projetosComRepos(raiz) });
+        const unico = criar.length ? null : repoUnico({ pedido, usados, candidatos: [...candidatos, ...doModelo], recentes, projetos: projetosComRepos(raiz) });
         if (unico) try { slug = await conferirRepo(unico, olhos); sozinho = true; } catch { /* the question shows the options */ }
       }
     }
@@ -3748,6 +3751,8 @@ export function criarEsteira({
     const f = fase(card.numero);
     if (f) return LI.naFase(f.texto);
     if (card.estado === "na-fila") {
+      const waits = tasksOfWait(card.motivo);
+      if (waits.length) return LI.waitsTasks(waits.map((n) => `#${n}`).join(", "));
       if (card.retomarEm && new Date(card.retomarEm).getTime() > agora()) {
         return card.motivo === TRANSIENT_RETRY_MOTIVE
           ? fraseEm(idiomaDe(card), LI.retryAt(card.retomarEm, agora()))

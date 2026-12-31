@@ -19,7 +19,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { TRAVAS_GIT, ambienteGit } from "./safe-git.mjs";
 import { cabeNo, padroesDoRecorte, podeGravar, porGitVazio, veDoRecorte } from "./project-subset.mjs";
 import { causasDoQueNaoEntrou, fraseDoQueNaoEntrou, notaDoQueNaoEntrou, tecnicoDoQueNaoEntrou, textoDoErro } from "./not-signed-in.mjs";
-import { errosDo, errosNovos } from "../skills/lint.mjs";
+import { lintErrors, newErrors } from "../skills/lint.mjs";
 import { indexar } from "../company/indexes.mjs";
 import { DA_CAIXA, tirarSobrasDaCaixa } from "./sandbox.mjs";
 import { ambienteDeAutor, identidadeDe } from "../common/identity.mjs";
@@ -169,7 +169,7 @@ export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar 
     const LINT_MS = 300_000;
     const lintar = (onde) => noEscopo(process.execPath, [join(motor, "ops", "skills", "lint.mjs"), "--json"], { tempo: LINT_MS, onde });
     // A broken lint is an error like the others: if it breaks the same on main, the conversation did not do it.
-    const errosDe = (r) => { try { return errosDo(JSON.parse(r.stdout)); } catch { return [{ regra: "lint", chave: "lint|quebrou", mensagem: fim(r.stderr || r.stdout) || "não terminou" }]; } };
+    const errosDe = (r) => { try { return lintErrors(JSON.parse(r.stdout)); } catch { return [{ regra: "lint", chave: "lint|quebrou", mensagem: fim(r.stderr || r.stdout) || "não terminou" }]; } };
     let r = await lintar(cwd);
     if (cut(r, "lint", LINT_MS)) return cut(r, "lint", LINT_MS);
     if (r.status === 0) return { ok: true, velhos: [] };
@@ -177,11 +177,11 @@ export async function portaoPadrao({ cwd, raiz, motor = raizDoMotor(), executar 
     if (cortado(antes)) return cortado(antes);
     // Without the main run (no base, timeout), every error counts as new.
     const velhos = antes && antes.status !== null ? errosDe(antes) : [];
-    let novos = errosNovos(errosDe(r), velhos);
+    let novos = newErrors(errosDe(r), velhos);
     if (novos.length && consertar && await consertar(novos)) {
       r = await lintar(cwd);
       if (cut(r, "lint", LINT_MS)) return cut(r, "lint", LINT_MS);
-      novos = errosNovos(errosDe(r), velhos);
+      novos = newErrors(errosDe(r), velhos);
     }
     if (novos.length) return { ok: false, etapa: "lint", novos, erro: `lint falhou:\n${novos.map(textoDoErro).join("\n").slice(0, 4000)}` };
     return { ok: true, velhos };

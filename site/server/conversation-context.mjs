@@ -2,7 +2,7 @@
 // conversation's project and the summary of one continuing another conversation. Each note says where the agent finds the file. `base` null: path
 // relative to Revy's folder (the gateway reads through brain__ler). `base` = root: absolute path, for Claude Code, which runs in a
 // worktree and receives these folders as read-only --add-dir (pastasDoContexto).
-import { skillsForaDoAgente } from '../../ops/skills/who-uses.mjs';
+import { skillsNotForAgent } from '../../ops/skills/who-uses.mjs';
 import { existsSync, realpathSync } from 'node:fs';
 import { join, relative, isAbsolute, sep } from 'node:path';
 import { erro, validarTexto, listarSkill } from './skills.mjs';
@@ -22,7 +22,7 @@ export function conferirSkill(raiz, skill) {
 }
 export function notaDaSkill(raiz, skill, { chamada = false, base = null, agente = 'revy' } = {}) {
   conferirSkill(raiz, skill);
-  if (skillsForaDoAgente(raiz, agente).includes(skill)) throw erro(400, 'Essa skill não é deste agente. Escolha quem a usa em Ajustes, Skills.');
+  if (skillsNotForAgent(raiz, agente).includes(skill)) throw erro(400, 'Essa skill não é deste agente. Escolha quem a usa em Ajustes, Skills.');
   const arquivo = caminho(base, 'Skills', skill, 'SKILL.md');
   return chamada === true
     ? `[Painel: o dono chamou a skill \`${skill}\`. Siga ${arquivo}.]`

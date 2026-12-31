@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { ehLeituraComposio, ehEscritaComposio } from "../approval/approval.mjs";
 import { arquivoIntegracoes } from "../common/paths.mjs";
+import { teamServer } from "../agent/openclaw-names.mjs";
 import { lerCatalogo } from "./composio-catalog.mjs";
 import { ehObjeto as objeto } from "../common/util.mjs";
 
@@ -43,9 +44,13 @@ export function validarIntegracoes(integracoes) {
     if (!NOME.test(nome) || /^(brain|timesheet|composio|whatsapp)_/.test(nome) || nome === "playwright" || nome === "whatsapp" || !objeto(i)) recusar();
     // Composio new format (without tool list): `modo` is filled in, it is what the rest of the engine uses to recognize it.
     if (nome === "composio" && i.modo === undefined && i.login === undefined && i.tools === undefined && i.toolkits === undefined) i = { ...i, modo: "leitura" };
-    if (Object.keys(i).some((k) => !["url", "headers", "tools", "toolkits", "contas", "ativa", "modo", "login", "nome"].includes(k))) recusar();
+    if (Object.keys(i).some((k) => !["url", "headers", "tools", "toolkits", "contas", "ativa", "modo", "login", "nome", "equipe", "definitions"].includes(k))) recusar();
     if (i.login !== undefined && (i.login !== "oauth" || i.modo !== undefined || i.headers !== undefined || nome === "composio")) recusar();
     if (i.nome !== undefined && (i.login !== "oauth" || typeof i.nome !== "string" || !/^[^\n<>]{1,40}$/.test(i.nome))) recusar();
+    // `equipe`: the team uses this connection, each person with their own login (team-access.mjs). `definitions`: what the app says about the
+    // released tools, kept so that whoever has not signed in yet still sees them.
+    if (i.equipe !== undefined && (i.login !== "oauth" || typeof i.equipe !== "boolean")) recusar();
+    if (i.definitions !== undefined && (i.login !== "oauth" || !Array.isArray(i.definitions) || i.definitions.some((t) => !objeto(t) || typeof t.name !== "string"))) recusar();
     if (i.modo !== undefined && (nome !== 'composio' || i.modo !== 'leitura')) recusar();
     if (i.ativa !== undefined && typeof i.ativa !== "boolean") recusar();
     if (typeof i.url !== "string" || !(i.login === "oauth" ? URL_OAUTH.test(i.url) : REFERENCIA.test(i.url))) recusar();
@@ -81,9 +86,19 @@ export function validarIntegracoes(integracoes) {
     const tools = toolkits ? Object.values(toolkits).flat() : i.tools;
     if (i.ativa === false) continue;
     if (!tools.length && !(nome === "composio" && toolkits)) recusar();
-    ativas[nome] = { url: i.url, transport: "streamable-http", ...(i.login ? { login: i.login, ...(i.nome ? { nome: i.nome } : {}) } : {}), ...(i.headers ? { headers: i.headers } : {}), ...(i.modo ? { modo: i.modo } : {}), ...(toolkits ? { toolkits } : {}), ...(contas ? { contas } : {}), tools: [...new Set(tools)].sort() };
+    ativas[nome] = { url: i.url, transport: "streamable-http", ...(i.login ? { login: i.login, ...(i.nome ? { nome: i.nome } : {}), ...(i.equipe ? { equipe: true, definitions: i.definitions ?? [] } : {}) } : {}), ...(i.headers ? { headers: i.headers } : {}), ...(i.modo ? { modo: i.modo } : {}), ...(toolkits ? { toolkits } : {}), ...(contas ? { contas } : {}), tools: [...new Set(tools)].sort() };
   }
   return ativas;
+}
+
+// The names of the connections the team uses, straight from the file: the permission lock asks on every call.
+export const teamConnections = (raiz) => Object.entries(lerIntegracoes(raiz)).filter(([, i]) => i?.equipe === true).map(([nome]) => nome);
+
+/** Whose server is this (teamServer), among `people`: { person, connection, system }, with the name the owner gave the system, or null. */
+export function teamConnectionOf(raiz, server, people) {
+  const todas = lerIntegracoes(raiz), asked = server.toLowerCase();
+  for (const connection of teamConnections(raiz)) for (const person of people) if (teamServer(person, connection) === asked) return { person, connection, system: todas[connection].nome ?? connection };
+  return null;
 }
 
 // The Composio tool list = what the owner already had connected + everything discovery found of each app (read and write;

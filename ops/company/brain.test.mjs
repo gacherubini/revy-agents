@@ -15,8 +15,8 @@ import { criarFila } from "./queue.mjs";
 import { salvarProjeto } from "./projects.mjs";
 import { linkOuPular } from "../tests/fs-fixture.mjs";
 import { arquivoCrons, arquivoPessoas, relativo } from "../common/paths.mjs";
-import { usarSkillsDoMotor } from "../skills/engine-skills.mjs";
-import { hashDa } from "../skills/engine-skills.test.mjs";
+import { useEngineSkills } from "../skills/engine-skills.mjs";
+import { folderHash } from "../skills/engine-skills.test.mjs";
 
 const SERVIDOR = join(dirname(fileURLToPath(import.meta.url)), "brain-mcp.mjs");
 // Assembled in pieces so the test file does not seem to contain a secret.
@@ -81,7 +81,7 @@ Ver \`casos.json\`.
     mkdirSync(dirname(join(r, caminho)), { recursive: true });
     writeFileSync(join(r, caminho), conteudo);
   }
-  usarSkillsDoMotor(r, SEM_SKILLS_DO_MOTOR);
+  useEngineSkills(r, SEM_SKILLS_DO_MOTOR);
   // Each test root's queue stays in memory; MCP tests, running in another process, use Postgres.
   usarFila(r, filaEmMemoria());
   return r;
@@ -2817,7 +2817,7 @@ function motorDeSkills(t, r, nomes = ["lint", "entrevista"]) {
     writeFileSync(join(pasta, nome, "SKILL.md"), CONTEUDO_SKILL.replaceAll("enviar-orcamento", nome));
     writeFileSync(join(pasta, nome, "casos.json"), JSON.stringify(casosDe(nome), null, 2) + "\n");
   }
-  usarSkillsDoMotor(r, pasta);
+  useEngineSkills(r, pasta);
   return pasta;
 }
 const comModulos = (r, modulos) => writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ nome: "Teste", modulos }));
@@ -2892,7 +2892,7 @@ test("piece 8: odd path in engine skill refused; LOGS.md planted in engine never
 const CASO = (skill, pedido) => ({ nome: `regressão de ${skill}`, pedido, espera: { skill, citar: ["tarefa"] } });
 
 test("piece 8: approved engine skill correction copies skill to workspace and writes there, without touching engine", async (t) => {
-  const r = raiz(); const pasta = motorDeSkills(t, r); comModulos(r, { entrevista: true }); const antes = hashDa(pasta);
+  const r = raiz(); const pasta = motorDeSkills(t, r); comModulos(r, { entrevista: true }); const antes = folderHash(pasta);
   // lint already has line in raiz() SKILLS.md; entrevista does not
   const pl = await propor(r, { pessoa: "ana", caminho: "Skills/lint/SKILL.md", texto: "Roda o lint antes de opinar.", caso: CASO("lint", "Roda o lint da tarefa."), agora: T0 });
   const pe = await propor(r, { pessoa: "ana", caminho: "Skills/entrevista/SKILL.md", texto: "Uma tarefa por vez.", caso: CASO("entrevista", "Quero ensinar uma tarefa."), agora: T0 });
@@ -2906,27 +2906,27 @@ test("piece 8: approved engine skill correction copies skill to workspace and wr
   const tabela = readFileSync(join(r, "SKILLS.md"), "utf8");
   assert.equal(tabela.match(/`lint`/g).length, 1);
   assert.match(tabela, /\| `entrevista` \| "quero ensinar uma tarefa" \|/);
-  assert.equal(hashDa(pasta), antes);
+  assert.equal(folderHash(pasta), antes);
 });
 
 test("piece 8: failing approval leaves no copy in workspace", async (t) => {
   const r = raiz(); const pasta = motorDeSkills(t, r);
   const p = await proporEdicao(r, { pessoa: "ana", caminho: "Skills/lint/SKILL.md", conteudo: CONTEUDO_SKILL.replaceAll("enviar-orcamento", "lint").replace("## Passos", "## Passos\n1. Novo passo."), agora: T0 });
-  const antes = hashDa(r);
+  const antes = folderHash(r);
   writeFileSync(join(pasta, "lint", "SKILL.md"), readFileSync(join(pasta, "lint", "SKILL.md"), "utf8") + "\nmudou no motor\n");
   await assert.rejects(() => aprovar(r, p.id, { por: "dono", agora: T0 + 1000 }), /o arquivo mudou desde a proposta/);
   assert.equal(existsSync(join(r, "Skills", "lint")), false);
-  assert.equal(hashDa(r), antes);
+  assert.equal(folderHash(r), antes);
 });
 
 test("piece 8: approved propor_edicao of engine skill writes new version in workspace", async (t) => {
-  const r = raiz(); const pasta = motorDeSkills(t, r); const antes = hashDa(pasta);
+  const r = raiz(); const pasta = motorDeSkills(t, r); const antes = folderHash(pasta);
   const novo = CONTEUDO_SKILL.replaceAll("enviar-orcamento", "lint").replace("## Passos", "## Passos\n1. Novo passo.");
   const p = await proporEdicao(r, { pessoa: "ana", caminho: "Skills/lint/SKILL.md", conteudo: novo, agora: T0 });
   const res = await aprovar(r, p.id, { por: "dono", agora: T0 + 1000 });
   assert.deepEqual([...res.mexidos].sort(), ["Skills/lint/SKILL.md", "Skills/lint/casos.json"]);
   assert.equal(readFileSync(join(r, "Skills/lint/SKILL.md"), "utf8"), novo);
-  assert.equal(hashDa(pasta), antes);
+  assert.equal(folderHash(pasta), antes);
 });
 
 test("piece 8: loose line in engine skill file is refused", async (t) => {

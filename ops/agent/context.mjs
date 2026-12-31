@@ -7,7 +7,7 @@
 // tool_search before calling (systemPromptReport of 25 Oct 2026).
 // The brain-tetos plugin adds this text to the system prompt on every turn,
 // reading the copies in the agent's folder (privado/<pessoa>).
-import { semAsSkills } from "../skills/who-uses.mjs";
+import { withoutSkills } from "../skills/who-uses.mjs";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { cidadeDoFuso, fuso } from "../common/timezone.mjs";
@@ -31,7 +31,7 @@ export function contextoExtra(pasta, { maxPorArquivo = MAX_POR_ARQUIVO, agora = 
     if (!existsSync(arq)) continue;
     let texto = readFileSync(arq, "utf8").trim();
     // Lines of the skills the owner did not give this agent (ops/skills/who-uses.mjs) do not go into the prompt.
-    if (nome === "SKILLS.md") texto = semAsSkills(texto, semSkills);
+    if (nome === "SKILLS.md") texto = withoutSkills(texto, semSkills);
     if (texto.length > maxPorArquivo) texto = `${texto.slice(0, maxPorArquivo)}\n(cortado: leia ${nome} inteiro)`;
     partes.push(`## ${nome}\n${texto}`);
   }

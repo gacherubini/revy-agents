@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { aprovar, pendentes, proporScript, recusar, rascunho, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./queue.mjs";
-import { rodarCasos, estadoDosScripts } from "../skills/scripts.mjs";
+import { runCases, scriptsStatus } from "../skills/scripts.mjs";
 import { relativo } from "../common/paths.mjs";
 
 const MD = "---\nname: calc\ndescription: contas\n---\n\nCorpo da skill.\n";
@@ -80,7 +80,7 @@ test("level 3: owner and developer, different people", async () => {
   assert.equal(f.aprovacoes.length, 2);
   assert.equal(existsSync(join(r, "Skills/calc/scripts/dobrar.mjs")), true);
   assert.ok(f.mexidos.includes(relativo.scriptsSim));
-  const [e] = estadoDosScripts(r, "calc");
+  const [e] = scriptsStatus(r, "calc");
   assert.deepEqual(e.aprovacao.por.map((a) => a.por), ["ana", "dev"]);
   assert.equal(e.aprovacao.proposta, p.id);
   assert.equal(e.bloqueio, null);
@@ -93,7 +93,7 @@ test("level 3: keys go in declaration, draft and approved version", async () => 
   await aprovar(r, p.id, { por: "ana" });
   await aprovar(r, p.id, { por: "dev" });
   assert.match(readFileSync(join(r, "Skills/calc/SKILL.md"), "utf8"), /"chaves":\["RD_TOKEN"\]/);
-  assert.deepEqual(estadoDosScripts(r, "calc")[0].aprovacao.chaves, ["RD_TOKEN"]);
+  assert.deepEqual(scriptsStatus(r, "calc")[0].aprovacao.chaves, ["RD_TOKEN"]);
   await assert.rejects(propor(r, { nivel: 2, chaves: ["RD_TOKEN"] }), /só o nível 3 recebe chaves/);
 });
 
@@ -114,11 +114,11 @@ test("refusing removes script from queue without writing", async () => {
   assert.equal(existsSync(join(r, "Skills/calc/scripts")), false);
 });
 
-test("rodarCasos runs real cases in level isolation", async () => {
+test("runCases runs real cases in level isolation", async () => {
   const r = raiz();
-  assert.deepEqual(await rodarCasos(r, { skill: "calc", acao: "dobrar", nivel: 1, codigo: CODIGO, casos: CASOS, tempoMs: 20_000 }), { ok: true, saida: "" });
+  assert.deepEqual(await runCases(r, { skill: "calc", acao: "dobrar", nivel: 1, codigo: CODIGO, casos: CASOS, tempoMs: 20_000 }), { ok: true, saida: "" });
   const ruim = [{ nome: "dobra", entrada: { n: 2 }, saida: { dobro: 5 } }];
-  const f = await rodarCasos(r, { skill: "calc", acao: "dobrar", nivel: 1, codigo: CODIGO, casos: ruim, tempoMs: 20_000 });
+  const f = await runCases(r, { skill: "calc", acao: "dobrar", nivel: 1, codigo: CODIGO, casos: ruim, tempoMs: 20_000 });
   assert.equal(f.ok, false);
   assert.match(f.saida, /dobra/);
 });

@@ -21,7 +21,7 @@ import { CONFERENCIAS, DA_REVISAO, MAX_DESIGN, ehFecho, lerQa, lerReview, lerTic
 import { fraseDoAviso } from "../../ops/pipeline/toolchains.mjs";
 import { comFontes } from "../../ops/pipeline/view-screen.mjs";
 import { avisoInterno, linhaDaEtapa } from "../../ops/pipeline/voice.mjs";
-import { cardDaEspera, ehEspera } from "../../ops/pipeline/place.mjs";
+import { cardDaEspera, ehEspera, tasksOfWait } from "../../ops/pipeline/place.mjs";
 import { FRASE_DA_ESPERA } from "../../ops/pipeline/heavy-turn.mjs";
 import { caminhosDasTarefas } from "../../ops/pipeline/path.mjs";
 import { acaoDe, avisosDoCard, desdeQuando, papeisDe } from "../../ops/pipeline/chat-conversation.mjs";
@@ -339,6 +339,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
     return { atual: c.conta ?? "pessoal", contas: (await claudeCode.contas()).map(({ nome, estado, limites }) => ({ nome, estado, limites })) };
   };
   // `lidos`: the card events, already read (all, or those of the list, DA_LISTA). `comentarios`: the third-party ones waiting for the owner.
+  const waitsFor = (c) => (c.estado === "na-fila" ? tasksOfWait(c.motivo) : []);
   const resumo = (c, lidos, { comentarios, ...mais }) => {
     const pergunta = perguntaDo(c, lidos), parado = c.estado === "travou" && c.motivo === PARADO_PELO_DONO, espera = atHome?.waitOf(c, pergunta !== null) ?? esperaDaVez(c, pergunta);
     return {
@@ -350,9 +351,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
       esforcos: esforcosDoCard(c.modelo), podeTrocarEsforco: ESTADOS_COM_ESFORCO.includes(c.estado), estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
       // `contaParada` ('limite' | 'login' | null): the notice gets the switch button.
       podeTrocarConta: podeTrocarConta(c), contaParada: contaParada(c, lidos),
-      motivo: c.motivo, retomarEm: c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado, agente: c.agente, origem: c.origem ?? null, noChat: nasceuNoChat(c), lugar: lugarNaFila(c),
+      motivo: c.motivo, retomarEm: waitsFor(c).length ? null : c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado, agente: c.agente, origem: c.origem ?? null, noChat: nasceuNoChat(c), lugar: lugarNaFila(c),
       // In the queue behind a card that touches the same files: its number.
       esperandoCard: c.estado === "na-fila" ? cardDaEspera(c.motivo) : null,
+      // The tasks it waits to see on main (task-waits.mjs): [] when none. The date that never comes stays here.
+      waitsFor: waitsFor(c),
       // Why it waits: for the heavy turn, with the stage open ({ frase, tipo: "vez" | "folga", desde } in ms), or in the queue, whatever the reason (place.mjs).
       espera: espera ?? (c.estado === "na-fila" && ehEspera(c.motivo) ? { frase: c.motivo } : null),
       // Stopped by the owner's Stop: the screen says "Stopped" and not "Stuck" (the state is the same: the message or Resume go on).
@@ -725,7 +728,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
       if (!comAcesso(raiz) && !longe && caminho !== "/api/esteira/app/parar" && caminho !== "/api/esteira/chat/cuidando/parar") throw erro(409, semAcesso(raiz, env));
       if (ROTAS_POST_DO_APP.includes(caminho)) return pedinte ? apps?.escrever(caminho, d, { dono, pedinte }) : undefined;
       switch (caminho) {
-        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { exigePlano: true, origem: doChat.origem ?? null, nivel: doChat.nivel ?? null, marca: doChat.marca ?? null }), ...comAnexos(dono, d.anexos) }) };
+        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { exigePlano: true, origem: doChat.origem ?? null, nivel: doChat.nivel ?? null, repoSugerido: doChat.repoSugerido ?? null, falaDoDono: doChat.falaDoDono ?? null, marca: doChat.marca ?? null }), ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": {
           const r = await esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
           if (r?.reaberta) tiqueSeLigado(esteira, raiz); // a reply that arrived after the deadline and became a message

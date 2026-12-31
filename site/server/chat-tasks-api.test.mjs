@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { cardsDaOrigem, criarCard, evento, eventos, mudar, proximoNaFila } from "../../ops/pipeline/cards.mjs";
 import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
 import { PARADO_PELO_DONO } from "../../ops/pipeline/pipeline.mjs";
+import { freeTasks } from "../../ops/pipeline/task-waits.mjs";
 import { S, SPEC, ate, comBanco, montar, nunca } from "../../ops/tests/pipeline-fixture.mjs";
 import { criarRotasEsteira } from "./pipeline.mjs";
 import { criarTarefasDoChat } from "./chat-tasks-api.mjs";
@@ -201,6 +202,41 @@ comBanco("cancel: 'cancela a #N' cancels; rest waits click", async (t, banco) =>
   assert.equal((await m.ler(c)).estado, "cancelado");
   await m.disse(`cancela a #${d.numero}`)("cancelar", { numero: d.numero });
   assert.equal((await m.ler(d)).estado, "cancelado");
+});
+
+comBanco("create: a repo only the model wrote becomes the question, with it first; the repo its text cites is not picked", async (t, banco) => {
+  const m = chat(t, banco), sem = { repo: () => null };
+  for (const repo of ["acme/x", "acme/minha-loja"]) await criarCard(banco, { agente: "dev", pessoa: PESSOA, repo, projeto: "x", titulo: "Antiga", pedido: "Antiga", conversa: randomUUID() });
+  const pergunta = async (c) => (await eventos(banco, c.numero)).find((e) => e.tipo === "pergunta")?.dados.perguntas[0].options.map((o) => o.label);
+  const criada = async () => (await cardsDaOrigem(banco, CHAT)).at(-1);
+
+  const usar = m.disse("cria todas", sem);
+  assert.match((await usar("criar", { pedido: "Login por link\nA outra metade fica no acme/x", repo: "acme/minha-loja" })).texto, /em qual repo.*acme\/minha-loja/);
+  let c = await criada();
+  assert.deepEqual([c.repo, (await pergunta(c))[0]], [null, "acme/minha-loja"]);
+
+  // Without the repo in the call, the one the model cites is still not the owner's choice.
+  await usar("criar", { pedido: "Trocar o rodapé\nIgual ao que fizemos no acme/x" });
+  c = await criada();
+  assert.equal(c.repo, null);
+  assert.ok((await pergunta(c)).includes("acme/x"));
+
+  // The list that waits for the owner keeps the suggestion until the task exists.
+  for (let i = 3; i <= 5; i++) await usar("criar", { pedido: `Item ${i}` });
+  await usar("criar", { pedido: "Regras de uso\nVieram do acme/x", repo: "acme/minha-loja" });
+  await m.clicar((await m.abertas()).find((x) => x.tipo === "criar").id);
+  c = await criada();
+  assert.deepEqual([c.titulo, c.repo, (await pergunta(c))[0]], ["Regras de uso", null, "acme/minha-loja"]);
+});
+
+comBanco("create: the repo the owner named counts, also written with spaces, and the answer says where the task is", async (t, banco) => {
+  const m = chat(t, banco), sem = { repo: () => null };
+  assert.match((await m.disse("arruma o rodapé na minha loja", sem)("criar", { pedido: "Arrumar o rodapé\nIgual ao acme/x", repo: "acme/minha-loja" })).texto, /no repo acme\/minha-loja/);
+  await criarCard(banco, { agente: "dev", pessoa: PESSOA, repo: "acme/x", projeto: "x", titulo: "Antiga", pedido: "Antiga", conversa: randomUUID() });
+  await m.disse("troca a cor no acme/x", sem)("criar", { pedido: "Trocar a cor" });
+  assert.deepEqual((await cardsDaOrigem(banco, CHAT)).map((c) => c.repo), ["acme/minha-loja", "acme/x"]);
+  // The conversation repo still wins over one only the model wrote, and the model hears it.
+  assert.match((await m.disse("arruma o login")("criar", { pedido: "Arrumar o login", repo: "outra/coisa" })).texto, /no repo acme\/x.*outra\/coisa/);
 });
 
 comBanco("question: answer waits owner, repo one shows name to be created", async (t, banco) => {
@@ -420,4 +456,58 @@ comBanco("asking change does not answer repo question, resume undoes nothing by 
   await evento(banco, c.numero, "pergunta", { id: `desfazer-${randomUUID()}`, perguntas: [{ question: "Manter ou desfazer?", options: [{ label: "Manter o que fiz" }, { label: "Desfazer" }] }] });
   await assert.rejects(m.disse("continua a do botão")("retomar", { numero: c.numero }), recusa(409, /dúvida aberta/));
   assert.equal((await m.ler(c)).estado, "travou");
+});
+
+comBanco("wait: a task waits for others without running, says so, and goes back to work by itself when they are on main", async (t, banco) => {
+  const m = chat(t, banco), novo = async (titulo, campos) => { const c = await criarCard(banco, { agente: "dev", pessoa: PESSOA, repo: "acme/x", projeto: "x", titulo, pedido: titulo, conversa: randomUUID(), origem: CHAT }); return mudar(banco, c.numero, { etapa: "dev", despacho: randomUUID(), ...campos }); };
+  const a = await novo("A", { estado: "fazendo" }), b = await novo("B", { estado: "fazendo" }), c = await novo("C", { estado: "travou", motivo: "2 voltas sem mudar nada" });
+  const usar = m.disse("a C espera a A e a B");
+  assert.match((await usar("esperar", { numero: c.numero, esperar: [a.numero, b.numero] })).texto, new RegExp(`#${c.numero} espera #${a.numero}, #${b.numero}`));
+  const frase = `Esperando as tarefas #${a.numero}, #${b.numero} entrarem na main.`;
+  const naTela = async () => (await m.rotas.ler("/api/esteira/conversa", new URLSearchParams({ conversa: CHAT }), { dono: PESSOA })).tarefas.find((x) => x.numero === c.numero);
+  let tela = await naTela();
+  assert.deepEqual([tela.estado, tela.esperandoVoce, tela.acao, tela.progresso.frase, tela.retomarEm, tela.waitsFor], ["na-fila", false, null, frase, null, [a.numero, b.numero]], "nada é pedido ao dono");
+  assert.equal(JSON.parse((await usar("ver", { numero: c.numero })).texto).situacao, `na fila: espera #${a.numero}, #${b.numero} entrar na main`);
+  // It never starts while it waits, however late.
+  assert.equal(await proximoNaFila(banco, new Date("2100-01-01")), null);
+  await mudar(banco, a.numero, { estado: "feito" }); await freeTasks(banco);
+  assert.equal((await m.ler(c)).motivo, frase, "falta uma");
+  await mudar(banco, b.numero, { estado: "conferir" }); await freeTasks(banco);
+  const solta = await m.ler(c);
+  assert.deepEqual([solta.estado, solta.motivo, solta.retomarEm, solta.etapa], ["na-fila", null, null, "dev"]);
+  assert.equal((await proximoNaFila(banco, new Date())).numero, c.numero);
+  const recado = (await eventos(banco, c.numero)).filter((e) => e.tipo === "mensagem");
+  assert.equal(recado.length, 1); assert.match(recado[0].dados.texto, /^\[Painel: .*já entrou na main/);
+  await freeTasks(banco);
+  assert.equal((await eventos(banco, c.numero)).filter((e) => e.tipo === "mensagem").length, 1, "solta uma vez só");
+});
+
+comBanco("wait: one of them cancelled asks the owner; running stops first; an empty list ends the wait", async (t, banco) => {
+  const m = chat(t, banco), novo = async (titulo, campos) => { const c = await criarCard(banco, { agente: "dev", pessoa: PESSOA, repo: "acme/x", projeto: "x", titulo, pedido: titulo, conversa: randomUUID(), origem: CHAT }); return mudar(banco, c.numero, { etapa: "dev", despacho: randomUUID(), ...campos }); };
+  const a = await novo("A", { estado: "travou", motivo: "x" }), c = await novo("C", { estado: "fazendo" });
+  await m.disse("a C espera a A")("esperar", { numero: c.numero, esperar: [a.numero] });
+  assert.equal((await m.ler(c)).motivo, `Esperando a tarefa #${a.numero} entrar na main.`);
+  await m.disse("não espera mais")("esperar", { numero: c.numero, esperar: [] });
+  assert.deepEqual([(await m.ler(c)).motivo, (await m.ler(c)).retomarEm], [null, null]);
+  await m.disse("a C espera a A")("esperar", { numero: c.numero, esperar: [a.numero] });
+  await mudar(banco, a.numero, { estado: "cancelado" }); await freeTasks(banco);
+  const parada = await m.ler(c);
+  assert.deepEqual([parada.estado, parada.motivo, parada.retomarEm], ["travou", `A tarefa #${a.numero}, que esta esperava, foi cancelada.`, null]);
+  assert.equal((await eventos(banco, c.numero)).filter((e) => e.tipo === "fato").length, 1, "vira aviso ao dono");
+});
+
+comBanco("wait: refuses itself, a circle, what is not there, a ready PR, a plan to approve and what the owner paused", async (t, banco) => {
+  const m = chat(t, banco), novo = async (titulo, campos, pessoa = PESSOA) => { const c = await criarCard(banco, { agente: "dev", pessoa, repo: "acme/x", projeto: "x", titulo, pedido: titulo, conversa: randomUUID(), origem: CHAT }); return mudar(banco, c.numero, { etapa: "dev", despacho: randomUUID(), ...campos }); };
+  const parada = { estado: "travou", motivo: "x" }, a = await novo("A", parada), b = await novo("B", parada), pr = await novo("PR", { estado: "pr-pronta", pr: "https://github.com/acme/x/pull/1" });
+  const dono = await novo("D", { estado: "travou", motivo: PARADO_PELO_DONO }), alheia = await novo("Z", parada, "bia"), feita = await novo("F", { estado: "feito" }), fora = await novo("X", { estado: "cancelado" }), plano = await m.comPlano();
+  const pedir = (numero, esperar) => m.disse("espera")("esperar", { numero, esperar });
+  await assert.rejects(pedir(a.numero, [a.numero]), recusa(400, /ela mesma/));
+  await assert.rejects(pedir(a.numero, [alheia.numero]), recusa(404)); await assert.rejects(pedir(alheia.numero, [a.numero]), recusa(404));
+  for (const esperar of [null, ["1"], [a.numero, a.numero]]) await assert.rejects(pedir(b.numero, esperar), recusa(400));
+  await assert.rejects(pedir(a.numero, []), recusa(409, /não espera/)); await assert.rejects(pedir(a.numero, [fora.numero]), recusa(409, /cancelada/)); await assert.rejects(pedir(a.numero, [feita.numero]), recusa(409, /já/));
+  await assert.rejects(pedir(pr.numero, [a.numero]), recusa(409, /PR/)); await assert.rejects(pedir(plano.numero, [a.numero]), recusa(409, /plano/)); await assert.rejects(pedir(dono.numero, [a.numero]), recusa(409, /pausou/));
+  assert.equal((await m.ler(dono)).motivo, PARADO_PELO_DONO);
+  await pedir(a.numero, [b.numero]);
+  await assert.rejects(pedir(b.numero, [a.numero]), recusa(409, /uma pela outra/));
+  assert.equal((await m.ler(b)).estado, "travou");
 });

@@ -41,6 +41,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   espera (`FRASE_DA_ESPERA`) e o diário dela (`criarDiarioDaVez`). Não conhece banco, processo nem tela.
 - `capacity.mjs`: liga as duas ao painel (`criarCapacidade`): uma vez pesada e um conjunto de vagas para o processo inteiro, com a mesma medida.
 - `place.mjs`: se há memória agora para mais um card (`cabeOutroCard`) e por que um espera (`ESPERA`). Funções puras.
+- `task-waits.mjs`: a task that waits for others to be on main (tool `tarefa_esperar`). It stays `na-fila` with the reason (`waitReason`, `place.mjs`), which says
+  which tasks, and a `retomar_em` that never comes: no process, no question to the owner. Every 30 s the server frees it when all of them are `feito` or
+  `conferir`, with a message for the stage; one of them cancelled makes it stuck, and the owner decides. Works for a card on the person's computer too.
 - `level.mjs`: o nível do card (`rapida`, `normal`, `cuidadosa`; sem nível vale `normal`), `enxuto` (sem Produto nem Design),
   `sensiveis` (os caminhos que obrigam `cuidadosa`, mais os prefixos de `esteira.sensivel` em `config/cliente.json`) e `podeTrocarNivel`. Funções puras.
   `old-names.mjs` traduz o prefixo que ainda cita uma pasta ou um arquivo com o nome antigo, em português.
@@ -251,6 +254,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Com o card indo para a main (`mandando`), nenhum vigia mexe nele. PR fechada sem merge só cancela o card se o código não estiver na branch
   padrão (`ciclo.entrouNaPadrao`): o painel pode ter caído entre o push e a gravação.
 - Toda escrita no fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (ver o cabeçalho de `pipeline.mjs`).
+- In a chat request, only the owner's words choose the repo (`falaDoDono`), or else the conversation's. One that only the model wrote, in the call
+  (`repoSugerido`) or in the text, is an option of the repo question, and the reply of `tarefa_criar` says in which repo the task is.
 - A conta e o modelo do card são gravados na criação; o repo e o projeto, quando o card ganha o repo (no pedido ou na pergunta do repo). Nenhum muda depois.
 - Push da branch do card: o `gh` do servidor tem `ADMIN`, `MAINTAIN` ou `WRITE` no repo e ele não está arquivado (`repoRecebePush`).
   `donosMain` e `orgsBarradas` (`config/cliente.json`) valem só para "Mandar na main".

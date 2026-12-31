@@ -8,7 +8,7 @@ import { POST_COM_IMAGEM, POST_DE_TEXTO, comCatalogo, ehEscritaComposio, ehLeitu
 import { ferramentasDoAdaptador } from "../connections/composio-mcp.mjs";
 import { nomeDaToolNoOpenclaw, nomesDeServidorNoOpenclaw } from "../agent/openclaw-names.mjs";
 import { toolsDaEntrada } from "../agent/tools-guide.mjs";
-import { ponteDaPessoa } from "../skills/scripts-execution.mjs";
+import { personBridge } from "../skills/scripts-execution.mjs";
 import { chamadaDeVerdade, esperarAprovacao } from "../claude-code/approval-wait.mjs";
 import { noIdiomaDe, txFrase } from "../common/text.mjs";
 import { criarAutonomia } from "./autonomy.mjs";
@@ -107,7 +107,7 @@ test("a team member needs a release for the image post itself; the one for text 
 });
 
 test("a skill script can't post: the bridge refuses the image post like the text post", async () => {
-  const ponte = ponteDaPessoa("/x", "ana", { pessoas: { ana: { dono: true } }, integracoes: { composio: { url: URL, modo: "leitura", toolkits: { reddit: [POST_DE_TEXTO] } } }, clienteIntegracao: () => { throw new Error("chamou"); } });
+  const ponte = personBridge("/x", "ana", { pessoas: { ana: { dono: true } }, integracoes: { composio: { url: URL, modo: "leitura", toolkits: { reddit: [POST_DE_TEXTO] } } }, clienteIntegracao: () => { throw new Error("chamou"); } });
   for (const t of [POST_DE_TEXTO, POST_COM_IMAGEM]) await assert.rejects(ponte(`composio__${t}`, IMAGEM), (e) => !/chamou/.test(e.message), t);
 });
 

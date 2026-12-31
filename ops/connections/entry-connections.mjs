@@ -13,7 +13,10 @@
 // - Collaborator: composio = list ∩ contasDoColaborador (agent AND sheet AND team); direct = []; browser =
 //   false; timesheet = the list has "timesheet".
 // - Revy of a non-owner receives no connection at all (owner's decision, 11 Dec 2026): a collaborator only uses an account inside
-//   an agent.
+//   an agent. The exception (owner's decision, 30 Dec 2026) are the connections the team uses, below.
+// - `equipe`: the connections marked "the team uses", for a collaborator, each with their own login (team-access.mjs). Their Revy gets
+//   all; an agent, those in its list. The person's sheet does not filter them. For the owner it is empty: they stay in `diretas`, with
+//   the owner's login, and Composio does not take their place.
 // - Owner record not migrated and empty (installation with modulos.pessoas off, or not yet migrated and without
 //   composio.contas): the owner's Revy keeps today's Composio. `composio` stays empty and `composioAoVivo` is true;
 //   the caller assembles the adapter and it lists the accounts live (or uses the single account), as before.
@@ -25,7 +28,7 @@ import { ehEscritaComposio, lerIntegracoesAtivas } from './integrations.mjs';
 import { brainNoGithub } from '../company/git-sync.mjs';
 import { ehRestrito, haRegra } from '../company/agent-projects.mjs';
 
-export const VAZIO = Object.freeze({ composio: Object.freeze([]), diretas: Object.freeze([]), navegador: false, timesheet: false, whatsapp: false, composioAoVivo: false });
+export const VAZIO = Object.freeze({ composio: Object.freeze([]), diretas: Object.freeze([]), equipe: Object.freeze([]), navegador: false, timesheet: false, whatsapp: false, composioAoVivo: false });
 
 // `quem`: the agent, or the chain of a passed-on request (whoever waits for the answer counts too).
 export const SEM_GITHUB = 'Quem pediu não vê todos os projetos, e o repositório do brain no GitHub tem todos: o GitHub fica desligado aqui.';
@@ -35,34 +38,36 @@ export const semGithub = (raiz, quem) => haRegra(raiz) && ehRestrito(raiz, quem)
 // Composio only replaces a direct login when its active list has at least one WRITE tool
 // of the app (`comEscrita`: Set of toolkits, from toolkitsComEscrita); without that the owner would lose writing. Without `comEscrita`, nothing swaps.
 // Only the accounts the installation owner (`dono`, the name) may use count: team or theirs. Another person's "Só minha" swaps nothing.
-export function substituidas(donas, diretas, dono, comEscrita = new Set()) {
+// `equipe`: the connections the team uses, never replaced.
+export function substituidas(donas, diretas, dono, comEscrita = new Set(), equipe = []) {
   const ids = t => comEscrita?.has?.(t) ? Object.keys(donas).filter(id => donas[id]?.toolkit === t && podeUsar(donas[id], dono, true)) : [];
-  return { diretas: Object.fromEntries([...diretas].map(n => [n, ids(n)]).filter(([, v]) => v.length)) };
+  return { diretas: Object.fromEntries([...diretas].filter(n => !equipe.includes(n)).map(n => [n, ids(n)]).filter(([, v]) => v.length)) };
 }
 
 // The direct logins Composio does not cover yet.
-export const diretasVivas = (diretas, donas, dono, comEscrita) => { const s = substituidas(donas, diretas, dono, comEscrita).diretas; return [...diretas].filter(n => !Object.hasOwn(s, n)); };
+export const diretasVivas = (diretas, donas, dono, comEscrita, equipe) => { const s = substituidas(donas, diretas, dono, comEscrita, equipe).diretas; return [...diretas].filter(n => !Object.hasOwn(s, n)); };
 
 // Revy ("todas") is the universe minus `semContas` (what the owner unchecked); a new account comes checked, without writing to file.
 // The universe already comes without the swapped direct ones: their place is taken by the Composio ids, which follow their own entries.
-const listaDoAgente = (todas, agente, donas, diretas, troca, dono, comEscrita) => todas
-  ? [...[...Object.keys(donas), ...diretasVivas(diretas, donas, dono, comEscrita), ...CONTAS_ESPECIAIS].filter(c => !SO_MARCADAS.includes(c) && !(Array.isArray(agente.semContas) ? agente.semContas : []).includes(c)),
+const listaDoAgente = (todas, agente, donas, vivas) => todas
+  ? [...[...Object.keys(donas), ...vivas, ...CONTAS_ESPECIAIS].filter(c => !SO_MARCADAS.includes(c) && !(Array.isArray(agente.semContas) ? agente.semContas : []).includes(c)),
     ...SO_MARCADAS.filter(c => Array.isArray(agente.maisContas) && agente.maisContas.includes(c))]
   : (Array.isArray(agente.contas) ? agente.contas : []).filter(c => typeof c === 'string');
 
 // `donas`: lerDonas(raiz).contas (id -> { toolkit, dona, apelido }). `diretas`: names of the active "oauth" login integrations.
 // `fechaGithub(a)`: does this agent go without GitHub? `migrado`: lerDonas(raiz).migrado; without it, the record counts as migrated (empty is no account).
-export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = true, comEscrita, fechaGithub = () => false, p, a }) {
+export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = true, comEscrita, equipe = [], fechaGithub = () => false, p, a }) {
   const perfil = Object.hasOwn(pessoas, p) ? pessoas[p] : undefined;
   const agente = Object.hasOwn(agentes, a) ? agentes[a] : undefined;
   if (!perfil || !agente) return VAZIO;
   if (a !== REVY && !agentesDaPessoa(perfil, agentes).includes(a)) return VAZIO;
   const dono = perfil.dono === true;
-  if (a === REVY && !dono) return VAZIO; // collaborator's Revy: no connection (owner's decision, 11 Dec 2026)
+  const shared = equipe.filter(n => n !== 'github' || !fechaGithub(a)).sort();
+  if (a === REVY && !dono) return shared.length ? { ...VAZIO, equipe: shared } : VAZIO; // collaborator's Revy: nothing else (11 and 30 Dec 2026)
   const todas = a === REVY && agente.contas === 'todas';
   const donoNome = donoDe(pessoas);
-  const troca = substituidas(donas, diretas, donoNome, comEscrita);
-  const lista = new Set(listaDoAgente(todas, agente, donas, diretas, troca, donoNome, comEscrita));
+  const troca = substituidas(donas, diretas, donoNome, comEscrita, equipe), vivas = diretasVivas(diretas, donas, donoNome, comEscrita, equipe);
+  const lista = new Set(listaDoAgente(todas, agente, donas, vivas));
   // The swap comes before the gates: whoever had the direct login receives the Composio ids, which still go through podeUsar and the sheet.
   for (const [nome, ids] of Object.entries(troca.diretas)) if (lista.delete(nome)) ids.forEach(id => lista.add(id));
   const tem = nome => lista.has(nome);
@@ -70,14 +75,14 @@ export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = 
   const naLista = ids => ids.filter(id => tem(id) && !github(id)).sort();
   if (dono) return {
     composio: naLista(Object.keys(donas).filter(id => podeUsar(donas[id], p, true))),
-    diretas: naLista(diretasVivas(diretas, donas, donoNome, comEscrita)),
+    diretas: naLista(vivas), equipe: [],
     navegador: tem('navegador'), timesheet: tem('timesheet'), whatsapp: tem('whatsapp') && p === donoNome,
     composioAoVivo: todas && migrado === false && Object.keys(donas).length === 0,
   };
   const donaPorId = Object.fromEntries(Object.entries(donas).map(([id, c]) => [id, c.dona]));
   return {
     composio: naLista(contasDoColaborador(perfil, agentes, donaPorId)),
-    diretas: [], navegador: false, timesheet: tem('timesheet'), whatsapp: false, composioAoVivo: false,
+    diretas: [], equipe: shared.filter(tem), navegador: false, timesheet: tem('timesheet'), whatsapp: false, composioAoVivo: false,
   };
 }
 
@@ -89,5 +94,5 @@ export function lerConexoes(raiz) {
   const { migrado, contas: donas } = lerDonas(raiz);
   const ativas = lerIntegracoesAtivas(raiz); // with the catalog: it is the list the adapter actually serves
   const diretas = Object.entries(ativas).filter(([, i]) => i.login === 'oauth').map(([n]) => n);
-  return { pessoas: lerPessoas(raiz), agentes: lerAgentes(raiz), donas, diretas, migrado, comEscrita: toolkitsComEscrita(ativas), fechaGithub: a => semGithub(raiz, a) };
+  return { pessoas: lerPessoas(raiz), agentes: lerAgentes(raiz), donas, diretas, equipe: diretas.filter(n => ativas[n].equipe), migrado, comEscrita: toolkitsComEscrita(ativas), fechaGithub: a => semGithub(raiz, a) };
 }

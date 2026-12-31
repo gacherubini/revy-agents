@@ -3,7 +3,7 @@ import { resolve, join, relative } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { erro, gravarAtomico } from '../../ops/common/util.mjs';
 import { acharSegredos } from '../../ops/company/git-sync.mjs';
-import { problemasDaSkill } from '../../ops/skills/skills.mjs';
+import { skillProblems } from '../../ops/skills/skills.mjs';
 
 export const LIMITE_MD = 32768;
 export { erro };
@@ -98,7 +98,7 @@ export function salvarSkill(raiz,{skill,nome,conteudo,revisao}) {
   if (existsSync(casosArq)) {
    let casos;
    try { casos=JSON.parse(readFileSync(casosArq,'utf8')); } catch { casos=null; }
-   const contrato=casos ? problemasDaSkill({nome:skill,conteudo,casos}) : {ok:false,erros:['casos.json inválido']};
+   const contrato=casos ? skillProblems({nome:skill,conteudo,casos}) : {ok:false,erros:['casos.json inválido']};
    if (!contrato.ok) throw erro(400,`A skill não passou no contrato: ${contrato.erros.join('; ')}`);
   }
  }

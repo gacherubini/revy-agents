@@ -107,9 +107,9 @@ export default {
       return c ? (await oferta).regraDaOferta(c.pessoa, await idiomaDe(ctx)) : "";
     };
     // Who uses each skill (Settings): the line disappears from the prompt and reading is blocked for an agent that does not have it.
-    const semSkills = async (ctx) => { try { return (await modulo("skills/who-uses.mjs")).skillsForaDoAgente(WORKSPACE, (await modulo("agent/agents.mjs")).agenteDaEntrada(String(entradaDoCtx(ctx) ?? ""))); } catch { return []; } };
+    const semSkills = async (ctx) => { try { return (await modulo("skills/who-uses.mjs")).skillsNotForAgent(WORKSPACE, (await modulo("agent/agents.mjs")).agenteDaEntrada(String(entradaDoCtx(ctx) ?? ""))); } catch { return []; } };
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
-      try { return (await modulo("skills/who-uses.mjs")).barrarSkill(WORKSPACE, (await modulo("agent/agents.mjs")).agenteDaEntrada(String(ctx.agentId ?? "")), ev.toolName, ev.params); } catch {
+      try { return (await modulo("skills/who-uses.mjs")).blockSkill(WORKSPACE, (await modulo("agent/agents.mjs")).agenteDaEntrada(String(ctx.agentId ?? "")), ev.toolName, ev.params); } catch {
         // Without being able to check, do not open the skill file.
         return /skills[\\/]/i.test(String(ev.params?.caminho ?? ev.params?.path ?? ev.params?.file_path ?? "")) ? { block: true, blockReason: "Não consegui conferir quem usa esta skill, então não abri." } : undefined;
       }
@@ -326,7 +326,7 @@ export default {
     // GitHub in a request passed on: the connection belongs to the one called, but whoever waits for the reply may not see all projects
     // (semGithub, ops/connections/entry-connections.mjs).
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
-      if (!/^(composio[a-z0-9_-]*__github|github__)/i.test(String(ev?.toolName ?? ""))) return undefined;
+      if (!/^(composio[a-z0-9_-]*__github|github__|team-github-)/i.test(String(ev?.toolName ?? ""))) return undefined;
       try {
         const m = await modulo("connections/entry-connections.mjs"), entrada = String(ctx?.agentId ?? ""), esperando = (await modulo("agent/delegation.mjs")).quemEspera(WORKSPACE, entrada, sessao(ctx ?? {}));
         return m.semGithub(WORKSPACE, esperando ? [...esperando, (await modulo("agent/agents.mjs")).agenteDaEntrada(entrada)] : []) ? { block: true, blockReason: m.SEM_GITHUB } : undefined;
@@ -361,8 +361,8 @@ export default {
     const daChamada = (ctx, ev) => (ev?.toolCallId ? `id:${ev.toolCallId}` : ctx?.runId ? `${ctx.runId}:${ev?.toolName ?? ""}` : null);
     const marcarPassada = (ctx, ev, r) => { const c = daChamada(ctx, ev), passou = r.modo ?? (r.id ? "aprovado" : null); if (!c || !passou) return; barrados.delete(c); if (passadas.size > 500) passadas.delete(passadas.keys().next().value); passadas.set(c, { passou, conta: r.conta?.apelido || r.conta?.id }); };
     const marcarBarrado = (ctx, ev) => { const c = daChamada(ctx, ev); if (c) barrados.add(c); turnos?.barrou(sessao(ctx ?? {}), ev?.toolCallId); };
-    const porteiro = Promise.all([modulo("approval/permissions.mjs"), modulo("people/person.mjs"), modulo("operations/usage-log.mjs"), modulo("common/database.mjs"), modulo("agent/agents.mjs")])
-      .then(([perm, p, u, b, ag]) => ({ ...perm.criarPorteiro({ pessoas: () => p.lerPessoas(WORKSPACE), uso: u.usoNoBanco(b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR })), barrados, passadas }), pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), agenteDe: (ctx) => (typeof ctx?.agentId === "string" ? ag.agenteDaEntrada(ctx.agentId) : undefined) }));
+    const porteiro = Promise.all([modulo("approval/permissions.mjs"), modulo("people/person.mjs"), modulo("operations/usage-log.mjs"), modulo("common/database.mjs"), modulo("agent/agents.mjs"), modulo("connections/integrations.mjs")])
+      .then(([perm, p, u, b, ag, i]) => ({ ...perm.criarPorteiro({ pessoas: () => p.lerPessoas(WORKSPACE), equipe: () => i.teamConnections(WORKSPACE), uso: u.usoNoBanco(b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR })), barrados, passadas }), pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), agenteDe: (ctx) => (typeof ctx?.agentId === "string" ? ag.agenteDaEntrada(ctx.agentId) : undefined) }));
     porteiro.catch((erro) => api.logger?.error?.(`brain-tetos: permissões desligadas, ops/approval/permissions.mjs não carregou (integração fica barrada): ${erro?.message}`));
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
       let p;
@@ -376,6 +376,31 @@ export default {
       try { await (await porteiro).depois({ agente: (await porteiro).pessoaDe(ctx), toolName: ev.toolName, params: ev.params, error: ev.error, runId: ctx.runId, toolCallId: ev.toolCallId, doAgente: (await porteiro).agenteDe(ctx) }); } catch { /* the usage log is best effort */ }
       return undefined;
     });
+
+    // A connection the team uses, called by someone who has not signed in with their own account (ops/connections/team-conversation.mjs): the link goes
+    // to their private chat, and the call stops here, before the approval: the owner gets no card for what cannot run yet.
+    const teamLogin = modulo("connections/team-conversation.mjs").then((m) => m.createTeamConversation({ root: WORKSPACE, log: (texto) => api.logger?.warn?.(`brain-tetos: ${texto}`) }));
+    teamLogin.catch((erro) => api.logger?.error?.(`brain-tetos: login da equipe desligado, ops/connections/team-conversation.mjs não carregou: ${erro?.message}`));
+    api.on("before_tool_call", async (ev = {}, ctx = {}) => {
+      if (!/^team-.+__/i.test(String(ev.toolName ?? ""))) return undefined;
+      let motivo;
+      try { motivo = await (await teamLogin).missingLogin({ entry: String(ctx.agentId ?? ""), sessionKey: semPessoa(ctx) ? null : ctx.sessionKey, session: sessao(ctx), toolName: ev.toolName }); } catch (erro) {
+        api.logger?.warn?.(`brain-tetos: login da equipe não foi conferido: ${erro?.message}`);
+        motivo = "Não consegui conferir se esta pessoa entrou neste sistema com a própria conta, então não fiz.";
+      }
+      if (!motivo) return undefined;
+      marcarBarrado(ctx, ev);
+      return { block: true, blockReason: motivo };
+    });
+    // The confirmation of that login: read and answered before the model and before the dashboard takes the owner's message (priority 100), because
+    // a code sent from the wrong chat has to be refused there too.
+    api.on("before_agent_reply", async (ev = {}, ctx = {}) => {
+      if (semPessoa(ctx)) return undefined;
+      try {
+        const texto = await (await teamLogin).confirm({ entry: String(ctx.agentId ?? ""), sessionKey: ctx.sessionKey, text: ev.cleanedBody });
+        return texto ? { handled: true, reply: { text: texto } } : undefined;
+      } catch (erro) { api.logger?.warn?.(`brain-tetos: a confirmação do login não foi lida: ${erro?.message}`); return undefined; }
+    }, { priority: 110 });
 
     // For the delegated agent: where Revy's conversation came from (ops/agent/delegation.mjs). Without the module, the request goes on as dashboard.
     const delegacao = modulo("agent/delegation.mjs").catch(() => null);
@@ -494,7 +519,7 @@ export default {
         const semNome = a.cliqueSemNome(ev.toolName, ev.params);
         if (semNome) { marcarBarrado(ctx, ev); return { block: true, blockReason: semNome }; }
         // brain__rodar with a level 3 script not yet approved asks for "yes"; levels 1 and 2 pass.
-        const simRodar = a.ehRodar(ev.toolName) ? a.scripts.simDoScript(WORKSPACE, ev.params?.skill, ev.params?.acao, ev.params?.entrada) : null;
+        const simRodar = a.ehRodar(ev.toolName) ? a.scripts.scriptApprovalCard(WORKSPACE, ev.params?.skill, ev.params?.acao, ev.params?.entrada) : null;
         const dl = await delegacao, quemEspera = dl?.quemEspera ?? (() => null);
         // The task chat, and the agent it calls, only read: there "Acts alone" and "Always allow" do not apply.
         const autonomia = dl?.turnoSoLe(WORKSPACE, a.entradaDe(ctx), sessao(ctx)) ? a.autonomia.soLendo() : a.autonomia;
@@ -525,7 +550,7 @@ export default {
         const r = await a.avaliarChamada(a.registro, { ...regra, lerAgentes: () => a.lerAgentes(WORKSPACE), chaveDaSessao: dl?.chaveDaSessao, viaDaSessao: dl?.viaDaSessao, destinoDaChave: dl?.destinoDaChave, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simPronto } });
         if (r.recusa) { marcarBarrado(ctx, ev); return { block: true, blockReason: r.recusa }; }
         const aprovador = r.aprovador;
-        if (r.passa) { marcarPassada(ctx, ev, r); if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
+        if (r.passa) { marcarPassada(ctx, ev, r); if (simRodar && r.id) a.scripts.countScriptRun(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
         // The dashboard card comes along with the turn's steps; on each new block it appears again.
         // `passo`: the call the request holds, so the dashboard shows "waiting for your yes" on it and not "failed".
         try { const p = await passos; gravar(p, ctx, { ...a.eventoDaAprovacao(r.aprovacao), passo: String(ev.toolCallId ?? "") }); esperasDe(p).barrou(ctx.runId, ev.toolName, r.aprovacao.id); } catch { /* no steps: the request goes on in the registry */ }

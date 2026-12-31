@@ -83,6 +83,7 @@ export const LI = Object.freeze({
   retryAt: (when, now) => dia(when) === dia(now)
     ? `Li. Tive uma falha temporária. Tento de novo às ${hora(when)} e já te respondo.`
     : `Li. Tive uma falha temporária. Tento de novo em ${dia(when)} às ${hora(when)} e já te respondo.`,
+  waitsTasks: (list) => `Li. Espero ${list} entrar na main e já te respondo.`,
   jaComeco: "Li. Já vou começar.",
   jaRespondo: "Li. Já te respondo.",
   pergunta: "Li. Responda a pergunta acima e já te respondo.",

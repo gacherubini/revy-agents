@@ -25,7 +25,7 @@ import { telegramOwner } from "../channel/telegram.mjs";
 import { arquivoPessoas } from "../common/paths.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
 import { REVY, idValido, lerAgentes } from "../agent/agents.mjs";
-import { indiceDeSkills } from "../skills/engine-skills.mjs";
+import { skillsIndex } from "../skills/engine-skills.mjs";
 import { ID_CONTA } from "../common/util.mjs";
 import { lerSenhas, removerSenha } from "./password.mjs";
 
@@ -232,7 +232,7 @@ function copiar(raiz, pasta, pessoa, topoDoAgentsMd = "") {
   for (const nome of COPIAS) {
     if (!existsSync(join(raiz, nome))) continue;
     const texto = readFileSync(join(raiz, nome), "utf8");
-    const adaptado = paraPerfil(nome === "SKILLS.md" ? indiceDeSkills(raiz, texto) : texto, pessoa);
+    const adaptado = paraPerfil(nome === "SKILLS.md" ? skillsIndex(raiz, texto) : texto, pessoa);
     writeFileSync(join(pasta, nome), nome === "AGENTS.md" ? topoDoAgentsMd + adaptado : adaptado);
   }
   tirarSemeado(pasta);
@@ -420,6 +420,14 @@ export function textoDaResposta(saida) {
 
 // ---- CLI ----
 
+// The logins of who left, or of a name about to be registered, to the systems the team uses: gone here, and revoked there when the system answers. Loaded only now: these modules
+// import this one.
+async function leaveSystems(raiz, pessoa) {
+  const [{ createTeamAccess }, { createTeamLogin }, { lerIntegracoes }] = await Promise.all([import("../connections/team-access.mjs"), import("../connections/team-login.mjs"), import("../connections/integrations.mjs")]);
+  const { unconfirmed } = await createTeamLogin({ root: raiz, access: createTeamAccess({ root: raiz }) }).disconnect({ person: pessoa });
+  for (const { connection } of unconfirmed) console.log(`o acesso de ${pessoa} foi apagado aqui, mas o ${lerIntegracoes(raiz)[connection]?.nome ?? connection} não confirmou o corte: confira lá`);
+}
+
 const USO = "uso: person.mjs adicionar <pessoa> [--numero +55...] | remover <pessoa> | papel <pessoa> dono|colaborador | sincronizar | telegram <pessoa> <id>|--tirar";
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -433,14 +441,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const numero = opcao("--numero");
   try {
     if (comando === "adicionar") {
-      registrar(raiz, { pessoa, numero });
-      console.log(join(raiz, "privado", pessoa));
-      console.log("reinicie o gateway para a config nova valer");
+      conferirNovaPessoa(raiz, pessoa, numero);
+      // First what a removal failed to delete: it is not for someone new with the same name. No top-level await: it would wait for itself.
+      leaveSystems(raiz, pessoa).then(() => {
+        registrar(raiz, { pessoa, numero });
+        console.log(join(raiz, "privado", pessoa));
+        console.log("reinicie o gateway para a config nova valer");
+      }).catch((err) => { console.error(err.message); process.exitCode = 1; });
     } else if (comando === "remover" && pessoa) {
       const feito = remover(raiz, { pessoa });
       console.log(`${feito.pessoa} removida; a pasta privado/${feito.pessoa}/ ficou`);
       if (feito.crons.length) console.log(`ainda há crons aprovados de ${feito.pessoa} (${feito.crons.join(", ")}): tire cada um com node ops/approval/crons.mjs remover <id>`);
       console.log("reinicie o gateway para a config nova valer");
+      leaveSystems(raiz, feito.pessoa).catch((err) => { console.error(`os acessos de ${feito.pessoa} aos sistemas não foram apagados: ${err.message}`); process.exitCode = 1; });
     } else if (comando === "papel" && pessoa) {
       definirPapel(raiz, pessoa, args[2]);
       console.log("papel atualizado; reinicie o gateway para a config nova valer");

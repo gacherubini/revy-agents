@@ -7,18 +7,18 @@ import { EMPRESA, contasPermitidas } from "../connections/composio-owners.mjs";
 import { moduloLigado } from "../common/client.mjs";
 import { lerIntegracoesAtivas, validarIntegracoes } from "../connections/integrations.mjs";
 import { lerPessoas } from "../people/person.mjs";
-import { rodarScript, scriptDaSkill, bloqueioDoScript, marcarEnsaio, precisaDeEnsaio, copiarAntes } from "./scripts.mjs";
+import { runScript, skillScript, scriptBlockReason, markRehearsed, needsRehearsal, copyBeforeRun } from "./scripts.mjs";
 import { relative, sep } from "node:path";
 import { registrarUso } from "../operations/usage-log.mjs";
 
-export const LIMITE_TEXTO = 20_000;
-export const RECUSA = "tool não liberada para script";
+export const MAX_TEXT_CHARS = 20_000;
+export const REFUSAL = "tool não liberada para script";
 
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-const corta = (s, n) => (s.length > n ? `${s.slice(0, n)}\n… (cortado em ${n} caracteres)` : s);
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const cut = (s, n) => (s.length > n ? `${s.slice(0, n)}\n… (cortado em ${n} caracteres)` : s);
 
 // Result of an MCP tool: the structured content, or the text (JSON when possible).
-function desembrulhar(r) {
+function unwrap(r) {
   if (r?.isError) throw new Error("a tool respondeu com erro");
   if (r?.structuredContent !== undefined) return r.structuredContent;
   const t = r?.content?.find((c) => c.type === "text")?.text;
@@ -26,79 +26,79 @@ function desembrulhar(r) {
   try { return JSON.parse(t); } catch { return t; }
 }
 
-// Composio with the people module on: the script only uses an account `pessoa` may use (the company's and their own), by the same
+// Composio with the people module on: the script only uses an account `person` may use (the company's and their own), by the same
 // rule as the per-owner MCP adapter (criarLeituras sends `account`). Without a choice and with several: the company's, if there is only one; otherwise asks for `conta`.
-function leiturasDaPessoa(raiz, pessoa, { tools, chamar, toolkits }) {
-  const appDe = Object.fromEntries(Object.entries(toolkits ?? {}).flatMap(([app, ts]) => ts.map((t) => [t, app])));
-  const toolkitDe = (t) => appDe[t] ?? String(t).split("_")[0].toLowerCase();
-  const doApp = (app) => contasPermitidas(raiz, pessoa, app, { dono: true });
-  const leituras = leiturasComposio({ tools, chamar, toolkitDe, contas: async (app) => (await doApp(app)).map((c) => ({ id: c.id, apelido: c.apelido })) });
+function personReads(root, person, { tools, chamar, toolkits }) {
+  const appOf = Object.fromEntries(Object.entries(toolkits ?? {}).flatMap(([app, ts]) => ts.map((t) => [t, app])));
+  const toolkitDe = (t) => appOf[t] ?? String(t).split("_")[0].toLowerCase();
+  const accountsOf = (app) => contasPermitidas(root, person, app, { dono: true });
+  const reads = leiturasComposio({ tools, chamar, toolkitDe, contas: async (app) => (await accountsOf(app)).map((c) => ({ id: c.id, apelido: c.apelido })) });
   return {
-    ...leituras,
-    executar: async (nome, args) => {
-      if (objeto(args) && args.conta === undefined) {
-        const cs = await doApp(toolkitDe(nome));
-        const daEmpresa = cs.filter((c) => c.dona === EMPRESA);
-        if (cs.length > 1 && daEmpresa.length === 1) args = { ...args, conta: daEmpresa[0].id };
+    ...reads,
+    executar: async (name, args) => {
+      if (isObject(args) && args.conta === undefined) {
+        const cs = await accountsOf(toolkitDe(name));
+        const companyAccounts = cs.filter((c) => c.dona === EMPRESA);
+        if (cs.length > 1 && companyAccounts.length === 1) args = { ...args, conta: companyAccounts[0].id };
         else if (cs.length > 1) throw new ErroDeUso(`Há mais de uma conta. Passe "conta" com uma destas: ${cs.map((c) => c.apelido).join(", ")}.`);
       }
-      return leituras.executar(nome, args);
+      return reads.executar(name, args);
     },
   };
 }
 
 // Level 2 bridge: `<integration>__<tool>` (owner only, only the
 // reads confirmed in config/integracoes.json). Effect or off the list: throws. All injectable, for tests.
-export function ponteDaPessoa(raiz, pessoa, { env = process.env, buscar, pessoas, integracoes, clienteIntegracao } = {}) {
+export function personBridge(raiz, person, { env = process.env, buscar, pessoas, integracoes, clienteIntegracao } = {}) {
   const cache = new Map();
   return async (tool, params) => {
     const m = /^([a-z][a-z0-9_]*)__([A-Za-z][A-Za-z0-9_-]*)$/.exec(String(tool ?? ""));
-    if (!m) throw new Error(RECUSA);
-    const [, servidor, nome] = m;
-    const args = objeto(params) ? params : {};
-    const dados = pessoas ?? lerPessoas(raiz);
-    if (dados[pessoa]?.dono !== true) throw new Error(RECUSA);
-    const i = (integracoes ? validarIntegracoes(integracoes) : lerIntegracoesAtivas(raiz))[servidor];
-    if (!i || !i.tools.includes(nome) || precisaDeSim(tool, args) || ehArriscada(tool, args)) throw new Error(RECUSA);
-    let leituras = cache.get(servidor);
-    if (!leituras) {
-      if (clienteIntegracao) leituras = clienteIntegracao(servidor, i);
-      else if (i.modo === "leitura") leituras = (moduloLigado("pessoas", raiz) ? (o) => leiturasDaPessoa(raiz, pessoa, { ...o, toolkits: i.toolkits }) : leiturasComposio)({ tools: i.tools, chamar: clienteComposio({ url: expandir(i.url, env), headers: Object.fromEntries(Object.entries(i.headers ?? {}).map(([k, v]) => [k, expandir(v, env)])), buscar }) });
-      else if (i.login === "oauth") leituras = leiturasOauth({ tools: i.tools, rpc: clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome: servidor, buscar }) }) });
-      else throw new Error(RECUSA);
-      cache.set(servidor, leituras);
+    if (!m) throw new Error(REFUSAL);
+    const [, server, name] = m;
+    const args = isObject(params) ? params : {};
+    const registeredPeople = pessoas ?? lerPessoas(raiz);
+    if (registeredPeople[person]?.dono !== true) throw new Error(REFUSAL);
+    const i = (integracoes ? validarIntegracoes(integracoes) : lerIntegracoesAtivas(raiz))[server];
+    if (!i || !i.tools.includes(name) || precisaDeSim(tool, args) || ehArriscada(tool, args)) throw new Error(REFUSAL);
+    let reads = cache.get(server);
+    if (!reads) {
+      if (clienteIntegracao) reads = clienteIntegracao(server, i);
+      else if (i.modo === "leitura") reads = (moduloLigado("pessoas", raiz) ? (o) => personReads(raiz, person, { ...o, toolkits: i.toolkits }) : leiturasComposio)({ tools: i.tools, chamar: clienteComposio({ url: expandir(i.url, env), headers: Object.fromEntries(Object.entries(i.headers ?? {}).map(([k, v]) => [k, expandir(v, env)])), buscar }) });
+      else if (i.login === "oauth") reads = leiturasOauth({ tools: i.tools, rpc: clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome: server, buscar }) }) });
+      else throw new Error(REFUSAL);
+      cache.set(server, reads);
     }
-    return desembrulhar(await leituras.executar(nome, args));
+    return unwrap(await reads.executar(name, args));
   };
 }
 
 // Level 3: the first run of each approved version is a rehearsal; the others first copy what the script writes.
-export async function executar(raiz, { pessoa, skill, acao, entrada, ponte, agora = Date.now() }) {
-  let def = null, recusou = false;
-  try { def = scriptDaSkill(raiz, skill, acao); } catch { /* the runner returns the error */ }
-  const nivel = def?.nivel ?? null;
-  const uso = (resultado, modo = nivel === 3 ? "escrita" : "leitura") => registrarUso(raiz, { pessoa, alvo: `${skill}/${acao}`, tipo: "script", modo, resultado, args: entrada });
-  const barrado = bloqueioDoScript(raiz, skill, acao);
-  if (barrado) { await uso("barrado", "escrita"); return `Erro no script: ${barrado}`; }
-  const ensaio = nivel === 3 && precisaDeEnsaio(raiz, skill, acao);
-  let copia = null;
-  if (nivel === 3 && !ensaio) {
-    try { copia = copiarAntes(raiz, def, agora); } catch (e) { await uso("erro"); return `Erro no script: ${e.message}`; }
+export async function runSkillScript(root, { pessoa, skill, acao, entrada, ponte, agora = Date.now() }) {
+  let def = null, refused = false;
+  try { def = skillScript(root, skill, acao); } catch { /* the runner returns the error */ }
+  const level = def?.nivel ?? null;
+  const logUse = (resultado, modo = level === 3 ? "escrita" : "leitura") => registrarUso(root, { pessoa, alvo: `${skill}/${acao}`, tipo: "script", modo, resultado, args: entrada });
+  const blockReason = scriptBlockReason(root, skill, acao);
+  if (blockReason) { await logUse("barrado", "escrita"); return `Erro no script: ${blockReason}`; }
+  const ensaio = level === 3 && needsRehearsal(root, skill, acao);
+  let copy = null;
+  if (level === 3 && !ensaio) {
+    try { copy = copyBeforeRun(root, def, agora); } catch (e) { await logUse("erro"); return `Erro no script: ${e.message}`; }
   }
-  const usar = ponte ?? ponteDaPessoa(raiz, pessoa);
-  const r = await rodarScript(raiz, {
+  const askBridge = ponte ?? personBridge(root, pessoa);
+  const r = await runScript(root, {
     skill, acao, entrada, ensaio,
-    ponte: async (tool, params) => { try { return await usar(tool, params); } catch (e) { if (e.message === RECUSA) recusou = true; throw e; } },
+    ponte: async (tool, params) => { try { return await askBridge(tool, params); } catch (e) { if (e.message === REFUSAL) refused = true; throw e; } },
   });
-  await uso(r.ok ? "ok" : recusou || nivel === null ? "barrado" : "erro");
+  await logUse(r.ok ? "ok" : refused || level === null ? "barrado" : "erro");
   if (!r.ok) return `Erro no script: ${r.erro}`;
-  const texto = corta(JSON.stringify(r.saida ?? null, null, 2) ?? "null", LIMITE_TEXTO);
+  const text = cut(JSON.stringify(r.saida ?? null, null, 2) ?? "null", MAX_TEXT_CHARS);
   if (ensaio) {
-    marcarEnsaio(raiz, skill, acao);
-    return `Ensaio: o script não mudou nada; abaixo está o que ele faria. Mostre à pessoa. A próxima execução vale de verdade.\n${texto}`;
+    markRehearsed(root, skill, acao);
+    return `Ensaio: o script não mudou nada; abaixo está o que ele faria. Mostre à pessoa. A próxima execução vale de verdade.\n${text}`;
   }
-  return copia ? `${texto}\n(Antes de rodar, copiei o que o script grava para ${relative(raiz, copia).split(sep).join("/")}.)` : texto;
+  return copy ? `${text}\n(Antes de rodar, copiei o que o script grava para ${relative(root, copy).split(sep).join("/")}.)` : text;
 }
 
 // The level 3 "yes" lives in ops/skills/scripts.mjs; re-exported here for those already importing from here.
-export { aprovadasDoScript, contarScript, liberarScript, revogarScript, simDoScript } from "./scripts.mjs";
+export { approvedScriptRuns, countScriptRun, releaseScript, revokeScript, scriptApprovalCard } from "./scripts.mjs";

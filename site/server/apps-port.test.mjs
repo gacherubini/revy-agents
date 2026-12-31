@@ -116,6 +116,14 @@ test('what app receives: outside address, Origin and Referer same name, no dashb
   assert.deepEqual([fora.origin, fora.referer, fora.cookie], ['http://mal.com', `http://${casa}.mal.com/`, undefined]);
 });
 
+test('a Revy opened as the app signs in: its session goes and comes back under another name, and the dashboard one stays out', async (t) => {
+  const { porta, entrar } = await montar(t), nosso = await entrar();
+  const saiu = (await pedir(porta, '/entrar', { headers: { cookie: nosso } })).headers['set-cookie'].map((c) => c.split(';')[0]).find((c) => c.includes('painel_sessao'));
+  assert.equal(saiu, 'app_painel_sessao=roubo', 'the browser never stores the dashboard cookie name');
+  const volta = JSON.parse((await pedir(porta, '/eco', { headers: { cookie: `painel_sessao=segredo; ${nosso}; ${saiu}` } })).texto).headers;
+  assert.equal(volta.cookie, 'painel_sessao=roubo');
+});
+
 test('write with other place Origin does not reach app; app\'s own form does, even without Referer', async (t) => {
   const { porta, casa, mundo, entrar } = await montar(t), cookie = await entrar(); mundo.tocou.length = 0;
   const post = async (headers, method = 'POST') => (await pedir(porta, '/eco', { method, headers: { cookie, ...headers } })).status;
@@ -131,7 +139,7 @@ test('write with other place Origin does not reach app; app\'s own form does, ev
 test('what returns from app: inner address becomes path, cookie loses Domain and uses no name of ours, nothing reaches dashboard', async (t) => {
   const { porta, entrar } = await montar(t), r = await pedir(porta, '/entrar', { headers: { cookie: await entrar() } });
   assert.equal(r.status, 302); assert.equal(r.headers.location, '/dentro?a=1#b'); assert.equal(r.headers['x-do-app'], 'sim');
-  assert.deepEqual(r.headers['set-cookie'], ['sessionid=abc; Path=/; HttpOnly', 'csrftoken=1; SameSite=Lax']);
+  assert.deepEqual(r.headers['set-cookie'], ['sessionid=abc; Path=/; HttpOnly', 'app_painel_sessao=roubo; Path=/', 'csrftoken=1; SameSite=Lax']);
   for (const k of ['strict-transport-security', 'clear-site-data', 'alt-svc']) assert.equal(r.headers[k], undefined, k);
 });
 
@@ -145,7 +153,7 @@ test('header functions, corner cases', () => {
   for (const [de, para] of [['0;url=http://localhost:5000/x', '0;url=/x'], ["3; URL='http://127.0.0.1:5000/x?a=1'", "3; URL='/x?a=1'"], ['0 //localhost:5000/x', '0 /x'], ['5', '5'], ['0;url=/x', '0;url=/x'], ['0;url=http://exemplo.com/', '0;url=http://exemplo.com/']]) assert.equal(sai('Refresh', de), para);
   assert.equal(sai('Link', '<http://localhost:5000/a>; rel=next, </b>; rel=preload, <http://exemplo.com/c>; rel=x'), '</a>; rel=next, </b>; rel=preload, <http://exemplo.com/c>; rel=x'); assert.equal(sai('Content-Location', '//localhost:5000/x'), '/x');
   assert.equal(cookieDoApp('__Host-painel_sessao=x; Path=/; Secure'), null); assert.equal(cookieDoApp('CF_Authorization=x'), null); assert.equal(cookieDoApp('cf_outro=x'), 'cf_outro=x');
-  assert.equal(cookieDoApp('a=1; domain = .exemplo.com; Secure'), 'a=1; Secure'); assert.equal(cookieDoApp('a=1;DOMAIN=x;path=/'), 'a=1; path=/'); assert.equal(cookieDoApp('PAINEL_SESSAO=x'), null); assert.equal(cookieDoApp('=painel_sessao=x'), null); assert.equal(cookieDoApp('solto'), null); assert.equal(cookieDoApp('__Secure-Revy=1'), null);
+  assert.equal(cookieDoApp('a=1; domain = .exemplo.com; Secure'), 'a=1; Secure'); assert.equal(cookieDoApp('a=1;DOMAIN=x;path=/'), 'a=1; path=/'); assert.equal(cookieDoApp('PAINEL_SESSAO=x'), 'app_PAINEL_SESSAO=x'); assert.equal(cookieDoApp('=painel_sessao=x'), null); assert.equal(cookieDoApp('solto'), null); assert.equal(cookieDoApp('__Secure-Revy=1'), null);
   const para = cabecalhosParaOApp(['Host', 'app.exemplo.com', 'Origin', 'https://app.exemplo.com', 'Referer', 'https://app.exemplo.com', 'Cookie', 'painel_sessao=1', 'Expect', '100-continue', 'Accept', '*/*'], { fora: 'https://app.exemplo.com', porta: 5000 });
   assert.deepEqual(para, ['Host', 'localhost:5000', 'Origin', 'http://localhost:5000', 'Referer', 'http://localhost:5000', 'Accept', '*/*']);
   assert.deepEqual(cabecalhosParaFora(['Connection', 'keep-alive, X-Um', 'X-Um', '1', 'Transfer-Encoding', 'chunked', 'Vary', 'a', 'Vary', 'b'], { porta: 1 }), ['Vary', 'a', 'Vary', 'b']);
@@ -201,7 +209,7 @@ test('WebSocket: passes both ways with clean headers, refuses other site, falls 
   assert.match(await cru(porta, mao('/ws', 'http://mal.com')), /^HTTP\/1\.1 403 /); assert.equal(app.visto.ws, undefined);
   assert.match(await cru(porta, mao('/nao', `http://127.0.0.1:${porta}`)), /^HTTP\/1\.1 404 /);
   const t1 = await cru(porta, mao('/ws', `http://127.0.0.1:${porta}`), (x, s) => { if (x.endsWith('ola')) s.write('oi'); return x.endsWith('eco:oi'); });
-  assert.match(t1, /^HTTP\/1\.1 101 /); assert.match(t1, /Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=/); assert.doesNotMatch(t1, /painel_sessao/);
+  assert.match(t1, /^HTTP\/1\.1 101 /); assert.match(t1, /Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=/); assert.doesNotMatch(t1, /[ ;]painel_sessao/);
   assert.deepEqual([app.visto.ws.host, app.visto.ws.origin, app.visto.ws.cookie], [`127.0.0.1:${porta}`, `http://127.0.0.1:${porta}`, 'a=1']); await espera(() => app.visto.wsFechou);
   let aberto = false; const caiu = cru(porta, mao('/ws', `http://127.0.0.1:${porta}`), (x) => { aberto = x.endsWith('ola'); return false; }); await espera(() => aberto);
   p.esquecer('a1'); assert.match(await caiu, /ola$/); assert.equal((await pedir(porta, '/x', { headers: { cookie } })).status, 401, 'esquecido: o cookie daquela abertura não vale mais');

@@ -4,7 +4,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { permissoesDoPerfil, servidoresDoOpenclaw } from "./context.mjs";
-import { nomeDaToolNoOpenclaw, nomesDeServidorNoOpenclaw } from "./openclaw-names.mjs";
+import { nomeDaToolNoOpenclaw, nomesDeServidorNoOpenclaw, teamServer } from "./openclaw-names.mjs";
 import { agenteDaEntrada, idDaEntrada, pessoaDaEntrada } from "./agents.mjs";
 import { conexoesDaEntrada, lerConexoes } from "../connections/entry-connections.mjs";
 import { lerIntegracoesAtivas } from "../connections/integrations.mjs";
@@ -97,7 +97,7 @@ export function montarGuia({ entrada, tools, definicoes = {}, existentes = new S
   pegar(PREFERIDAS.brain, { ids: (n) => (allow.some((a) => casa(a, doBrain(n))) && !deny.some((d) => casa(d, doBrain(n))) ? [doBrain(n)] : []) });
   pegar(PREFERIDAS.composio, { max: MAX_COMPOSIO, ids: (n) => idsPermitidos(allow, deny, existentes, { prefixo: /^composio[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
   pegar(PREFERIDAS.openclaw, { ids: (n) => (allow.includes(n) && !deny.some((d) => casa(d, n)) ? [n] : []) });
-  pegar(PREFERIDAS.linear, { ids: (n) => idsPermitidos(allow, deny, existentes, { prefixo: /^linear[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
+  pegar(PREFERIDAS.linear, { ids: (n) => idsPermitidos(allow, deny, existentes, { prefixo: /^(?:team-)?linear[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
   if (!linhas.length) return "";
   const cab = "## Ferramentas à mão\nChamo direto com `tool_call`, usando o `id` abaixo, sem `tool_search` nem `tool_describe` antes. O que não está aqui, procuro com `tool_search`, em inglês. Só abro caminho que veio de um índice ou de uma listagem desta conversa; se não conheço, listo antes.\nRegras de chamada:\n- Nunca invento id, endereço ou nome para pôr numa chamada: uso o que um resultado deu, ou procuro antes. Se já tenho o id ou o link, abro direto, sem buscar de novo.\n- Busca que não acha nada não prova que não existe: tento de outro jeito antes de dizer que não existe. E espero a busca de ferramenta voltar antes de dizer que algo não dá.\n- Falha por tipo: tempo esgotado: uma nova tentativa; o que a pessoa recusou continua recusado; ação de resultado desconhecido: confiro antes de refazer; falha que se repete: relato curto, sem laço.\n- Só digo que fiz, mandei ou salvei se um resultado de ferramenta desta conversa mostrou.";
   let saida = linhas.slice(0, MAX_FERRAMENTAS);
@@ -131,6 +131,7 @@ export function toolsDaEntrada(raiz, entrada, seguros = null) {
     const ids = Object.entries(composio?.toolkits ?? {}).filter(([app]) => r.composioAoVivo || apps.has(app.toLowerCase()))
       .flatMap(([, ts]) => ts.map((t) => idNoOpenclaw(seguros, `composio_${idDaEntrada(pessoaDaEntrada(entrada), agenteDaEntrada(entrada))}`, t)));
     for (const nome of r.diretas) ids.push(...externas[nome].tools.map((t) => idNoOpenclaw(seguros, nome, t)));
+    for (const nome of r.equipe) ids.push(...externas[nome].tools.map((t) => idNoOpenclaw(seguros, teamServer(pessoaDaEntrada(entrada), nome), t)));
     return new Set(ids);
   } catch { return new Set(); }
 }

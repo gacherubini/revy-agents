@@ -10,6 +10,7 @@
 // OpenClaw's tools. An exception adds an integration tool to the team member.
 // A granted write still asks for the "yes" of an action with an effect (ops/approval/approval.mjs).
 import { precisaDeSim } from "./approval.mjs";
+import { teamServer } from "../agent/openclaw-names.mjs";
 import { destinoDaAcao } from "./card-recipients.mjs";
 import { deveRegistrar } from "../operations/usage-log.mjs";
 import { noFuso } from "../common/timezone.mjs";
@@ -41,7 +42,9 @@ const formatarData = (ate) => ate.split("-").reverse().join("/");
 const daTool = (perfil, nome) => (perfil?.liberado ?? []).find((l) => l.tool.toLowerCase() === nome.toLowerCase());
 
 // { passa, modo, motivo? }. The reason is the sentence the agent gets in place of the tool result.
-export function decidirPermissao({ pessoas, agente, toolName, params = {}, agora = Date.now() }) {
+// `equipe`: names of the connections the team uses. Each person only passes on their own server, and an old grant on the connection itself, which
+// would use the owner's access, does not count.
+export function decidirPermissao({ pessoas, agente, toolName, params = {}, equipe = [], agora = Date.now() }) {
   const nome = String(toolName ?? "");
   const modo = modoDaTool(nome, params);
   const perfil = pessoas?.[agente];
@@ -51,8 +54,10 @@ export function decidirPermissao({ pessoas, agente, toolName, params = {}, agora
   // The person's own server: their agent's adapter (composio_<person>--<agent>, generated in the config only with the accounts the owner gave that agent) and their
   // timesheet (timesheet_<person>, which only exists with their login and token). Then the config rules; writing still asks for the owner's "yes".
   if (daPropriaPessoa(nome, agente)) return { passa: true, modo };
+  const servidor = nome.slice(0, nome.indexOf("__")).toLowerCase();
+  if (equipe.some((c) => teamServer(agente, c) === servidor)) return { passa: true, modo };
   if (NAVEGADOR.test(nome)) return { passa: false, modo, motivo: "O navegador é só do dono. Diga à pessoa que isso não está liberado para ela." };
-  const l = daTool(perfil, nome);
+  const l = equipe.includes(servidor) ? undefined : daTool(perfil, nome);
   if (!l) return { passa: false, modo, motivo: `@${agente} não tem liberação para ${nome}. Diga à pessoa que precisa pedir ao dono, e não tente outro caminho.` };
   if (!vigente(l, agora)) return { passa: false, modo, motivo: `A liberação de @${agente} para ${nome} venceu em ${formatarData(l.ate)}. Diga à pessoa que precisa pedir ao dono para renovar.` };
   if (modo === "escrita" && l.modo !== "escrita") return { passa: false, modo, motivo: `A liberação de @${agente} para ${nome} é só de leitura. Diga à pessoa que escrever ali precisa de liberação do dono.` };
@@ -66,26 +71,27 @@ export function toolsLiberadas(perfil, agora = Date.now()) {
 
 // The hook side (ops/agent/plugin): decides before the tool and logs the usage (ops/operations/usage-log.mjs).
 //   pessoas: () => registry    read on every call, so an edited exception applies without restarting the gateway
+//   equipe: () => names        the connections the team uses, also on every call
 //   uso: { registrar }         a failed write does not change the decision
 //   barrados: Set              chaveDaChamada marks from the approval hook; after_tool_call records
 //                              "barrado" instead of "erro" when the tool just did not pass
 //   passadas: Map              the same marks -> { passou, conta }: how the action with an effect went through (PASSOU, ops/operations/usage-log.mjs)
-// Unreadable people registry: fail closed for integration and browser, the rest passes.
+// Unreadable people registry, or team connections for a non-owner: fail closed for integration and browser, the rest passes.
 // One mark per call: two sends of the same tool in the same turn do not swap results. Without the call id, the turn and the tool apply.
 export const chaveDaChamada = ({ toolCallId, runId, toolName }) => (toolCallId ? `id:${toolCallId}` : runId ? `${runId}:${toolName ?? ""}` : null);
-export function criarPorteiro({ pessoas, uso, barrados = null, passadas = null, agora = () => Date.now() }) {
+export function criarPorteiro({ pessoas, equipe = () => [], uso, barrados = null, passadas = null, agora = () => Date.now() }) {
   const anotar = async (agente, toolName, params, modo, resultado, passagem, doAgente) => {
     if (!agente || !deveRegistrar(toolName)) return;
     try { await uso?.registrar({ pessoa: agente, tipo: "tool", alvo: String(toolName), modo, resultado, args: params ?? {}, ...(modo === "escrita" && { destino: destinoDaAcao(toolName, params) }), ...passagem, ...(doAgente && { agente: doAgente }) }); } catch { /* no log: the decision holds anyway */ }
   };
   return {
     async antes({ agente, toolName, params, doAgente }) {
-      let registro;
-      try { registro = pessoas(); } catch {
+      let registro, marcadas;
+      try { registro = pessoas(); marcadas = registro[agente]?.dono === true ? [] : equipe(); } catch {
         const nome = String(toolName ?? "");
         return nome.includes("__") && !PROPRIA.test(nome) ? { block: true, blockReason: "Não consegui conferir as permissões desta pessoa, então a ação não foi feita." } : undefined;
       }
-      const d = decidirPermissao({ pessoas: registro, agente, toolName, params, agora: agora() });
+      const d = decidirPermissao({ pessoas: registro, agente, toolName, params, equipe: marcadas, agora: agora() });
       if (d.passa) return undefined;
       await anotar(agente, toolName, params, d.modo, "barrado", undefined, doAgente);
       return { block: true, blockReason: d.motivo };

@@ -7,6 +7,7 @@
 import { join } from "node:path";
 import { raizDoMotor } from "../common/roots.mjs";
 import { REVY } from "../agent/agents.mjs";
+import { teamServer } from "../agent/openclaw-names.mjs";
 import { variaveisDe } from "../agent/config.mjs";
 import { lerIntegracoesAtivas } from "../connections/integrations.mjs";
 import { conexoesDaEntrada, lerConexoes } from "../connections/entry-connections.mjs";
@@ -33,6 +34,8 @@ export function mcpDaEntrada({ raiz, pessoa, agente = REVY, env = process.env, m
       if (RESERVADOS.has(nome) || !/^[a-z0-9_-]+$/i.test(nome)) continue;
       servidores[nome] = { command: node, args: [join(motor, "ops", "connections", "mcp-connection.mjs")], env: { BRAIN_RAIZ: raiz, CONEXAO: nome } };
     }
+    // A connection the team uses: the person goes fixed here, and the server only knows their access.
+    for (const nome of r.equipe) servidores[teamServer(pessoa, nome)] = { command: node, args: [join(motor, "ops", "connections", "team-mcp.mjs")], env: { BRAIN_RAIZ: raiz, BRAIN_PESSOA: pessoa, CONEXAO: nome } };
     // Personal WhatsApp: the person goes fixed here; the server only sees their conversations.
     if (r.whatsapp && donoDoWhatsapp(c.pessoas, pessoa) && pessoasComConta(raiz).includes(pessoa)) servidores.whatsapp = { command: node, args: [join(motor, "ops", "connections", "personal-whatsapp", "mcp.mjs")], env: { BRAIN_RAIZ: raiz, BRAIN_PESSOA: pessoa } };
     return { servidores, navegador: r.navegador };

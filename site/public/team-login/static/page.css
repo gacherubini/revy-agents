@@ -1,0 +1,34 @@
+/* The pages of the team's login (site/server/team-login.mjs): always dark, phone first. What they load stays under /team-login/static/. */
+@import url(/team-login/static/revy-tokens.css);
+@font-face{font-family:Manrope;src:url(/team-login/static/manrope.ttf);font-weight:200 800;font-display:swap}
+@font-face{font-family:Sora;src:url(/team-login/static/sora.ttf);font-weight:100 800;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(/team-login/static/jetbrains-mono.ttf);font-weight:100 800;font-display:swap}
+:root{color-scheme:dark;font-synthesis:none}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;display:grid;grid-template-rows:1fr auto;justify-items:center;padding:max(24px,env(safe-area-inset-top)) 20px max(12px,env(safe-area-inset-bottom));background:var(--bg);color:var(--text);font:450 16px/1.5 Manrope,system-ui,sans-serif}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+main{display:flex;flex-direction:column;align-self:start;width:min(400px,100%)}
+.logo{height:36px;width:auto;align-self:flex-start;margin-bottom:40px}
+h1{margin:0 0 12px;font:700 30px/1.12 Sora,Manrope,sans-serif;letter-spacing:-.04em;text-wrap:balance;overflow-wrap:anywhere}
+p{margin:0;color:var(--text-muted);text-wrap:pretty}
+p b{color:var(--text);overflow-wrap:anywhere}
+p + p{margin-top:12px}
+.small{font-size:15px}
+.whose{display:grid;gap:4px;margin:12px 0 24px;padding:16px 0;border-block:1px solid var(--line)}
+.whose span{font-size:15px;color:var(--text-muted)}
+.whose strong{font:650 22px/1.3 Sora,Manrope,sans-serif;letter-spacing:-.025em;overflow-wrap:anywhere}
+.action{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:52px;margin:24px 0;padding:8px 16px;border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);font:700 16px/1.3 Manrope,system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
+.action:hover{background:var(--revy-fumaca)}
+.action[aria-busy]{opacity:.75;cursor:progress}
+.ring{flex:none;width:16px;height:16px;border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;border-radius:50%;animation:turn 1.1s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+.copy{display:flex;align-items:center;gap:8px;margin:12px 0 20px;padding:8px 8px 8px 16px;border:1px solid #333;border-radius:12px;background:var(--surface)}
+.copy code{flex:1;font:500 14px/1.5 "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere;user-select:all}
+.copy button{flex:none;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:var(--text);font:650 14px Manrope,system-ui,sans-serif;cursor:pointer}
+nav{display:flex;gap:8px;padding-top:24px}
+nav button{min-height:44px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--text-muted);font:450 14px Manrope,system-ui,sans-serif;cursor:pointer}
+nav button:hover,nav button[aria-current]{color:var(--text)}
+nav button[aria-current]{font-weight:650}
+@media(min-width:761px){body{padding-top:72px}}
+@media(prefers-reduced-motion:reduce){.ring{animation-duration:4s}}
