@@ -169,6 +169,7 @@ import { adiantar } from './page-preload.mjs';
 import { busyChat } from './busy-chat.mjs';
 import { criarEsperas, esperasNoBanco, MANDADA_DE_NOVO } from './chat-wait.mjs';
 import { createWakeUps } from '../../ops/pipeline/wake-up.mjs';
+import { freeTasks } from '../../ops/pipeline/task-waits.mjs';
 import { idiomaDaPessoa } from '../../ops/agent/language.mjs';
 import { comprimivel, criarCompressao, formaAceita } from './compression.mjs';
 
@@ -2474,6 +2475,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   servidor.retomarChat = () => retomada.retomar();
   servidor.esperasDoChat = esperasDoChat;
   servidor.acordarDoChat = acordarDoChat;
+  servidor.freeTasks = rotasEsteira ? () => freeTasks(bancoEsteira) : null;
   return servidor;
 }
 
@@ -2567,6 +2569,11 @@ function iniciar() {
           relogio = setInterval(tique, 30_000);
           relogio.unref();
         });
+      }
+      // Tasks waiting for others to be on main (ops/pipeline/task-waits.mjs): freed here, whatever computer they run on.
+      if (servidor.freeTasks) {
+        const relogio = setInterval(() => { servidor.freeTasks().catch((e) => console.error(`Painel: não conferi as tarefas que esperam outras: ${e?.message ?? e}`)); }, 30_000);
+        relogio.unref(); servidor.on('close', () => clearInterval(relogio));
       }
       // Claude Code conversation worktrees idle for 7 days leave (the branch stays).
       claudeCode.limpar().catch(() => {});

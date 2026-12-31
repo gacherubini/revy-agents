@@ -54,7 +54,7 @@ import { FALLBACK, lastTested, openDraft, owesLastCheck, testWorkflows, verdict,
 import { numeroDaPR } from "./watchdog.mjs";
 import { avaliarCI, estadoDosTestes, separarComentarios } from "./watchdog-rules.mjs";
 import { cabeMais, medirRecursos } from "./resources.mjs";
-import { ENTRE_PARTIDAS, cabeOutroCard, cardDaEspera, ehEspera, ESPERA } from "./place.mjs";
+import { ENTRE_PARTIDAS, cabeOutroCard, cardDaEspera, ehEspera, ESPERA, tasksOfWait } from "./place.mjs";
 import { limitesDaMaquina } from "./machine-limits.mjs";
 import { FRASE_DA_ESPERA, SAIU, esperaAberta } from "./heavy-turn.mjs";
 import { situacaoAgora } from "./situation.mjs";
@@ -3751,6 +3751,8 @@ export function criarEsteira({
     const f = fase(card.numero);
     if (f) return LI.naFase(f.texto);
     if (card.estado === "na-fila") {
+      const waits = tasksOfWait(card.motivo);
+      if (waits.length) return LI.waitsTasks(waits.map((n) => `#${n}`).join(", "));
       if (card.retomarEm && new Date(card.retomarEm).getTime() > agora()) {
         return card.motivo === TRANSIENT_RETRY_MOTIVE
           ? fraseEm(idiomaDe(card), LI.retryAt(card.retomarEm, agora()))

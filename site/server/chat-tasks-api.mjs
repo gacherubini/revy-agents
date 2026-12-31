@@ -24,10 +24,12 @@ import { erro } from "../../ops/common/util.mjs";
 import { acharSegredos } from "../../ops/company/git-sync.mjs";
 import { MAX_LETRAS, quemAprende } from "../../ops/company/preferences.mjs";
 import { eventos, lerCard, listarCards } from "../../ops/pipeline/cards.mjs";
+import { tasksOfWait } from "../../ops/pipeline/place.mjs";
+import { closesCircle, endWait, holdForTasks, landed } from "../../ops/pipeline/task-waits.mjs";
 import { repoValido } from "../../ops/pipeline/config.mjs";
 import { codigoDe, duvidaLimpa, lerCodigo, mandarEmOrdem, relatoDoEnvio } from "../../ops/pipeline/confirmations.mjs";
 import { linkDaTarefa } from "../../ops/pipeline/path.mjs";
-import { DESFAZER, PARADO_PELO_DONO, RELEVANTE_ABERTO, ehUmSim } from "../../ops/pipeline/pipeline.mjs";
+import { DESFAZER, PARADO_PELO_DONO, RELEVANTE_ABERTO, discordanciasAbertas, ehUmSim } from "../../ops/pipeline/pipeline.mjs";
 import { normalizar, ordemCurta } from "../../ops/pipeline/owner-speech.mjs";
 import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
 import { relatoDoCard } from "../../ops/pipeline/status-report.mjs";
@@ -62,6 +64,7 @@ const NA_ROTINA = "Numa rotina eu só consulto e crio tarefas. O resto o dono de
 const AO_ACORDAR = "Acordado pelo painel, eu só consulto e decido nas tarefas que o dono deixou comigo. O resto espera ele falar.";
 const NO_ACORDAR = new Set(["tarefa_aprovar_plano", "tarefa_responder", "tarefa_pedir_mudanca", "tarefa_mandar_na_main"]);
 const NAO_ACHEI = "Tarefa não encontrada.";
+const WAIT_MOVED = "A tarefa mudou agora mesmo. Olhe como ela está e tente de novo.";
 const ESTADOS = { responder: "com uma dúvida para o dono", aprovar: "plano pronto, esperando o dono aprovar", retomar: "parada", decidir: "esperando uma decisão do dono", conferir: "no ar, esperando o dono conferir", pr: "PR pronta", comentario: "PR pronta, com comentário" };
 const CHAVE_TELEGRAM = /^agent:([a-z0-9-]+):telegram:direct:\d+$/;
 
@@ -409,6 +412,45 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       aoTocar(t, c.numero);
       await escrever(t, "retomar", { numero: c.numero });
       return { texto: `Retomei a tarefa #${c.numero}.` };
+    },
+    // Waits for other tasks to be on main, with nothing running (ops/pipeline/task-waits.mjs).
+    async tarefa_esperar(t, { numero, esperar }) {
+      const c = await doDono(t, numero);
+      if (!Array.isArray(esperar) || esperar.length > MAX_ACOES || new Set(esperar).size !== esperar.length || esperar.some((n) => !Number.isSafeInteger(n))) throw erro(400, `Mande até ${MAX_ACOES} números de tarefa em "esperar", sem repetir.`);
+      const waiting = c.estado === "na-fila" && tasksOfWait(c.motivo).length > 0;
+      if (!esperar.length) {
+        if (!waiting) throw erro(409, `A tarefa #${c.numero} não espera nenhuma outra.`);
+        contarAcao(t, `esperar:${c.numero}`);
+        if (!(await endWait(banco, c))) throw erro(409, WAIT_MOVED);
+        aoTocar(t, c.numero);
+        return { texto: `A tarefa #${c.numero} não espera mais: voltou para a fila.` };
+      }
+      if (esperar.includes(c.numero)) throw erro(400, "Uma tarefa não espera por ela mesma.");
+      const outras = [];
+      for (const n of esperar) outras.push(await doDono(t, n));
+      const fora = outras.find((x) => x.estado === "cancelado");
+      if (fora) throw erro(409, `A tarefa #${fora.numero} foi cancelada: não há o que esperar.`);
+      const faltam = outras.filter((x) => !landed(x)).map((x) => x.numero);
+      if (!faltam.length) throw erro(409, "O que ela esperaria já entrou na main.");
+      if (FECHADOS.includes(c.estado)) throw erro(409, `A tarefa #${c.numero} já terminou.`);
+      if (c.pr || ["pr-pronta", "conferir"].includes(c.estado)) throw erro(409, `A tarefa #${c.numero} já tem PR: para ela esperar, basta não mandar na main ainda.`);
+      if (c.estado === "spec-para-aprovar") throw erro(409, `A tarefa #${c.numero} espera o dono aprovar o plano, e nada roda até lá. Faça-a esperar depois disso.`);
+      // What the owner paused only they release, and a wait ends by itself.
+      if (c.motivo === PARADO_PELO_DONO) throw erro(409, `O dono pausou a tarefa #${c.numero}, e só ele a solta. Leve a ele com tarefa_retomar; depois disso ela pode esperar.`);
+      await semDuvidaAberta(t, c);
+      if (discordanciasAbertas(await eventos(banco, c.numero)).length) throw erro(409, `A tarefa #${c.numero} tem achado da revisão para o dono decidir antes.`);
+      if (await closesCircle(banco, c.numero, faltam)) throw erro(409, "Assim uma esperaria uma pela outra, e nenhuma andaria.");
+      contarAcao(t, `esperar:${c.numero}`);
+      aoTocar(t, c.numero);
+      let parada = c, retomar = waiting && c.retomar === true;
+      if (c.estado !== "travou" && !waiting) {
+        await escrever(t, "parar", { numero: c.numero });
+        parada = await lerCard(banco, c.numero);
+        retomar = parada.retomar === true;
+        if (parada.estado !== "travou" || parada.motivo !== PARADO_PELO_DONO) throw erro(409, WAIT_MOVED);
+      }
+      if (!(await holdForTasks(banco, parada, faltam, { retomar }))) throw erro(409, WAIT_MOVED);
+      return { texto: `A tarefa #${c.numero} espera ${faltam.map((n) => `#${n}`).join(", ")} entrar na main, sem gastar nada, e volta sozinha. Diga isso em uma linha.` };
     },
     async tarefa_ordenar(t, { numero, lugar, antes_de: antes }) {
       const c = await doDono(t, numero);

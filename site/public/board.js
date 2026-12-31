@@ -48,7 +48,7 @@ function estadoDoCard(c, coluna) {
   if (coluna === 'trabalhando') return { texto: c.etapa ? rotuloDaEtapa(c.etapa) : tx('Trabalhando'), tom: '', onda: true };
   const volta = c.retomarEm ? Date.parse(c.retomarEm) : NaN;
   if (Number.isFinite(volta) && volta > Date.now()) return { texto: tx`Volta às ${new Date(volta).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`, tom: '' };
-  return { texto: tx('Esperando a vez'), tom: '' };
+  return { texto: c.waitsFor?.length ? tx('Esperando outra tarefa') : tx('Esperando a vez'), tom: '' };
 }
 
 let maxVoltas = 5;

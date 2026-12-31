@@ -55,7 +55,7 @@ function trocaNoCartao(c) {
 function dizer(c, coluna) {
   if (coluna === 'fila') {
     const antes = atual(c.esperandoCard);
-    return antes ? tx`Depois de "${antes.titulo}"` : c.retomarEm || c.contaParada || c.estado !== 'na-fila' ? fraseDaTarefa(c) : '';
+    return antes ? tx`Depois de "${antes.titulo}"` : c.retomarEm || c.contaParada || c.waitsFor?.length || c.estado !== 'na-fila' ? fraseDaTarefa(c) : '';
   }
   if (coluna === 'pronto') { const pr = prDaTarefa(c.pr); return [c.estado === 'cancelado' && tx('Cancelada'), desdeQuando(c.atualizado), pr && `PR #${pr.numero}`].filter(Boolean).join(' · '); }
   const pergunta = c.acao?.tipo === 'responder' ? c.acao.pergunta?.perguntas?.[0]?.question : null;

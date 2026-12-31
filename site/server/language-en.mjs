@@ -473,6 +473,7 @@ export default {
   "cancelado pelo dono": "canceled by the owner",
   "{0} e clique em Retomar": "{0} and click Resume",
   "card com tela e nenhum print": "card with a screen and no screenshots",
+  "A tarefa #{0}, que esta esperava, foi cancelada.": "Task #{0}, which this one was waiting for, was canceled.",
   "{0} voltas sem mudar nada": "{0} rounds without changing anything",
   "agente ocupado": "agent busy",
   "pessoa removida": "person removed",

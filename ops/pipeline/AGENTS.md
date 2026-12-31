@@ -41,6 +41,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   espera (`FRASE_DA_ESPERA`) e o diário dela (`criarDiarioDaVez`). Não conhece banco, processo nem tela.
 - `capacity.mjs`: liga as duas ao painel (`criarCapacidade`): uma vez pesada e um conjunto de vagas para o processo inteiro, com a mesma medida.
 - `place.mjs`: se há memória agora para mais um card (`cabeOutroCard`) e por que um espera (`ESPERA`). Funções puras.
+- `task-waits.mjs`: a task that waits for others to be on main (tool `tarefa_esperar`). It stays `na-fila` with the reason (`waitReason`, `place.mjs`), which says
+  which tasks, and a `retomar_em` that never comes: no process, no question to the owner. Every 30 s the server frees it when all of them are `feito` or
+  `conferir`, with a message for the stage; one of them cancelled makes it stuck, and the owner decides. Works for a card on the person's computer too.
 - `level.mjs`: o nível do card (`rapida`, `normal`, `cuidadosa`; sem nível vale `normal`), `enxuto` (sem Produto nem Design),
   `sensiveis` (os caminhos que obrigam `cuidadosa`, mais os prefixos de `esteira.sensivel` em `config/cliente.json`) e `podeTrocarNivel`. Funções puras.
   `old-names.mjs` traduz o prefixo que ainda cita uma pasta ou um arquivo com o nome antigo, em português.
