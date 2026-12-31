@@ -15,10 +15,10 @@ const CHROME = findChrome();
 let navegador;
 test.after(async () => { await navegador?.close(); });
 
-async function subir(t, viewport = { width: 1280, height: 900 }) {
+async function subir(t, viewport = { width: 1280, height: 900 }, pessoas = { ana: { dono: true } }) {
   const raiz = await mkdtemp(join(tmpdir(), 'trilho-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
-  await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
+  await writeFile(join(raiz, relativo.pessoas), JSON.stringify(pessoas));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
@@ -137,6 +137,19 @@ test('phone 390x844: bar is drawer, opened by corner button, closed by backdrop,
   await p.waitForTimeout(350);
   assert.equal(await p.locator('#sb').isVisible(), false);
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+
+test('Proposals in the person menu opens the list over the current screen, on PC and phone', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    const p = await subir(t, viewport, { ana: { dono: true }, bia: {} });
+    const antes = p.url();
+    if (viewport.width < 760) await p.click('#sb-abrir');
+    await p.click('#eu-botao');
+    await p.click('#eu-menu [data-s="fila"]');
+    await p.locator('.notif.aberta').waitFor({ timeout: 10000 });
+    assert.equal(p.url(), antes);
+    await p.locator('#sb').waitFor({ state: viewport.width < 760 ? 'hidden' : 'visible', timeout: 10000 });
+  }
 });
 
 test('phone 390x844: drawer has sections, agents and person at foot; X closes, focus returns to corner button', { skip: !CHROME, timeout: 60000 }, async t => {

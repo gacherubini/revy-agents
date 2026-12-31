@@ -39,7 +39,8 @@ function abrir(aberto, foco) {
 if (botao && menu) {
   // Items with a visibility attribute (data-dono...) stay on one HTML line, which the server edits; the role enters here.
   for (const el of menu.querySelectorAll('a:not([role]),button:not([role])')) el.setAttribute('role', 'menuitem');
-  menu.addEventListener('click', e => { if (e.target.closest('a')) abrir(false, false); });
+  // On the phone the bar's drawer also closes: a screen opened without leaving the page (Proposals) would stay under it.
+  menu.addEventListener('click', e => { if (e.target.closest('a')) { abrir(false, false); gaveta(false, { foco: false }); } });
   botao.addEventListener('click', () => abrir(menu.hidden, false));
   botao.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); abrir(true, true); } });
   menu.addEventListener('keydown', e => {
