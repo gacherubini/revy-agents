@@ -67,6 +67,29 @@ test('one live link per person and connection: asking again sends nothing', asyn
   assert.ok(await invite());
 });
 
+test('asking again in the middle of a login does not cancel it', async (t) => {
+  const { login, system, invite, textOf } = setup(t);
+  // On the system's page, or gone from it: another link goes, and whoever is there can still finish.
+  const there = new URL(system.approve((await login.start(await invite())).redirect, 'ana@co')).searchParams, second = await invite();
+  assert.ok(second);
+  const back = await login.finish({ state: there.get('state'), code: there.get('code') });
+  assert.equal(back.result, 'confirm');
+  // Authorized, only the message is missing: nothing else goes out.
+  assert.deepEqual(await login.invite({ person: 'ana', connection: 'hours', chat: ANA }), { alive: true, confirming: true });
+  assert.deepEqual(await login.confirm({ person: 'ana', chat: ANA, text: textOf(back) }), { done: true, system: 'Hours' });
+  // Connected: the link that went beside it is over.
+  assert.deepEqual([login.peek(second), login.pending(), system.revoked], [null, [], []]);
+});
+
+test('the way back only counts in the browser that pressed the button', async (t) => {
+  const { login, access, system, invite } = setup(t);
+  // The one with the link presses it and sends the system's address to someone else, who signs in there.
+  const there = new URL(system.approve((await login.start(await invite(), 'mine')).redirect, 'boss@co')).searchParams, back = { state: there.get('state'), code: there.get('code') };
+  assert.deepEqual(await login.finish({ ...back, browser: 'theirs' }), { result: 'other-browser', system: 'Hours' });
+  assert.equal(await login.finish({ ...back, browser: 'mine' }), null);
+  assert.deepEqual([access.list(), login.pending()], [[], []]);
+});
+
 test('no link without an address on the internet, outside the person\'s own chat, or for who does not use the connection', async (t) => {
   const { login, access, root, system, write } = setup(t), ask = (o) => login.invite({ person: 'ana', connection: 'hours', chat: ANA, ...o });
   assert.deepEqual(await createTeamLogin({ root, access, fetch: system.fetch }).invite({ person: 'ana', connection: 'hours', chat: ANA }), { refused: 'no-address' });
@@ -140,8 +163,8 @@ test('each step has its own 10 minutes, and what nobody confirmed is deleted and
   const late = new URL(system.approve((await login.start(await invite())).redirect, 'ana@co')).searchParams;
   clock.now += 10 * MINUTE;
   assert.equal(await login.finish({ state: late.get('state'), code: late.get('code') }), null);
-  await authorize(await invite(), 'ana@co'); // asked again without confirming: the one waiting is revoked
-  assert.ok(await invite());
+  await authorize(await invite(), 'ana@co');
+  assert.ok(await invite('ana', ANA, { renew: true })); // the owner sends another without it being confirmed: the one waiting is revoked
   assert.deepEqual(system.revoked, ['ana@co', 'ana@co']);
 });
 

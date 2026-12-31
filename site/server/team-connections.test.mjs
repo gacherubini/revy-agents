@@ -11,7 +11,7 @@ import { createTeamLogin } from '../../ops/connections/team-login.mjs';
 import { arquivoConexao, arquivoIntegracoes, arquivoPessoas } from '../../ops/common/paths.mjs';
 
 const ANA = { channel: 'whatsapp', agent: 'revy', to: '+5551900000001' };
-const OPEN_MCP = 'https://open.test/mcp';
+const OPEN_MCP = 'https://open.test/mcp', TOKEN_MCP = 'https://token.test/mcp';
 // A system that asks for no login at all.
 const openSystem = (o) => {
   const m = JSON.parse(o.body);
@@ -25,7 +25,14 @@ async function start(t, { domain = 'painel.test', people } = {}) {
   await writeFile(arquivoPessoas(root), JSON.stringify(people ?? { rui: { dono: true }, ana: { numero: ANA.to }, caio: { telegram: { id: 77 } } }));
   await writeFile(join(root, 'config/perfis/ana.json'), JSON.stringify({ nome: 'Ana Lima' }));
   await writeFile(arquivoIntegracoes(root), '{}');
-  const net = (url, o = {}) => (String(url).startsWith('https://open.test') ? openSystem(o) : system.fetch(url, o));
+  // token.test is the made-up system without an automatic login: it only takes a pasted token.
+  const tokenSystem = async (url, o) => {
+    if (url !== TOKEN_MCP) return new Response('', { status: 404 });
+    const r = await system.fetch(SYSTEM_MCP, o), headers = new Headers(r.headers);
+    headers.delete('www-authenticate');
+    return new Response(r.status === 202 ? null : await r.text(), { status: r.status, headers });
+  };
+  const net = (url, o = {}) => (String(url).startsWith('https://open.test') ? openSystem(o) : String(url).startsWith('https://token.test') ? tokenSystem(String(url), o) : system.fetch(url, o));
   const s = criarServidor({ raiz: root, senha: 'x', env: { PAINEL_DOMINIO: domain }, buscarFontes: async (url, o) => net(url, o), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscar: async () => ({ json: async () => ({}) }),
     regenerarConfig: async () => { gateway.runs++; if (gateway.refuses) throw new Error('refused'); } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
@@ -118,6 +125,15 @@ test('the system does not confirm the cut: the access is gone here, and the answ
   assert.deepEqual(access.list(), []);
 });
 
+test('connected with a pasted token and marked: the answer says no link will be sent', async (t) => {
+  const { post, system, saved } = await start(t);
+  const begun = await post('/api/fontes/entrar', { id: 'hours', nome: 'Hours', url: TOKEN_MCP, equipe: true });
+  assert.equal(begun.pedeToken, true);
+  assert.equal((await post('/api/fontes/token', { id: 'hours', token: system.tokenFor('rui@co') })).status, 200);
+  const done = await post('/api/fontes/confirmar', { id: 'hours', equipe: true });
+  assert.deepEqual([done.status, done.equipe, done.soToken, (await saved()).hours.equipe], [200, true, true, true]);
+});
+
 test('a system that asks for no login cannot be marked', async (t) => {
   const { post, saved, row, gateway } = await start(t);
   assert.deepEqual(await post('/api/fontes/entrar', { id: 'open', nome: 'Open', url: OPEN_MCP, equipe: true }).then((r) => [r.conectado, r.id]), [true, 'open']);
@@ -154,6 +170,21 @@ test('the gateway refuses the mark: the connection and the grants go back as the
   const r = await post('/api/fontes/equipe', { id: 'hours', equipe: true });
   assert.deepEqual([r.status, r.erro], [500, 'O gateway recusou a mudança; nada foi salvo.']);
   assert.deepEqual([await saved(), (await registry()).ana.liberado], [before, [old]]);
+});
+
+test('the gateway refuses the mark while the tools are released: nothing is connected, as the message says', async (t) => {
+  const { connect, saved, gateway } = await start(t);
+  gateway.refuses = true;
+  const { done } = await connect({ equipe: true });
+  assert.deepEqual([done.status, done.erro], [500, 'O gateway recusou a mudança; nada foi salvo.']);
+  assert.deepEqual(await saved(), {});
+  // Connected before for the owner only: it stays as it was.
+  gateway.refuses = false;
+  await connect();
+  const before = await saved();
+  gateway.refuses = true;
+  assert.equal((await connect({ equipe: true })).done.status, 500);
+  assert.deepEqual(await saved(), before);
 });
 
 test('marking starts with nobody in: an access left from before does not come back', async (t) => {

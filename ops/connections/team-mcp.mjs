@@ -5,7 +5,7 @@ import { gravarDicas } from '../approval/hints.mjs';
 import { raizDoWorkspace } from '../common/roots.mjs';
 import { lerPessoas } from '../people/person.mjs';
 import { lerIntegracoes, validarIntegracoes } from './integrations.mjs';
-import { clienteMcp, criarLeituras, servir } from './mcp-connection.mjs';
+import { clienteMcp, criarLeituras, serve } from './mcp-connection.mjs';
 import { createTeamAccess } from './team-access.mjs';
 
 async function start() {
@@ -22,9 +22,9 @@ async function start() {
     if (open?.id !== login.id) open = { id: login.id, app: criarLeituras({ tools, rpc: clienteMcp({ url, ...login }) }) };
     return open.app.executar(name, args);
   };
-  const frase = (e) => (e?.code === 'NEEDS_LOGIN'
+  const describeError = (e) => (e?.code === 'NEEDS_LOGIN'
     ? `Nada foi feito: esta pessoa precisa entrar em ${nome} com a própria conta.`
     : `Não foi possível concluir em ${nome} com a conta desta pessoa.`);
-  await servir({ nome: connection, listar: saved.listar, executar, frase });
+  await serve({ nome: connection, listar: saved.listar, executar, describeError });
 }
 start().catch(() => { console.error('Conexão indisponível'); process.exitCode = 1; });

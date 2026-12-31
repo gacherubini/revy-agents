@@ -29,7 +29,7 @@ test('the owner connects and marks; two people sign in from their chats; each se
 
   // The dashboard, with the owner in it.
   const s = criarServidor({ raiz: root, senha: 'x', env, buscarFontes: system.fetch, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: async () => {}, buscar: async () => ({ json: async () => ({}) }),
-    telegram: { estado: async () => ({ bot: 'team_test_bot' }), esquecer() {} }, canalWhatsapp: { numero: async () => '+5551900000009', encerrarSessao() {} } });
+    telegram: { estado: async () => ({ bot: 'team_test_bot' }), esquecer() {} }, canalWhatsapp: { numberOf: async () => '+5551900000009', encerrarSessao() {} } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); });
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -75,8 +75,8 @@ test('the owner connects and marks; two people sign in from their chats; each se
   const typed = {};
   for (const who of ['ana', 'caio']) {
     assert.equal((await visit(links[who])).status, 200);
-    const going = await (await visit(links[who], { method: 'POST' })).text();
-    const back = await visit(system.approve(/http-equiv="refresh" content="0;url=([^"]+)"/.exec(going)[1].replaceAll('&amp;', '&'), `${who}@co`));
+    const pressed = await visit(links[who], { method: 'POST' }), going = await pressed.text(), browserOf = { headers: { cookie: pressed.headers.get('set-cookie').split(';')[0] } };
+    const back = await visit(system.approve(/http-equiv="refresh" content="0;url=([^"]+)"/.exec(going)[1].replaceAll('&amp;', '&'), `${who}@co`), browserOf);
     typed[who] = /Confirmar Hours: [\w-]{9}/.exec(await back.text())[0];
     assert.equal(await hours[who](), 'refused', 'nothing works before the confirmation');
   }

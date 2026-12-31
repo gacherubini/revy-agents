@@ -4,8 +4,8 @@
 import { gravarAtomico } from '../../ops/common/util.mjs';
 import { arquivoIntegracoes, relativo } from '../../ops/common/paths.mjs';
 import { lerIntegracoes, validarIntegracoes } from '../../ops/connections/integrations.mjs';
-import { definicoesDe, nomeExposto } from '../../ops/connections/mcp-connection.mjs';
-import { hasLogin } from '../../ops/connections/mcp-login.mjs';
+import { definitionsOf, nomeExposto } from '../../ops/connections/mcp-connection.mjs';
+import { hasLogin, onlyToken } from '../../ops/connections/mcp-login.mjs';
 import { gravarPessoas, lerPessoas } from '../../ops/people/person.mjs';
 import { naFila } from './agents.mjs';
 import { nomeDe } from './profile.mjs';
@@ -21,6 +21,12 @@ export function createTeamConnections({ root, login, sources, regenerate }) {
   const save = (all) => gravarAtomico(arquivoIntegracoes(root), JSON.stringify(all, null, 2) + '\n');
   const change = (id, fn) => { const all = lerIntegracoes(root); if (Object.hasOwn(all, id)) save({ ...all, [id]: fn(all[id]) }); };
   const unmarked = ({ equipe: _e, definitions: _d, ...rest }) => rest;
+  // Puts this connection back as it was before the release: `before` is undefined when it was not there.
+  const restore = (id, before) => naFila(root, async () => {
+    const { [id]: _now, ...rest } = lerIntegracoes(root);
+    save(before ? { ...rest, [id]: before } : rest);
+    await regenerate().catch(() => {});
+  });
 
   // Takes this connection out of every sheet: { person: [grant] }, to give back if the gateway refuses.
   function dropGrants(id) {
@@ -55,7 +61,7 @@ export function createTeamConnections({ root, login, sources, regenerate }) {
     return naFila(root, async () => {
       const before = lerIntegracoes(root)[id];
       if (!before) throw erro(404, 'Este sistema não está mais ligado.');
-      const released = new Set(before.tools), marked = { ...before, equipe: true, definitions: definicoesDe(all.filter((t) => released.has(nomeExposto(t)))) };
+      const released = new Set(before.tools), marked = { ...before, equipe: true, definitions: definitionsOf(all.filter((t) => released.has(nomeExposto(t)))) };
       try { validarIntegracoes({ [id]: marked }); } catch { throw erro(400, 'Não foi possível liberar essas ferramentas.'); }
       await cut(id);
       const grants = dropGrants(id);
@@ -91,13 +97,14 @@ export function createTeamConnections({ root, login, sources, regenerate }) {
       });
     },
 
-    /** The tools the owner releases, and the mark they chose with them. */
+    /** The tools the owner releases, and the mark they chose with them. With `equipe` and a pasted token, `soToken`: no link will go. */
     async release(asked) {
       const before = lerIntegracoes(root)[asked.id], done = await sources.confirmar(asked);
       // The same name now leads to another system: nobody on the team has a login there.
       if (before?.equipe && before.url !== lerIntegracoes(root)[done.id].url) await cut(done.id);
-      const changed = done.equipe ? await mark(done.id) : {};
-      return { ...done, ...changed, ...(lerIntegracoes(root)[done.id].equipe && { equipe: true }) };
+      // A refused mark undoes the release too: the message says nothing was saved.
+      const changed = done.equipe ? await mark(done.id).catch(async (e) => { await restore(done.id, before); throw e; }) : {};
+      return { ...done, ...changed, ...(lerIntegracoes(root)[done.id].equipe && { equipe: true, ...(onlyToken(root, done.id) && { soToken: true }) }) };
     },
 
     /** Unmarking returns { removed, unconfirmed: [name] }. `changed`: the files to save in git. */

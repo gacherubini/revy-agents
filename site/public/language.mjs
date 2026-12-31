@@ -20,6 +20,8 @@ export function trocarTextosDoHtml(html, trocar) {
 
 export const idioma = globalThis.document?.documentElement?.lang?.startsWith('en') ? 'en' : 'pt';
 export const locale = LOCALES[idioma];
+// "Ana, Caio and Davi", in the screen language.
+export const listNames = (names) => new Intl.ListFormat(locale, { type: 'conjunction' }).format(names);
 // All three together: in line, each cost a round trip to the server, and the whole page waits for them.
 const [textos, frasesDoAgente, pedidos] = idioma === 'en'
   ? await Promise.all([import('/languages/en.mjs').then((m) => m.default), import('/languages/en-agent.mjs'), import('/languages/en-requests.mjs')])

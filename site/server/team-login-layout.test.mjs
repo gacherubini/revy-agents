@@ -22,7 +22,7 @@ test('from the link to the message, on the phone and on the desktop', { skip: !C
   await writeFile(join(root, 'config/perfis/ana.json'), JSON.stringify({ nome: 'Bianca Moura' }));
   await writeFile(arquivoIntegracoes(root), JSON.stringify({ hours: { login: 'oauth', nome: 'Almoxa', url: SYSTEM_MCP, tools: SYSTEM_RELEASED, equipe: true } }));
   const s = criarServidor({ raiz: root, senha: 'x', env: { PAINEL_DOMINIO: 'painel.test' }, buscarFontes: system.fetch, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscar: async () => ({ json: async () => ({}) }),
-    canalWhatsapp: { numero: async () => '+5551900000009', encerrarSessao() {} } });
+    canalWhatsapp: { numberOf: async () => '+5551900000009', encerrarSessao() {} } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); });
   const login = createTeamLogin({ root, access: createTeamAccess({ root, fetch: system.fetch }), fetch: system.fetch, domain: 'painel.test' });
   const browser = await chromium.launch({ executablePath: CHROME, headless: true }); t.after(() => browser.close());

@@ -1,7 +1,8 @@
 // The pages where a person on the team signs in to a system with their own account (ops/connections/team-login.mjs), without a dashboard
 // session: the link, the way back and the link that no longer works. They and what they load are under /team-login/ and nowhere else, so that
 // one rule is enough for who keeps the dashboard behind Cloudflare Access. Each page has both languages, and page.js switches: the way back
-// only opens once and could not be reloaded.
+// only opens once and could not be reloaded. The button leaves a cookie, and the way back asks for it (team-login.mjs, `browser`).
+import { randomBytes } from 'node:crypto';
 import { confirmationText } from '../../ops/connections/team-login.mjs';
 import { TEAM_RETURN } from '../../ops/connections/mcp-login.mjs';
 import { lerCliente } from '../../ops/common/client.mjs';
@@ -12,6 +13,7 @@ import { idiomaDoPedido } from './language.mjs';
 import { idiomaEscolhido, nomeDe } from './profile.mjs';
 
 export const TEAM_LOGIN = '/team-login/';
+const COOKIE = 'revy_team_login', BROWSER = new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]{43})(?:;|$)`);
 const LOGO = '<svg class="logo" viewBox="0 0 165 60" role="img" aria-label="Revy"><g transform="translate(0 43.2) scale(.072)"><path d="M60 -60V-330A190 190 0 0 1 250 -520" fill="none" stroke="currentColor" stroke-width="120" stroke-linecap="round"/><circle cx="440" cy="-520" r="70" fill="currentColor"/><path transform="translate(530 0)" fill="currentColor" d="M324 19Q254 19 200.5 -5.0Q147 -29 111.5 -69.5Q76 -110 57.5 -160.5Q39 -211 39 -264V-284Q39 -339 57.5 -389.5Q76 -440 111.0 -480.0Q146 -520 198.5 -543.5Q251 -567 318 -567Q406 -567 466.5 -527.5Q527 -488 559.0 -424.5Q591 -361 591 -286V-232H106V-323H494L442 -281Q442 -330 428.0 -365.0Q414 -400 386.5 -418.5Q359 -437 318 -437Q276 -437 247.0 -418.0Q218 -399 203.0 -362.5Q188 -326 188 -273Q188 -224 202.0 -187.5Q216 -151 246.0 -131.0Q276 -111 324 -111Q368 -111 396.0 -128.0Q424 -145 434 -170H581Q569 -115 534.0 -72.0Q499 -29 446.0 -5.0Q393 19 324 19Z M773.0 0 609.0 -548H774.0L928.0 0ZM823.0 0V-133H984.0V0ZM882.0 0 1015.0 -548H1169.0L1027.0 0Z M1228.0 217V81H1342.0Q1368.0 81 1386.0 74.5Q1404.0 68 1415.0 53.0Q1426.0 38 1433.0 12L1568.0 -548H1720.0L1567.0 44Q1551.0 108 1522.5 146.0Q1494.0 184 1446.5 200.5Q1399.0 217 1326.0 217ZM1400.0 -12V-137H1516.0V-12ZM1334.0 -12 1166.0 -548H1327.0L1486.0 -12Z"/></g></svg>';
 const CHANNELS = { whatsapp: 'WhatsApp', telegram: 'Telegram' };
 const BACK_TO = { whatsapp: (number) => `https://wa.me/${number.replace(/\D/g, '')}`, telegram: (bot) => `https://t.me/${bot}` };
@@ -67,13 +69,14 @@ ${going ? `<a class="action" href="${esc(going)}" aria-busy="true">${busy(tx)}</
   }
 
   async function confirmation(c, { person, system, chat, code, expires }) {
-    const s = esc(system), channel = CHANNELS[chat.channel];
+    const s = esc(system), channel = CHANNELS[chat.channel], name = `<strong>${esc(nomeDe(root, person))}</strong>`;
     let to = null;
     try { to = await contact(chat); } catch { /* the message to copy is enough */ }
     return show(c, 200, (tx, l) => {
       const text = confirmationText(system, code, l);
       const copy = chat.agent === 'revy' ? tx('O {0} não abriu? Copie esta mensagem e mande na sua conversa com a Revy:', channel) : tx('O {0} não abriu? Copie esta mensagem e mande na conversa em que você recebeu o link:', channel);
       return `<div data-late-in="${expires - now()}"><h1>${tx('Falta confirmar na conversa')}</h1>
+<p>${tx('A conta vai ser ligada na conversa de {0}. Não mande esta mensagem para mais ninguém.', name)}</p>
 ${to ? `<p>${tx('A mensagem já vai escrita. É só enviar.')}</p>
 <a class="action" href="${esc(`${BACK_TO[chat.channel](to)}?text=${encodeURIComponent(text)}`)}">${tx('Voltar para o {0}', channel)}</a>
 <p class="small">${copy}</p>` : `<p>${tx('Copie esta mensagem e mande na conversa em que você recebeu o link:')}</p>`}
@@ -88,9 +91,11 @@ ${to ? `<p>${tx('A mensagem já vai escrita. É só enviar.')}</p>
   return async function answer(c) {
     if (c.caminho === TEAM_RETURN) {
       if (c.metodo !== 'GET') return only(c, 'GET');
-      const q = new URLSearchParams(c.consulta), back = await login.finish({ state: q.get('state'), code: q.get('code'), error: q.get('error') });
+      const q = new URLSearchParams(c.consulta), browser = BROWSER.exec(c.cookies ?? '')?.[1];
+      const back = await login.finish({ state: q.get('state'), code: q.get('code'), error: q.get('error'), browser });
       if (!back) return invalid(c);
       if (back.result === 'confirm') return confirmation(c, back);
+      if (back.result === 'other-browser') return show(c, 200, simple('Este login começou em outro navegador', 'Nenhuma conta foi ligada. Para entrar, peça de novo na sua conversa com a Revy e termine no mesmo navegador em que abrir o link.', 'Se você não abriu nenhum link, alguém mandou este endereço para você. É só fechar a página.'));
       if (back.result === 'failed') return failed(c, back.system);
       return show(c, 200, simple('Você não autorizou o acesso', ['Nenhuma conta foi ligada. Se mudar de ideia, peça algo do {0} na conversa e você recebe outro link.', esc(back.system)]));
     }
@@ -98,7 +103,10 @@ ${to ? `<p>${tx('A mensagem já vai escrita. É só enviar.')}</p>
     const secret = c.caminho.slice(TEAM_LOGIN.length), found = login.peek(secret);
     if (!found) return invalid(c);
     if (c.metodo !== 'POST') return link(c, found);
-    const gone = await login.start(secret);
+    // Kept when it is already there: the same browser may be signing in to two systems at once.
+    const browser = BROWSER.exec(c.cookies ?? '')?.[1] ?? randomBytes(32).toString('base64url');
+    c.resposta.setHeader('Set-Cookie', `${COOKIE}=${browser}; Path=${TEAM_LOGIN}; Max-Age=3600; HttpOnly; Secure; SameSite=Lax`);
+    const gone = await login.start(secret, browser);
     return !gone ? invalid(c) : gone.failed ? failed(c, gone.system) : link(c, found, gone.redirect);
   };
 }

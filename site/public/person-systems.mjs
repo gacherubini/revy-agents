@@ -15,7 +15,6 @@ const CHANNEL = { whatsapp: 'WhatsApp', telegram: 'Telegram' };
 function el(tag, className, ...children) { const e = document.createElement(tag); if (className) e.className = className; e.append(...children.filter((c) => c != null)); return e; }
 // `key`: how the button is found again after a redraw.
 function button(className, text, key, onClick) { const b = el('button', className, text); b.type = 'button'; if (key) b.dataset.key = key; if (onClick) b.addEventListener('click', () => onClick(b)); return b; }
-export const joined = (names) => new Intl.ListFormat(locale, { type: 'conjunction' }).format(names);
 
 const TIME = new Intl.DateTimeFormat(locale, { timeZone: FUSO, hour: '2-digit', minute: '2-digit' });
 const yearOf = (at) => new Intl.DateTimeFormat('en-US', { timeZone: FUSO, year: 'numeric' }).format(at);

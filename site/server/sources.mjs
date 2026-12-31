@@ -7,8 +7,8 @@ import { lerIntegracoes, validarIntegracoes } from '../../ops/connections/integr
 import { chamarComposio, removerToolkit, removerConta, nomeToolkit, baixarMarcas, registrarApp } from '../../ops/connections/composio.mjs';
 import { appDoCatalogo, semLoginPronto } from '../../ops/connections/composio-apps.mjs';
 import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFonte, marcaDaFonte, pastaFontes } from '../../ops/connections/source-search.mjs';
-import { returnAddresses, apagarRegistro, iniciarLogin, trocarCodigo, revogar, lerConexao, gravarConexao, temConexao, hasLogin, arquivoConexao } from '../../ops/connections/mcp-login.mjs';
-import { clienteMcp, cabecalhoDaConexao, definicoesDe, listarTools, nomeExposto } from '../../ops/connections/mcp-connection.mjs';
+import { returnAddresses, deleteRegistrations, iniciarLogin, trocarCodigo, revogar, lerConexao, gravarConexao, temConexao, hasLogin, arquivoConexao } from '../../ops/connections/mcp-login.mjs';
+import { clienteMcp, cabecalhoDaConexao, definitionsOf, listarTools, nomeExposto } from '../../ops/connections/mcp-connection.mjs';
 import { gravarTokenNavegador, apagarTokenNavegador, limparTokenNavegador, TOKEN_NAVEGADOR } from '../../ops/connections/browser-mcp.mjs';
 import { arquivoIntegracoes, NOMES_DO_PAINEL } from "../../ops/common/paths.mjs";
 import { moduloLigado } from '../../ops/common/client.mjs';
@@ -147,7 +147,7 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
     if (!tools.length) throw erro(400, 'Este app não tem ferramentas para liberar.');
     const atual = lerIntegracoes(raiz);
     if (atual[nome] && atual[nome].login !== 'oauth') throw erro(409, 'Já existe uma integração com esse nome.');
-    const novo = { ...atual, [nome]: { ativa: true, login: 'oauth', nome: String(lerConexao(raiz, nome).nome ?? nome).replace(/[\n<>]/g, '').slice(0, 40) || nome, url: lerConexao(raiz, nome).url, tools: tools.map(nomeExposto).sort(), ...(atual[nome]?.equipe && { equipe: true, definitions: definicoesDe(tools) }) } };
+    const novo = { ...atual, [nome]: { ativa: true, login: 'oauth', nome: String(lerConexao(raiz, nome).nome ?? nome).replace(/[\n<>]/g, '').slice(0, 40) || nome, url: lerConexao(raiz, nome).url, tools: tools.map(nomeExposto).sort(), ...(atual[nome]?.equipe && { equipe: true, definitions: definitionsOf(tools) }) } };
     try { validarIntegracoes(novo); } catch { throw erro(400, 'Não foi possível liberar essas ferramentas.'); }
     const arq = arquivoIntegracoes(raiz);
     gravarAtomico(arq, JSON.stringify(novo, null, 2) + '\n');
@@ -201,7 +201,7 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
     const arq = arquivoIntegracoes(raiz);
     gravarAtomico(arq, JSON.stringify(resto, null, 2) + '\n');
     rmSync(arquivoConexao(raiz, nome), { force: true });
-    apagarRegistro(raiz, nome);
+    deleteRegistrations(raiz, nome);
     const marcas = pastaFontes(raiz);
     try { for (const f of readdirSync(marcas)) if (/^[a-z0-9_]+\.(svg|png|ico)$/.test(f) && f.slice(0, f.lastIndexOf('.')) === nome) rmSync(join(marcas, f), { force: true }); } catch {}
     return { id: nome, revogado };

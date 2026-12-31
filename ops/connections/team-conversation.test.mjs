@@ -103,6 +103,14 @@ test('a system connected with a pasted token has no page to sign in to: no link,
   assert.deepEqual([sent('whatsapp'), login.pending()], [[], []]);
 });
 
+test('asking again after authorizing sends nothing and says that only the message is missing', async (t) => {
+  const { ask, sent, signIn, linkIn } = setup(t);
+  await ask('ana', WHATS);
+  await signIn(linkIn(sent('whatsapp')[0]), 'ana@co');
+  assert.match(await ask('ana', WHATS), /falta só confirmar/);
+  assert.equal(sent('whatsapp').length, 1);
+});
+
 test('a link that did not go out leaves nothing alive', async (t) => {
   const { ask, sent, login, logs, out } = setup(t);
   mkdirSync(out.whatsapp);

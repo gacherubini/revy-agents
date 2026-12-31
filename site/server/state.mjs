@@ -340,13 +340,13 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
 
   // A system connected by its address, for the Connections screen: what the tools do, whether the team uses it and who has signed in.
   const team = pessoas.filter(p => p.papel !== 'dono').map(p => p.id), access = createTeamAccess({ root: raiz });
-  const sistema = (n, i) => ({
+  const linkedSystem = (n, i) => ({
     id: n, endereco: i.url.replace(/^https:\/\//, '').replace(/^(mcp\.[^/]+)\/mcp$|\/$/, '$1'), mudam: i.tools.filter(t => t.startsWith('acao_')).length, leem: i.tools.filter(t => !t.startsWith('acao_')).length,
     equipe: i.equipe === true, podeEquipe: hasLogin(raiz, n), pessoas: team.length,
     entraram: i.equipe ? access.list({ connection: n }).filter(a => a.state === 'in' && team.includes(a.person)).map(a => displayName(raiz, a.person)) : [],
   });
   const proprias = !temDono ? [] : Object.entries(externas).filter(([, i]) => i.login === 'oauth').map(([n, i]) => ({
-    id: idDoToolkit(n), nome: i.nome ?? n, estado: temConexao(raiz, n) ? 'conectado' : 'sem login', medicao: 'sem medição', nota: 'via login do app', removivel: true, remocao: { tipo: 'oauth', id: n }, sistema: sistema(n, i),
+    id: idDoToolkit(n), nome: i.nome ?? n, estado: temConexao(raiz, n) ? 'conectado' : 'sem login', medicao: 'sem medição', nota: 'via login do app', removivel: true, remocao: { tipo: 'oauth', id: n }, sistema: linkedSystem(n, i),
     ...(marcaDaFonte(raiz, n) && { marca: marcaDaFonte(raiz, n) }),
   })).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
 

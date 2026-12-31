@@ -192,6 +192,19 @@ test('Composio: connects with fixed address and suggests four apps, with path to
   assert.deepEqual(p.erros, []);
 });
 
+test('a system with its own login connected in the assistant: each step has its title, and says when no sign-in link can go', { skip: !CHROME, timeout: 60000 }, async t => {
+  const estado = estadoInicial(); estado.cfg.composio.ligada = true;
+  const p = await subir(t, { estado, hash: '#composio' });
+  await p.route('**/api/estado', (r) => r.fulfill({ json: { conexoes: [], composioLigada: true, enderecoNaInternet: false } }));
+  await p.route('**/api/fontes/entrar', (r) => r.fulfill({ json: { conectado: true, id: 'gmail', nome: 'Gmail' } }));
+  await p.route('**/api/fontes/ferramentas', (r) => r.fulfill({ json: { id: 'gmail', nome: 'Gmail', marca: null, podeEquipe: true, jaEquipe: false, equipe: true, ferramentas: [{ nome: 'list_posts', titulo: 'List posts', muda: false, ligada: true }] } }));
+  await p.reload();
+  await p.getByRole('button', { name: 'Conectar Gmail' }).click();
+  await p.locator('#t-ligar', { hasText: 'O que os agentes podem fazer no Gmail' }).waitFor();
+  await p.locator('#ligar').getByText('O painel não tem endereço na internet, então o link de entrada não sai.').waitFor();
+  assert.deepEqual(p.erros, []);
+});
+
 test('GitHub: device code, GitHub link and wait until authorized', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { hash: '#github' });
   await p.getByRole('button', { name: 'Entrar no GitHub' }).click();

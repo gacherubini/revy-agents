@@ -862,7 +862,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   // The owner waits for the answer of the channel: longer than the gateway does.
   const peopleSystems = createPeopleSystems({ root: raiz, access: teamAccess, login: teamLogin, fetch: buscarFontes, conversation: createTeamConversation({ root: raiz, env: env ?? process.env, fetch: buscarFontes, now: agora, waitMs: 60_000 }) });
   // Whom the chat is with, for the button that goes back to it: the bot's @ or the number.
-  const teamLoginPages = createTeamLoginPages({ root: raiz, login: teamLogin, version: VERSAO, now: agora, contact: async ({ channel, agent }) => (channel === 'whatsapp' ? canalWhatsapp.numero(whatsappAccount(agent))
+  const teamLoginPages = createTeamLoginPages({ root: raiz, login: teamLogin, version: VERSAO, now: agora, contact: async ({ channel, agent }) => (channel === 'whatsapp' ? canalWhatsapp.numberOf(whatsappAccount(agent))
     : agent === REVY ? (await telegram.estado()).bot : botDoAgente(lerAgentes(raiz)[agent])?.usuario ?? null) });
   const sweepTeamLogin = setInterval(() => { teamLogin.sweep().catch((e) => console.error(`Painel: os logins vencidos da equipe não foram limpos: ${e.message}`)); }, periodoVarredura);
   sweepTeamLogin.unref();

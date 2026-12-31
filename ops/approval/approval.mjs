@@ -14,6 +14,7 @@
 // registroEmMemoria (tests). Everything is asynchronous; the gateway hooks already are.
 import { createHash, randomBytes } from "node:crypto";
 import { agenteDaEntrada, pessoaDaEntrada } from "../agent/agents.mjs";
+import { TEAM_SERVER } from "../agent/openclaw-names.mjs";
 import { donoDe, lerPessoas } from "../people/person.mjs";
 import { teamConnectionOf } from "../connections/integrations.mjs";
 import { ENVIO_WHATSAPP } from "../connections/personal-whatsapp/common.mjs";
@@ -83,7 +84,6 @@ const SEGREDO = /token|secret|senha|password|auth|cookie|key|credential/i;
 const corta = (v, n) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
 // A connection the team uses has a server per person (teamServer): the card shows the name the owner gave the system.
-const TEAM_SERVER = /^team-(.+)-[0-9a-f]{10}$/i;
 function teamSystem(servidor) {
   const [, connection] = TEAM_SERVER.exec(servidor) ?? [];
   if (!connection) return null;

@@ -29,6 +29,8 @@ export function nomesDeServidorNoOpenclaw(nomes) {
 // The server of one person for a connection the team uses: "team-<connection>-<hash>". It fits in 30, so OpenClaw neither cuts it nor breaks a
 // tie, and the hash of the pair keeps similar people and connections apart in allow/deny, in the permission lock and in "always allow".
 // A connection's name has no hyphen (integrations.mjs): none can take one of these.
+// Reads it back: [, the connection part], with "_" written "-".
+export const TEAM_SERVER = /^team-(.+)-[0-9a-f]{10}$/i;
 export const teamServer = (person, connection) =>
   `team-${connection.replace(/_+/g, "-").slice(0, 14).replace(/-$/, "")}-${createHash("sha256").update(`${person}/${connection}`).digest("hex").slice(0, 10)}`;
 

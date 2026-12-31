@@ -23,7 +23,8 @@ export function systemsOf(root, person, at) {
   return connections.map((id) => {
     const line = { id, nome: all[id].nome ?? id, estado: 'nao-entrou', desde: null, expira: null, viaToken: false, soToken: onlyToken(root, id) };
     if (owner) return { ...line, estado: hasLogin(root, id) ? 'entrou' : 'nao-entrou', viaToken: line.soToken };
-    const grant = held.find((g) => g.connection === id), link = waiting.find((w) => w.connection === id);
+    // Someone who asked again while still on the system's page has two: the one that only needs the message counts, or else the newest.
+    const mine = waiting.filter((w) => w.connection === id), grant = held.find((g) => g.connection === id), link = mine.find((w) => w.state === 'confirming') ?? mine.at(-1);
     if (grant?.state === 'in') return { ...line, estado: 'entrou', desde: grant.since, viaToken: grant.viaToken };
     return { ...line, ...(grant && { estado: 'precisa-entrar', desde: grant.since }), ...(link && { ...(link.state === 'confirming' && { estado: 'confirmar' }), desde: link.since, expira: link.expires }) };
   });

@@ -47,12 +47,12 @@ export function createTeamConversation({ root, env = process.env, fetch, now = D
   const access = createTeamAccess({ root, fetch, now });
   const login = createTeamLogin({ root, access, fetch, now, domain: String(env.PAINEL_DOMINIO ?? '').trim().toLowerCase() || null });
 
-  // { how: 'sent' | 'alive' | 'failed' | 'refused', reason?, expires? }. `way`: wayTo. `renew`: another link even with one alive, which dies.
+  // { how: 'sent' | 'alive' | 'confirming' | 'failed' | 'refused', reason?, expires? }. `way`: wayTo. `renew`: another link even with one alive, which dies.
   async function sendLink({ person, connection, system, way, renew }) {
     if (!way) return { how: 'refused', reason: 'no-channel' };
     const { channel, agent, registered, entrada, conta } = way, to = channel === 'whatsapp' ? sendingNumber(env.OPENCLAW_STATE_DIR || estadoDoOpenClaw(env), registered) : registered;
     const made = await login.invite({ person, connection, chat: { channel, agent, to }, renew });
-    if (!made.url) return made.alive ? { how: 'alive' } : { how: 'refused', reason: made.refused };
+    if (!made.url) return made.alive ? { how: made.confirming ? 'confirming' : 'alive' } : { how: 'refused', reason: made.refused };
     const secret = made.url.split('/').at(-1);
     const text = noIdiomaDe(person, () => `${tx`Para usar o ${system} aqui, entre com a sua conta: ${made.url}`}\n\n${tx('O link é só seu, funciona uma vez e vale 10 minutos. No fim, volte para esta conversa e envie a mensagem que vai aparecer pronta.')}`);
     const sending = enviarForaDaConversa(root, { canal: channel, pessoa: person, destino: { chat: to, ...(conta && { conta }) }, entrada }, text, send).then(() => 'sent', async (e) => {
@@ -81,6 +81,7 @@ export function createTeamConversation({ root, env = process.env, fetch, now = D
       return `Nada foi feito: esta pessoa precisa entrar em ${found.system} com a própria conta. ${{
         sent: 'Um link só dela está indo para a conversa particular dela. Diga para ela abrir o link, entrar, confirmar na conversa e pedir de novo.',
         alive: 'O link que mandei há pouco para a conversa particular dela ainda vale. Diga para ela abrir o link, entrar, confirmar na conversa e pedir de novo.',
+        confirming: 'Ela já entrou no sistema e falta só confirmar. Diga para ela mandar, na conversa particular dela, a mensagem que apareceu na página depois de entrar, e pedir de novo.',
         failed: 'Não consegui mandar o link agora. Diga para ela pedir de novo daqui a pouco.',
         refused: 'Não há como mandar o link de entrada para ela. Diga para ela falar com o dono.',
         nowhere: 'O link de entrada só sai quando ela mesma pede algo pelo WhatsApp ou pelo Telegram. Diga isso e siga sem esta ferramenta.',

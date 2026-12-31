@@ -209,3 +209,14 @@ test('English: the same block, without Portuguese left', OPTIONS, async (t) => {
   assert.doesNotMatch(await page.locator('#disconnect-window').innerText(), /[ãçõ]|entrar|acesso/i);
   assert.deepEqual(page.problems, []);
 });
+
+test('connect by address from a person\'s sheet without an address on the internet: the window says no link will go', OPTIONS, async (t) => {
+  const { page } = await open(t, { domain: '' });
+  await page.route('**/api/fontes/buscar', (r) => r.fulfill({ json: { achado: false } }));
+  await page.evaluate(() => document.querySelector('#ligar-app').procurar('almoxarifado'));
+  await page.locator('#ligar-app').getByRole('button', { name: 'Ligar pelo endereço' }).click();
+  await page.locator('#ligar-app').getByRole('switch').click();
+  await page.locator('#ligar-app').getByText('O painel não tem endereço na internet, então o link de entrada não sai.').waitFor();
+  assert.equal(await page.locator('#ligar-app .ligar-guia-equipe').getAttribute('href').then((h) => /login-da-equipe\.md$/.test(h)), true);
+  assert.deepEqual(page.problems, []);
+});

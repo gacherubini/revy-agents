@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SYSTEM_MCP, createFakeSystem } from './fixtures/fake-system.mjs';
-import { apagarRegistro, arquivoRegistro, gravarConexao, iniciarLogin, lerConexao, trocarCodigo } from './mcp-login.mjs';
+import { deleteRegistrations, registrationFile, gravarConexao, iniciarLogin, lerConexao, trocarCodigo } from './mcp-login.mjs';
 import { cabecalhoDaConexao } from './mcp-connection.mjs';
 
 const OWNER = 'https://painel.test/api/fontes/retorno', TEAM = 'https://painel.test/team-login/return', LOCAL = 'http://127.0.0.1:8787/api/fontes/retorno';
@@ -22,8 +22,8 @@ test('one registration per connection, named Revy, for the owner and the team', 
   const { raiz, system, signIn } = setup(t);
   for (const [redirect, account] of [[OWNER, 'owner@co'], [TEAM, 'ana@co'], [TEAM, 'bia@co'], [OWNER, 'owner@co']]) assert.ok((await signIn(redirect, account)).access);
   assert.deepEqual(system.registrations.map((r) => [r.client_name, r.redirect_uris]), [['Revy', [OWNER, TEAM]]]);
-  if (process.platform !== 'win32') assert.equal(statSync(arquivoRegistro(raiz, 'hours')).mode & 0o777, 0o600);
-  apagarRegistro(raiz, 'hours');
+  if (process.platform !== 'win32') assert.equal(statSync(registrationFile(raiz, 'hours')).mode & 0o777, 0o600);
+  deleteRegistrations(raiz, 'hours');
   await signIn(OWNER, 'owner@co');
   assert.equal(system.registrations.length, 2);
 });

@@ -1,7 +1,7 @@
 // People screen: the cards of who uses it on top; below, the tabs Agents (who the person sees), Access (role, permissions and
 // applications) and Activity (what they did last and what they confirmed alone).
 // The draft stays in the tab until Save; switching person with a pending change asks to save or discard.
-import { locale, tx } from './language.mjs';
+import { listNames, locale, tx } from './language.mjs';
 import { lerJson } from './reply.mjs';
 import { marcaFonte } from '/galaxy.mjs';
 import { criarLigarApp } from '/connect-app.mjs';
@@ -11,7 +11,7 @@ import { PERSONAGENS } from '/characters.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { esperarTela } from '/waiting.mjs';
 import { FUSO } from './timezone.mjs';
-import { createPersonSystems, joined } from '/person-systems.mjs';
+import { createPersonSystems } from '/person-systems.mjs';
 const $ = id => document.getElementById(id);
 let internet = {}; // { address, guide }: does the dashboard have an address on the internet, and the page that explains it
 let conexoes = { itens: [], soApps: [] }; // the office connections (GET /api/estado, owner only), the same as the Connections screen
@@ -635,7 +635,7 @@ const removeWindow = sheetWindow('remove', tx('Removendo…'), async id => {
     const next = dados.pessoas.find(p => p.papel === 'dono') ?? dados.pessoas[0];
     if (next) escolher(next.id, true); else { elenco(); $('ficha').hidden = true; history.replaceState(null, '', '/pessoas'); }
     // Outside the notice that goes away by itself: there is something to check in the system.
-    aviso('erro', d.unconfirmed && tx`Os acessos de ${nome} foram apagados aqui, mas nem todo sistema confirmou o corte: ${joined(d.unconfirmed)}. Confira lá se o acesso saiu.`);
+    aviso('erro', d.unconfirmed && tx`Os acessos de ${nome} foram apagados aqui, mas nem todo sistema confirmou o corte: ${listNames(d.unconfirmed)}. Confira lá se o acesso saiu.`);
     mostrarAviso(d.routines ? tx`${nome} saiu. Rotinas que continuam guardadas: ${d.routines}.` : tx`${nome} saiu.`, { ms: 4000 });
   };
 });
@@ -649,7 +649,7 @@ $('remove-open').addEventListener('click', () => {
   const p = pessoa(sel), held = (p.sistemas ?? []).filter(x => x.estado !== 'nao-entrou').map(x => x.nome);
   $('remove-title').textContent = tx`Remover ${p.nome}?`;
   $('remove-systems').hidden = !held.length;
-  $('remove-systems').textContent = held.length ? tx`O Revy apaga os acessos de ${p.nome} (${joined(held)}) e pede a cada sistema para cortar também.` : '';
+  $('remove-systems').textContent = held.length ? tx`O Revy apaga os acessos de ${p.nome} (${listNames(held)}) e pede a cada sistema para cortar também.` : '';
   removeWindow.showModal(); $('remove-cancel').focus();
 });
 
@@ -670,7 +670,7 @@ for (const b of document.querySelectorAll('[data-papel]')) b.addEventListener('c
 $('filtro-apps').addEventListener('input', apps);
 $('filtro-apps').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = ''; apps(); } });
 // An app connected here enters the list at once, without losing what changed on the sheet.
-$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { await lerConexoes(); dados.apps = (await refreshSystems()).apps; apps(); } }), { id: 'ligar-app' }));
+$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { await lerConexoes(); dados.apps = (await refreshSystems()).apps; apps(); }, context: () => ({ enderecoNaInternet: internet.address, guia: internet.guide }) }), { id: 'ligar-app' }));
 $('desenvolvedor').addEventListener('change', e => { rascunho.desenvolvedor = e.target.checked; ficha(); });
 $('agir-sem-aprovacao').addEventListener('change', e => { rascunho.agirSemAprovacao = e.target.checked; barra(); });
 $('salvar').addEventListener('click', salvar);

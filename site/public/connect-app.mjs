@@ -5,13 +5,13 @@
 // the screen. The login of a system by its address comes back in the other tab, which hands it over to the one that was waiting
 // (BroadcastChannel) and closes; with nobody waiting, it goes on by itself.
 //
-//   criarLigarApp({ api, aoLigar, embutido, aoFechar, aoTitulo, contexto })   api(route, body) -> json or throws Error with the sentence for the person
+//   criarLigarApp({ api, aoLigar, embutido, aoFechar, onTitle, context })   api(route, body) -> json or throws Error with the sentence for the person
 //
 // `embutido`: without own search field (the using screen already has search and catalog, and shows the component in a dialog).
-// "Search another" and "Connect another" become "Back to apps" and "Done" and call `aoFechar`. `aoTitulo(text)`: the dialog's title at each step.
-// `contexto()`: { enderecoNaInternet, guia } from /api/estado, for what the team's login needs.
+// "Search another" and "Connect another" become "Back to apps" and "Done" and call `aoFechar`. `onTitle(text)`: the dialog's title at each step.
+// `context()`: { enderecoNaInternet, guia } from /api/estado, for what the team's login needs.
 import { anelHtml, ocupar } from './waiting.mjs';
-import { tx } from './language.mjs';
+import { listNames, tx } from './language.mjs';
 const SUGESTOES = [tx('Notion'), tx('Slack'), tx('Trello'), 'HubSpot'];
 
 function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
@@ -23,15 +23,18 @@ function marca(nome, url) {
   return chip;
 }
 // The "the team uses it" switch. It flips by itself only when `aoTrocar` is given; the list decides after the server's answer.
-export function chaveDaEquipe(ligada, rotulo, aoTrocar) {
-  const b = botao('chave-equipe'); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(ligada === true)); b.setAttribute('aria-label', rotulo);
-  if (aoTrocar) b.addEventListener('click', () => { const nova = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(nova)); aoTrocar(nova); });
+export function teamSwitch(on, label, onToggle) {
+  const b = botao('chave-equipe'); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(on === true)); b.setAttribute('aria-label', label);
+  if (onToggle) b.addEventListener('click', () => { const next = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(next)); onToggle(next); });
   return b;
 }
-const CANAL = 'revy-login-do-sistema', MAX_FERRAMENTAS = 8;
+// Who stops having access: [how many, who], or only the sentence when nobody had signed in.
+export const accessLost = (names) => (!names.length ? [tx('Ninguém entrou ainda, então ninguém perde acesso.')]
+  : [names.length === 1 ? tx('1 pessoa perde o acesso:') : tx`${names.length} pessoas perdem o acesso:`, ` ${listNames(names)}.`]);
+const TAB_CHANNEL = 'revy-login-do-sistema', MAX_TOOLS = 8;
 const LUPA = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>';
 
-export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFechar = () => {}, aoTitulo = () => {}, contexto = () => ({}) }) {
+export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFechar = () => {}, onTitle = () => {}, context = () => ({}) }) {
   const OUTRO = embutido ? tx('Voltar aos apps') : tx('Buscar outro'), LIGAR_OUTRO = embutido ? tx('Concluir') : tx('Ligar outro');
   const raiz = el('div', embutido ? 'ligar embutido' : 'ligar');
   const form = el('form', 'ligar-busca'); form.setAttribute('role', 'search');
@@ -47,33 +50,33 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   if (embutido) raiz.append(palco, msg); else raiz.append(form, atalhos, palco, msg);
 
   let esperando = null; // Composio app whose login is open in another tab
-  let noLogin = null; // { r, corpo, canal }: the system whose login is open in another tab
+  let loginTab = null; // { r, corpo, channel }: the system whose login is open in another tab
   const dizer = (texto, erro = false) => { msg.textContent = texto ?? ''; msg.classList.toggle('erro', erro); };
-  const largar = () => { noLogin?.canal.close(); noLogin = null; };
-  const mostrar = (...filhos) => { largar(); aoTitulo(tx('Conectar app')); palco.replaceChildren(...filhos); atalhos.hidden = filhos.length > 0; };
+  const closeLoginTab = () => { loginTab?.channel.close(); loginTab = null; };
+  const mostrar = (...filhos) => { closeLoginTab(); onTitle(tx('Conectar app')); palco.replaceChildren(...filhos); atalhos.hidden = filhos.length > 0; };
   // A step with its own title: the dialog's, or, outside a dialog, on top of the content.
-  function janela(titulo, ...filhos) {
+  function stepView(titulo, ...filhos) {
     mostrar(el('div', 'ligar-janela'));
-    if (embutido) aoTitulo(titulo); else palco.firstChild.append(el('strong', 'ligar-titulo', titulo));
+    if (embutido) onTitle(titulo); else palco.firstChild.append(el('strong', 'ligar-titulo', titulo));
     palco.firstChild.append(...filhos.filter(Boolean));
   }
-  const pe = (...botoes) => { const d = el('div', 'ligar-pe'); d.append(...botoes.filter(Boolean)); return d; };
-  const cancelar = () => { const b = botao('text-button', tx('Cancelar')); b.addEventListener('click', limpar); return b; };
-  function linkDoGuia() {
-    const { guia } = contexto(); if (!guia) return null;
+  const footer = (...botoes) => { const d = el('div', 'ligar-pe'); d.append(...botoes.filter(Boolean)); return d; };
+  const cancelButton = () => { const b = botao('text-button', tx('Cancelar')); b.addEventListener('click', limpar); return b; };
+  function guideLink() {
+    const { guia } = context(); if (!guia) return null;
     const a = el('a', 'ligar-guia-equipe', tx('Como funciona o login da equipe')); a.href = guia; a.target = '_blank'; a.rel = 'noopener noreferrer';
     return a;
   }
-  // "The team uses it", with what is missing when the dashboard has no address on the internet. `.ligada()`: the choice.
-  function escolhaDaEquipe(inicial, travada) {
-    let ligada = inicial === true;
-    const caixa = el('div', 'ligar-equipe'), txt = el('div'), nota = el('p', 'ligar-atencao', tx('O painel não tem endereço na internet, então o link de entrada não sai. Você ainda pode colar o token de cada pessoa na ficha dela.'));
-    txt.append(el('strong', null, tx('A equipe usa')), el('small', null, travada ? tx('Desligado: o sistema não pede login.') : tx('Cada pessoa entra com a própria conta. Ninguém usa a sua.')));
-    const avisar = () => { nota.hidden = !ligada || contexto().enderecoNaInternet !== false; };
-    const chave = chaveDaEquipe(ligada, tx('A equipe usa'), (nova) => { ligada = nova; avisar(); });
-    chave.disabled = Boolean(travada); avisar();
-    const linha = el('div', 'ligar-equipe-linha'); linha.append(txt, chave); caixa.append(linha, nota);
-    return Object.assign(caixa, { ligada: () => ligada });
+  // "The team uses it", with what is missing when the dashboard has no address on the internet. `.isOn()`: the choice.
+  function teamChoice(initial, locked) {
+    let on = initial === true;
+    const box = el('div', 'ligar-equipe'), text = el('div'), note = el('p', 'ligar-atencao', tx('O painel não tem endereço na internet, então o link de entrada não sai. Você ainda pode colar o token de cada pessoa na ficha dela.'));
+    text.append(el('strong', null, tx('A equipe usa')), el('small', null, locked ? tx('Desligado: o sistema não pede login.') : tx('Cada pessoa entra com a própria conta. Ninguém usa a sua.')));
+    const update = () => { note.hidden = !on || context().enderecoNaInternet !== false; };
+    const toggle = teamSwitch(on, tx('A equipe usa'), (next) => { on = next; update(); });
+    toggle.disabled = Boolean(locked); update();
+    const line = el('div', 'ligar-equipe-linha'); line.append(text, toggle); box.append(line, note);
+    return Object.assign(box, { isOn: () => on });
   }
   const limpar = () => { esperando = null; mostrar(); dizer(''); campo.value = ''; if (embutido) aoFechar(); else campo.focus(); };
   const seguro = (b, fn, frase = tx('Conectando…')) => () => {
@@ -143,25 +146,25 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     mostrar(c);
   }
 
-  // A system by its address: the login follows the same path as a found app. `antes`: what was typed, when coming back to it.
-  function manual(antes = {}) {
+  // A system by its address: the login follows the same path as a found app. `typed`: what was typed, when coming back to it.
+  function manual(typed = {}) {
     esperando = null; dizer('');
     const f = el('form', 'ligar-form'); f.noValidate = true;
-    const rotulo = el('label', null, tx('Endereço MCP do sistema')), url = el('input'), erro = el('p', 'ligar-erro'), equipe = escolhaDaEquipe(antes.equipe);
-    url.type = 'url'; url.placeholder = 'https://…/mcp'; url.autocomplete = 'off'; url.spellcheck = false; url.id = 'ligar-url'; rotulo.htmlFor = url.id; url.value = antes.url ?? '';
+    const rotulo = el('label', null, tx('Endereço MCP do sistema')), url = el('input'), erro = el('p', 'ligar-erro'), equipe = teamChoice(typed.equipe);
+    url.type = 'url'; url.placeholder = 'https://…/mcp'; url.autocomplete = 'off'; url.spellcheck = false; url.id = 'ligar-url'; rotulo.htmlFor = url.id; url.value = typed.url ?? '';
     erro.id = 'ligar-url-erro'; erro.setAttribute('role', 'alert'); erro.hidden = true;
     const ir = el('button', 'primary-button', tx('Entrar no sistema')); ir.type = 'submit';
-    f.append(rotulo, url, erro, equipe, ...[linkDoGuia()].filter(Boolean), pe(cancelar(), ir));
-    f.addEventListener('submit', (e) => { e.preventDefault(); const endereco = url.value.trim(), id = nomeDoEndereco(endereco);
+    f.append(rotulo, url, erro, equipe, ...[guideLink()].filter(Boolean), footer(cancelButton(), ir));
+    f.addEventListener('submit', (e) => { e.preventDefault(); const endereco = url.value.trim(), id = nameFromAddress(endereco);
       erro.hidden = Boolean(id); erro.textContent = id ? '' : tx('O endereço começa com https://. Confira com quem cuida do sistema.');
       if (id) url.removeAttribute('aria-invalid'); else { url.setAttribute('aria-invalid', 'true'); url.setAttribute('aria-describedby', erro.id); url.focus(); return; }
       const r = { id, nome: id.replace(/^./, (l) => l.toUpperCase()), tipo: 'mcp' };
-      seguro(ir, () => entrar(r, { id, nome: r.nome, url: endereco, equipe: equipe.ligada() }))();
+      seguro(ir, () => entrar(r, { id, nome: r.nome, url: endereco, equipe: equipe.isOn() }))();
     });
-    janela(tx('Ligar pelo endereço'), f); url.focus();
+    stepView(tx('Ligar pelo endereço'), f); url.focus();
   }
   // The system's name, out of its address: "mcp.almoxa.example" is "almoxa". '' when it is not an https address.
-  function nomeDoEndereco(endereco) {
+  function nameFromAddress(endereco) {
     try {
       const { protocol, hostname } = new URL(endereco), partes = hostname.split('.').filter((x) => !['www', 'mcp', 'api'].includes(x));
       return protocol === 'https:' ? (partes.at(-2) || partes[0] || '').replace(/[^a-z0-9]/g, '_') : '';
@@ -169,35 +172,35 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   }
 
   // The login of a system: this window waits, and goes on when the other tab comes back.
-  function aguardandoSistema(r, corpo) {
-    const espera = el('div', 'ligar-esperando'); espera.setAttribute('role', 'status'); espera.innerHTML = anelHtml(28);
-    espera.append(el('p', null, tx('Entre com a sua conta na aba que abriu. Esta janela segue sozinha quando você terminar.')));
-    janela(tx`Entre no ${r.nome}`, espera, pe(cancelar()));
-    const canal = new BroadcastChannel(CANAL); noLogin = { r, corpo, canal };
-    canal.onmessage = ({ data }) => {
+  function waitForSystem(r, corpo) {
+    const waiting = el('div', 'ligar-esperando'); waiting.setAttribute('role', 'status'); waiting.innerHTML = anelHtml(28);
+    waiting.append(el('p', null, tx('Entre com a sua conta na aba que abriu. Esta janela segue sozinha quando você terminar.')));
+    stepView(tx`Entre no ${r.nome}`, waiting, footer(cancelButton()));
+    const channel = new BroadcastChannel(TAB_CHANNEL); loginTab = { r, corpo, channel };
+    channel.onmessage = ({ data }) => {
       if (data?.tipo !== 'voltou' || data.id !== r.id || !raiz.getClientRects().length) return; // a closed dialog does not go on
-      canal.postMessage({ tipo: 'assumi', id: r.id });
-      if (data.erro) falhou(r, corpo); else confirmar(r).catch((e) => dizer(e.message, true));
+      channel.postMessage({ tipo: 'assumi', id: r.id });
+      if (data.erro) loginFailed(r, corpo); else confirmar(r).catch((e) => dizer(e.message, true));
     };
   }
   // In the tab that came back: does another one take it from here?
-  async function outraAbaSegue(id, erro) {
-    const canal = new BroadcastChannel(CANAL);
-    const assumiu = await new Promise((ok) => {
-      canal.onmessage = ({ data }) => { if (data?.tipo === 'assumi' && data.id === id) ok(true); };
-      canal.postMessage({ tipo: 'voltou', id, erro }); setTimeout(ok, 500, false);
+  async function otherTabTookOver(id, erro) {
+    const channel = new BroadcastChannel(TAB_CHANNEL);
+    const tookOver = await new Promise((ok) => {
+      channel.onmessage = ({ data }) => { if (data?.tipo === 'assumi' && data.id === id) ok(true); };
+      channel.postMessage({ tipo: 'voltou', id, erro }); setTimeout(ok, 500, false);
     });
-    canal.close(); return assumiu;
+    channel.close(); return tookOver;
   }
-  function falhou(r, corpo) {
+  function loginFailed(r, corpo) {
     const ir = botao('primary-button', tx('Tentar de novo'));
     ir.addEventListener('click', corpo ? seguro(ir, () => entrar(r, corpo)) : () => manual());
-    janela(tx('O login não terminou'), el('p', null, corpo ? tx`O ${r.nome} não confirmou a sua entrada. Nada foi ligado, e o endereço e a escolha da equipe continuam guardados.` : tx`O ${r.nome} não confirmou a sua entrada. Nada foi ligado.`), pe(cancelar(), ir));
+    stepView(tx('O login não terminou'), el('p', null, corpo ? tx`O ${r.nome} não confirmou a sua entrada. Nada foi ligado, e o endereço e a escolha da equipe continuam guardados.` : tx`O ${r.nome} não confirmou a sua entrada. Nada foi ligado.`), footer(cancelButton(), ir));
     ir.focus();
   }
 
   function aguardando(r, corpo) {
-    if (r.tipo === 'mcp') return aguardandoSistema(r, corpo);
+    if (r.tipo === 'mcp') return waitForSystem(r, corpo);
     const c = el('div', 'ligar-cartao espera'), txt = el('div', 'ligar-txt');
     txt.append(el('strong', null, tx`Entre no ${r.nome} na aba que abriu`), el('span', 'ligar-nota', tx('Quando voltar para cá, ele aparece na lista para você escolher o acesso.')));
     const sair = botao('text-button', tx('Cancelar')); sair.addEventListener('click', limpar);
@@ -220,48 +223,49 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   function token(r, equipe) {
     const f = el('form', 'ligar-form'), rotulo = el('label', null, tx`Seu token do ${r.nome}`), t = el('input');
     t.type = 'password'; t.required = true; t.autocomplete = 'off'; t.id = 'ligar-token'; rotulo.htmlFor = t.id;
-    const ir = el('button', 'primary-button', tx('Conferir e ligar')); ir.type = 'submit'; f.append(rotulo, t, pe(cancelar(), ir));
+    const ir = el('button', 'primary-button', tx('Conferir e ligar')); ir.type = 'submit'; f.append(rotulo, t, footer(cancelButton(), ir));
     f.addEventListener('submit', (e) => { e.preventDefault(); seguro(ir, async () => { await api('/api/fontes/token', { id: r.id, token: t.value.trim() }); await confirmar(r); })(); });
-    janela(tx`${r.nome} não tem login automático`, el('p', null, equipe ? tx`Gere um token na sua conta do ${r.nome} e cole aqui. O de cada pessoa você cola na ficha dela, em Pessoas.` : tx`Gere um token na sua conta do ${r.nome} e cole aqui.`), f);
+    stepView(tx`${r.nome} não tem login automático`, el('p', null, equipe ? tx`Gere um token na sua conta do ${r.nome} e cole aqui. O de cada pessoa você cola na ficha dela, em Pessoas.` : tx`Gere um token na sua conta do ${r.nome} e cole aqui.`), f);
     t.focus();
   }
 
-  function listaDeFerramentas(titulo, ferramentas) {
+  function toolList(titulo, ferramentas) {
     if (!ferramentas.length) return null;
     const c = el('div'), ul = el('ul');
-    for (const f of ferramentas.slice(0, MAX_FERRAMENTAS)) ul.append(el('li', null, f.titulo));
-    if (ferramentas.length > MAX_FERRAMENTAS) ul.append(el('li', 'mais', tx`e mais ${ferramentas.length - MAX_FERRAMENTAS}`));
+    for (const f of ferramentas.slice(0, MAX_TOOLS)) ul.append(el('li', null, f.titulo));
+    if (ferramentas.length > MAX_TOOLS) ul.append(el('li', 'mais', tx`e mais ${ferramentas.length - MAX_TOOLS}`));
     c.append(el('h3', null, titulo), ul); return c;
   }
   async function confirmar(r) {
     dizer(tx('Lendo o que o app permite fazer…'));
     const f = await api('/api/fontes/ferramentas', { id: r.id }); dizer('');
-    const nome = f.nome || r.nome, tem = f.ferramentas.length > 0, mudam = f.ferramentas.filter((x) => x.muda), aberto = f.podeEquipe === false;
-    const colunas = el('div', 'ligar-ferramentas');
-    colunas.append(...[listaDeFerramentas(tx('Só leem'), f.ferramentas.filter((x) => !x.muda)), listaDeFerramentas(tx('Mudam algo'), mudam)].filter(Boolean));
-    const regra = [mudam.length && tx('As que mudam algo continuam pedindo aprovação.'), !aberto && tx('A lista vale para você e para a equipe.')].filter(Boolean).join(' ');
+    const nome = f.nome || r.nome, tem = f.ferramentas.length > 0, mudam = f.ferramentas.filter((x) => x.muda), openSystem = f.podeEquipe === false;
+    const columns = el('div', 'ligar-ferramentas');
+    columns.append(...[toolList(tx('Só leem'), f.ferramentas.filter((x) => !x.muda)), toolList(tx('Mudam algo'), mudam)].filter(Boolean));
+    const rule = [mudam.length && tx('As que mudam algo continuam pedindo aprovação.'), !openSystem && tx('A lista vale para você e para a equipe.')].filter(Boolean).join(' ');
     // Marked already: taking the mark off is done in the list, which says who loses the access.
-    const equipe = f.jaEquipe ? null : escolhaDaEquipe(f.equipe, aberto);
-    const nao = botao('text-button', tx('Cancelar')), ok = botao('primary-button', aberto ? tx('Ligar só para mim') : tx('Liberar ferramentas'));
+    const equipe = f.jaEquipe ? null : teamChoice(f.equipe, openSystem);
+    const nao = botao('text-button', tx('Cancelar')), ok = botao('primary-button', openSystem ? tx('Ligar só para mim') : tx('Liberar ferramentas'));
     nao.addEventListener('click', seguro(nao, async () => { if (!f.jaLigado) await api('/api/fontes/descartar', { id: r.id }); limpar(); }, tx('Cancelando…')));
     ok.addEventListener('click', seguro(ok, async () => {
-      const feito = await api('/api/fontes/confirmar', { id: r.id, ...(equipe && { equipe: equipe.ligada() }) });
-      await aoLigar(r.id); ligado({ ...r, nome, marca: f.marca ?? r.marca }, { equipe: feito.equipe === true, aberto });
+      const feito = await api('/api/fontes/confirmar', { id: r.id, ...(equipe && { equipe: equipe.isOn() }) });
+      await aoLigar(r.id); released({ ...r, nome, marca: f.marca ?? r.marca }, { equipe: feito.equipe === true, soToken: feito.soToken === true, openSystem });
     }));
-    janela(aberto ? tx`${nome} não pede login` : tx`O que os agentes podem fazer no ${nome}`,
-      aberto && el('p', null, tx`Dá para ligar, mas só para você. Sem login, o ${nome} não sabe quem está pedindo, e a equipe não teria como entrar cada um com a própria conta.`),
-      tem ? colunas : el('p', null, tx('Este app não tem ferramentas para os agentes.')), tem && regra && el('p', 'ligar-quieto', regra), tem && equipe, pe(nao, tem && ok));
+    stepView(openSystem ? tx`${nome} não pede login` : tx`O que os agentes podem fazer no ${nome}`,
+      openSystem && el('p', null, tx`Dá para ligar, mas só para você. Sem login, o ${nome} não sabe quem está pedindo, e a equipe não teria como entrar cada um com a própria conta.`),
+      tem ? columns : el('p', null, tx('Este app não tem ferramentas para os agentes.')), tem && rule && el('p', 'ligar-quieto', rule), tem && equipe, footer(nao, tem && ok));
     (tem ? ok : nao).focus();
   }
 
-  function ligado(r, { equipe, aberto }) {
+  function released(r, { equipe, soToken, openSystem }) {
     if (!embutido && !equipe) return pronto(r); // on the person sheets, the next step is each one's access
-    const fim = botao('primary-button', tx('Concluir')), pessoas = el('a', 'secondary-button', tx('Abrir Pessoas')); pessoas.href = '/pessoas';
-    fim.addEventListener('click', limpar); dizer('');
-    janela(tx`${r.nome} ligado`, el('p', null, aberto ? tx('Só você usa este sistema.') : !equipe ? tx('Só você usa, com a sua conta. Para a equipe usar, ligue a chave “A equipe usa” na lista.')
-      : contexto().enderecoNaInternet === false ? tx('Falta colar o token de cada pessoa, na ficha dela em Pessoas.')
-      : tx`A equipe já pode pedir. Na primeira vez, cada pessoa recebe na conversa um link só dela para entrar no ${r.nome}.`), pe(equipe && pessoas, fim));
-    fim.focus();
+    const doneButton = botao('primary-button', tx('Concluir')), peopleLink = el('a', 'secondary-button', tx('Abrir Pessoas')); peopleLink.href = '/pessoas';
+    doneButton.addEventListener('click', limpar); dizer('');
+    stepView(tx`${r.nome} ligado`, el('p', null, openSystem ? tx('Só você usa este sistema.') : !equipe ? tx('Só você usa, com a sua conta. Para a equipe usar, ligue a chave “A equipe usa” na lista.')
+      // Without an address on the internet, or without an automatic login, no link is ever sent.
+      : soToken || context().enderecoNaInternet === false ? tx('Falta colar o token de cada pessoa, na ficha dela em Pessoas.')
+      : tx`A equipe já pode pedir. Na primeira vez, cada pessoa recebe na conversa um link só dela para entrar no ${r.nome}.`), footer(equipe && peopleLink, doneButton));
+    doneButton.focus();
   }
 
   // Screen catalog: "Connect" goes straight to login, without search by name. Called on click (the new tab opens before await).
@@ -282,11 +286,11 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   raiz.retornar = async (id, erro = false) => {
     if (!id || id === '1') { dizer(tx('O login não foi concluído. Tente de novo.'), true); return; }
     const r = { id, nome: id.replace(/^./, (l) => l.toUpperCase()), tipo: 'mcp' };
-    if (await outraAbaSegue(id, erro)) {
-      janela(tx('Continue na outra aba'), el('p', null, tx('O login voltou para a aba em que você começou. Esta aqui pode ser fechada.')));
+    if (await otherTabTookOver(id, erro)) {
+      stepView(tx('Continue na outra aba'), el('p', null, tx('O login voltou para a aba em que você começou. Esta aqui pode ser fechada.')));
       window.close(); return;
     }
-    if (erro) falhou(r); else await confirmar(r).catch((e) => dizer(e.message, true));
+    if (erro) loginFailed(r); else await confirmar(r).catch((e) => dizer(e.message, true));
   };
   return raiz;
 }

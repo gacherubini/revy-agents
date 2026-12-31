@@ -22,6 +22,8 @@ São 10 minutos para cada parte: tocar em **Entrar**, terminar no site do sistem
 
 O link funciona uma vez. Abrir a página não gasta o link; tocar em **Entrar** gasta. A confirmação só vale vinda da conversa particular da
 pessoa para quem o link foi feito, então abrir o link de um colega não liga a conta de ninguém.
+A volta do login também só vale no mesmo navegador em que ela tocou em **Entrar**: se o sistema abrir outro navegador para o login, nada é ligado,
+e a página pede para pedir outro link.
 
 ## O que acontece no seu caso
 

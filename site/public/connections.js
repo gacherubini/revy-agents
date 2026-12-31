@@ -6,7 +6,7 @@
 import { tx } from './language.mjs';
 import { lerJson } from './reply.mjs';
 import { criarLigarApp } from '/connect-app.mjs';
-import { criarSistemas } from '/linked-systems.mjs';
+import { createLinkedSystems } from '/linked-systems.mjs';
 import { esperarTela } from '/waiting.mjs';
 import { criarPassoComposio } from '/composio-step.mjs';
 import { elemento, separarConexoes } from '/accounts-list.mjs';
@@ -49,16 +49,16 @@ let catalogo = null, termo = new URLSearchParams(location.search).get('app')?.sl
 const caixa = document.getElementById('catalogo'), pilulas = document.getElementById('pilulas'), avisoCat = document.getElementById('catalogo-aviso'), filtro = document.getElementById('filtro');
 filtro.value = termo; // /conexoes?app=github (the Monitor's "Reconnect") opens with the app already in search
 const dialogo = document.getElementById('ligar');
-const tituloLigar = document.getElementById('t-ligar');
-let contexto = {}; // what the team's login needs: an address on the internet, and the guide
-const ligar = criarLigarApp({ api, aoLigar: () => atualizar(), embutido: true, aoFechar: () => dialogo.close(), aoTitulo: (t) => { tituloLigar.textContent = t; }, contexto: () => contexto });
+const dialogTitle = document.getElementById('t-ligar');
+let teamContext = {}; // what the team's login needs: an address on the internet, and the guide
+const ligar = criarLigarApp({ api, aoLigar: () => atualizar(), embutido: true, aoFechar: () => dialogo.close(), onTitle: (t) => { dialogTitle.textContent = t; }, context: () => teamContext });
 dialogo.append(ligar);
 document.getElementById('fechar-ligar').addEventListener('click', () => dialogo.close());
 dialogo.addEventListener('click', (e) => { if (e.target === dialogo) dialogo.close(); });
 // Opens the dialog and runs the step on the same click: login opens a new tab, and the browser only lets it within the click.
 const abrirLigar = (passo) => { if (!dialogo.open) dialogo.showModal(); passo(); };
-const sistemas = criarSistemas({ api, abrir: () => abrirLigar(() => ligar.manual()), atualizar: () => atualizar() });
-document.getElementById('sistemas').replaceWith(sistemas.elemento);
+const linkedSystems = createLinkedSystems({ api, open: () => abrirLigar(() => ligar.manual()), refresh: () => atualizar() });
+document.getElementById('sistemas').replaceWith(linkedSystems.element);
 
 // GitHub is two accesses to the same account (the Developer's and the agents', via Composio), connected together on the GitHub
 // step of Settings. Here the app shows the same state and leads there. Without the read (`null`), stays like other apps.
@@ -221,7 +221,7 @@ zapDialogo.addEventListener('click', (e) => { if (e.target === zapDialogo) zapDi
 zapDialogo.addEventListener('close', () => { desenharCatalogo(); caixa.querySelector('.app-zap button')?.focus(); });
 
 function aplicar({ todas, leitura: l, composio, enderecoNaInternet, guia }, { soSeMudou } = {}) {
-  if (!(soSeMudou && l && !leitura && lido)) { if (!l) contexto = { enderecoNaInternet, guia }; sistemas.mostrar({ todas, leitura: l, ...contexto }); }
+  if (!(soSeMudou && l && !leitura && lido)) { if (!l) teamContext = { enderecoNaInternet, guia }; linkedSystems.show({ todas, leitura: l, ...teamContext }); }
   lido = true;
   composioLigada = composio;
   mostrarPasso(!composio);

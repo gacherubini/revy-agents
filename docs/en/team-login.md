@@ -22,6 +22,8 @@ account is connected, and asking again brings another link.
 
 The link works once. Opening the page doesn't spend it; pressing **Sign in** does. The confirmation only counts when it comes from the
 private chat of the person the link was made for, so opening a colleague's link connects nobody's account.
+The way back from the login also only counts in the same browser where they pressed **Sign in**: if the system opens another browser for the
+login, nothing is connected, and the page says to ask for another link.
 
 ## What happens in your case
 

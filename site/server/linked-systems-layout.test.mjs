@@ -209,3 +209,16 @@ test('a system that asks for no login: the window says why the team cannot use i
   await box.getByText('Só você usa este sistema.').waitFor();
   assert.deepEqual(asked, [{ id: 'mural', equipe: false }]);
 });
+
+test('connected with a pasted token: the last step asks for each person\'s token and promises no link', OPTIONS, async (t) => {
+  const { url, page } = await open(t);
+  await page.route('**/api/fontes/ferramentas', (r) => r.fulfill({ json: { id: 'folha', nome: 'Folha', marca: null, podeEquipe: true, jaEquipe: false, equipe: true, ferramentas: [{ nome: 'list_posts', titulo: 'List posts', muda: false, ligada: true }] } }));
+  await page.route('**/api/fontes/confirmar', (r) => r.fulfill({ json: { id: 'folha', liberadas: 1, equipe: true, soToken: true } }));
+  await page.goto(`${url}/conexoes?fonte=folha`);
+  const box = page.locator('#ligar');
+  await box.getByRole('button', { name: 'Liberar ferramentas' }).click();
+  await box.getByRole('heading', { name: 'Folha ligado' }).waitFor();
+  assert.match(await box.innerText(), /Falta colar o token de cada pessoa, na ficha dela em Pessoas\./);
+  assert.doesNotMatch(await box.innerText(), /um link só dela/);
+  await photo(page, 'token-done');
+});

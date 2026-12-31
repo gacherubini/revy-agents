@@ -23,7 +23,7 @@ async function start(t, { env, ...options } = {}) {
   const now = () => clock.now;
   const open = async () => {
     const s = criarServidor({ raiz: root, senha: 'x', agora: now, env: { PAINEL_DOMINIO: 'painel.test', ...env }, buscarFontes: system.fetch, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscar: async () => ({ json: async () => ({}) }),
-      telegram: { estado: async () => ({ bot: 'team_test_bot' }), esquecer() {} }, canalWhatsapp: { numero: async () => '+5551900000009', encerrarSessao() {} }, ...options });
+      telegram: { estado: async () => ({ bot: 'team_test_bot' }), esquecer() {} }, canalWhatsapp: { numberOf: async () => '+5551900000009', encerrarSessao() {} }, ...options });
     await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
     const close = () => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); };
     t.after(close);
@@ -36,8 +36,12 @@ async function start(t, { env, ...options } = {}) {
 }
 const read = async (r) => { const text = await r.text(); return { status: r.status, text, headers: r.headers }; };
 const goingTo = (text) => /http-equiv="refresh" content="0;url=([^"]+)"/.exec(text)?.[1].replaceAll('&amp;', '&');
-const press = (url, path) => fetch(url + path, { method: 'POST', redirect: 'manual' }).then(read);
-const comeBack = (url, address) => fetch(url + new URL(address).pathname + new URL(address).search, { redirect: 'manual' }).then(read);
+// `cookie` is what keeps a browser the same one between the button and the way back.
+const press = async (url, path, cookie = '') => {
+  const r = await fetch(url + path, { method: 'POST', redirect: 'manual', headers: { cookie } }).then(read);
+  return { ...r, cookie: r.headers.get('set-cookie')?.split(';')[0] };
+};
+const comeBack = (url, address, cookie = '') => fetch(url + new URL(address).pathname + new URL(address).search, { redirect: 'manual', headers: { cookie } }).then(read);
 
 test('the link page says whose it is and opens as many times as needed; the button spends it', async (t) => {
   const { url, invite, system } = await start(t), path = await invite();
@@ -74,23 +78,38 @@ test('used, expired, replaced and altered: the same page, with no person and no 
 test('the whole login without a session: back to the right chat, with the message written, and nothing works before it is sent', async (t) => {
   const { url, invite, system, access, login } = await start(t);
   for (const [person, chat, address, name] of [['ana', ANA, 'https://wa.me/5551900000009?text=', 'WhatsApp'], ['caio', CAIO, 'https://t.me/team_test_bot?text=', 'Telegram']]) {
-    const there = goingTo((await press(url, await invite(person, chat))).text), back = system.approve(there, `${person}@co`);
+    const going = await press(url, await invite(person, chat)), back = system.approve(goingTo(going.text), `${person}@co`);
     assert.equal((await fetch(url + new URL(back).pathname + new URL(back).search, { method: 'HEAD' })).status, 405);
-    const page = await comeBack(url, back), message = /<code>(Confirmar [^<]+)<\/code>/.exec(page.text)[1].replace('&amp;', '&');
+    const page = await comeBack(url, back, going.cookie), message = /<code>(Confirmar [^<]+)<\/code>/.exec(page.text)[1].replace('&amp;', '&');
     assert.equal(page.status, 200);
     assert.match(message, /^Confirmar Hours & Co: \w{4}-\w{4}$/);
     assert.ok(page.text.includes(`href="${address}${encodeURIComponent(message)}"`), page.text);
     assert.ok(page.text.includes(`Voltar para o ${name}`) && page.text.includes(`Back to ${name}`) && page.text.includes('Vale até 09:10'));
     assert.throws(() => access.credentials({ person, connection: 'hours' }), { code: 'NEEDS_LOGIN' });
-    assert.equal((await comeBack(url, back)).status, 410);
+    assert.equal((await comeBack(url, back, going.cookie)).status, 410);
     assert.equal((await login.confirm({ person, chat, text: message })).done, true);
   }
   assert.deepEqual(access.list().map((a) => [a.person, a.state]), [['ana', 'in'], ['caio', 'in']]);
 });
 
+test('the way back only opens in the browser that pressed the button, and says whose chat it connects', async (t) => {
+  const { url, invite, system, access, login } = await start(t), going = await press(url, await invite());
+  assert.match(going.headers.get('set-cookie'), /^revy_team_login=[\w-]{43}; Path=\/team-login\/; Max-Age=\d+; HttpOnly; Secure; SameSite=Lax$/);
+  // Someone else got the system's address and signed in there: no message to send.
+  const other = await comeBack(url, system.approve(goingTo(going.text), 'boss@co'), 'revy_team_login=another');
+  assert.equal(other.status, 200);
+  for (const text of ['Este login começou em outro navegador', 'This sign-in started in another browser']) assert.ok(other.text.includes(text), text);
+  assert.doesNotMatch(other.text, /<code>/);
+  assert.deepEqual([access.list(), login.pending()], [[], []]);
+  const mine = await press(url, await invite()), page = await comeBack(url, system.approve(goingTo(mine.text), 'ana@co'), mine.cookie);
+  assert.ok(page.text.includes('A conta vai ser ligada na conversa de <strong>Ana &lt;Lima&gt;</strong>. Não mande esta mensagem para mais ninguém.'), page.text);
+  // The same browser keeps its secret, so two logins side by side both come back.
+  assert.equal((await press(url, await invite('caio', CAIO), mine.cookie)).cookie, mine.cookie);
+});
+
 test('without knowing the number or the bot, the page still gives the message to copy', async (t) => {
-  const { url, invite, system } = await start(t, { canalWhatsapp: { numero: async () => { throw new Error('off'); }, encerrarSessao() {} } });
-  const page = await comeBack(url, system.approve(goingTo((await press(url, await invite())).text), 'ana@co'));
+  const { url, invite, system } = await start(t, { canalWhatsapp: { numberOf: async () => { throw new Error('off'); }, encerrarSessao() {} } });
+  const going = await press(url, await invite()), page = await comeBack(url, system.approve(goingTo(going.text), 'ana@co'), going.cookie);
   assert.equal(page.status, 200);
   assert.match(page.text, /<code>Confirmar Hours &amp; Co: /);
   assert.doesNotMatch(page.text, /wa\.me|Voltar para o/);
@@ -98,9 +117,12 @@ test('without knowing the number or the bot, the page still gives the message to
 
 test('not authorized and a system that fails say what to do, and leave nothing', async (t) => {
   const { url, invite, system, access, login } = await start(t);
-  const state = async () => new URL(goingTo((await press(url, await invite())).text)).searchParams.get('state');
-  assert.match((await comeBack(url, `https://x/team-login/return?error=access_denied&state=${await state()}`)).text, /Você não autorizou o acesso/);
-  assert.match((await comeBack(url, `https://x/team-login/return?code=made-up&state=${await state()}`)).text, /O Hours &amp; Co não concluiu o login/);
+  const back = async (query) => {
+    const going = await press(url, await invite());
+    return (await comeBack(url, `https://x/team-login/return?${query}&state=${new URL(goingTo(going.text)).searchParams.get('state')}`, going.cookie)).text;
+  };
+  assert.match(await back('error=access_denied'), /Você não autorizou o acesso/);
+  assert.match(await back('code=made-up'), /O Hours &amp; Co não concluiu o login/);
   const path = await invite();
   system.down = true;
   assert.match((await press(url, path)).text, /não concluiu o login/);
@@ -109,7 +131,8 @@ test('not authorized and a system that fails say what to do, and leave nothing',
 
 test('what nobody confirmed in time is deleted and revoked without anyone asking', async (t) => {
   const { url, invite, system, login, clock } = await start(t, { periodoVarredura: 20 });
-  await comeBack(url, system.approve(goingTo((await press(url, await invite())).text), 'ana@co'));
+  const going = await press(url, await invite());
+  await comeBack(url, system.approve(goingTo(going.text), 'ana@co'), going.cookie);
   assert.equal(login.pending().length, 1);
   clock.now += 10 * 60_000;
   for (let i = 0; !system.revoked.length && i < 200; i++) await new Promise((ok) => setTimeout(ok, 20));
@@ -165,8 +188,8 @@ test('the number of each WhatsApp account: Revy\'s from the channel, an agent\'s
   const channel = (chamar) => criarCanalWhatsapp({ raiz: root, chamar, comando: async () => { throw new Error('too slow for a page'); } });
   const status = async () => ({ channels: { whatsapp: { connected: true, self: { e164: '+5551900000009' } } } }), off = async () => { throw new Error('off'); };
   await writeFile(join(root, 'estado/numeros-dos-chips.json'), JSON.stringify({ default: '+5551900000007', 'agente-sol': '+5551900000008' }));
-  assert.equal(await channel(status).numero('default'), '+5551900000009');
-  assert.equal(await channel(off).numero('default'), '+5551900000007');
-  assert.equal(await channel(off).numero('agente-sol'), '+5551900000008');
-  assert.equal(await channel(off).numero('agente-lua'), null);
+  assert.equal(await channel(status).numberOf('default'), '+5551900000009');
+  assert.equal(await channel(off).numberOf('default'), '+5551900000007');
+  assert.equal(await channel(off).numberOf('agente-sol'), '+5551900000008');
+  assert.equal(await channel(off).numberOf('agente-lua'), null);
 });

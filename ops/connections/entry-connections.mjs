@@ -62,8 +62,8 @@ export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = 
   if (!perfil || !agente) return VAZIO;
   if (a !== REVY && !agentesDaPessoa(perfil, agentes).includes(a)) return VAZIO;
   const dono = perfil.dono === true;
-  const daEquipe = equipe.filter(n => n !== 'github' || !fechaGithub(a)).sort();
-  if (a === REVY && !dono) return daEquipe.length ? { ...VAZIO, equipe: daEquipe } : VAZIO; // collaborator's Revy: nothing else (11 and 30 Dec 2026)
+  const shared = equipe.filter(n => n !== 'github' || !fechaGithub(a)).sort();
+  if (a === REVY && !dono) return shared.length ? { ...VAZIO, equipe: shared } : VAZIO; // collaborator's Revy: nothing else (11 and 30 Dec 2026)
   const todas = a === REVY && agente.contas === 'todas';
   const donoNome = donoDe(pessoas);
   const troca = substituidas(donas, diretas, donoNome, comEscrita, equipe), vivas = diretasVivas(diretas, donas, donoNome, comEscrita, equipe);
@@ -82,7 +82,7 @@ export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = 
   const donaPorId = Object.fromEntries(Object.entries(donas).map(([id, c]) => [id, c.dona]));
   return {
     composio: naLista(contasDoColaborador(perfil, agentes, donaPorId)),
-    diretas: [], equipe: daEquipe.filter(tem), navegador: false, timesheet: tem('timesheet'), whatsapp: false, composioAoVivo: false,
+    diretas: [], equipe: shared.filter(tem), navegador: false, timesheet: tem('timesheet'), whatsapp: false, composioAoVivo: false,
   };
 }
 

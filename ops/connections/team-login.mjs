@@ -1,8 +1,10 @@
 // The login of each person to a connection the team uses, from the link to the confirmation: link (10 min, spent by the button) ->
 // the system's page (10 min) -> code (10 min), which only counts when it arrives from the private chat of the person the link was made for.
 // So neither opening someone's link nor sending one's own to someone connects an account to the wrong person: the code shows up only for who
-// authorized, and is refused from any other chat.
-// The logins under way are in estado/conexoes/team-logins.json (0600, outside git). Of the link, the `state` and the code, only the hash.
+// authorized, and is refused from any other chat. And the way back from the system only counts in the browser that pressed the button, so that
+// sending someone the system's own login address (past the page that says whose link it is) connects nobody.
+// The logins under way are in estado/conexoes/team-logins.json (0600, outside git). Of the link, the `state`, the code and the browser's secret,
+// only the hash.
 // Disconnecting someone is `disconnect`: `cancel` here and then `cut` in team-access.mjs, in this order.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
@@ -83,8 +85,9 @@ export function createTeamLogin({ root, access, fetch: request, now = Date.now, 
 
   return {
     /**
-     * { url, expires } | { alive: true } | { refused: 'no-login' | 'no-address' | 'no-private-chat' }. With a live link, only `renew` makes another.
-     * The `url` goes to the person's chat and nowhere else: neither log nor model.
+     * { url, expires } | { alive: true, confirming? } | { refused: 'no-login' | 'no-address' | 'no-private-chat' }. With a live link, or with only
+     * the confirmation missing (`confirming`), only `renew` makes another. The `url` goes to the person's chat and nowhere else: neither log nor
+     * model.
      */
     async invite({ person, connection, chat, renew = false }) {
       if (!target({ person, connection })) throw new Error('team login: not a team connection of this person');
@@ -92,14 +95,16 @@ export function createTeamLogin({ root, access, fetch: request, now = Date.now, 
       if (!domain) return { refused: 'no-address' };
       if (!isOwnChat(person, chat)) return { refused: 'no-private-chat' };
       const link = randomBytes(32).toString('base64url'), since = now(), expires = since + STEP_MS;
-      const gone = change((list) => {
+      const { kept, gone } = change((list) => {
         const same = (r) => r.person === person && r.connection === connection;
-        if (!renew && list.some((r) => same(r) && r.step === 'sent' && alive(r))) return null;
-        const before = take(list, same);
+        const going = renew ? null : list.find((r) => same(r) && alive(r) && !['opening', 'signing'].includes(r.step));
+        if (going) return { kept: going.step === 'sent' ? { alive: true } : { alive: true, confirming: true } };
+        // Still on the system's page, or gone from it: another link goes, and whoever is there can still finish.
+        const before = take(list, (r) => same(r) && (renew || !alive(r)));
         list.push({ id: randomUUID(), person, connection, chat: { channel: chat.channel, agent: chat.agent }, step: 'sent', key: hash(link), since, expires });
-        return before;
+        return { gone: before };
       });
-      if (!gone) return { alive: true };
+      if (kept) return kept;
       await revoke(gone);
       return { url: `https://${domain}/team-login/${link}`, expires };
     },
@@ -110,11 +115,14 @@ export function createTeamLogin({ root, access, fetch: request, now = Date.now, 
       return t ? { person: r.person, system: t.system, host: loginHost(root, r.connection, t.url), expires: r.expires } : null;
     },
 
-    /** Spends the link: { redirect, system } | { failed: true, system }, when the system did not answer | null, as in `peek`. */
-    async start(link) {
+    /**
+     * Spends the link: { redirect, system } | { failed: true, system }, when the system did not answer | null, as in `peek`.
+     * `browser`: a secret that only the browser that pressed the button keeps, and brings back to `finish`.
+     */
+    async start(link, browser = '') {
       const r = change((list) => {
         const found = at(list, 'sent', link), t = found && target(found);
-        return t ? { ...Object.assign(found, { step: 'opening', key: null, expires: now() + STEP_MS }), ...t } : null;
+        return t ? { ...Object.assign(found, { step: 'opening', key: null, browser: hash(browser), expires: now() + STEP_MS }), ...t } : null;
       });
       if (!r) return null;
       const login = await iniciarLogin({ raiz: root, nome: r.connection, url: r.url, redirect: `https://${domain}${TEAM_RETURN}`, redirects: returnAddresses(domain), buscar: request }).catch(() => null);
@@ -124,15 +132,16 @@ export function createTeamLogin({ root, access, fetch: request, now = Date.now, 
     },
 
     /**
-     * The way back from the system: { result: 'confirm', person, system, chat, code, expires } | { result: 'denied' | 'failed', system } |
+     * The way back from the system: { result: 'confirm', person, system, chat, code, expires } | { result: 'denied' | 'failed' | 'other-browser', system } |
      * null for a `state` nobody waits for. The code exists only in this answer, for the page of who authorized.
      */
-    async finish({ state, code, error }) {
+    async finish({ state, code, error, browser = '' }) {
       const r = change((list) => {
         const found = at(list, 'signing', state), t = found && target(found);
         return t ? { ...Object.assign(found, { step: 'finishing', key: null, expires: now() + STEP_MS }), ...t } : null;
       });
       if (!r) return null;
+      if (r.browser !== hash(browser)) { drop(r.id); return { result: 'other-browser', system: r.system }; }
       const grant = !error && code ? await trocarCodigo({ raiz: root, nome: r.connection, pendente: r.login, code, buscar: request, agora: now }).catch(() => null) : null;
       if (!grant) { drop(r.id); return { result: error === 'access_denied' ? 'denied' : 'failed', system: r.system }; }
       const secret = newCode(), saved = goOn(r.id, { step: 'confirming', key: hash(secret), login: undefined, grant, since: now() });
@@ -152,12 +161,13 @@ export function createTeamLogin({ root, access, fetch: request, now = Date.now, 
         if (!found) return null;
         take(list, (x) => x === found);
         const t = target(found), right = found.person === person && t?.url === found.grant.url && isOwnChat(person, chat);
-        if (right) access.save({ person, connection: found.connection, grant: found.grant });
-        return { ...found, right, system: t?.system };
+        if (!right) return { gone: [found] };
+        access.save({ person, connection: found.connection, grant: found.grant });
+        // Connected: whatever else this person had open for this connection is over.
+        return { system: t.system, gone: take(list, (x) => x.person === person && x.connection === found.connection) };
       });
-      if (r?.right) return { done: true, system: r.system };
-      if (r) await revoke([r]);
-      return { refused: true };
+      if (r) await revoke(r.gone);
+      return r?.system ? { done: true, system: r.system } : { refused: true };
     },
 
     /** [{ person, connection, state: 'sent' | 'confirming', since, expires }] */

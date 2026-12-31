@@ -189,7 +189,7 @@ export function criarCanalWhatsapp({ raiz, chamar = chamarGateway(raiz), agora =
   }
 
   // The number a page may show now: without waiting for `directory self`, which takes too long. null when unknown.
-  async function numero(conta) {
+  async function numberOf(conta) {
     if (conta === DEFAULT_ACCOUNT) { try { const n = numeroDoResumo(await chamar('channels.status', {}, { timeoutMs: 5_000 })); if (n) return n; } catch { /* the noted one */ } }
     return lerChips(raiz)[conta] ?? null;
   }
@@ -289,7 +289,7 @@ export function criarCanalWhatsapp({ raiz, chamar = chamarGateway(raiz), agora =
   }
 
   return {
-    estado, numero, iniciar, esperar, desconectar,
+    estado, numberOf, iniciar, esperar, desconectar,
     // The QR image only for the dashboard session that asked, and of the account it asked for.
     qr: (sessao, conta = DEFAULT_ACCOUNT) => fluxo && fluxo.sessao === sessao && fluxo.conta === conta && fluxo.png && agora() - fluxo.inicio < VALIDADE_MS ? fluxo.png : null,
     encerrarSessao: (sessao) => { if (fluxo?.sessao === sessao) encerrar(); },
