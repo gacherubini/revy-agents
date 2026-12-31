@@ -9,7 +9,8 @@
 //     at most once every 30 minutes, and the notice only goes out if still locked on the next run;
 //   - the timer passed the crons less than --timer-max-min minutes ago (default 40), and the slow run less than 45;
 //   - the workspace disk has at least 2 GB available to a normal user;
-//   - with BACKUP_DESTINO in the environment, the last backup (ops/operations/backup.mjs) is less than 36 hours old;
+//   - with BACKUP_DESTINO in the environment, the last backup (ops/operations/backup.mjs) is less than 36 hours old, or the
+//     destination changed less than 36 hours ago;
 //   - with BRAIN_DB_URL (environment or .env), the brain database answers;
 //   - config/cliente.json opens and no field fell back to the default for being invalid (with broken `repos` the lock on the
 //     read-only repos turns off without telling anyone).
@@ -27,6 +28,7 @@ import { pathToFileURL } from "node:url";
 import { alertar, canalDoAlerta } from "./alert.mjs";
 import { bellForProblem, bellForReturn } from "./bell-texts.mjs";
 import { configDoBackup, localBackupConfig, ultimoBackup } from "./backup.mjs";
+import { readBackupResult } from "./backup-result.mjs";
 import { abrir, migracoesPendentes, saude, urlDoBanco } from "../common/database.mjs";
 import { pastaDeEstado, ultimaLenta, ultimaRodada } from "../approval/crons.mjs";
 import { gravarAtomico } from "../common/util.mjs";
@@ -104,12 +106,14 @@ function availableDiskBytes(raiz, readDiskStats) {
 export const freeGb = (bytes) => (bytes >= 1e10 ? String(Math.floor(bytes / 1e9)) : (Math.floor(bytes / 1e8) / 10).toFixed(1));
 
 // The backup folder as it is now. `last` is null without any file yet; `opens` false is an external disk off or a cloud folder unmounted.
-function readBackup({ destino, perfil }, agora) {
+// `waiting`: the destination changed less than 36 h ago, so what is missing in the new folder is not late yet.
+function readBackup({ destino, perfil }, agora, changedAt = 0) {
+  const waiting = agora - changedAt <= BACKUP_MAX_MS;
   try {
     const last = ultimoBackup(destino, perfil);
-    return { opens: true, last, late: last !== null && agora - last > BACKUP_MAX_MS };
+    return { opens: true, last, waiting, late: !waiting && last !== null && agora - last > BACKUP_MAX_MS };
   } catch {
-    return { opens: false, last: null, late: false };
+    return { opens: false, last: null, waiting, late: false };
   }
 }
 
@@ -147,10 +151,10 @@ export async function checkProblems({ raiz, agora = Date.now(), buscar = fetch, 
   // Without BACKUP_DESTINO the backup was not asked for: diagnostics points out the lack, not the watchdog.
   // The daily one of a local installation doesn't alert here either: the computer may have been off, and its failure is already an alert of the timer.
   const asked = configDoBackup(ambiente), automatic = asked ? null : localBackupConfig({ raiz, ambiente, casa: home });
-  const backup = asked || automatic ? { ...readBackup(asked ?? automatic, agora), automatic: !asked } : null;
+  const backup = asked || automatic ? { ...readBackup(asked ?? automatic, agora, readBackupResult(raiz).changedAt), automatic: !asked } : null;
   // The path does not go into the alert.
   if (asked && !backup.opens) problemas.push({ chave: "backup", detalhe: "backup: a pasta de destino não abre" });
-  else if (asked && backup.last === null) problemas.push({ chave: "backup", detalhe: "backup: nenhum arquivo na pasta de destino" });
+  else if (asked && backup.last === null && !backup.waiting) problemas.push({ chave: "backup", detalhe: "backup: nenhum arquivo na pasta de destino" });
   else if (asked && backup.late) problemas.push({ chave: "backup", detalhe: `backup atrasado: último em ${hora(backup.last)}` });
   // Model provider (refused key, zero balance or below floor): only reads what
   // ops/agent/provider.mjs measured last. The run measures, at the end of this file.

@@ -5,28 +5,50 @@ import { join } from "node:path";
 
 const NOME = /^[A-Z_][A-Z0-9_]*$/;
 
-export function definirVariavel(raiz, nome, valor) {
-  if (typeof nome !== "string" || !NOME.test(nome)) throw new Error(`nome de variável inválido: ${nome}`);
-  if (valor !== null && (typeof valor !== "string" || /[\r\n]/.test(valor))) throw new Error("o valor não pode ter quebra de linha");
+// Who reads the .env: lerVariaveis, Node (--env-file), docker compose and the bash that starts the gateway (`. .env`). A plain value goes
+// as is; any other goes in single quotes, where all of them read it literally and bash runs nothing. One with a single quote goes
+// in double quotes, unless it also has what they would interpret there: that one is refused.
+const PLAIN = /^[A-Za-z0-9_./:@%+=,?-]*$/;
+function quoted(nome, valor) {
+  if (typeof valor !== "string" || /[\r\n]/.test(valor)) throw new Error("o valor não pode ter quebra de linha");
+  if (PLAIN.test(valor)) return valor;
+  const unsafe = /[\0\u2028\u2029]/.test(valor) || (valor.includes("'") && /["$`\\]/.test(valor));
+  if (unsafe) throw Object.assign(new Error("o valor tem uma combinação de caracteres que não dá para guardar com segurança"), { code: "unsafe-value", variable: nome });
+  return valor.includes("'") ? `"${valor}"` : `'${valor}'`;
+}
+
+export const definirVariavel = (raiz, nome, valor) => definirVariaveis(raiz, { [nome]: valor });
+
+// Several at once ({ name: value or null }), in a single write: whoever reads meanwhile never sees half of the change. A refused one changes nothing.
+export function definirVariaveis(raiz, variaveis) {
+  const pedidas = Object.entries(variaveis).map(([nome, valor]) => {
+    if (!NOME.test(nome)) throw new Error(`nome de variável inválido: ${nome}`);
+    return [nome, valor === null ? null : quoted(nome, valor)];
+  });
   const arquivo = join(raiz, ".env");
   const existe = existsSync(arquivo);
-  if (!existe && valor === null) return;
-  const linhas = existe ? readFileSync(arquivo, "utf8").split(/\r?\n/) : [];
+  if (!existe && pedidas.every(([, valor]) => valor === null)) return;
+  let linhas = existe ? readFileSync(arquivo, "utf8").split(/\r?\n/) : [];
   if (linhas.length && linhas[linhas.length - 1] === "") linhas.pop();
-  const eDela = (l) => new RegExp(`^[ \t]*(export[ \t]+)?${nome}[ \t]*=`).test(l);
+  for (const [nome, valor] of pedidas) linhas = comVariavel(linhas, nome, valor);
+  const temporario = arquivo + ".tmp";
+  writeFileSync(temporario, linhas.length ? linhas.join("\n") + "\n" : "", { mode: 0o600 });
+  if (process.platform !== "win32") chmodSync(temporario, 0o600);
+  renameSync(temporario, arquivo);
+}
+
+function comVariavel(linhas, nome, valor) {
+  const dela = new RegExp(`^[ \t]*(export[ \t]+)?${nome}[ \t]*=`);
   const novas = [];
   let achou = false;
   for (const l of linhas) {
-    if (!eDela(l)) { novas.push(l); continue; }
+    if (!dela.test(l)) { novas.push(l); continue; }
     if (valor === null || achou) continue; // repeated: only the first stays
     novas.push(`${nome}=${valor}`);
     achou = true;
   }
   if (valor !== null && !achou) novas.push(`${nome}=${valor}`);
-  const temporario = arquivo + ".tmp";
-  writeFileSync(temporario, novas.length ? novas.join("\n") + "\n" : "", { mode: 0o600 });
-  if (process.platform !== "win32") chmodSync(temporario, 0o600);
-  renameSync(temporario, arquivo);
+  return novas;
 }
 
 // Reads the root .env variables: name -> value (without outer quotes). Missing file: {}.

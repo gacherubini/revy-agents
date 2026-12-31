@@ -60,7 +60,8 @@ export function assinar({ chave, segredo, regiao, metodo, url, cabecalhos = {}, 
   return { ...semHost, authorization: `AWS4-HMAC-SHA256 Credential=${chave}/${escopo}, SignedHeaders=${nomes.join(";")}, Signature=${assinatura}` };
 }
 
-export const falha = (causa) => Object.assign(new Error(causa), { causaFixa: true });
+// `code`: the same cause as a fixed code, which backup-result.mjs keeps.
+export const falha = (causa, code) => Object.assign(new Error(causa), { causaFixa: true, ...(code && { code }) });
 
 async function pedido(cfg, metodo, chaveObjeto, { query = "", hashCorpo = sha256(""), envio = {}, tempoMs = TEMPO_MS, buscar = fetch } = {}) {
   const url = new URL(`${cfg.endpoint}/${codificar(cfg.bucket)}${chaveObjeto ? `/${codificar(chaveObjeto)}` : ""}${query}`);
@@ -69,7 +70,7 @@ async function pedido(cfg, metodo, chaveObjeto, { query = "", hashCorpo = sha256
   try {
     return await buscar(url.href, { method: metodo, headers, ...corpo, signal: AbortSignal.timeout(tempoMs) });
   } catch {
-    throw falha("nuvem fora do alcance");
+    throw falha("nuvem fora do alcance", "unreachable");
   }
 }
 

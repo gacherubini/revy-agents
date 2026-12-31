@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { NOME_DUMP, SEARCH_TABLES, backupLocal, configDoBackup, despejarBanco, despejarPorUrl, extrasDoBackup, faltaBackupDeHoje, fazerBackup, listarBackups, pastaTemporaria, restaurarBackup, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
+import { readBackupResult } from "./backup-result.mjs";
 import { decifrar } from "./crypto.mjs";
 import { lerAvisos } from "./notices.mjs";
 
@@ -226,6 +227,40 @@ test("cloud refusing twice on the same day: the local copy stays and the bell ri
   }
   assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz.gbb"]);
   assert.deepEqual(lerAvisos(c.raiz).avisos.map((a) => [a.tipo, a.titulo]), [["alerta", "A cópia do backup na nuvem falhou."]]);
+});
+
+test("each round leaves its result, without keys or the service's answer, and a failure keeps the last good copy", async () => {
+  const { c, run } = cloudRound(), good = fakeS3();
+  await run(AGORA, good.buscar);
+  const bytes = statSync(join(c.destino, "openclaw-2026-10-10.tgz.gbb")).size, lastSent = { at: AGORA, endpoint: "https://s3.exemplo", bucket: "brain-backup" };
+  assert.deepEqual(readBackupResult(c.raiz), { lastRun: { at: AGORA, ok: true, reason: null, cloud: "sent", cloudReason: null }, lastGood: { at: AGORA, bytes }, lastSent });
+  await run(AGORA + 1000, fakeS3({ refuse: true }).buscar);
+  assert.deepEqual(readBackupResult(c.raiz), { lastRun: { at: AGORA + 1000, ok: true, reason: null, cloud: "failed", cloudReason: "other" }, lastGood: { at: AGORA + 1000, bytes }, lastSent });
+  await run(AGORA + 2000, async () => { throw new Error("ENOTFOUND"); });
+  assert.equal(readBackupResult(c.raiz).lastRun.cloudReason, "unreachable");
+  assert.doesNotMatch(readFileSync(join(c.raiz, "estado", "backup-result.json"), "utf8"), /SEGREDO/);
+});
+
+test("chosen folder gone: the copy fails with the reason, the folder isn't created, the bell rings, and the next one works when it is back", async () => {
+  const c = cenario(), away = join(c.base, "away"), notices = () => lerAvisos(c.raiz).avisos.map((a) => a.titulo);
+  const run = (agora) => rodadaDoBackup({ raiz: c.raiz, ambiente: { BACKUP_DESTINO: c.destino }, casa: c.base, plataforma: "darwin", agora, executar: tarFalso().executar, enviar: async () => {} });
+  await run(AGORA);
+  const { lastGood } = readBackupResult(c.raiz);
+  renameSync(c.destino, away);
+  assert.equal((await run(AGORA + 1000)).status, "falhou");
+  assert.equal(existsSync(c.destino), false);
+  assert.deepEqual(readBackupResult(c.raiz), { lastRun: { at: AGORA + 1000, ok: false, reason: "folder-not-found", cloud: null, cloudReason: null }, lastGood });
+  assert.deepEqual(notices(), ["O backup de hoje falhou."]);
+  renameSync(away, c.destino);
+  assert.equal((await run(AGORA + 2000)).status, "ok");
+  assert.deepEqual(readBackupResult(c.raiz).lastRun, { at: AGORA + 2000, ok: true, reason: null, cloud: "off", cloudReason: null });
+});
+
+test("a folder that refuses writing is a reason of its own", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async () => {
+  const c = cenario();
+  chmodSync(c.destino, 0o500);
+  try { await rodadaDoBackup({ raiz: c.raiz, ambiente: { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chaveNova() }, casa: c.base, plataforma: "darwin", agora: AGORA, executar: tarFalso().executar, enviar: async () => {} }); } finally { chmodSync(c.destino, 0o700); }
+  assert.equal(readBackupResult(c.raiz).lastRun.reason, "folder-not-writable");
 });
 
 test("with system tar: file opens and brings credential, without cache", async () => {

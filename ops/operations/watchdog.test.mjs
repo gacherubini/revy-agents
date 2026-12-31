@@ -8,6 +8,7 @@ import { lerCliente } from "../common/client.mjs";
 import { registrarErro } from "../common/errors.mjs";
 import { idiomaDeTeste } from "../tests/language-fixture.mjs";
 import { bellForProblem, bellForReturn } from "./bell-texts.mjs";
+import { recordChange } from "./backup-result.mjs";
 import { lerAvisos } from "./notices.mjs";
 import { montarResumo, rodadaDoVigia as runWatchdog, verificar as checkWatchdog } from "./watchdog.mjs";
 import { reiniciar } from "./service.mjs";
@@ -265,6 +266,16 @@ test("backup: without BACKUP_DESTINO watchdog does not check, and another profil
   assert.deepEqual(await verificar({ raiz: raiz(), agora: AGORA, buscar: pronto, ambiente: {} }), []);
   const p = await verificar({ raiz: raiz(), agora: AGORA, buscar: pronto, ambiente: { BACKUP_DESTINO: destinoComBackup(1), BRAIN_PERFIL: "outro" } });
   assert.deepEqual(p, [{ chave: "backup", detalhe: "backup: nenhum arquivo na pasta de destino" }]);
+});
+
+test("backup: after a destination change the new folder has 36 hours to get its first copy", async () => {
+  const r = raiz(), HOUR = 60 * MIN;
+  recordChange(r, AGORA);
+  const keys = async (hours, folder) => (await verificar({ raiz: r, agora: AGORA + hours * HOUR, buscar: pronto, ambiente: { BACKUP_DESTINO: folder } })).map((p) => p.chave).filter((k) => k !== "timer");
+  const empty = destinoComBackup(null), old = destinoComBackup(100);
+  assert.deepEqual([await keys(1, empty), await keys(35, empty), await keys(1, old)], [[], [], []]);
+  assert.deepEqual([await keys(37, empty), await keys(37, old)], [["backup"], ["backup"]]);
+  assert.deepEqual(await keys(1, join(tmpdir(), "vigia-backup-nao-existe")), ["backup"], "a folder that doesn't open is a problem right away");
 });
 
 test("late backup becomes email on second round, with last time and without path", async () => {

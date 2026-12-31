@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { snapshot as readSnapshot } from './state.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
+import { saveDestination } from '../../ops/operations/backup-control.mjs';
 
 const AGORA = Date.parse('2026-10-10T15:00:00Z');
 const MIN = 60 * 1000;
@@ -195,6 +196,15 @@ test('health: a local installation shows its own daily backup, which no setting 
   const folder = join(home, 'Revy-backups'), file = join(folder, 'openclaw-2026-10-10.tgz.gbb'), when = new Date(AGORA - 10 * 60 * MIN);
   mkdirSync(folder); writeFileSync(file, 'x'); utimesSync(file, when, when);
   assert.deepEqual(await line(), ['ok', 'Último em 10/10, 02:00']);
+});
+
+test('health: after a change of destination, shows the new one without a restart, and does not call it late', async t => {
+  const r = raiz(t), old = backups(t, 10), chosen = backups(t, null);
+  const line = async (hours = 0) => { const i = item((await snapshot({ raiz: r, agora: AGORA + hours * 60 * MIN, buscar: pronto, ambiente: { ...EMAIL, BACKUP_DESTINO: old } })).saude, 'backup'); return [i.estado, i.texto]; };
+  assert.deepEqual(await line(), ['ok', 'Último em 10/10, 02:00']);
+  saveDestination({ raiz: r, change: { to: 'folder', path: chosen }, ambiente: {}, agora: AGORA });
+  assert.deepEqual(await line(), ['sem-informacao', 'Nenhum ainda. Ele sai sozinho uma vez por dia.']);
+  assert.deepEqual(await line(37), ['problema', 'Nenhum arquivo na pasta de backup.']);
 });
 
 test('health: full disk and database down are problems; unreadable disk says nothing', async t => {

@@ -48,13 +48,15 @@
 // The database: with Postgres up (node ops/common/database.mjs subir), docker exec -i <projetoBanco>-banco-1 pg_restore -U brain -d brain --clean --if-exists < brain-banco.dump
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, parse, relative, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
 import { createGzip } from "node:zlib";
 import { alertar } from "./alert.mjs";
+import { recordRun } from "./backup-result.mjs";
 import { bellForBackup } from "./bell-texts.mjs";
 import { bancosEm, copiarBancos, exclusoes } from "./sqlite-copy.mjs";
 import { escapar } from "../common/util.mjs";
@@ -186,13 +188,30 @@ key somewhere else (a password manager works). Without it, the backup can't be o
 const MANTER_LOCAL = 7;
 const ESPERA_DA_FALHA_MS = 3 * 60 * 60 * 1000;
 
-const defaultFolder = (casa) => join(casa, "Revy-backups");
+export const defaultFolder = (casa) => join(casa, "Revy-backups");
+export function createDefaultFolder(casa) {
+  const pasta = defaultFolder(casa);
+  mkdirSync(pasta, { recursive: true, mode: 0o700 });
+  writeFileSync(join(pasta, "LEIA-ME.txt"), LEIA_ME);
+}
+export const newBackupKey = () => randomBytes(32).toString("base64");
+export const failureMark = (raiz) => join(raiz, "estado", "backup-falhou");
+
+// `ambiente` with the BACKUP_* the workspace .env has now, read as `node --env-file` reads it. A process that is up for days (the
+// dashboard) holds the values of its start: they don't beat the file, not even those of a variable already removed from it.
+export function currentBackupEnv(raiz, ambiente = process.env) {
+  const arquivo = join(raiz, ".env");
+  if (!existsSync(arquivo)) return ambiente;
+  const ehDoBackup = ([nome]) => nome.startsWith("BACKUP_");
+  return Object.fromEntries([...Object.entries(ambiente).filter((v) => !ehDoBackup(v)), ...Object.entries(parseEnv(readFileSync(arquivo, "utf8"))).filter(ehDoBackup)]);
+}
+
 // The environment of a local installation's backup, or null when it isn't one. Only reads.
 function localEnv({ raiz, ambiente, casa }) {
   const cliente = lerCliente(raiz);
   if (cliente.local !== true || noDocker(ambiente)) return null;
-  const doEnv = lerVariaveis(raiz);
-  return { ...ambiente, BACKUP_MANTER: String(MANTER_LOCAL), ...doEnv, BRAIN_PERFIL: ambiente.BRAIN_PERFIL ?? cliente.perfil ?? "", BACKUP_DESTINO: doEnv.BACKUP_DESTINO?.trim() || defaultFolder(casa) };
+  const env = currentBackupEnv(raiz, { ...ambiente, ...lerVariaveis(raiz) });
+  return { BACKUP_MANTER: String(MANTER_LOCAL), ...env, BRAIN_PERFIL: ambiente.BRAIN_PERFIL ?? cliente.perfil ?? "", BACKUP_DESTINO: env.BACKUP_DESTINO?.trim() || defaultFolder(casa) };
 }
 // The config of the backup a local installation makes by itself, for whoever only wants to look (Monitor > Health); null when it isn't local.
 export function localBackupConfig({ raiz, ambiente = process.env, casa = homedir() }) {
@@ -202,14 +221,11 @@ export function localBackupConfig({ raiz, ambiente = process.env, casa = homedir
 
 // The backup environment of a local installation, with the default folder and key created if missing. Outside it, the environment as it came.
 export function ambienteDoLocal({ raiz, ambiente = process.env, casa = homedir() }) {
-  const env = localEnv({ raiz, ambiente, casa }), padrao = defaultFolder(casa);
+  const env = localEnv({ raiz, ambiente, casa });
   if (!env) return ambiente;
   // Only the default folder is born on its own: the one the person chose and vanished is an unplugged disk.
-  if (env.BACKUP_DESTINO === padrao) {
-    mkdirSync(padrao, { recursive: true, mode: 0o700 });
-    writeFileSync(join(padrao, "LEIA-ME.txt"), LEIA_ME);
-  }
-  if (!env.BACKUP_CHAVE?.trim()) definirVariavel(raiz, "BACKUP_CHAVE", (env.BACKUP_CHAVE = randomBytes(32).toString("base64")));
+  if (env.BACKUP_DESTINO === defaultFolder(casa)) createDefaultFolder(casa);
+  if (!env.BACKUP_CHAVE?.trim()) definirVariavel(raiz, "BACKUP_CHAVE", (env.BACKUP_CHAVE = newBackupKey()));
   return env;
 }
 
@@ -218,7 +234,7 @@ export async function backupLocal({ raiz, ambiente = process.env, casa = homedir
   if (lerCliente(raiz).local !== true || noDocker(ambiente)) return null;
   const env = ambienteDoLocal({ raiz, ambiente, casa }), { destino, perfil } = configDoBackup(env, casa);
   if (existsSync(destino) && !faltaBackupDeHoje({ destino, perfil, agora })) return null;
-  const marca = join(raiz, "estado", "backup-falhou");
+  const marca = failureMark(raiz);
   if (existsSync(marca) && agora - statSync(marca).mtimeMs < ESPERA_DA_FALHA_MS) return null;
   // Before the run: one that dies midway (computer turned off, time limit) also waits.
   mkdirSync(dirname(marca), { recursive: true });
@@ -287,9 +303,9 @@ export async function fazerBackup({ raiz, estado, destino, perfil = "", manter =
   }
   if (!existsSync(estado) || !statSync(estado).isDirectory()) throw falha("pasta de estado do OpenClaw não existe");
   // A vanished destination is an unplugged disk or unmounted cloud: creating the folder would hide that.
-  if (!existsSync(destino) || !statSync(destino).isDirectory()) throw falha("destino do backup não existe ou não é pasta");
-  if (dentroDe(resolve(raiz), destino)) throw falha("destino do backup fica dentro do repositório");
-  if (dentroDe(estado, destino)) throw falha("destino do backup fica dentro da pasta de estado");
+  if (!existsSync(destino) || !statSync(destino).isDirectory()) throw falha("destino do backup não existe ou não é pasta", "folder-not-found");
+  if (dentroDe(resolve(raiz), destino)) throw falha("destino do backup fica dentro do repositório", "folder-inside-revy");
+  if (dentroDe(estado, destino)) throw falha("destino do backup fica dentro da pasta de estado", "folder-inside-revy");
 
   const entradas = readdirSync(estado).filter((n) => !FORA.includes(n)).map((n) => `./${n}`);
   if (!entradas.length) throw falha("pasta de estado do OpenClaw está vazia");
@@ -352,7 +368,8 @@ export async function fazerBackup({ raiz, estado, destino, perfil = "", manter =
   } catch (err) {
     rmSync(parcial, { force: true });
     rmSync(final + ".parcial", { force: true });
-    throw err.causaFixa ? err : falha(`erro ao gravar o backup (${err.code ?? "sem código"})`);
+    const refused = ["EACCES", "EPERM", "EROFS"].includes(err.code) && err.path?.startsWith(destino);
+    throw err.causaFixa ? err : falha(`erro ao gravar o backup (${err.code ?? "sem código"})`, refused ? "folder-not-writable" : err.code === "ENOSPC" ? "disk-full" : undefined);
   } finally {
     if (dump) rmSync(dump, { recursive: true, force: true });
     if (temp) rmSync(temp, { recursive: true, force: true });
@@ -394,21 +411,24 @@ const TIME = noFuso("en-GB", { hourCycle: "h23", hour: "2-digit", minute: "2-dig
 // The day's file with the local time in the name: a second backup of the day doesn't erase the first in the bucket.
 const cloudName = (arquivo, agora) => basename(arquivo).replace(/\.tgz\.gbb$/, `-${TIME.format(agora).replaceAll(":", "")}$&`);
 
+// The code of a failure with a fixed cause; the code of any other error (ENOENT...) says nothing to the person.
+const codeOf = (err) => (err.causaFixa && err.code) || "other";
+
 // After the local backup, the copy to the bucket (ops/operations/cloud.mjs), which keeps every copy of the `manter` newest days.
 // A failure here does not undo the local one: it becomes its own alert and `nuvem: "falhou"` in the result.
 async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, agora, enviar, buscar }) {
   const nuvem = configDaNuvem(ambiente);
-  if (!nuvem) return { nuvem: "desligada" };
+  if (!nuvem) return { nuvem: "desligada", result: { cloud: "off" } };
   try {
     // Never uploads an unencrypted file: clear credentials do not leave this machine.
     if (!arquivo.endsWith(".gbb")) throw falha("BACKUP_CHAVE ausente");
     await enviarArquivo(nuvem, arquivo, { chave: cloudName(arquivo, agora), buscar });
     const removidosNuvem = await podarNuvem(nuvem, cfg.perfil, cfg.manter, { buscar });
-    return { nuvem: "enviado", removidosNuvem };
+    return { nuvem: "enviado", removidosNuvem, result: { cloud: "sent", sentTo: nuvem } };
   } catch (err) {
     const causa = err.causaFixa ? err.message : "erro inesperado";
     const email = await alertar(raiz, { chave: "backup-nuvem", bell: bellForBackup.cloud(), assunto: `cópia do backup na nuvem falhou: ${causa}`, linhas: [`A cópia do backup noturno no bucket falhou: ${causa}.`, "O backup desta noite existe só na pasta local, nesta máquina.", "Rodar à mão: node --env-file=.env ops/operations/backup.mjs"], agora, ambiente, enviar });
-    return { nuvem: "falhou", causaNuvem: causa, emailNuvem: email };
+    return { nuvem: "falhou", causaNuvem: causa, emailNuvem: email, result: { cloud: "failed", cloudReason: codeOf(err) } };
   }
 }
 
@@ -424,7 +444,7 @@ function perfilDoNavegador(raiz, ambiente, casa) {
   }
 }
 
-// What the scheduler calls: does the backup and, if it fails, sends the alert. Never throws.
+// What the scheduler calls: does the backup, keeps its result (backup-result.mjs) and, if it fails, sends the alert. Never throws.
 export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora = Date.now(), executar, enviar, despejar, buscar, plataforma, tmp }) {
   const cfg = configDoBackup(ambiente, casa);
   if (!cfg) return { status: "sem-destino" };
@@ -434,8 +454,11 @@ export async function rodadaDoBackup({ raiz, ambiente = process.env, casa, agora
     const url = ambiente.BRAIN_DB_URL?.trim();
     const dump = url ? () => (noDocker(ambiente) || doApp(ambiente) ? despejarPorUrl({ url, tmp }) : despejarBanco({ container, tmp })) : null;
     const r = await fazerBackup({ raiz, ...cfg, agora, executar, plataforma, tmp, casa, navegador: perfilDoNavegador(raiz, ambiente, casa), chave: ambiente.BACKUP_CHAVE?.trim() || "", despejar: despejar ?? dump, workspaceInteiro: noDocker(ambiente) || lerCliente(raiz).local === true });
-    return { status: "ok", ...r, ...(await copiarParaNuvem({ raiz, ambiente, cfg, arquivo: r.arquivo, agora, enviar, buscar })) };
+    const { result, ...nuvem } = await copiarParaNuvem({ raiz, ambiente, cfg, arquivo: r.arquivo, agora, enviar, buscar });
+    recordRun(raiz, { at: agora, bytes: r.bytes, ...result });
+    return { status: "ok", ...r, ...nuvem };
   } catch (err) {
+    recordRun(raiz, { at: agora, reason: codeOf(err) });
     const causa = err.causaFixa ? err.message : "erro inesperado";
     const email = await alertar(raiz, { chave: "backup", bell: bellForBackup.nightly(), assunto: `backup noturno falhou: ${causa}`, linhas: [`Backup noturno falhou: ${causa}.`, "A pasta de estado do OpenClaw (sessão e credenciais) ficou sem a cópia desta noite.", "Rodar à mão: node --env-file=.env ops/operations/backup.mjs"], agora, ambiente, enviar });
     return { status: "falhou", causa, email };

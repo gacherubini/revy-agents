@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { descreverHorario, HORARIO_PERSONALIZADO, proximaExecucao, ultimaRodada, validarHorario } from '../../ops/approval/crons.mjs';
 import { prontasParaLiberar } from '../../ops/approval/routines.mjs';
 import { fraseDaTool } from '../../ops/approval/approval.mjs';
+import { currentBackupEnv } from '../../ops/operations/backup.mjs';
 import { checkProblems, freeGb } from '../../ops/operations/watchdog.mjs';
 import { lerPessoas } from '../../ops/people/person.mjs';
 import { CONTA as CONTA_ZAP, lerSituacoes } from '../../ops/connections/personal-whatsapp/common.mjs';
@@ -476,7 +477,8 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   let avisosLigados = false;
   let donoComTelegram = false;
   try {
-    read = await checkProblems({ raiz, agora, ambiente, readDiskStats, home, ...(buscar ? { buscar } : {}) });
+    // The backup destination may have changed on the screen after this server started.
+    read = await checkProblems({ raiz, agora, ambiente: currentBackupEnv(raiz, ambiente), readDiskStats, home, ...(buscar ? { buscar } : {}) });
     chaves = read.problemas.map(p => p.chave);
   } catch {
     chaves = ['gateway', 'timer'];
@@ -529,7 +531,8 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
     : copy.late ? ['problema', `Atrasado. O último foi em ${dataHora(copy.last)}.`]
     : copy.last !== null ? ['ok', `Último em ${dataHora(copy.last)}`]
     // The default folder of a local installation is born with its first backup.
-    : copy.automatic ? ['sem-informacao', 'Nenhum ainda. Ele sai sozinho uma vez por dia.']
+    // A chosen one is still empty right after the change.
+    : copy.automatic || (copy.opens && copy.waiting) ? ['sem-informacao', 'Nenhum ainda. Ele sai sozinho uma vez por dia.']
     : copy.opens ? ['problema', 'Nenhum arquivo na pasta de backup.']
     : ['problema', 'A pasta de backup não abre.'];
   const disk = !Number.isFinite(freeBytes) ? ['sem-informacao', 'Sem informação']

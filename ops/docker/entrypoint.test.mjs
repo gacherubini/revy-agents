@@ -13,6 +13,7 @@ import { criarConta, criarContaComGoogle } from "../people/account.mjs";
 import { inLanguage } from "./language.mjs";
 import { definirSenha, lerSenhas, quemEntra } from "../people/password.mjs";
 import { proofHash, normalizeCode } from "./signin.mjs";
+import { saveDestination } from "../operations/backup-control.mjs";
 import { PEDIDOS_DO_APP } from "../operations/service.mjs";
 import { installationLanguage, portugueseName, serviceEnvironment, serveRequests, createSecrets, backupDestination, appsDomain, publicAddress, CLAUDE_WAITS_MS, installClaude, readServiceLog, connectGitToGithub, setTerminal, pruneExtras, prepareWorkspace, firstSignIn, restore, CONTAINER_SERVICES } from "./entrypoint.mjs";
 
@@ -65,6 +66,16 @@ test("starting again regenerates nothing; only database password follows volume'
   const after = lerVariaveis(ws);
   assert.equal(after.BRAIN_DB_URL, "postgres://brain:def456@banco:5432/brain");
   for (const name of ["BACKUP_CHAVE", "OPENCLAW_GATEWAY_TOKEN"]) assert.equal(after[name], before[name], name);
+});
+
+test("the cloud turned on from the screen stays on after the container restarts", async (t) => {
+  const ws = join(makeFolder(t), "brain"), start = () => prepareWorkspace(ws, { env: {}, senhaDoBanco: "x" });
+  await start();
+  const { BACKUP_CHAVE } = lerVariaveis(ws);
+  saveDestination({ raiz: ws, ambiente: { BRAIN_SUPERVISOR: "docker" }, change: { to: "cloud", endpoint: "https://s3.example", bucket: "copies", accessKey: "a", secretKey: "s&$ x" } });
+  await start();
+  const env = lerVariaveis(ws);
+  assert.deepEqual([env.BACKUP_DESTINO, env.BACKUP_CHAVE, env.BACKUP_S3_ENDPOINT, env.BACKUP_S3_BUCKET, env.BACKUP_S3_CHAVE, env.BACKUP_S3_SEGREDO], ["/backups", BACKUP_CHAVE, "https://s3.example", "copies", "a", "s&$ x"]);
 });
 
 test("how to enter after start: ticket while nobody entered, code with internet address, and password of who has one", async (t) => {
