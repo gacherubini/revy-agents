@@ -17,7 +17,7 @@
 // Config from the environment (.env):
 //   BACKUP_DESTINO   a folder that already exists, off the machine (synced cloud or external disk)
 //   BACKUP_CHAVE     32 bytes in base64 that encrypt the backup (keep a copy off the VPS)
-//   BACKUP_MANTER    optional, how many nights stay (default 14)
+//   BACKUP_MANTER    optional, how many days stay (default 14)
 //   BRAIN_PERFIL     optional, the same as ops/agent/gateway.sh (empty: ~/.openclaw, no profile)
 //
 // One file per night (openclaw[-<profile>]-YYYY-MM-DD.tgz[.gbb]), written under another name and only
@@ -29,7 +29,8 @@
 // This file prints neither names nor contents of what it copies, only count and size.
 //
 // With BACKUP_S3_* in .env, the night's file (the encrypted one) also goes to a bucket, Cloudflare R2 (ops/operations/cloud.mjs).
-// Then BACKUP_DESTINO may be a local folder outside the repo: the off-site copy is the bucket's.
+// There its name also has the time (openclaw[-<profile>]-YYYY-MM-DD-HHMMSS.tgz.gbb): every backup of the day stays, and
+// BACKUP_MANTER counts days, not files. Then BACKUP_DESTINO may be a local folder outside the repo: the off-site copy is the bucket's.
 //
 // Usage:
 //   node --env-file=.env ops/operations/backup.mjs [--raiz <dir>]    exits with 2 if it failed, 1 without BACKUP_DESTINO,
@@ -65,7 +66,7 @@ import { raizDoWorkspace } from "../common/roots.mjs";
 import { containerDoBanco, lerCliente, pastaNavegadorClaudeCode } from "../common/client.mjs";
 import { doApp, noDocker } from "./service.mjs";
 import { definirVariavel, lerVariaveis } from "../common/env-file.mjs";
-import { fuso } from "../common/timezone.mjs";
+import { fuso, noFuso } from "../common/timezone.mjs";
 
 const MANTER_PADRAO = 14;
 // npm/ are the plugin packages: 1.2 GB and 92 thousand files on this machine (measured on 10 Oct 2026), all reinstallable.
@@ -389,7 +390,11 @@ export async function restaurarBackup({ arquivo, pasta, chave, executar = execut
   }
 }
 
-// After the local backup, the copy to the bucket (ops/operations/cloud.mjs) with the same retention.
+const TIME = noFuso("en-GB", { hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+// The day's file with the local time in the name: a second backup of the day doesn't erase the first in the bucket.
+const cloudName = (arquivo, agora) => basename(arquivo).replace(/\.tgz\.gbb$/, `-${TIME.format(agora).replaceAll(":", "")}$&`);
+
+// After the local backup, the copy to the bucket (ops/operations/cloud.mjs), which keeps every copy of the `manter` newest days.
 // A failure here does not undo the local one: it becomes its own alert and `nuvem: "falhou"` in the result.
 async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, agora, enviar, buscar }) {
   const nuvem = configDaNuvem(ambiente);
@@ -397,7 +402,7 @@ async function copiarParaNuvem({ raiz, ambiente, cfg, arquivo, agora, enviar, bu
   try {
     // Never uploads an unencrypted file: clear credentials do not leave this machine.
     if (!arquivo.endsWith(".gbb")) throw falha("BACKUP_CHAVE ausente");
-    await enviarArquivo(nuvem, arquivo, { buscar });
+    await enviarArquivo(nuvem, arquivo, { chave: cloudName(arquivo, agora), buscar });
     const removidosNuvem = await podarNuvem(nuvem, cfg.perfil, cfg.manter, { buscar });
     return { nuvem: "enviado", removidosNuvem };
   } catch (err) {

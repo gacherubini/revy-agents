@@ -71,7 +71,8 @@ if (location.protocol !== "file:") {
     // Settings "Open when computer starts" line: without argument reads, with true/false writes.
     abrirComOComputador: (ligar) => ipcRenderer.invoke("revy:abrir-com-o-computador", ligar),
     // Settings "On this computer" tab: what to show, and do one of the actions ("modo", "pasta", "navegador", "atualizacao").
-    esteComputador: { ler: () => ipcRenderer.invoke("revy:este-computador"), fazer: (acao) => ipcRenderer.invoke("revy:este-computador-fazer", acao) },
+    // `escolherPasta`: the backup folder's path, or null. The screen hides its button when an older app lacks this function.
+    esteComputador: { ler: () => ipcRenderer.invoke("revy:este-computador"), fazer: (acao) => ipcRenderer.invoke("revy:este-computador-fazer", acao), escolherPasta: () => ipcRenderer.invoke("revy:choose-backup-folder") },
   });
   const avisar = () => ipcRenderer.send("revy:tema", document.documentElement.dataset.theme === "light" ? "light" : "dark");
   addEventListener("DOMContentLoaded", () => {

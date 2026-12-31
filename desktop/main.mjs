@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, guardarNavegacao, permissaoDaPagina, agenteSemElectron, idiomaDoApp, trocarIdioma, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logic.mjs";
+import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, guardarNavegacao, permissaoDaPagina, agenteSemElectron, idiomaDoApp, trocarIdioma, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao, chooseFolder } from "./logic.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/local-logic.mjs";
 import { criarModoLocal, limparSobrasDoLocal, matarArvore } from "./local/local-mode.mjs";
 import { recursos, usarMotor } from "./local/paths.mjs";
@@ -834,6 +834,8 @@ const DO_COMPUTADOR = {
   atualizacao: () => (atualizacao ? buscarAtualizacao() : null),
 };
 ipcMain.handle("revy:este-computador-fazer", (e, acao) => (daAtualizacao(e) && Object.hasOwn(DO_COMPUTADOR, acao) ? DO_COMPUTADOR[acao]() : false));
+// Settings "Backup": the folder is on this computer, so linked to a server nothing opens. The app only returns the path; the dashboard saves it.
+ipcMain.handle("revy:choose-backup-folder", (e) => chooseFolder(daAtualizacao(e) && usandoAqui(), () => dialog.showOpenDialog(janela, { title: tx("Pasta dos backups"), properties: ["openDirectory", "createDirectory"] })));
 
 function abreNoLogin() {
   return app.getLoginItemSettings({ args: ["--escondido"] }).openAtLogin;

@@ -157,6 +157,13 @@ export function podeFalarDaAtualizacao({ remetente, janela, principal, url, orig
 // Local mode (git, Postgres and OpenClaw inside app) exists on Windows and Mac.
 export const temModoLocal = (plataforma) => plataforma === "win32" || plataforma === "darwin";
 
+// The backup folder, picked in the system's window (`open`): its path, or null when cancelled or not allowed. Saves nothing.
+export async function chooseFolder(allowed, open) {
+  if (!allowed) return null;
+  const { canceled, filePaths } = await open();
+  return canceled ? null : filePaths[0] ?? null;
+}
+
 // What to open on start, by config.json: { local } starts mode B; { painel } opens dashboard; { tela } opens an app
 // page. `limpar`: config came from a mode this platform lacks (local on Linux), so returns to server
 // choice, without that 127.0.0.1 address.

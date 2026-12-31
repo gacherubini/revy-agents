@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { mkdtempSync, truncateSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { apagarObjeto, assinar, configDaNuvem, enviarArquivo, listarObjetos, podarNuvem } from "./cloud.mjs";
+import { apagarObjeto, assinar, configDaNuvem, enviarArquivo, listarObjetos, podarNuvem, uploadTimeLimit } from "./cloud.mjs";
 
 const VAZIO = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const CHAVES = { chave: "AKIAIOSFODNN7EXAMPLE", segredo: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", regiao: "us-east-1" };
@@ -39,7 +41,7 @@ function s3Falso({ falharPut = false, tamanhoErrado = false } = {}) {
     const chave = decodeURIComponent(u.pathname.split("/").slice(2).join("/"));
     if (op.method === "PUT") {
       if (falharPut) return new Response("<Error/>", { status: 403 });
-      objetos.set(chave, Buffer.from(op.body));
+      objetos.set(chave, Buffer.from(await new Response(op.body).arrayBuffer()));
       return new Response("", { status: 200 });
     }
     if (op.method === "HEAD") return objetos.has(chave) ? new Response(null, { status: 200, headers: { "content-length": String(objetos.get(chave).length + (tamanhoErrado ? 1 : 0)) } }) : new Response(null, { status: 404 });
@@ -61,6 +63,43 @@ test("uploads file with its name, signed, and checks size that landed", async ()
   assert.equal(s3.objetos.get("openclaw-vanusa-2026-10-26.tgz").toString(), "conteudo-do-backup");
   assert.deepEqual(s3.pedidos.map((p) => [p.metodo, p.caminho]), [["PUT", "/brain-backup/openclaw-vanusa-2026-10-26.tgz"], ["HEAD", "/brain-backup/openclaw-vanusa-2026-10-26.tgz"]]);
   assert.ok(s3.pedidos.every((p) => p.auth.startsWith("AWS4-HMAC-SHA256 Credential=k/")));
+});
+
+// S3 refuses a chunked upload, so the size has to go in the header. A real server, because the fake never sees what fetch writes.
+test("upload streams the file with its size in Content-Length, never chunked, and holds little of it in memory", async (t) => {
+  const arquivo = join(mkdtempSync(join(tmpdir(), "nuvem-")), "openclaw-2026-10-26.tgz.gbb"), size = 200 * 1024 * 1024;
+  writeFileSync(arquivo, "");
+  truncateSync(arquivo, size);
+  let put, received = 0, peak = 0;
+  const before = process.memoryUsage().external;
+  const server = createServer((req, res) => {
+    if (req.method === "HEAD") return res.writeHead(200, { "content-length": received }).end();
+    put = req.headers;
+    req.on("data", (d) => { received += d.length; peak = Math.max(peak, process.memoryUsage().external - before); }).on("end", () => res.end());
+  }).listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const r = await enviarArquivo({ ...CFG, endpoint: `http://127.0.0.1:${server.address().port}` }, arquivo);
+  assert.equal(r.bytes, size);
+  assert.equal(received, size);
+  assert.equal(put["content-length"], String(size));
+  assert.equal(put["transfer-encoding"], undefined);
+  assert.ok(peak < size / 2, `${Math.round(peak / 2 ** 20)} MB held`);
+});
+
+test("upload time limit grows with the size and leaves 20 of the daily copy's 60 minutes; the other requests get 1 minute", async (t) => {
+  const MIN = 60_000, MB = 1e6;
+  assert.equal(uploadTimeLimit(0), 10 * MIN);
+  assert.equal(uploadTimeLimit(300 * MB), 20 * MIN);
+  assert.equal(uploadTimeLimit(900 * MB), 40 * MIN);
+  assert.equal(uploadTimeLimit(5000 * MB), 40 * MIN);
+  // What each request really gets.
+  const arquivo = join(mkdtempSync(join(tmpdir(), "nuvem-")), "openclaw-2026-10-26.tgz.gbb");
+  writeFileSync(arquivo, "");
+  truncateSync(arquivo, 30 * MB);
+  const limits = t.mock.method(AbortSignal, "timeout");
+  await enviarArquivo(CFG, arquivo, { buscar: s3Falso().buscar });
+  assert.deepEqual(limits.mock.calls.map((c) => c.arguments[0]), [11 * MIN, MIN]);
 });
 
 test("refused upload or different size becomes failure with fixed cause, no secret in message", async () => {
@@ -97,4 +136,15 @@ test("podar with default (empty) profile finds openclaw-AAAA-MM-DD, without doub
   s3.objetos.set("openclaw-vanusa-2026-10-01.tgz.gbb", Buffer.from("x"));
   assert.equal(await podarNuvem(CFG, "", 2, { buscar: s3.buscar }), 2);
   assert.deepEqual([...s3.objetos.keys()].sort(), ["openclaw-2026-10-22.tgz.gbb", "openclaw-2026-10-23.tgz.gbb", "openclaw-vanusa-2026-10-01.tgz.gbb"]);
+});
+
+test("podar counts days: every copy of the newest days stays, old names without time included, other files and profiles untouched", async () => {
+  const ours = (prefix) => ["2026-10-20.tgz.gbb", "2026-10-21-023000.tgz.gbb", "2026-10-21-180000.tgz.gbb", "2026-10-22.tgz.gbb", "2026-10-22-091500.tgz.gbb", "2026-10-23-023000.tgz.gbb", "2026-10-23-023100.tgz.gbb", "2026-10-23-235959.tgz.gbb"].map((n) => prefix + n);
+  const others = ["openclaw-notes.txt", "openclaw-2026-10-01-old.tgz.gbb", "openclaw-other-notes.txt", "photos-2026-10-01.tgz.gbb"];
+  for (const [profile, prefix, neighbour] of [["", "openclaw-", "openclaw-other-"], ["other", "openclaw-other-", "openclaw-"]]) {
+    const s3 = s3Falso();
+    for (const k of [...ours(prefix), ...ours(neighbour), ...others]) s3.objetos.set(k, Buffer.from("x"));
+    assert.equal(await podarNuvem(CFG, profile, 2, { buscar: s3.buscar }), 3);
+    assert.deepEqual([...s3.objetos.keys()].sort(), [...ours(prefix).slice(3), ...ours(neighbour), ...others].sort());
+  }
 });

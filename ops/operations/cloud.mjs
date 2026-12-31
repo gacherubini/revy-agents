@@ -1,4 +1,5 @@
-// Copy of the nightly backup (the .tgz.gbb, already encrypted) to an S3 bucket off this machine: Cloudflare R2.
+// Copy of each backup (the .tgz.gbb, already encrypted) to an S3 bucket off this machine: Cloudflare R2.
+// The name there has the date and time, so no copy erases another, and the cleanup keeps every copy of the newest days.
 // Without SDK: the AWS v4 signature in node:crypto HMAC and Node's fetch, as alert.mjs does with SMTP.
 //
 // Config from the environment (.env). Without the first four, the backup stays only in the local folder:
@@ -11,10 +12,15 @@
 // Path-style address (<endpoint>/<bucket>/<key>). Errors come out with a fixed cause: neither
 // key, nor secret, nor server response go into the email.
 import { createHash, createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createReadStream, statSync } from "node:fs";
 import { basename } from "node:path";
+import { pipeline } from "node:stream/promises";
 
-const TEMPO_MS = 10 * 60 * 1000;
+const MIN_MS = 60 * 1000;
+const TEMPO_MS = MIN_MS; // every request but the upload
+// 10 minutes plus the time at 0.5 MB/s (4 Mbps, a slow home upload). At most 40: the service that runs the daily copy dies at
+// 60 (`limiteMin` in service.mjs, `limiteMs` in desktop/local/supervisor.mjs), and the copy itself is made in there too.
+export const uploadTimeLimit = (bytes) => Math.min(10 * MIN_MS + bytes / 500, 40 * MIN_MS);
 
 export function configDaNuvem(ambiente = process.env) {
   const v = (nome) => ambiente[nome]?.trim() || undefined;
@@ -27,6 +33,11 @@ export function configDaNuvem(ambiente = process.env) {
 }
 
 const sha256 = (dados) => createHash("sha256").update(dados).digest("hex");
+async function sha256DoArquivo(arquivo) {
+  const hash = createHash("sha256");
+  await pipeline(createReadStream(arquivo), hash);
+  return hash.digest("hex");
+}
 const hmac = (chave, texto) => createHmac("sha256", chave).update(texto).digest();
 // AWS encoding: everything but A-Z a-z 0-9 - _ . ~ becomes %XX.
 const codificar = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -51,25 +62,30 @@ export function assinar({ chave, segredo, regiao, metodo, url, cabecalhos = {}, 
 
 export const falha = (causa) => Object.assign(new Error(causa), { causaFixa: true });
 
-async function pedido(cfg, metodo, chaveObjeto, { query = "", corpo, buscar = fetch } = {}) {
+async function pedido(cfg, metodo, chaveObjeto, { query = "", hashCorpo = sha256(""), envio = {}, tempoMs = TEMPO_MS, buscar = fetch } = {}) {
   const url = new URL(`${cfg.endpoint}/${codificar(cfg.bucket)}${chaveObjeto ? `/${codificar(chaveObjeto)}` : ""}${query}`);
-  const headers = assinar({ ...cfg, metodo, url, hashCorpo: sha256(corpo ?? ""), cabecalhos: {} });
+  const { headers: extras, ...corpo } = envio;
+  const headers = { ...assinar({ ...cfg, metodo, url, hashCorpo }), ...extras };
   try {
-    return await buscar(url.href, { method: metodo, headers, body: corpo, signal: AbortSignal.timeout(TEMPO_MS) });
+    return await buscar(url.href, { method: metodo, headers, ...corpo, signal: AbortSignal.timeout(tempoMs) });
   } catch {
     throw falha("nuvem fora do alcance");
   }
 }
 
-// Uploads the file with its own name as key and checks by HEAD that the size matches.
-export async function enviarArquivo(cfg, arquivo, { buscar } = {}) {
-  const corpo = readFileSync(arquivo);
-  const chave = basename(arquivo);
-  const r = await pedido(cfg, "PUT", chave, { corpo, buscar });
+// Uploads the file under `chave` (by default its own name) and checks by HEAD that the size matches.
+export async function enviarArquivo(cfg, arquivo, { chave = basename(arquivo), buscar } = {}) {
+  const bytes = statSync(arquivo).size;
+  // Streamed, so a big backup doesn't have to fit in memory (readFileSync stops at 2 GiB). S3 refuses a chunked body, and the size in
+  // the header avoids it. Not fs.openAsBlob: above 4 GiB its size comes out wrong (Node 24). `window` and `redirect` stop fetch from
+  // keeping a second copy of everything it sent, in memory, for a redirect.
+  // ponytail: a single PUT, which S3 takes up to 5 GB. Multipart upload if a backup gets there.
+  const envio = { headers: { "content-length": String(bytes) }, body: (async function* () { yield* createReadStream(arquivo); })(), duplex: "half", window: null, redirect: "error" };
+  const r = await pedido(cfg, "PUT", chave, { hashCorpo: await sha256DoArquivo(arquivo), envio, tempoMs: Math.round(uploadTimeLimit(bytes)), buscar });
   if (!r.ok) throw falha(`envio para a nuvem recusado (HTTP ${r.status})`);
   const h = await pedido(cfg, "HEAD", chave, { buscar });
-  if (!h.ok || Number(h.headers.get("content-length")) !== corpo.length) throw falha("o arquivo na nuvem não tem o tamanho do local");
-  return { chave, bytes: corpo.length };
+  if (!h.ok || Number(h.headers.get("content-length")) !== bytes) throw falha("o arquivo na nuvem não tem o tamanho do local");
+  return { chave, bytes };
 }
 
 export async function listarObjetos(cfg, prefixo, { buscar } = {}) {
@@ -84,13 +100,16 @@ export async function apagarObjeto(cfg, chave, { buscar } = {}) {
   if (!r.ok && r.status !== 404) throw falha(`remoção na nuvem recusada (HTTP ${r.status})`);
 }
 
-// openclaw<suffix>-YYYY-MM-DD.tgz: the default (empty) profile has no suffix. backup.mjs names the file with the same suffix.
+// openclaw<suffix>-YYYY-MM-DD[-HHMMSS].tgz.gbb: the default (empty) profile has no suffix. backup.mjs names the file with the same suffix.
 export const sufixoDo = (perfil) => (perfil ? `-${perfil}` : "");
 
-// Same retention as the local folder: the `manter` newest nights of this profile stay. Returns how many left.
+// Counts days, not files: every copy of this profile's `manter` newest days stays, with or without the time in the name. Returns how many left.
 export async function podarNuvem(cfg, perfil, manter, { buscar } = {}) {
-  const padrao = new RegExp(`^openclaw${sufixoDo(perfil.replace(/[^A-Za-z0-9_-]/g, ""))}-\\d{4}-\\d{2}-\\d{2}\\.tgz(\\.gbb)?$`);
-  const velhos = (await listarObjetos(cfg, `openclaw${sufixoDo(perfil)}-`, { buscar })).filter((k) => padrao.test(k)).sort().reverse().slice(manter);
+  const padrao = new RegExp(`^openclaw${sufixoDo(perfil.replace(/[^A-Za-z0-9_-]/g, ""))}-(\\d{4}-\\d{2}-\\d{2})(-\\d{6})?\\.tgz(\\.gbb)?$`);
+  const copias = (await listarObjetos(cfg, `openclaw${sufixoDo(perfil)}-`, { buscar })).filter((k) => padrao.test(k));
+  const dia = (k) => padrao.exec(k)[1];
+  const ficam = new Set([...new Set(copias.map(dia))].sort().reverse().slice(0, manter));
+  const velhos = copias.filter((k) => !ficam.has(dia(k)));
   for (const k of velhos) await apagarObjeto(cfg, k, { buscar });
   return velhos.length;
 }

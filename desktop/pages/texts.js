@@ -25,6 +25,7 @@
     "Seu e-mail": "Your email",
     "Nome e e-mail assinam o histórico da sua pasta. Não criamos conta com eles.": "Your name and email sign your folder's history. We don't create an account with them.",
     "Pasta da Revy": "Revy folder",
+    "Pasta dos backups": "Backup folder",
     "Escolher…": "Choose…",
     "Onde ficam as memórias, projetos e arquivos dela. Use uma pasta vazia.": "Where its memories, projects and files are kept. Use an empty folder.",
     "O que o Revy Agents pode fazer neste computador": "What Revy Agents can do on this computer",

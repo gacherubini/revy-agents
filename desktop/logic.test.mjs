@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, guardarNavegacao, permissaoDaPagina, agenteSemElectron, idiomaDoApp, trocarIdioma, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logic.mjs";
+import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, guardarNavegacao, permissaoDaPagina, agenteSemElectron, idiomaDoApp, trocarIdioma, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao, chooseFolder } from "./logic.mjs";
 
 test("typed address becomes dashboard origin, https only off computer", () => {
   assert.equal(normalizarEndereco("painel.exemplo.com.br"), "https://painel.exemplo.com.br");
@@ -241,6 +241,31 @@ test("This computer bridge checks asker and accepts only four actions", () => {
   for (const canal of ["revy:este-computador", "revy:este-computador-fazer"]) assert.ok(preload.includes(`"${canal}"`));
   assert.match(main, /label: "Trocar de modo…", click: \(\) => trocarModo\(\)/);
   assert.equal([...main.matchAll(/sairDoLocal\(\)/g)].length, 2, "a troca só acontece depois da pergunta");
+});
+
+test("choose backup folder: path or null when cancelled; opens nothing off this computer or for another page", async () => {
+  const window = { id: 1 }, origem = "http://127.0.0.1:8787";
+  const dashboard = { remetente: window, janela: window, principal: true, url: `${origem}/configuracoes`, origem };
+  let opened = 0;
+  const choose = (asker, local, answer = { canceled: false, filePaths: ["/Volumes/HD/Backups"] }) =>
+    chooseFolder(podeFalarDaAtualizacao(asker) && local, async () => { opened++; return answer; });
+  assert.equal(await choose(dashboard, true), "/Volumes/HD/Backups");
+  assert.equal(await choose(dashboard, true, { canceled: true, filePaths: [] }), null, "cancelled");
+  assert.equal(opened, 2);
+  assert.equal(await choose(dashboard, false), null, "linked to a server");
+  assert.equal(await choose({ ...dashboard, url: "https://accounts.google.com/signin" }, true), null, "outside page");
+  assert.equal(await choose({ ...dashboard, url: "file:///app/pages/error.html" }, true), null, "the app's own page");
+  assert.equal(await choose({ ...dashboard, principal: false }, true), null, "subframe");
+  assert.equal(await choose({ ...dashboard, remetente: { id: 2 } }, true), null, "another window");
+  assert.equal(opened, 2, "no refused call opens the picker");
+});
+
+test("choose backup folder bridge checks asker and local mode, on its own channel", () => {
+  const main = readFileSync(new URL("./main.mjs", import.meta.url), "utf8"), preload = readFileSync(new URL("./preload.cjs", import.meta.url), "utf8");
+  assert.match(main, /ipcMain\.handle\("revy:choose-backup-folder", \(e\) => chooseFolder\(daAtualizacao\(e\) && usandoAqui\(\), \(\) => dialog\.showOpenDialog\(janela, \{[^}]*"openDirectory", "createDirectory"/);
+  const [firstOpening, dashboard] = preload.split('exposeInMainWorld("revyApp"');
+  assert.match(dashboard, /esteComputador: \{[^\n]*escolherPasta: \(\) => ipcRenderer\.invoke\("revy:choose-backup-folder"\)/);
+  assert.ok(!dashboard.includes('"revy:escolher-pasta"') && !firstOpening.includes('"revy:choose-backup-folder"'), "the first-opening channel checks nobody: never on the dashboard");
 });
 
 // Settings "Follow main": only the dashboard in the main window reads or saves it, only the owner (asked of the dashboard, not the

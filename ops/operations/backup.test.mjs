@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { NOME_DUMP, SEARCH_TABLES, backupLocal, configDoBackup, despejarBanco, despejarPorUrl, extrasDoBackup, faltaBackupDeHoje, fazerBackup, listarBackups, pastaTemporaria, restaurarBackup, rodadaDoBackup, ultimoBackup } from "./backup.mjs";
 import { decifrar } from "./crypto.mjs";
+import { lerAvisos } from "./notices.mjs";
 
 const AGORA = Date.parse("2026-10-10T15:00:00Z");
 const DIA = 24 * 60 * 60 * 1000;
@@ -42,6 +43,23 @@ function tarFalso({ criar = 0, listar = 0, entradas = "./openclaw.json\n./creden
     return { status: listar, stdout: entradas };
   };
   return { chamadas, executar };
+}
+
+// A fake in-memory S3: PUT stores (or refuses), HEAD says the size, GET lists, DELETE erases.
+function fakeS3({ refuse = false } = {}) {
+  const objects = new Map();
+  const buscar = async (url, op) => {
+    const u = new URL(url), key = u.pathname.split("/").slice(2).join("/");
+    if (op.method === "PUT") {
+      if (refuse) return new Response("<Error><Message>SEGREDO-S3</Message></Error>", { status: 403 });
+      objects.set(key, Buffer.from(await new Response(op.body).arrayBuffer()));
+      return new Response("", { status: 200 });
+    }
+    if (op.method === "HEAD") return new Response(null, { status: 200, headers: { "content-length": String(objects.get(key).length) } });
+    if (op.method === "DELETE") { objects.delete(key); return new Response(null, { status: 204 }); }
+    return new Response(`<ListBucketResult>${[...objects.keys()].map((k) => `<Key>${k}</Key>`).join("")}</ListBucketResult>`, { status: 200 });
+  };
+  return { objects, buscar };
 }
 
 test("writes a file with day date and leaves cache, tmp and npm out", async () => {
@@ -167,28 +185,47 @@ test("round without BACKUP_DESTINO does nothing, and successful one sends no ema
 test("with BACKUP_S3_* round uploads file; refusing cloud becomes own email and local backup stays", async () => {
   const c = cenario();
   const ambiente = { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chaveNova(), BACKUP_S3_ENDPOINT: "https://s3.exemplo", BACKUP_S3_BUCKET: "brain-backup", BACKUP_S3_CHAVE: "k", BACKUP_S3_SEGREDO: "SEGREDO-S3" };
-  const subidos = new Map();
-  const buscar = async (url, op) => {
-    const chave = new URL(url).pathname.split("/").slice(2).join("/");
-    if (op.method === "PUT") { subidos.set(chave, op.body.length); return new Response("", { status: 200 }); }
-    if (op.method === "HEAD") return new Response(null, { status: 200, headers: { "content-length": String(subidos.get(chave)) } });
-    return new Response("<ListBucketResult></ListBucketResult>", { status: 200 });
-  };
+  const { objects, buscar } = fakeS3();
   const emails = [];
   const enviar = async (m) => emails.push(m);
   const r = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, plataforma: "darwin", agora: AGORA, executar: tarFalso().executar, enviar, buscar });
   assert.equal(r.status, "ok");
   assert.equal(r.nuvem, "enviado");
-  assert.deepEqual([...subidos.keys()], ["openclaw-2026-10-10.tgz.gbb"]);
+  assert.deepEqual([...objects.keys()], ["openclaw-2026-10-10-120000.tgz.gbb"]);
   assert.deepEqual(emails, []);
 
-  const recusa = async () => new Response("<Error><Message>SEGREDO-S3</Message></Error>", { status: 403 });
-  const f = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, plataforma: "darwin", agora: AGORA, executar: tarFalso().executar, enviar, buscar: recusa });
+  const f = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, plataforma: "darwin", agora: AGORA, executar: tarFalso().executar, enviar, buscar: fakeS3({ refuse: true }).buscar });
   assert.equal(f.status, "ok");
   assert.deepEqual([f.nuvem, f.causaNuvem, f.emailNuvem], ["falhou", "envio para a nuvem recusado (HTTP 403)", "enviado"]);
   assert.ok(existsSync(join(c.destino, "openclaw-2026-10-10.tgz.gbb")));
   assert.equal(emails[0].assunto, "[brain] cópia do backup na nuvem falhou: envio para a nuvem recusado (HTTP 403)");
   assert.doesNotMatch(emails[0].texto, /SEGREDO/);
+});
+
+// The round's options with the cloud on, for the tests that run it more than once.
+function cloudRound() {
+  const c = cenario();
+  const ambiente = { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chaveNova(), BACKUP_S3_ENDPOINT: "https://s3.exemplo", BACKUP_S3_BUCKET: "brain-backup", BACKUP_S3_CHAVE: "k", BACKUP_S3_SEGREDO: "SEGREDO-S3" };
+  return { c, run: (agora, buscar) => rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.base, plataforma: "darwin", agora, executar: tarFalso().executar, enviar: async () => {}, buscar }) };
+}
+
+test("two rounds on the same day leave two copies in the bucket, named with the local time, and one local file", async () => {
+  const { c, run } = cloudRound(), s3 = fakeS3();
+  // Midnight in São Paulo is hour 00, not 24.
+  assert.equal((await run(Date.parse("2026-10-10T00:00:05-03:00"), s3.buscar)).nuvem, "enviado");
+  assert.equal((await run(Date.parse("2026-10-10T23:07:09-03:00"), s3.buscar)).nuvem, "enviado");
+  assert.deepEqual([...s3.objects.keys()], ["openclaw-2026-10-10-000005.tgz.gbb", "openclaw-2026-10-10-230709.tgz.gbb"]);
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz.gbb"]);
+});
+
+test("cloud refusing twice on the same day: the local copy stays and the bell rings once", async () => {
+  const { c, run } = cloudRound(), s3 = fakeS3({ refuse: true });
+  for (const agora of [AGORA, AGORA + 60_000]) {
+    const r = await run(agora, s3.buscar);
+    assert.deepEqual([r.status, r.nuvem], ["ok", "falhou"]);
+  }
+  assert.deepEqual(readdirSync(c.destino), ["openclaw-2026-10-10.tgz.gbb"]);
+  assert.deepEqual(lerAvisos(c.raiz).avisos.map((a) => [a.tipo, a.titulo]), [["alerta", "A cópia do backup na nuvem falhou."]]);
 });
 
 test("with system tar: file opens and brings credential, without cache", async () => {
@@ -380,16 +417,10 @@ test("round reads BACKUP_CHAVE and BRAIN_NAVEGADOR from environment; without key
 test("with key and cloud, .tgz.gbb is what goes up", async () => {
   const c = cenario();
   const ambiente = { BACKUP_DESTINO: c.destino, BACKUP_CHAVE: chaveNova(), BACKUP_S3_ENDPOINT: "https://conta.r2.cloudflarestorage.com", BACKUP_S3_BUCKET: "brain-backup", BACKUP_S3_CHAVE: "k", BACKUP_S3_SEGREDO: "s" };
-  const subidos = new Map();
-  const buscar = async (url, op) => {
-    const chave = new URL(url).pathname.split("/").slice(2).join("/");
-    if (op.method === "PUT") { subidos.set(chave, op.body.length); return new Response("", { status: 200 }); }
-    if (op.method === "HEAD") return new Response(null, { status: 200, headers: { "content-length": String(subidos.get(chave)) } });
-    return new Response("<ListBucketResult></ListBucketResult>", { status: 200 });
-  };
+  const { objects, buscar } = fakeS3();
   const r = await rodadaDoBackup({ raiz: c.raiz, ambiente, casa: c.casa, tmp: c.tmp, plataforma: "darwin", agora: AGORA, enviar: async () => {}, buscar });
   assert.equal(r.nuvem, "enviado");
-  assert.deepEqual([...subidos.keys()], ["openclaw-2026-10-10.tgz.gbb"]);
+  assert.deepEqual([...objects.keys()], ["openclaw-2026-10-10-120000.tgz.gbb"]);
 });
 
 test("restore: decrypts and extracts into empty folder; refuses folder with content, wrong key and vanished file", async () => {
