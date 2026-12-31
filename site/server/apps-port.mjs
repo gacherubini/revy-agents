@@ -18,6 +18,9 @@ const BILHETE_MS = 60_000, MAX_BILHETES = 50, MAX_ENTRADAS = 50, CONECTAR_MS = 5
 // The dashboard's never reach the app, nor does the app write them: on 127.0.0.1 both may have the same host name (server.mjs, COOKIE and neighbors).
 // The cf_ ones are the Cloudflare Access login: whoever has them passes the dashboard front door.
 const nossoCookie = (nome) => /^painel_/i.test(nome) || /^revy_app/i.test(nome) || /^__(?:Host|Secure)-(?:revy|painel)/i.test(nome) || /^cf_(?:authorization|appsession)$/i.test(nome);
+// The open app may be a Revy too (a task of this repo), with the dashboard's cookie names. The browser keeps the app's under `app_`, and they go back to
+// the app with their own name: without this its sign-in never stuck, and the dashboard's still never go in.
+const DO_PAINEL = /^painel_/i, DO_APP = /^app_(?=painel_)/i;
 const DE_SALTO = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 // Who the visitor is and where they came from: the app answers only the owner, and one of them would make it build a wrong address.
 const DE_PROXY = /^(?:cf-|x-forwarded-|x-real-ip$|forwarded$|true-client-ip$|cdn-loop$|via$)/;
@@ -43,7 +46,7 @@ export function cabecalhosParaOApp(crus, { fora, porta }) {
   for (const [nome, valor] of lista) {
     const n = nome.toLowerCase();
     if (salto.has(n) || DE_PROXY.test(n) || n === 'host' || n === 'expect') continue;
-    if (n === 'cookie') { const c = cookiesDe(valor).filter(([k]) => !nossoCookie(k)).map(([k, v]) => (k ? `${k}=${v}` : v)).join('; '); if (c) saida.push(nome, c); continue; }
+    if (n === 'cookie') { const c = cookiesDe(valor).filter(([k]) => !nossoCookie(k)).map(([k, v]) => (k ? `${k.replace(DO_APP, '')}=${v}` : v)).join('; '); if (c) saida.push(nome, c); continue; }
     // Django, Vite and Next check both against Host. Another site's passes as it came: the app is who refuses.
     if (n === 'origin') { saida.push(nome, valor === fora ? dentro : valor); continue; }
     if (n === 'referer') { saida.push(nome, valor === fora || valor.startsWith(`${fora}/`) ? dentro + valor.slice(fora.length) : valor); continue; }
@@ -51,11 +54,11 @@ export function cabecalhosParaOApp(crus, { fora, porta }) {
   }
   return ['Host', dentro.slice('http://'.length), ...saida];
 }
-/** The app's Set-Cookie without reach outside it: without Domain, and never with a name of ours (null). */
+/** The app's Set-Cookie without reach outside it: without Domain, and never with a name of ours (`painel_*` gets the `app_` prefix; the others, null). */
 export function cookieDoApp(valor) {
   const [par, ...resto] = String(valor).split(';'), nome = par.includes('=') ? par.slice(0, par.indexOf('=')).trim() : '';
-  if (!nome || nossoCookie(nome)) return null;
-  return [par.trim(), ...resto.map((a) => a.trim()).filter((a) => a && !/^domain\s*(?:=|$)/i.test(a))].join('; ');
+  if (!nome || (nossoCookie(nome) && !DO_PAINEL.test(nome))) return null;
+  return [`${DO_PAINEL.test(nome) ? 'app_' : ''}${par.trim()}`, ...resto.map((a) => a.trim()).filter((a) => a && !/^domain\s*(?:=|$)/i.test(a))].join('; ');
 }
 /** The inside address (localhost:<app port>) becomes again a path of the outside address. The relative one stays as is. */
 export function enderecoParaFora(valor, porta) {
