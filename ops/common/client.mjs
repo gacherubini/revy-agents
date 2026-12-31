@@ -15,7 +15,8 @@
 // read-only repo, and any valid `owner/name` that the person's gh/git can clone.
 // `esperarTestes: true` (channel `main`, separate folders): the commit only goes out with `testes.yml` green on GitHub, without the 10 min wait.
 // `voltarSozinho: true` (separate folders): a deploy that takes down the dashboard or the gateway rolls back to the previous commit. ops/operations/deploy.mjs.
-// `modulos` turns on the phase 2 pieces, one by one ({ "pessoas": true }); anything not there, or not true, stays off. A new workspace
+// `modulos` turns on the phase 2 pieces, one by one ({ "pessoas": true }); anything not there, or not true, stays off. The exception
+// is `fila`: not there, it is on (filaLigada), and ops/company/multiperson-queue.mjs still asks for two people. A new workspace
 // starts with the ones in templates/workspace/config/cliente.json; an existing file is never completed from there.
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -127,11 +128,11 @@ function analisarCliente(raiz) {
     dado = JSON.parse(readFileSync(join(raiz, "config", "cliente.json"), "utf8"));
   } catch (e) {
     if (e.code !== "ENOENT") avisar("arquivo", `config/cliente.json não é JSON válido: ${e.message}`);
-    return { cliente: { ...PADRAO_CLIENTE }, problemas };
+    return { cliente: { ...PADRAO_CLIENTE }, problemas, filaLigada: e.code === "ENOENT" };
   }
   if (!dado || typeof dado !== "object" || Array.isArray(dado)) {
     avisar("arquivo", "config/cliente.json não é um objeto");
-    return { cliente: { ...PADRAO_CLIENTE }, problemas };
+    return { cliente: { ...PADRAO_CLIENTE }, problemas, filaLigada: false };
   }
   const cliente = { ...PADRAO_CLIENTE };
   for (const [campo, valido] of Object.entries(REGRAS)) {
@@ -143,7 +144,8 @@ function analisarCliente(raiz) {
     }
   }
   cliente.modulos = lerModulos(dado.modulos, (frase) => avisar("modulos", frase));
-  return { cliente, problemas };
+  const m = dado.modulos;
+  return { cliente, problemas, filaLigada: m === undefined || (!!m && typeof m === "object" && !Array.isArray(m) && (m.fila === undefined || m.fila === true)) };
 }
 
 function lerModulos(bruto, avisar) {
@@ -165,6 +167,8 @@ function lerModulos(bruto, avisar) {
 export const claudeNoChat = (c) => c.terminal === true || c.claudeSemTerminal === true;
 
 export const moduloLigado = (nome, raiz = raizDoWorkspace()) => lerCliente(raiz).modulos[nome] === true;
+// `lerCliente().modulos` cannot tell "not written" from `false`; for `fila` the difference counts. Off when written as anything but true, or when the file or `modulos` is unusable.
+export const filaLigada = (raiz = raizDoWorkspace()) => analisarCliente(raiz).filaLigada;
 
 export const containerDoBanco = (c) => `${c.projetoBanco}-banco-1`;
 export const pastaNavegador = (c, casa) => posix.join(casa, c.pastaDados, "navegador");
