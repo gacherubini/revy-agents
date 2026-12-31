@@ -126,6 +126,10 @@
 .ch-mais summary{display:flex;align-items:center;gap:6px;width:fit-content;min-height:calc(32*var(--p));color:var(--muted);font-size:calc(15*var(--p));list-style:none;cursor:pointer}
 .ch-mais summary::-webkit-details-marker,.ch-anda summary::-webkit-details-marker{display:none}
 .ch-mais summary:hover{color:var(--ink)}
+.ch-falou{margin:0 0 calc(16*var(--p));padding-left:calc(14*var(--p));border-left:1px solid var(--line)}
+.ch-falou>div{display:flex;align-items:center;justify-content:space-between;gap:calc(12*var(--p))}
+.ch-falou small{color:var(--muted)}
+.ch-pede .ch-falou p{margin:0;color:var(--ink);white-space:pre-line;overflow-wrap:anywhere}
 .ch-mais .ch-texto{margin:calc(4*var(--p)) 0 0;color:var(--muted)}
 .ch-ponta svg{flex:none;width:calc(15*var(--p));height:calc(15*var(--p));fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .ch-ponta summary svg{transition:transform .2s}

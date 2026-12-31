@@ -100,6 +100,11 @@ const TRACOS = {
 const icone = (nome) => deHtml(`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${TRACOS[nome]}"/></svg>`);
 const botao = (texto, k, fazer, classe = '') => { const b = el('button', `ch-bt ${classe}`.trim(), texto); b.type = 'button'; b.dataset.k = k; b.addEventListener('click', () => fazer(b)); return b; };
 const linha = (texto, classe = '') => el('p', classe, texto);
+// It stopped because trying again changed nothing (ops/pipeline/brakes.mjs, in the two languages it comes in): resuming alone stops at the same place.
+const GOES_NOWHERE = /voltas sem mudar nada|a mesma falha \d|rounds without changing anything|the same failure/i;
+const HEAR_AGAIN_MS = 20_000, MAX_SAID = 320;
+const plainText = (t) => t.replace(/```[^\n]*\n?/g, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s{0,3}(#{1,6}|>)\s+/gm, '').replace(/(\*\*|__|~~|`)/g, '').replace(/\n{2,}/g, '\n').trim();
+const cutAtWord = (t, max) => (t.length > max ? `${t.slice(0, max).replace(/\s+\S*$/, '')}…` : t);
 
 export const EXEMPLOS = [['conserta', tx('Conserta um erro que eu achei')], ['quero', tx('Quero uma função nova')], ['fala', tx('Como estão as tarefas?')], ['sobe', tx('Passa uma tarefa na frente')]];
 
@@ -268,6 +273,19 @@ export function criarChatDeTarefas(d) {
 
   // Trying what the PR brings, before accepting it.
   const appDaTarefa = (t, e) => (apps.tem(t.numero, true) && !isClosed(e) ? apps.para(t.numero) : null);
+  // Stuck, the short reason rarely says what is missing; the last thing the agent said in the task's own conversation does. Read while it is on
+  // the panel. Kept by task: a read that fails leaves what was there, and the next one tries again.
+  const lastWords = new Map(); // number -> { text, readAt }
+  async function hear(t) {
+    const was = lastWords.get(t.numero); if (!t.conversa || performance.now() - was?.readAt < HEAR_AGAIN_MS) return;
+    const now = { text: was?.text ?? '', readAt: performance.now() }; lastWords.set(t.numero, now);
+    try { const { mensagens } = await d.pedir(`/api/conversas/mensagens?id=${encodeURIComponent(t.conversa)}&limite=20`); now.text = plainText(mensagens.findLast((m) => m.role === 'assistant' && !m.parado && m.texto?.trim())?.texto ?? ''); } catch { return; }
+    if (now.text !== (was?.text ?? '')) steady(pintarPedido);
+  }
+  function whatItSaid(t) {
+    const text = lastWords.get(t.numero)?.text; if (!text) return [];
+    return [el('div', 'ch-falou', el('div', '', el('small', '', tx('O que o agente disse por último')), botao(tx('Ver tudo'), 'ver-tudo', (b) => abrirTarefa(t.numero, b), 'quieto')), el('p', '', cutAtWord(text, MAX_SAID)))];
+  }
   const resume = (t, e, classe) => holds(e, tx('Retomar'), 'sim', { url: '/api/esteira/retomar', body: { numero: t.numero }, done: tx('A tarefa voltou a andar') }, classe);
   const TAREFA = {
     responder: corpoDaDuvida,
@@ -276,8 +294,9 @@ export function criarChatDeTarefas(d) {
     conta: (t, e) => [el('h4', '', t.contaParada === 'login' ? tx('Login expirado') : tx('Parada no limite')), linha(esperaDoCard(t)?.texto ?? ''),
       acoes(botaoDaConta(t, e, 'cheio'), botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b)))],
     retomar: (t, e) => t.travando ? [el('h4', '', tx('Travou num problema da revisão')), oQueTrava(t.travando),
-      acoes(botao(tx('Responder'), 'liga', () => ligar(t.numero), 'cheio'), resume(t, e))] : [el('h4', '', tx('Travou')), ...(t.motivo ? [linha(t.motivo)] : []),
-      acoes(t.contaParada && t.podeTrocarConta ? botaoDaConta(t, e) : null, resume(t, e, 'cheio'), botao(tx('Responder'), 'liga', () => ligar(t.numero)))],
+      acoes(botao(tx('Responder'), 'liga', () => ligar(t.numero), 'cheio'), resume(t, e))] : [el('h4', '', tx('Travou')), ...(t.motivo ? [linha(t.motivo)] : []), ...whatItSaid(t),
+      ...(GOES_NOWHERE.test(t.motivo ?? '') ? [acoes(botao(tx('Responder'), 'liga', () => ligar(t.numero), 'cheio'), resume(t, e))]
+        : [acoes(t.contaParada && t.podeTrocarConta ? botaoDaConta(t, e) : null, resume(t, e, 'cheio'), botao(tx('Responder'), 'liga', () => ligar(t.numero)))])],
     decidir: (t) => [el('h4', '', tx('Falta a sua decisão')), t.travando ? oQueTrava(t.travando) : linha(tx('O Dev e a revisão não concordaram num ponto.')), acoes(botao(t.travando ? tx('Ver e decidir') : tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b, 'revisao'), 'cheio'))],
     comentario: (t, e) => [el('h4', '', tx('Comentaram na PR')), linha(tx('Escolha o que a equipe deve atender.')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), linkDaPr(t)), appDaTarefa(t, e)],
     conferir: (t) => [el('h4', '', tx('No ar, falta você conferir')), acoes(botao(tx('Ver detalhes'), 'abre', (b) => abrirTarefa(t.numero, b), 'cheio'), botao(tx('Pedir ajuste'), 'liga', () => ligar(t.numero)))],
@@ -502,12 +521,12 @@ export function criarChatDeTarefas(d) {
     return el('div', 'ch-lista', el('div', 'ch-lista-topo'), tabs);
   }
   const withKey = (n, k) => { n.dataset.k = k; return n; };
-  const assinaturaDe = (item) => [item.chave, apps.tem(item.numero, true), item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.prCommit, item.tarefa.indoParaMain, item.tarefa.sobras, item.tarefa.travando, item.tarefa.aceitaMain, esperaDoEnvio(item.tarefa), item.tarefa.contaParada, item.tarefa.podeTrocarConta, item.tarefa.retomarEm, item.tarefa.conta]];
+  const assinaturaDe = (item) => [item.chave, apps.tem(item.numero, true), item.confirmacao, item.tarefa && [item.tarefa.titulo, item.tarefa.papeis, item.tarefa.motivo, item.tarefa.acao, item.tarefa.plano, item.tarefa.podeMandarNaMain, item.tarefa.prCommit, item.tarefa.indoParaMain, item.tarefa.sobras, item.tarefa.travando, lastWords.get(item.numero)?.text, item.tarefa.aceitaMain, esperaDoEnvio(item.tarefa), item.tarefa.contaParada, item.tarefa.podeTrocarConta, item.tarefa.retomarEm, item.tarefa.conta]];
   const sigOf = (e) => [e.id, assinaturaDe(e.item), e.state, e.since, e.send?.label, e.next?.label, e.sent?.label, e.note, e.text, e.fresh, questionOf(e) && answers.get(questionOf(e).id)?.map((x) => [x.value, [...x.marks], x.writing !== null])];
 
   function paintPanel(s, p) {
     const tab = p.shown, alone = tab.requests.length === 1 ? tab.requests[0] : null, all = p.tabs.flatMap((t) => t.requests), done = all.filter(isClosed).length, open = all.filter(isPending).length;
-    for (const e of tab.requests) e.fresh = false;
+    for (const e of tab.requests) { e.fresh = false; if (e.item.tipo === 'retomar' && !e.item.tarefa.travando && isPending(e)) hear(e.item.tarefa); }
     s.className = `ch-pede ${alone ? classeDoPapel(topo(alone.item).id) : ''}${p.list ? ' em-lista' : ''}${done < all.length ? ' espera' : ''}`.replace(/\s+/g, ' ').trim();
     s.dataset.chave = tab.requests[0].key;
     settle(s, [...(p.list ? [['list', '', listOf]] : []), ['pane', JSON.stringify([tab.id, armado, tab.requests.map(sigOf), [...tab.ticked]]), () => paneOf(tab)], ['foot', '', () => el('div', 'ch-pe')], ['live', '', () => live]]);

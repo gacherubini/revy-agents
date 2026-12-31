@@ -88,6 +88,7 @@ async function open(t, house, w, { width = 1440, height = 900, theme = 'dark', l
       if (route === '/api/esteira/conversa') return json(mine());
       if (route === '/api/esteira/cards') return json({ cards: w.data.tarefas.map((x) => ({ ...x, origem: CHAT })) });
       if (route === '/api/esteira/card' && u.searchParams.get('numero')) return json(w.card);
+      if (route === '/api/conversas/mensagens') { const n = Number(u.searchParams.get('id').slice(-4)); (w.reads ??= []).push(n); return w.said?.[n] ? json({ mensagens: w.said[n], maisAntigas: false, maisNovas: false }) : json({ erro: 'Conversa não encontrada.' }, 404); }
       if (route === '/api/esteira/opcoes') return json({ modelos: [], semAcesso: null });
       if (route === '/api/esteira/esperando') return json({ itens: [] });
       if (route === '/api/conversas') return json(u.searchParams.get('id') ? { conversa: { ...chat, ...mine() } } : { conversas: [chat] });
@@ -102,6 +103,8 @@ async function open(t, house, w, { width = 1440, height = 900, theme = 'dark', l
 }
 const photo = async (p, name) => { if (PHOTOS) { mkdirSync(PHOTOS, { recursive: true }); await p.screenshot({ path: join(PHOTOS, `${name}.png`) }); } };
 const reread = async (p) => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(200); };
+// Leaving the page sends at once what is held: the tests that are not about the 5 s do not wait them.
+const leave = (p) => p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; });
 const tab = (p, n) => p.locator('.ch-aba', { hasText: `#${n}` });
 const states = (p) => p.locator('.ch-aba small').allTextContents();
 const option = (p, n) => p.locator('.ch-pane .ch-opcao').nth(n);
@@ -153,17 +156,17 @@ test('within the 5 s a choice changes or is undone, and only the last one goes',
 
 test('after it is sent, another choice goes to the task as a message, and the screen says it does not undo; also while the first is on its way', opts, async (t) => {
   const w = world(FIVE()), p = await open(t, await start(t), w);
-  await option(p, 0).click(); await p.locator('.ch-estado.sent').waitFor(); assert.match(await p.locator('.ch-aviso').innerText(), /vai como mensagem para a tarefa. Não desfaz o que ela já começou/);
+  await option(p, 0).click(); await leave(p); await p.locator('.ch-estado.sent').waitFor(); assert.match(await p.locator('.ch-aviso').innerText(), /vai como mensagem para a tarefa. Não desfaz o que ela já começou/);
   await photo(p, 'sent-note-1440');
   await option(p, 1).click(); assert.equal(await p.locator('.ch-pe .ch-estado span').innerText(), 'Vai em 5 s: Direto dos Correios');
   await p.locator('[data-k=desfaz]').click(); assert.equal(await p.locator('.ch-opcao').first().getAttribute('aria-pressed'), 'true', 'back to what the task has');
-  await option(p, 1).click(); await until(() => w.sent('mensagem').length, 'the message');
+  await option(p, 1).click(); await leave(p); await until(() => w.sent('mensagem').length, 'the message');
   assert.deepEqual(w.sent('mensagem'), [{ numero: 41, texto: 'Mudei a resposta de "Qual frete usar no Norte?" para: Direto dos Correios' }]); assert.equal(w.sent('responder').length, 1);
   // The first send is still on its way: the click counts, and goes after it.
   let release; w.before = (route, b) => (b.numero === 43 && route.endsWith('responder') ? new Promise((ok) => { release = ok; }) : null);
-  await tab(p, 43).click(); await option(p, 0).click(); await until(() => release, 'the first'); await option(p, 1).click();
+  await tab(p, 43).click(); await option(p, 0).click(); await leave(p); await until(() => release, 'the first'); await option(p, 1).click();
   assert.equal(await p.locator('.ch-pe .ch-estado span').innerText(), 'Enviando. Depois vai a mudança: Não, pede a senha uma vez');
-  release(); await until(() => w.sent('mensagem').length === 2, 'the change'); assert.match(w.sent('mensagem')[1].texto, /para: Não, pede a senha uma vez$/);
+  release(); await p.locator('.ch-estado.held').waitFor(); await leave(p); await until(() => w.sent('mensagem').length === 2, 'the change'); assert.match(w.sent('mensagem')[1].texto, /para: Não, pede a senha uma vez$/);
   assert.deepEqual(w.errors, []);
 });
 
@@ -185,7 +188,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) test(`confirmations: ti
   const change = p.locator('.ch-conf', { hasText: 'Pedir esta mudança' }), text = change.locator('.ch-texto');
   assert.equal(await text.textContent(), CHANGE); assert.equal(await text.evaluate((n) => n.scrollHeight <= n.clientHeight + 1), true);
   assert.equal(await change.evaluate((n) => { const a = n.querySelector('.ch-texto').getBoundingClientRect(), b = n.querySelector('[data-k^=sim]').getBoundingClientRect(); return b.top >= a.bottom; }), true);
-  await change.locator('[data-k^=sim]').click(); await change.locator('.ch-estado.sent').waitFor(); assert.equal(w.sent('confirmacao').length, 2);
+  await change.locator('[data-k^=sim]').click(); await leave(p); await change.locator('.ch-estado.sent').waitFor(); assert.equal(w.sent('confirmacao').length, 2);
   assert.deepEqual(w.errors, []);
 });
 
@@ -218,21 +221,21 @@ test('reload, close and hide within the 5 s: what they answered goes, once', opt
   assert.equal(answered(w)[43], 'Sim, junta as contas');
   // Hidden (another tab in front): it goes at once.
   await p.waitForSelector('.ch-aba'); await tab(p, 44).click(); await option(p, 0).click(); const t0 = Date.now();
-  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; });
+  await leave(p);
   await until(() => w.data.avisos.length === 4, 'the one hidden'); assert.ok(Date.now() - t0 < 2500); assert.deepEqual(w.errors, []);
 });
 
 test('answered in another tab: shows as answered here, and a 409 is explained instead of asking to try again', opts, async (t) => {
   const w = world(FIVE(), [conf(62, 'cancelar')]), house = await start(t), p = await open(t, house, w), other = await open(t, house, w, { ctx: p.context() });
-  await tab(other, 42).click(); await option(other, 0).click(); await tab(other, 43).click(); await option(other, 0).click();
+  await tab(other, 42).click(); await option(other, 0).click(); await tab(other, 43).click(); await option(other, 0).click(); await leave(other);
   await until(() => w.data.avisos.length === 2, 'the other tab');
   await reread(p); await tab(p, 42).locator('small', { hasText: 'Já respondida em outro lugar' }).waitFor(); await tab(p, 42).click();
   assert.match(await p.locator('.ch-aviso').innerText(), /Valeu a resposta "Não, só um por compra"/); assert.equal(await p.locator('.ch-opcao:enabled').count(), 0); await photo(p, 'elsewhere-1440');
   // Both chose for #44, and this one had not seen it.
-  await tab(p, 44).click(); await option(p, 1).click(); w.before = (r, b) => { if (b.numero === 44) { w.before = null; const x = w.data.tarefas.find((y) => y.numero === 44); w.data.avisos.push({ id: 'duvida-q44', numero: 44, titulo: x.titulo, tipo: 'duvida', quando: at(-3), pergunta: x.acao.pergunta, respostas: { [EXPORT.question]: 'CSV' }, fechado: at(0) }); x.acao = null; return { status: 409, corpo: { erro: 'Essa pergunta já foi respondida.' } }; } return null; };
+  await tab(p, 44).click(); await option(p, 1).click(); w.before = (r, b) => { if (b.numero === 44) { w.before = null; const x = w.data.tarefas.find((y) => y.numero === 44); w.data.avisos.push({ id: 'duvida-q44', numero: 44, titulo: x.titulo, tipo: 'duvida', quando: at(-3), pergunta: x.acao.pergunta, respostas: { [EXPORT.question]: 'CSV' }, fechado: at(0) }); x.acao = null; return { status: 409, corpo: { erro: 'Essa pergunta já foi respondida.' } }; } return null; }; await leave(p);
   await p.locator('.ch-pe .ch-estado.gone').waitFor(); assert.match(await p.locator('.ch-aviso').innerText(), /Valeu a resposta "CSV"\. A sua, "Excel", não foi usada\./); assert.equal(await p.locator('[data-k=repete]').count(), 0);
   // A confirmation that fell.
-  await p.locator('.ch-aba').first().click(); await p.locator('[data-k=sim]').click(); w.data.confirmacoes = [];
+  await p.locator('.ch-aba').first().click(); await p.locator('[data-k=sim]').click(); w.data.confirmacoes = []; await leave(p);
   await p.locator('.ch-pe .ch-estado.gone').waitFor(); assert.match(await p.locator('.ch-aviso').innerText(), /não vale mais/); assert.deepEqual(w.errors, []);
 });
 
@@ -287,7 +290,7 @@ for (const [width, height, theme] of [[1280, 860, 'dark'], [390, 844, 'light']])
   const over = () => p.evaluate(() => [...document.querySelectorAll('.ch-pede, .ch-pede *')].filter((n) => n.getBoundingClientRect().right > document.documentElement.clientWidth + 1).length); assert.equal(await over(), 0);
   await card.scrollIntoViewIfNeeded(); await photo(p, `grant-${width}`);
   w.before = (route) => (route === '/api/esteira/confirmacao' ? { status: 500, corpo: { erro: 'Não consegui concluir. Tente atualizar a página.' } } : null);
-  await card.locator('[data-k=sim]').click(); await card.locator('.ch-estado.failed').waitFor();
+  await card.locator('[data-k=sim]').click(); await leave(p); await card.locator('.ch-estado.failed').waitFor();
   assert.match(await card.locator('.ch-aviso').innerText(), /Não consegui concluir/); assert.equal(await p.locator('.ch-recado').count(), 0); assert.equal(await card.locator('.ch-linhas li').count(), 7, 'the item stays'); assert.equal(await over(), 0);
   await card.locator('[data-k=repete]').scrollIntoViewIfNeeded(); await photo(p, `grant-failed-${width}`);
   w.before = null; await card.locator('[data-k=repete]').click(); await card.locator('.ch-estado.sent').waitFor(); assert.equal(w.sent('confirmacao').length, 2);
@@ -296,6 +299,22 @@ for (const [width, height, theme] of [[1280, 860, 'dark'], [390, 844, 'light']])
   await p.reload(); await p.locator('.ch-conf').first().waitFor();
   assert.deepEqual(await p.locator('.ch-conf h4').allTextContents(), ['Mandar 3 tarefas na main, nesta ordem?', 'Criar mais 2 tarefas?']); assert.equal(await p.locator('.ch-linhas li').count(), 3); assert.equal(await over(), 0); await photo(p, `main-and-create-${width}`);
   assert.deepEqual(w.errors, []);
+});
+
+const REASON = 'Os testes não rodam neste computador: o banco de **outro projeto** está usando a porta 5432.\n\nPosso usar outra porta, ou você fecha o outro banco? Estou esperando você escolher.';
+for (const [width, height, theme] of [[1280, 860, 'dark'], [390, 844, 'light']]) test(`stuck: what the agent said last is under the reason, and answering comes first when resuming changes nothing (${width})`, opts, async (t) => {
+  const stuck = (n, motivo, x = {}) => T(n, `Tarefa ${n}`, { estado: 'travou', etapa: 'dev', papeis: [{ id: 'dev', nome: 'Dev' }], motivo, acao: { tipo: 'retomar' }, ...x });
+  const w = world([stuck(71, '2 voltas sem mudar nada'), stuck(72, 'a mesma falha 3 vezes'), stuck(73, '5 voltas sem passar no qa')]);
+  w.said = { 71: [{ role: 'assistant', texto: 'Comecei.' }, { role: 'assistant', texto: REASON }, { role: 'user', texto: 'ok' }, { role: 'assistant', texto: '_Parado a pedido._', parado: true }], 72: [{ role: 'assistant', texto: 'palavra '.repeat(200) }] };
+  const p = await open(t, await start(t), w, { width, height, theme });
+  const box = p.locator('.ch-falou'), buttons = () => p.locator('.ch-pane .ch-acoes .ch-bt').evaluateAll((l) => l.map((b) => [b.textContent, b.classList.contains('cheio')]));
+  await box.waitFor(); assert.deepEqual([...new Set(w.reads)], [71], 'only the one on the panel is read');
+  assert.equal(await box.locator('p').innerText(), REASON.replaceAll('**', '').replace('\n\n', '\n')); assert.match(await p.locator('.ch-pane').innerText(), /2 voltas sem mudar nada[\s\S]*O que o agente disse por último/);
+  assert.deepEqual(await buttons(), [['Responder', true], ['Retomar', false]]); await photo(p, `stuck-${width}`);
+  await tab(p, 72).click(); await box.waitFor(); const cut = await box.locator('p').innerText(); assert.ok(cut.length <= 321 && cut.endsWith('palavra…'), cut); assert.deepEqual((await buttons())[0], ['Responder', true]);
+  // Not said, or not read: the card is the usual one, and resuming is the way on.
+  await tab(p, 73).click(); await until(() => w.reads.includes(73), 'the read'); assert.equal(await box.count(), 0); assert.deepEqual(await buttons(), [['Retomar', true], ['Responder', false]]);
+  await tab(p, 71).click(); const opened = p.waitForRequest((r) => r.url().includes('/api/esteira/card?') && r.url().includes('numero=71')); await box.getByRole('button', { name: 'Ver tudo' }).click(); await opened;
 });
 
 test('every action a grant allows has its words on the screen', async () => { const { GRANTED } = await import('../public/chat-tasks.mjs'); assert.deepEqual(Object.keys(GRANTED).toSorted(), [...GRANT_ACTIONS].toSorted()); });
