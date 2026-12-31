@@ -842,6 +842,13 @@ test("ticket batch: number of mark (Lote: N), any case; null without it", () => 
   assert.equal(loteDoTicket(undefined), null);
 });
 
+test("a failure caused by this computer is Dev's to solve in the repo, not a chore for the owner: first request, quick task and next rounds", () => {
+  const dev = (card) => pedidoDaEtapa({ card: { pedido: "x", ...card }, etapa: "dev", pasta: "/p", mensagens: [] });
+  const next = pedidoDeContinuacao({ card: { subcard: 0 }, motivo: "checagem", retorno: { origem: "checagem", itens: ["password authentication failed"] }, mensagens: [], testes: [] });
+  for (const p of [dev({ subcard: 1 }), dev({ nivel: "rapida" }), next])
+    for (const x of ["falhar por causa deste computador", "porta livre", "Não pare nem mude o que é de outro projeto", "Não peça ao dono para rodar comando nem configurar variável", "Nunca pule nem enfraqueça um teste"]) assert.ok(p.includes(x), x);
+});
+
 test("mechanical ticket: mark (Mecânico), with or without accent, any case", () => {
   assert.equal(mecanicoDoTicket("Renomear (Área: chat) (Lote: 1) (Mecânico)"), true);
   assert.equal(mecanicoDoTicket("Renomear (mecanico)"), true);
