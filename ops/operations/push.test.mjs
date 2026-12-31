@@ -85,7 +85,9 @@ test("proposal notice: without abrir, same as today; with abrir, ?fila=<id> and 
 
 test("avisoDaPropostaPara follows multi-person queue predicate", () => {
   const p = { id: "p1", tipo: "linha", pessoa: "ana", caminho: "MEMORY.md", linha: "- 2026-12-04: x (via @ana)" };
-  assert.deepEqual(avisoDaPropostaPara(raiz({ modulos: {} }, ["gustavo", "ana"]), p), avisoDaProposta(p));
+  assert.equal(avisoDaPropostaPara(raiz({ modulos: {} }, ["gustavo", "ana"]), p).url, "/mapa?fila=p1");
+  assert.deepEqual(avisoDaPropostaPara(raiz({ modulos: {} }, ["gustavo"]), p), avisoDaProposta(p));
+  assert.deepEqual(avisoDaPropostaPara(raiz({ modulos: { fila: false } }, ["gustavo", "ana"]), p), avisoDaProposta(p));
   assert.deepEqual(avisoDaPropostaPara(raiz({ modulos: { fila: true } }, ["gustavo"]), p), avisoDaProposta(p));
   assert.equal(avisoDaPropostaPara(raiz({ modulos: { fila: true } }, ["gustavo", "ana"]), p).url, "/mapa?fila=p1");
 });
@@ -105,7 +107,7 @@ test("line notice with memory: type, project, deadline and who", () => {
 
 test("avisoDaPropostaPara follows memoriaProjetos each call and keeps multi-person queue abrir", () => {
   const sem = avisoDaProposta(PL);
-  assert.deepEqual(avisoDaPropostaPara(raiz({ modulos: {} }, ["dono", "ana"]), PL), sem);
+  assert.deepEqual(avisoDaPropostaPara(raiz({ modulos: { fila: false } }, ["dono", "ana"]), PL), sem);
   assert.equal(avisoDaPropostaPara(raiz({ modulos: { memoriaProjetos: true } }, ["dono"]), PL).titulo, "Prazo no projeto alfa");
   const as = avisoDaPropostaPara(raiz({ modulos: { fila: true, memoriaProjetos: true } }, ["dono", "ana"]), PL);
   assert.equal(as.titulo, "Prazo no projeto alfa");

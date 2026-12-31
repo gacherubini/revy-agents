@@ -1,4 +1,4 @@
-// Dashboard: Proposals rail item and `multipessoa` in /api/fila, only with fila module on and two or more people.
+// Dashboard: Proposals rail item and `multipessoa` in /api/fila, with two or more people, unless `"fila": false` is written.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -20,12 +20,14 @@ const nav = (html) => [...trilho(html).matchAll(/<a [^>]*data-s="([a-z]+)"/g)].m
 const HOJE = ['equipe', 'conexoes', 'mapa'];
 const comPropostas = (html) => /<a href="\/mapa\?fila" data-s="fila" data-fila>/.test(html);
 
+const SENHA = 'senha-do-dono-123';
+
 async function subir(t, { pessoas, modulos }) {
   const raiz = await mkdtemp(join(tmpdir(), 'fila-painel-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify(Object.fromEntries(pessoas.map((p, i) => [p, i === 0 ? { dono: true } : {}]))));
-  definirSenha(raiz, 'gustavo', 'senha-do-dono-123');
+  definirSenha(raiz, 'gustavo', SENHA);
   usarFila(raiz, filaEmMemoria());
   if (pessoas.includes('ana')) {
     await propor(raiz, { pessoa: 'ana', caminho: 'MEMORY.md', texto: 'prefere reunião de manhã', agora: AGORA });
@@ -34,13 +36,38 @@ async function subir(t, { pessoas, modulos }) {
   const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {} });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
-  const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'gustavo', senha: 'senha-do-dono-123' }) });
-  const cookie = r.headers.get('set-cookie').split(';')[0];
-  return { raiz, g: { get: (rota) => fetch(url + rota, { headers: { cookie } }) } };
+  const entrar = async (usuario) => {
+    const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha: SENHA }) });
+    const cookie = r.headers.get('set-cookie').split(';')[0];
+    return { get: (rota) => fetch(url + rota, { headers: { cookie }, redirect: 'manual' }) };
+  };
+  return { raiz, entrar, g: await entrar('gustavo') };
 }
 
-test('module off, two people: menu and /api/fila as today', async (t) => {
-  const { g } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: {} });
+test('fila not written: one person sees nothing; registering the second shows Proposals on the next load', async (t) => {
+  const { g, raiz } = await subir(t, { pessoas: ['gustavo'], modulos: {} });
+  assert.ok(!(await (await g.get('/')).text()).includes('data-s="fila"'));
+  assert.deepEqual(Object.keys(await (await g.get('/api/fila')).json()), ['pendentes']);
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  assert.ok(comPropostas(await (await g.get('/')).text()));
+  assert.equal((await (await g.get('/api/fila')).json()).multipessoa, true);
+});
+test('fila not written, two people: who is not the owner has no Proposals and cannot read the list', async (t) => {
+  // Only an owner can sign in, so the case is someone who lost the role with the session open.
+  const { entrar, g, raiz } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: {} });
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true } }));
+  definirSenha(raiz, 'ana', SENHA);
+  const ana = await entrar('ana');
+  assert.ok(comPropostas(await (await ana.get('/')).text()), 'as an owner, sees it');
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  const r = await ana.get('/');
+  assert.equal(r.status, 302);
+  assert.ok(!(await r.text()).includes('data-s="fila"'));
+  assert.equal((await ana.get('/api/fila')).status, 401);
+  assert.ok(comPropostas(await (await g.get('/')).text()), 'the owner still sees it');
+});
+test('fila written off, two people: no Proposals in the menu nor multi-person in /api/fila', async (t) => {
+  const { g } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: { fila: false } });
   const html = await (await g.get('/')).text();
   assert.deepEqual(nav(html), HOJE);
   assert.ok(!html.includes('data-s="fila"'));
@@ -101,7 +128,7 @@ test('module on, two people: Proposals in menu, multi-person and time in words',
 test('turns on and off without restart: next request follows cliente.json', async (t) => {
   const { g, raiz } = await subir(t, { pessoas: ['gustavo', 'ana'], modulos: { fila: true } });
   assert.ok(comPropostas(await (await g.get('/')).text()));
-  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: {} }));
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { fila: false } }));
   assert.ok(!(await (await g.get('/')).text()).includes('data-s="fila"'));
   assert.deepEqual(Object.keys(await (await g.get('/api/fila')).json()), ['pendentes']);
   writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { fila: true } }));

@@ -39,7 +39,7 @@ async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = fa
       res.setHeader('content-type', 'text/html; charset=utf-8');
       const painel = url.searchParams.has('painel') ? '<link rel="stylesheet" href="/dashboard.css">' : '';
       const classe = url.searchParams.has('painel') ? '' : ' class="editor-page"';
-      return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/shell.css">${painel}<link rel="stylesheet" href="/queue.css"><link rel="stylesheet" href="/notifications.css"></head><body${classe}><nav id="trilho"><a href="/?fila" data-s="fila">Propostas</a></nav><button id="notif-botao" class="notif-sino vidro" type="button"><span id="notif-n"></span>Notificações</button><script type="module" src="/notifications.js"></script></body></html>`);
+      return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/shell.css">${painel}<link rel="stylesheet" href="/queue.css"><link rel="stylesheet" href="/notifications.css"></head><body${classe}><div id="eu-menu"><a href="/?fila" data-s="fila">Propostas</a></div><button id="notif-botao" class="notif-sino vidro" type="button"><span id="notif-n"></span>Notificações</button><script type="module" src="/notifications.js"></script></body></html>`);
     }
     if (caminho === '/configuracoes') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end('<!doctype html><title>Configurações</title>'); }
     if (caminho === '/api/agente') return json(res, { csrf: 'teste' });
@@ -415,7 +415,7 @@ test('proposal already resolved by another owner: popup says so and drawer goes 
 test('menu Proposals item opens drawer without leaving page', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t, { contexto: 'painel', pendentes: [{ ...proposta, pessoa: 'ana' }], multipessoa: true });
   const antes = p.url();
-  await p.click('#trilho [data-s="fila"]');
+  await p.click('#eu-menu [data-s="fila"]');
   await p.locator('.notif.aberta').waitFor();
   assert.equal(p.url(), antes);
 });

@@ -624,7 +624,7 @@ if (botao) {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) fechar(); });
   // Menu item "Proposals": opens the drawer without reloading the page. With an open-in-another-tab key, the link goes as usual.
   document.addEventListener('click', e => {
-    const item = e.target.closest?.('#trilho [data-s="fila"]');
+    const item = e.target.closest?.('#eu-menu [data-s="fila"]');
     if (!item || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault(); abrir();
   });
