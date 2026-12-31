@@ -105,7 +105,7 @@ test('direct login goes only to owner, and only if in agent list', () => {
 });
 
 test('VAZIO grants nothing and is frozen', () => {
-  assert.deepEqual(VAZIO, { composio: [], diretas: [], navegador: false, timesheet: false, whatsapp: false, composioAoVivo: false });
+  assert.deepEqual(VAZIO, { composio: [], diretas: [], equipe: [], navegador: false, timesheet: false, whatsapp: false, composioAoVivo: false });
   assert.equal(Object.isFrozen(VAZIO) && Object.isFrozen(VAZIO.composio) && Object.isFrozen(VAZIO.diretas), true);
 });
 
@@ -276,4 +276,39 @@ test('only collaborator "Só minha" GitHub/Linear in registry: owner keeps direc
   const r = conexoesDaEntrada({ ...base, donas, p: 'gustavo', a: 'revy' });
   assert.deepEqual(r.diretas, ['linear']);
   assert.ok(!r.composio.includes('github_c'));
+});
+
+// ---- connections the team uses: each person with their own login ----
+const comEquipe = { ...base, diretas: ['hours', 'linear', 'other'], equipe: ['hours', 'other'], agentes: { ...base.agentes, financas: { ...base.agentes.financas, contas: [...base.agentes.financas.contas, 'hours', 'linear'] } } };
+
+test('team connections: a collaborator Revy gets all of them and nothing else', () => {
+  assert.deepEqual(conexoesDaEntrada({ ...comEquipe, p: 'ana', a: 'revy' }), { ...VAZIO, equipe: ['hours', 'other'] });
+  assert.deepEqual(conexoesDaEntrada({ ...comEquipe, equipe: [], p: 'ana', a: 'revy' }), VAZIO);
+  assert.deepEqual(conexoesDaEntrada({ ...comEquipe, p: 'ze', a: 'revy' }), VAZIO);
+});
+
+test('team connections: a released agent gives only the ones marked on it, whatever the person record says', () => {
+  const r = conexoesDaEntrada({ ...comEquipe, p: 'ana', a: 'financas' });
+  assert.deepEqual([r.equipe, r.diretas, r.composio], [['hours'], [], ['gmail_eq']]);
+  assert.deepEqual(conexoesDaEntrada({ ...comEquipe, p: 'ana', a: 'agenda' }), VAZIO);
+});
+
+test('team connections: the owner keeps their own login, even with the same app in Composio', () => {
+  const donas = { ...base.donas, hours_x: { toolkit: 'hours', dona: 'empresa', apelido: '' }, linear_x: { toolkit: 'linear', dona: 'empresa', apelido: '' } };
+  const r = conexoesDaEntrada({ ...comEquipe, donas, comEscrita: new Set(['hours', 'linear']), p: 'gustavo', a: 'revy' });
+  assert.deepEqual([r.equipe, r.diretas], [[], ['hours', 'other']]);
+  assert.deepEqual(conexoesDaEntrada({ ...comEquipe, donas, comEscrita: new Set(['hours', 'linear']), p: 'ana', a: 'financas' }).equipe, ['hours']);
+});
+
+test('team connections: the agent that may not use GitHub does not get it from the team either', () => {
+  const r = conexoesDaEntrada({ ...comEquipe, diretas: ['github', 'hours'], equipe: ['github', 'hours'], fechaGithub: () => true, p: 'ana', a: 'revy' });
+  assert.deepEqual(r.equipe, ['hours']);
+});
+
+test('team connections: the mark is read from the integration and only a login connection takes it', () => {
+  const hours = { login: 'oauth', url: 'https://system.test/mcp', tools: ['ler'], equipe: true, definitions: [{ name: 'ler' }] };
+  const lidas = lerConexoes(raiz({ integracoes: { hours, linear: LINEAR } }));
+  assert.deepEqual([lidas.equipe, lidas.diretas], [['hours'], ['hours', 'linear']]);
+  assert.throws(() => lerConexoes(raiz({ integracoes: { composio: { ...COMPOSIO, equipe: true } } })), /inválida/);
+  assert.throws(() => lerConexoes(raiz({ integracoes: { hours: { ...hours, definitions: ['ler'] } } })), /inválida/);
 });

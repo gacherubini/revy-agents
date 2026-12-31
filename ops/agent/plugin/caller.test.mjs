@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { raizDoMotor } from "../../common/roots.mjs";
 import { CAMPO, quemChamou } from "../caller.mjs";
 import { pastaDasDelegacoes, sessaoDaDelegacao } from "../delegation.mjs";
+import { teamServer } from "../openclaw-names.mjs";
 
 const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agent", "plugin", "index.js")).href;
 const CONVERSA = "3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -77,4 +78,20 @@ test("GitHub: who does not see all projects does not use connection, not even as
     [revy, "composio_ana__GITHUB_LIST_PULL_REQUESTS", {}], [corredor, "composio_ana--corredor__GITHUB_LIST_PULL_REQUESTS", {}], [ctx, "composio_ana--zelador__GMAIL_FETCH_EMAILS", {}]], preparar);
   assert.deepEqual(saidas.map((s) => s?.block === true), [true, true, true, false, false, false], JSON.stringify(saidas));
   assert.match(saidas[2].blockReason, /não vê todos os projetos/);
+});
+
+test("a connection the team uses: each person only passes on their own server, and GitHub follows the projects rule", (t) => {
+  const preparar = (ws) => {
+    writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true }, bia: { liberado: [{ tool: "hours__list", modo: "leitura" }], agentes: ["zelador"] }, caio: {} }));
+    const team = { login: "oauth", url: "https://system.test/mcp", tools: ["list"], equipe: true };
+    writeFileSync(join(ws, "config", "integracoes.json"), JSON.stringify({ hours: team, github: team }));
+    writeFileSync(join(ws, "config", "projetos-agentes.json"), JSON.stringify({ zelador: [] }));
+    spawnSync("git", ["init", "-q", ws]); spawnSync("git", ["-C", ws, "remote", "add", "origin", "git@github.com:ana/brain.git"]);
+  };
+  const de = (agentId) => ({ agentId, sessionKey: `agent:${agentId}:explicit:${CONVERSA}`, sessionId: CONVERSA, runId: agentId });
+  const { saidas } = rodar(t, [
+    [de("bia"), `${teamServer("bia", "hours")}__list`, {}], [de("bia--zelador"), `${teamServer("bia", "hours")}__list`, {}], [de("bia"), `${teamServer("bia", "github")}__list`, {}],
+    [de("caio"), `${teamServer("bia", "hours")}__list`, {}], [de("bia"), "hours__list", {}], [de("bia--zelador"), `${teamServer("bia", "github")}__list`, {}],
+  ], preparar);
+  assert.deepEqual(saidas.map((s) => s?.block === true), [false, false, false, true, true, true], JSON.stringify(saidas));
 });

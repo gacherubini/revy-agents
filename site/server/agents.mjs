@@ -111,15 +111,15 @@ export async function baixarMarcasDosModelos({ raiz, env, buscar }) {
 export function opcoesDoAgente({ raiz, env, pessoa, claudeCode = false }) {
   const marca = (toolkit) => temMarca(raiz, toolkit) ? `/marcas/composio/${toolkit}.svg` : null;
   // Unreadable connections: only what does not depend on them (browser, timesheet, brain github) appears; nothing of Composio.
-  let { donas, diretas, comEscrita } = { donas: {}, diretas: [], comEscrita: new Set() };
-  try { ({ donas, diretas, comEscrita } = lerConexoes(raiz)); } catch { /* fecha */ }
+  let { donas, diretas, comEscrita, equipe } = { donas: {}, diretas: [], comEscrita: new Set(), equipe: [] };
+  try { ({ donas, diretas, comEscrita, equipe } = lerConexoes(raiz)); } catch { /* fecha */ }
   const dono = donoDe(lerPessoas(raiz));
   // The address (email) of each account, when Composio said it: in Settings it tells apart two accounts of the same service.
   const enderecos = new Map(lerContasSalvas(raiz).filter((c) => c.id && c.conta).map((c) => [c.id, c.conta]));
   const contas = contasDoDono(donas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit), ...(enderecos.has(c.id) && { endereco: enderecos.get(c.id) }) }));
   const especial = (id) => ({ id, toolkit: id, apelido: '', marca: null });
   // A direct login that Composio already covers vanishes: the rule is `substituidas`.
-  for (const nome of diretasVivas(diretas, donas, dono, comEscrita)) contas.push({ ...especial(nome), marca: marca(nome) });
+  for (const nome of diretasVivas(diretas, donas, dono, comEscrita, equipe)) contas.push({ ...especial(nome), marca: marca(nome) });
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   if (donoDoWhatsapp(lerPessoas(raiz), pessoa) && pessoasComConta(raiz).includes(pessoa)) contas.push(doWhatsapp(raiz, pessoa));

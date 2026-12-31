@@ -10,6 +10,7 @@
 // if they have Telegram, a binding. A new person goes into config/pessoas.json, not here.
 // Connections (Composio, direct login, browser, timesheet) come from the single rule, conexoesDaEntrada: Composio is one
 // adapter per entry (composio_<entry>) that only that entry sees.
+// A connection the team uses is one server per person (teamServer), with the person fixed in it.
 // With modulos.telegramMultipessoa on, the bot answers every Telegram id in the registry, owner first.
 // With modulos.telegramAgentes on, each agent's bot becomes a Telegram account with bindings to the agent's entry.
 //
@@ -36,7 +37,7 @@ import { lerDonas } from "../connections/composio-owners.mjs";
 import { conexoesDaEntrada, diretasVivas, toolkitsComEscrita } from "../connections/entry-connections.mjs";
 import { TOOLS_DE_AJUDANTE, configOpenClaw } from "./helpers.mjs";
 import { donoDoWhatsapp, pessoasComConta } from "../connections/personal-whatsapp/common.mjs";
-import { itemNoOpenclaw, nomesDeServidorNoOpenclaw } from "./openclaw-names.mjs";
+import { itemNoOpenclaw, nomesDeServidorNoOpenclaw, teamServer } from "./openclaw-names.mjs";
 import { fuso } from "../common/timezone.mjs";
 import { ESCRITAS_NO_BRAIN, comChat } from "../pipeline/tasks-tools.mjs";
 import { OPEN_SOURCE } from "../open-source/config.mjs";
@@ -109,12 +110,15 @@ function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, n
   for (const s of composio) (s === `composio_${idDaEntrada(p, a)}` ? allow : deny).push(`${s}__*`);
   for (const [nome, i] of Object.entries(externas)) {
     if (i.modo === "leitura") continue;
-    const doServidor = liberadas.filter((t) => t.toLowerCase().startsWith(`${nome}__`));
+    // The sheet's grant would use the owner's access: on a connection the team uses it is worth nothing.
+    const doServidor = i.equipe ? [] : liberadas.filter((t) => t.toLowerCase().startsWith(`${nome}__`));
     if (i.login && r.diretas.includes(nome)) allow.push(`${nome}__*`);
     else if (!i.login && a === REVY && eDono && !chamada) allow.push(...i.tools.map((t) => `${nome}__${t}`));
     else if (doServidor.length) allow.push(...doServidor);
     else deny.push(`${nome}__*`);
   }
+  // Everyone else's team servers are denied by negarServidoresSemUso.
+  allow.push(...r.equipe.map((nome) => `${teamServer(p, nome)}__*`));
   const ts = regrasDoTimesheet(p, !chamada && r.timesheet && servidoresTs.includes(p), eDono || timesheetAcoes, servidoresTs);
   const wa = regrasDoWhatsapp(p, !chamada && r.whatsapp === true && eDono, servidoresWa);
   return { allow: [...allow, ...ts.allow, ...wa.allow], deny: [...deny, ...ts.deny, ...wa.deny] };
@@ -296,7 +300,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   const { __donas: donas = {}, __migrado: migrado = false, ...doArquivo } = agentes ?? {};
   // Swap on read: direct login only counts while Composio has no account for the app.
   const comEscrita = toolkitsComEscrita(externas);
-  const vivas = diretasVivas(Object.keys(externas).filter((n) => externas[n].login === "oauth"), donas, dono, comEscrita);
+  const vivas = diretasVivas(Object.keys(externas).filter((n) => externas[n].login === "oauth"), donas, dono, comEscrita, Object.keys(externas).filter((n) => externas[n].equipe));
   for (const [nome, { tools, modo, ...servidor }] of Object.entries(externas)) {
     if (modo === "leitura") continue;
     if (servidor.login === "oauth" && !vivas.includes(nome)) continue;
@@ -314,10 +318,12 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // The owner's, in turn, only reads: it does not write to the folder or the brain (ESCRITAS_NO_BRAIN).
   const semTarefas = (p, a) => (!chats.length ? [] : doChat(p, a) ? ESCRITAS_NO_BRAIN.map((n) => `brain_${p}__${n}`) : [`brain_${p}__tarefa_*`]);
   const diretas = Object.keys(externas).filter((n) => externas[n].login === "oauth");
+  const equipe = diretas.filter((n) => externas[n].equipe);
   const agentesDasPessoas = nomes.flatMap((p) => agentesDaPessoa(pessoas[p], registroAgentes)
     .filter((a) => registroAgentes[a] && typeof registroAgentes[a] === "object").map((a) => ({ p, a })));
   const entradas = [...nomes.map((p) => ({ p, a: REVY })), ...agentesDasPessoas];
-  const conexoes = Object.fromEntries(entradas.map(({ p, a }) => [idDaEntrada(p, a), conexoesDaEntrada({ pessoas, agentes: registroAgentes, donas, diretas, migrado, comEscrita, p, a })]));
+  const conexoes = Object.fromEntries(entradas.map(({ p, a }) => [idDaEntrada(p, a), conexoesDaEntrada({ pessoas, agentes: registroAgentes, donas, diretas, equipe, migrado, comEscrita, p, a })]));
+  for (const { p, a } of entradas) for (const nome of conexoes[idDaEntrada(p, a)].equipe) servers[teamServer(p, nome)] = { command: "node", args: ["${BRAIN_MOTOR}/ops/connections/team-mcp.mjs"], env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_PESSOA: p, CONEXAO: nome } };
   // Composio adapter of the entry that has an account (or live Composio): BRAIN_PESSOA is the owner of the accounts (the owner,
   // or the installation's for a team member), BRAIN_FALANTE who is talking. OpenClaw does not pass its own environment to a stdio
   // MCP: the URL and header variables (${COMPOSIO_MCP_URL}, ${COMPOSIO_MCP_TOKEN}) go by reference.

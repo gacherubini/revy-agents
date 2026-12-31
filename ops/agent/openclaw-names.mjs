@@ -4,6 +4,8 @@
 //             in declaration order (mcp.servers) with -2, -3...
 //   tool:     the same replacement ("tool-" if it does not start with a letter), cut so the whole name fits in 64.
 // "composio_<p>--desenvolvedor" goes past 30 and becomes "composio_<p>--desenvolvedo": allow, deny and the guide must use this one.
+import { createHash } from "node:crypto";
+
 const SEGURO = /[^A-Za-z0-9_-]/g;
 const MAX_SERVIDOR = 30, MAX_TOTAL = 64;
 
@@ -23,6 +25,12 @@ export function nomesDeServidorNoOpenclaw(nomes) {
   }
   return saida;
 }
+
+// The server of one person for a connection the team uses: "team-<connection>-<hash>". It fits in 30, so OpenClaw neither cuts it nor breaks a
+// tie, and the hash of the pair keeps similar people and connections apart in allow/deny, in the permission lock and in "always allow".
+// A connection's name has no hyphen (integrations.mjs): none can take one of these.
+export const teamServer = (person, connection) =>
+  `team-${connection.replace(/_+/g, "-").slice(0, 14).replace(/-$/, "")}-${createHash("sha256").update(`${person}/${connection}`).digest("hex").slice(0, 10)}`;
 
 // Tool name as the model sees it, given the server's safe name. Without the tiebreak of two tools that become equal after
 // the cut (OpenClaw adds -2 to the second): then this name is the first one's, in OpenClaw's order.

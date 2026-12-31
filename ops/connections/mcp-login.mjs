@@ -1,10 +1,11 @@
 // Remote MCP login (MCP authorization, spec 2025-06-18): discovery, dynamic registration, PKCE and code exchange.
 // Pure functions with injectable `buscar`. Tokens are kept in estado/conexoes/<name>.json (0600, outside git) and never go to the browser.
 import { randomBytes, createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { arquivoConexao, pastaConexoes } from "../common/paths.mjs";
 import { buscaPublica } from "../common/public-address.mjs";
+import { gravarAtomico, lerJson as doDisco } from "../common/util.mjs";
 
 const falha = texto => new Error(texto);
 const https = u => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
@@ -47,30 +48,86 @@ export async function descobrir({ url, doCatalogo, buscar: pedir }) {
   return { oauth: true, recurso: protegido?.resource ?? url, autorizacao: meta.authorization_endpoint, token: meta.token_endpoint, registro: meta.registration_endpoint, ...(https(meta.revocation_endpoint) && { revogacao: meta.revocation_endpoint }) };
 }
 
-export async function iniciarLogin({ url, doCatalogo, redirect, buscar }) {
+// Where the team's login comes back to, on the installation's own domain.
+export const TEAM_RETURN = '/team-login/return';
+
+// How Revy is known in each system: estado/conexoes/registrations/<name>.json, [{ registro, clientId, clientSecret, redirects }], used by the
+// owner and by everyone on the team. Each access keeps the client it was born with, so the ones from before this file go on as they were.
+export const arquivoRegistro = (raiz, nome) => join(pastaConexoes(raiz), 'registrations', nome + '.json');
+const lerRegistros = (raiz, nome) => { const r = doDisco(arquivoRegistro(raiz, nome)); return Array.isArray(r) ? r : []; };
+const gravarRegistros = (raiz, nome, lista) => gravarAtomico(arquivoRegistro(raiz, nome), JSON.stringify(lista), 0o600);
+const esquecerRegistro = (raiz, nome, clientId) => gravarRegistros(raiz, nome, lerRegistros(raiz, nome).filter((r) => r.clientId !== clientId));
+export const apagarRegistro = (raiz, nome) => rmSync(arquivoRegistro(raiz, nome), { force: true });
+
+function enderecoDoLogin({ d, clientId, redirect, verifier, state }) {
+  const a = new URL(d.autorizacao);
+  for (const [k, v] of Object.entries({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: d.recurso })) a.searchParams.set(k, v);
+  return a.toString();
+}
+
+/**
+ * `redirect`: where this login comes back to. `redirects`: the other return addresses in use, which go in the same registration.
+ * With `raiz` and `nome` (the connection) the registration is saved and used again; a new one is only made when no saved one covers
+ * `redirect`, or the system no longer accepts it.
+ */
+export async function iniciarLogin({ raiz, nome, url, doCatalogo, redirect, redirects = [], buscar }) {
   const d = await descobrir({ url, doCatalogo, buscar });
   if (!d.oauth) return d;
-  const r = await buscaDoApp({ url, doCatalogo, buscar })(d.registro, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Brain', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }), signal: AbortSignal.timeout(15_000) }).catch(() => null);
-  const cliente = r?.ok ? await r.json().catch(() => null) : null;
-  if (typeof cliente?.client_id !== 'string') throw falha('O app recusou o registro do painel. Cole um token.');
-  const verifier = b64(32), state = b64(16);
-  const a = new URL(d.autorizacao);
-  for (const [k, v] of Object.entries({ response_type: 'code', client_id: cliente.client_id, redirect_uri: redirect, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: d.recurso })) a.searchParams.set(k, v);
-  return { oauth: true, url: a.toString(), pendente: { state, verifier, redirect, url, doCatalogo, clientId: cliente.client_id, clientSecret: cliente.client_secret, token: d.token, recurso: d.recurso, revogacao: d.revogacao } };
+  const pedir = buscaDoApp({ url, doCatalogo, buscar }), guarda = Boolean(raiz && nome), verifier = b64(32), state = b64(16);
+  const registrar = async (enderecos) => {
+    const r = await pedir(d.registro, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Revy', redirect_uris: enderecos, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }), signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    const c = r?.ok ? await r.json().catch(() => null) : null;
+    return typeof c?.client_id === 'string' ? { registro: d.registro, clientId: c.client_id, clientSecret: c.client_secret, redirects: enderecos } : null;
+  };
+  // An unknown client only shows up on the system's page, in the person's browser, which never comes back here. So the page is opened once before,
+  // with a `state` nobody waits for.
+  const recusado = async ({ clientId }) => {
+    const r = await pedir(enderecoDoLogin({ d, clientId, redirect, verifier, state: b64(16) }), { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    r?.body?.cancel?.().catch(() => {});
+    return r?.status === 400 || r?.status === 401;
+  };
+  let cliente = guarda ? lerRegistros(raiz, nome).find((r) => r.registro === d.registro && r.redirects?.includes(redirect)) : null;
+  if (cliente && await recusado(cliente)) { esquecerRegistro(raiz, nome, cliente.clientId); cliente = null; }
+  if (!cliente) {
+    const todos = [...new Set([redirect, ...redirects])];
+    // A system may not take an address on this computer and one on the internet together: then each one has its own registration.
+    cliente = await registrar(todos) ?? (todos.length > 1 ? await registrar([redirect]) : null);
+    if (!cliente) throw falha('O app recusou o registro do painel. Cole um token.');
+    if (guarda) gravarRegistros(raiz, nome, [...lerRegistros(raiz, nome), cliente]);
+  }
+  const { clientId, clientSecret } = cliente;
+  return { oauth: true, url: enderecoDoLogin({ d, clientId, redirect, verifier, state }), pendente: { state, verifier, redirect, url, doCatalogo, clientId, clientSecret, token: d.token, recurso: d.recurso, revogacao: d.revogacao } };
 }
 
 async function pedirToken(conexao, corpo, buscar, agora) {
   const campos = new URLSearchParams({ ...corpo, client_id: conexao.clientId, resource: conexao.recurso, ...(conexao.clientSecret ? { client_secret: conexao.clientSecret } : {}) });
   const r = await buscaDoApp({ ...conexao, buscar })(conexao.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: campos, signal: AbortSignal.timeout(15_000) }).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null;
-  if (typeof j?.access_token !== 'string') throw falha('O app não aceitou o login. Entre de novo pelo painel.');
+  if (typeof j?.access_token !== 'string') {
+    // `refused`: the app said no (400, 401...), which another try does not change. Network, 5xx and "slow down" may pass later.
+    const refused = r?.status >= 400 && r.status < 500 && ![408, 429].includes(r.status);
+    throw Object.assign(falha('O app não aceitou o login. Entre de novo pelo painel.'), { refused, oauth: refused ? (await r.json().catch(() => null))?.error : undefined });
+  }
   return { access: j.access_token, refresh: j.refresh_token ?? conexao.refresh, expira: j.expires_in ? agora() + j.expires_in * 1000 : null };
 }
-export async function trocarCodigo({ pendente: p, code, buscar, agora = Date.now }) {
+export async function trocarCodigo({ raiz, nome, pendente: p, code, buscar, agora = Date.now }) {
   const base = { url: p.url, doCatalogo: p.doCatalogo, clientId: p.clientId, clientSecret: p.clientSecret, token: p.token, recurso: p.recurso, revogacao: p.revogacao };
-  return { ...base, ...await pedirToken(base, { grant_type: 'authorization_code', code, redirect_uri: p.redirect, code_verifier: p.verifier }, buscar, agora) };
+  try { return { ...base, ...await pedirToken(base, { grant_type: 'authorization_code', code, redirect_uri: p.redirect, code_verifier: p.verifier }, buscar, agora) }; } catch (e) {
+    if (e.oauth === 'invalid_client' && raiz && nome) esquecerRegistro(raiz, nome, p.clientId);
+    throw e;
+  }
 }
 export async function renovar({ conexao, buscar, agora = Date.now }) {
   if (!conexao.refresh || !conexao.token) throw falha('A sessão expirou. Entre de novo pelo painel.');
   return { ...conexao, ...await pedirToken(conexao, { grant_type: 'refresh_token', refresh_token: conexao.refresh }, buscar, agora) };
+}
+
+// Asks the app to cancel an access that was already deleted here. true only when the app confirmed.
+export async function revogar({ conexao: c, buscar }) {
+  const token = c.refresh ?? c.access;
+  if (!c.revogacao || !token || !c.clientId) return false;
+  try {
+    const r = await buscaDoApp({ ...c, buscar })(c.revogacao, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token, client_id: c.clientId, ...(c.clientSecret ? { client_secret: c.clientSecret } : {}) }), signal: AbortSignal.timeout(5000) });
+    return !!r?.ok;
+  } catch { return false; }
 }

@@ -489,3 +489,24 @@ test('sources: connected app does not take dashboard file in same folder', async
     assert.equal(await readFile(arquivo, 'utf8'), '{"do":"painel"}', id);
   }
 });
+
+test('a connection the team uses: releasing the tools again keeps the mark and the saved descriptions; one registration serves the domain and the team', async t => {
+  const raiz = await mkdtemp(join(tmpdir(), 'fontes-equipe-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 })); await mkdir(join(raiz, 'config'), { recursive: true });
+  const { criarFontes } = await import('./sources.mjs'), { SYSTEM_MCP, createFakeSystem } = await import('../../ops/connections/fixtures/fake-system.mjs');
+  const system = createFakeSystem(), local = 'http://127.0.0.1:8787/api/fontes/retorno';
+  const fontes = criarFontes({ raiz, env: { PAINEL_DOMINIO: 'painel.test' }, buscar: system.fetch });
+  const ligar = async () => {
+    const { url } = await fontes.entrar({ id: 'hours', nome: 'Hours', url: SYSTEM_MCP }, local);
+    const volta = new URL(system.approve(url, 'dono@co')).searchParams;
+    await fontes.retorno({ code: volta.get('code'), state: volta.get('state') });
+    await fontes.confirmar({ id: 'hours' });
+    return JSON.parse(await readFile(arquivoIntegracoes(raiz), 'utf8')).hours;
+  };
+  const antes = await ligar();
+  assert.deepEqual([antes.equipe, antes.definitions], [undefined, undefined]);
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ hours: { ...antes, equipe: true } }));
+  const depois = await ligar();
+  assert.equal(depois.equipe, true);
+  assert.deepEqual(depois.definitions.map(d => [d.name, d.annotations.readOnlyHint]), [['list_hours', true], ['add_hours', false]]);
+  assert.deepEqual(system.registrations.map(r => r.redirect_uris), [[local, 'https://painel.test/api/fontes/retorno', 'https://painel.test/team-login/return']]);
+});

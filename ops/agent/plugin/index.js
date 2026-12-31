@@ -326,7 +326,7 @@ export default {
     // GitHub in a request passed on: the connection belongs to the one called, but whoever waits for the reply may not see all projects
     // (semGithub, ops/connections/entry-connections.mjs).
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
-      if (!/^(composio[a-z0-9_-]*__github|github__)/i.test(String(ev?.toolName ?? ""))) return undefined;
+      if (!/^(composio[a-z0-9_-]*__github|github__|team-github-)/i.test(String(ev?.toolName ?? ""))) return undefined;
       try {
         const m = await modulo("connections/entry-connections.mjs"), entrada = String(ctx?.agentId ?? ""), esperando = (await modulo("agent/delegation.mjs")).quemEspera(WORKSPACE, entrada, sessao(ctx ?? {}));
         return m.semGithub(WORKSPACE, esperando ? [...esperando, (await modulo("agent/agents.mjs")).agenteDaEntrada(entrada)] : []) ? { block: true, blockReason: m.SEM_GITHUB } : undefined;
@@ -361,8 +361,8 @@ export default {
     const daChamada = (ctx, ev) => (ev?.toolCallId ? `id:${ev.toolCallId}` : ctx?.runId ? `${ctx.runId}:${ev?.toolName ?? ""}` : null);
     const marcarPassada = (ctx, ev, r) => { const c = daChamada(ctx, ev), passou = r.modo ?? (r.id ? "aprovado" : null); if (!c || !passou) return; barrados.delete(c); if (passadas.size > 500) passadas.delete(passadas.keys().next().value); passadas.set(c, { passou, conta: r.conta?.apelido || r.conta?.id }); };
     const marcarBarrado = (ctx, ev) => { const c = daChamada(ctx, ev); if (c) barrados.add(c); turnos?.barrou(sessao(ctx ?? {}), ev?.toolCallId); };
-    const porteiro = Promise.all([modulo("approval/permissions.mjs"), modulo("people/person.mjs"), modulo("operations/usage-log.mjs"), modulo("common/database.mjs"), modulo("agent/agents.mjs")])
-      .then(([perm, p, u, b, ag]) => ({ ...perm.criarPorteiro({ pessoas: () => p.lerPessoas(WORKSPACE), uso: u.usoNoBanco(b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR })), barrados, passadas }), pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), agenteDe: (ctx) => (typeof ctx?.agentId === "string" ? ag.agenteDaEntrada(ctx.agentId) : undefined) }));
+    const porteiro = Promise.all([modulo("approval/permissions.mjs"), modulo("people/person.mjs"), modulo("operations/usage-log.mjs"), modulo("common/database.mjs"), modulo("agent/agents.mjs"), modulo("connections/integrations.mjs")])
+      .then(([perm, p, u, b, ag, i]) => ({ ...perm.criarPorteiro({ pessoas: () => p.lerPessoas(WORKSPACE), equipe: () => i.teamConnections(WORKSPACE), uso: u.usoNoBanco(b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR })), barrados, passadas }), pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), agenteDe: (ctx) => (typeof ctx?.agentId === "string" ? ag.agenteDaEntrada(ctx.agentId) : undefined) }));
     porteiro.catch((erro) => api.logger?.error?.(`brain-tetos: permissões desligadas, ops/approval/permissions.mjs não carregou (integração fica barrada): ${erro?.message}`));
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
       let p;
