@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { COPIAS, juntarDiario, adicionar, agentesDaPessoa, definirAgentesDaPessoa, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, setNumber, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor, nomeDoDono } from "./person.mjs";
 import { arquivoCrons, arquivoPessoas } from "../common/paths.mjs";
 import { apagarAgente, criarAgente } from "../agent/agents.mjs";
-import { usarSkillsDoMotor } from "../skills/engine-skills.mjs";
+import { useEngineSkills } from "../skills/engine-skills.mjs";
 import { variavelDoToken } from "./person-base.mjs";
 
 // Old tests: without engine skill. Piece 8 ones swap for their folder.
@@ -47,7 +47,7 @@ function raiz() {
   const r = mkdtempSync(join(tmpdir(), "pessoa-"));
   for (const nome of COPIAS) writeFileSync(join(r, nome), `# ${nome} v1\n`);
   writeFileSync(join(r, "MEMORY.md"), "# MEMORY.md da empresa\n");
-  usarSkillsDoMotor(r, SEM_SKILLS_DO_MOTOR);
+  useEngineSkills(r, SEM_SKILLS_DO_MOTOR);
   return r;
 }
 
@@ -431,7 +431,7 @@ test("part 8: interview on enters SKILLS.md copy, without changing workspace's",
   t.after(() => rmSync(pasta, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   mkdirSync(join(pasta, "entrevista"), { recursive: true });
   writeFileSync(join(pasta, "entrevista", "SKILL.md"), "---\nname: entrevista\n---\n");
-  usarSkillsDoMotor(r, pasta);
+  useEngineSkills(r, pasta);
   mkdirSync(join(r, "config"), { recursive: true });
   writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ nome: "Teste", modulos: { entrevista: true } }));
   const antes = readFileSync(join(r, "SKILLS.md"), "utf8");

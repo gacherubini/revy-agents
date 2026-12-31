@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { notaDaSkill } from './conversation-context.mjs';
-import { lerQuemUsa } from '../../ops/skills/who-uses.mjs';
+import { readWhoUses } from '../../ops/skills/who-uses.mjs';
 import { emMemoria } from '../../ops/approval/autonomy-database.mjs';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
@@ -63,13 +63,13 @@ test('who uses each skill: owner writes, missing agent refused and outside skill
   assert.equal((await escrever('/api/ajustes/skill', csrf, { skill: 'ata', agentes: ['fantasma'] })).status, 400);
   assert.equal((await escrever('/api/ajustes/skill', csrf, { skill: '../x', agentes: [] })).status, 400);
   assert.equal((await escrever('/api/ajustes/skill', csrf, { skill: 'ata', agentes: ['horta'] })).status, 200);
-  assert.deepEqual(lerQuemUsa(raiz), { ata: ['horta'] });
+  assert.deepEqual(readWhoUses(raiz), { ata: ['horta'] });
   assert.deepEqual((await (await ler('/api/ajustes')).json()).quemUsa, { ata: ['horta'] });
   assert.match(notaDaSkill(raiz, 'ata', { agente: 'horta' }), /ata/);
   assert.throws(() => notaDaSkill(raiz, 'ata', { agente: 'obra' }), /não é deste agente/);
   assert.throws(() => notaDaSkill(raiz, 'ata'), /não é deste agente/);
   assert.equal((await escrever('/api/ajustes/skill', csrf, { skill: 'ata', agentes: null })).status, 200);
-  assert.deepEqual(lerQuemUsa(raiz), {});
+  assert.deepEqual(readWhoUses(raiz), {});
 });
 
 test('agent limit and quiet: owner writes, crooked value refused and /api/ajustes returns both', async (t) => {

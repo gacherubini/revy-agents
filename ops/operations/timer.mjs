@@ -51,7 +51,7 @@ import { varrerTodos } from "../agent/delegation.mjs";
 import { pedidoDeLiberar, perguntaDeLiberar, vinculosNoBanco } from "../approval/routines.mjs";
 import { avisoDaPropostaPara, criarPush } from "./push.mjs";
 import { coletaDevida, devidos, diaDe, guardarColheita, lerFeitos, marcarFeito, primeiroDono, promocaoLigada, promoverMemorias, refletir } from "../company/learning.mjs";
-import { disparar as dispararSkillsSemanal } from "../skills/skills.mjs";
+import { startWeeklyRun as dispararSkillsSemanal } from "../skills/skills.mjs";
 import { colherTudo, formatar } from "../company/harvest.mjs";
 import { filaDe, pendentes, proporConfirmacoes, proporLimpeza } from "../company/brain.mjs";
 import { sinaisNoBanco } from "../company/signals.mjs";
@@ -72,7 +72,7 @@ import { contasDaEmpresa } from "../connections/composio-owners.mjs";
 import { FONTES, adaptadorDe, contaDaColeta, lerChaves } from "../connections/collection-sources.mjs";
 import { coletarFontes } from "../company/source-collection.mjs";
 import { coletaFontesLigada } from "../company/project-memory.mjs";
-import { chamarRevisor } from "../skills/scripts-check.mjs";
+import { callReviewer } from "../skills/scripts-check.mjs";
 import { lerPessoas, sincronizar, textoDaResposta } from "../people/person.mjs";
 import { raizDoWorkspace, raizDoMotor, ambienteComRaizes, scriptDoMotor } from "../common/roots.mjs";
 import { limparArquivosAntigos } from "./handover.mjs";
@@ -431,7 +431,7 @@ function avisarPropostas(raiz) {
 // The run recreates the step every 15 minutes, so the day the account was refused stays here, per root, source and account.
 const CONTA_RECUSADA = new Map();
 export function coletaDeFontesDoTimer(raiz, deps = {}) {
-  const { chamarComposio: criarCliente = chamarComposio, contasDaEmpresa: contasEmpresa = contasDaEmpresa, adaptadorDe: criarAdaptador = adaptadorDe, coletarFontes: coletar = coletarFontes, chamarModelo = chamarRevisor } = deps;
+  const { chamarComposio: criarCliente = chamarComposio, contasDaEmpresa: contasEmpresa = contasDaEmpresa, adaptadorDe: criarAdaptador = adaptadorDe, coletarFontes: coletar = coletarFontes, chamarModelo = callReviewer } = deps;
   return async (agora) => {
     if (!coletaDevida(lerFeitos(raiz), agora)) return null;
     const chaves = lerChaves(raiz);

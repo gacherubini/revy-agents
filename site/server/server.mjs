@@ -6,7 +6,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { listarSkill, caminhoDaSkill, removerSkill, resumirSkills, salvarSkill, trocarContaDaSkill, erro, tituloDaSkill } from './skills.mjs';
-import { estadoDosScripts, revogarScript } from '../../ops/skills/scripts.mjs';
+import { scriptsStatus, revokeScript } from '../../ops/skills/scripts.mjs';
 import { abortarTurnoNoGateway, criarAgente } from './agent.mjs';
 import { exemplosDaPessoa } from './examples.mjs';
 import { contextoDaTela, notaDaTela } from './screen.mjs';
@@ -20,7 +20,7 @@ import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, remov
 import { agentesDaPessoa, donoDe, lerPessoas } from '../../ops/people/person.mjs';
 import { aCadaLinha } from '../../ops/common/lines.mjs';
 import { agentesDoRegistro, dadosDosAjustes, gravarLimite, gravarQuemUsa, limitesDosAgentes } from './settings.mjs';
-import { definirQuemUsa, lerQuemUsa } from '../../ops/skills/who-uses.mjs';
+import { setWhoUses, readWhoUses } from '../../ops/skills/who-uses.mjs';
 import { gravarSilencio } from '../../ops/operations/silence.mjs';
 import { listarCards } from '../../ops/pipeline/cards.mjs';
 import { snapshot } from './state.mjs';
@@ -518,11 +518,11 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
     return respondendo ? { respondendo } : null;
   };
   // Developer pipeline (delivery 1): only exists with the module on at start. Off, nothing changes on the dashboard.
-  // In production `banco` is the lazy function (ops/common/database.mjs); the pipeline and its routes expect the object with `consultar`.
+  // In production `banco` is the lazy function (ops/common/database.mjs); the pipeline and its routes expect the object with `consultar` and `transacao`.
   // Personal WhatsApp of the Connections screen (personal-whatsapp.mjs): the person's own, not Revy's WhatsApp channel.
   const autonomia = autonomiaDada ?? naTabela(typeof banco === 'function' ? banco : async () => banco);
   const whatsappPessoal = criarWhatsappPessoal({ raiz, abrirBanco: typeof banco === 'function' ? banco : async () => banco, paraSvg: (t) => QRCode.toString(t, { type: 'svg', margin: 1 }), agora });
-  const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a) } : banco;
+  const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a), transacao: async (...a) => (await banco()).transacao(...a) } : banco;
   // An agent's bot, in the owner's private chat (sendThroughAgentBot: only to the registered id, with the agent token). false without bot.
   const peloBotDoAgente = async (pessoa, agente, texto, mais) => {
     const entrada = idDaEntrada(pessoa, agente);
@@ -559,7 +559,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   // The Developer on the person's own computer: from here on `esteira` is one, wherever each card runs (ops/pipeline/link).
   const atHome = localPipeline ? developerAtHome({
     raiz, local: localPipeline, conversas, sincronizar, avisos: avisosDaEsteira(),
-    banco: typeof banco === 'function' ? { ...bancoEsteira, transacao: async (...a) => (await banco()).transacao(...a) } : banco,
+    banco: bancoEsteira,
     writeStep: (conversa, evento, t) => gravarPasso(estadoOpenClaw ?? estadoDoOpenClaw(), conversa, evento, { agora: t, segredos: segredosPadrao() }),
     placeOf: (id) => lerAgentes(raiz)[id]?.esteira?.place === 'computer',
   }) : null;
@@ -584,7 +584,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   // restart resume's path, with the server's text as the turn and no owner speech. It acts only on Claude Code: on the gateway its tools only read.
   const respostasDoTeto = new Set([FRASE_TETO_DIA, FRASE_TETO_AGENTE].flatMap((f) => [f, fraseEm('en', f)]));
   const acordarDoChat = rotasEsteira?.grants ? createWakeUps({
-    banco: typeof banco === 'function' ? { ...bancoEsteira, transacao: async (...a) => (await banco()).transacao(...a) } : banco,
+    banco: bancoEsteira,
     grants: rotasEsteira.grants, agora,
     run: async (w) => {
       const gravada = await gravadaDe(w.conversa, w.pessoa);
@@ -1122,7 +1122,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
           if (caminho === '/api/skills') {
             const skill = new URL(pedido.url,'http://localhost').searchParams.get('skill');
             const arquivos = listarSkill(raiz,skill);
-            return json(200,{skill,titulo:tituloDaSkill(arquivos.find(a=>a.nome==='SKILL.md')?.conteudo,skill),arquivos,scripts:estadoDosScripts(raiz,skill),agente:estadoDoAgente(),...(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()) && {contasClaude:lerContas(raiz)}),csrf});
+            return json(200,{skill,titulo:tituloDaSkill(arquivos.find(a=>a.nome==='SKILL.md')?.conteudo,skill),arquivos,scripts:scriptsStatus(raiz,skill),agente:estadoDoAgente(),...(contasClaudeLigado() && (!sessaoAtual.pessoa || ehDono()) && {contasClaude:lerContas(raiz)}),csrf});
           }
           if (caminho === '/api/fontes/retorno') {
             dono();
@@ -1975,14 +1975,14 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
           return json(200,{contaClaude:dados.conta,commit:await gravarNoGit([relative(realpathSync(raiz),arquivo).split(sep).join('/')])});
         }
         // Delete skill or routine: only the owner, through the sheet's confirmation. Writes directly and git follows.
-        if (caminho === '/api/skills/remover') { dono(); const r = removerSkill(raiz,dados.skill); if (lerQuemUsa(raiz)[dados.skill]) r.mexidos.push(definirQuemUsa(raiz,dados.skill,null)); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
+        if (caminho === '/api/skills/remover') { dono(); const r = removerSkill(raiz,dados.skill); if (readWhoUses(raiz)[dados.skill]) r.mexidos.push(setWhoUses(raiz,dados.skill,null)); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
         // Revoke level 3 script: only the owner. It runs again only with a new approved proposal.
         if (caminho === '/api/skills/revogar-script') {
           const por = sessaoAtual.pessoa ?? dono(), pessoas = lerPessoas(raiz);
           let rel;
-          try { rel = revogarScript(raiz,String(dados.skill ?? ''),String(dados.acao ?? ''),{por,ehDono:p => pessoas[p]?.dono === true,agora:agora()}); }
+          try { rel = revokeScript(raiz,String(dados.skill ?? ''),String(dados.acao ?? ''),{por,ehDono:p => pessoas[p]?.dono === true,agora:agora()}); }
           catch (falha) { throw erro(409, falha.message); }
-          return json(200,{scripts:estadoDosScripts(raiz,dados.skill),commit:await gravarNoGit([rel])});
+          return json(200,{scripts:scriptsStatus(raiz,dados.skill),commit:await gravarNoGit([rel])});
         }
         if (caminho === '/api/rotinas/remover') {
           dono();

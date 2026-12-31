@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { corpoDaSecao } from '../../ops/skills/skills.mjs';
+import { sectionBody } from '../../ops/skills/skills.mjs';
 import { lerSkill } from './skills.mjs';
 
 // Sample requests of the empty conversation screen: the "Exemplos de pedido" section of each skill of
@@ -10,7 +10,7 @@ import { lerSkill } from './skills.mjs';
 export const MAX_EXEMPLOS = 4;
 
 function frases(conteudo) {
-  const secao = corpoDaSecao(conteudo, 'Exemplos de pedido');
+  const secao = sectionBody(conteudo, 'Exemplos de pedido');
   if (!secao) return [];
   return secao.split(/\r?\n/).map(l => l.match(/^\s*[-*]\s+(.+?)\s*$/)?.[1]).filter(Boolean);
 }

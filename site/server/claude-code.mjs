@@ -26,7 +26,7 @@ import { ehCloneDoBrain, recorteDe, tirarLinksParaFora } from '../../ops/claude-
 import { REGRA_DO_CHAT, REGRA_DO_CHAT_COM_TERMINAL, chatLigado, rotinaDeAntesDoChat, terminalDoChat } from '../../ops/pipeline/tasks-tools.mjs';
 import { configuracaoDaConferencia, configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoDoChatDeTarefas, configuracaoDoPlano, configuracaoDoRestrito, configuracaoRestrita, semReescreverOAgente, soLeituraEm } from '../../ops/claude-code/permissions.mjs';
 import { contaSemOModelo, fraseDaFalhaDefinitiva, nomeDoModelo } from './model-failure.mjs';
-import { skillsForaDoAgente } from '../../ops/skills/who-uses.mjs';
+import { skillsNotForAgent } from '../../ops/skills/who-uses.mjs';
 import { PEDIDO_DE_RESUMO, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, pastasDoContexto, projetoDaConversa, resumoDaResposta } from './conversation-context.mjs';
 import { NAVEGADORES, SOB_DEMANDA, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao, navegadoresDoLugar } from '../../ops/claude-code/browsers.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospecting-mcp.mjs';
@@ -402,7 +402,7 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, write
       if (memoria) sistema = [sistema, memoria].filter(Boolean).join('\n\n');
     }
     // Who uses each skill (Settings): what is not this agent's goes said in the prompt and barred in settingsDaEntrada.
-    const fora = skillsForaDoAgente(raiz, agente || REVY);
+    const fora = skillsNotForAgent(raiz, agente || REVY);
     if (fora.length) sistema = [sistema, `Estas skills não são suas, não as leia nem siga: ${fora.join(', ')}.`].filter(Boolean).join('\n\n');
     const nome = notaDoNome(raiz, agente);
     if (nome) sistema = [sistema, nome].filter(Boolean).join('\n\n');
@@ -434,7 +434,7 @@ export function criarClaudeCode({ raiz, env = process.env, aoPasso = null, write
     const daRotina = /^[a-z0-9-]{1,80}$/i.test(rotina?.id ?? '') && /^[0-9a-f]{1,64}$/.test(rotina?.versao ?? '') ? ['--rotina', rotina.id, '--rotina-versao', rotina.versao] : [];
     const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), vigiaNavegador, prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, equipe: extras.equipe, pesquisa: extras.pesquisa, tarefas: extras.tarefas === true, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id, ...(extras.doChat ? ['--so-le'] : []), ...daRotina] }, ajudantes, vez, node: process.execPath, script: HOOK, reposDir };
     const feitas = extras.travado ? configuracaoDoChatDeTarefas({ ...sessao, raiz }) : prospeccaoDoAgente ? configuracaoDoAgenteProspeccao({ ...sessao, ...prospeccaoDoAgente }) : configuracaoDaSessao({ ...sessao, escrita: true });
-    return semAsSkillsDeFora(feitas, skillsForaDoAgente(raiz, agente || REVY));
+    return semAsSkillsDeFora(feitas, skillsNotForAgent(raiz, agente || REVY));
   }
 
   // A skill that is not the agent's: neither by reading nor by terminal (the `deny` also applies in helpers).

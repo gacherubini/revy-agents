@@ -3,53 +3,53 @@ import assert from "node:assert/strict";
 import { lstatSync, readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { raizDoWorkspace } from "../common/roots.mjs";
-import { nomeDeSkillDoMotor, SO_DO_WORKSPACE } from "./engine-skills.mjs";
+import { isEngineSkillName, WORKSPACE_ONLY_FILES } from "./engine-skills.mjs";
 
-const RAIZ = raizDoWorkspace();
-const SKILLS = join(RAIZ, "Skills");
-const nomes = readdirSync(SKILLS);
+const ROOT = raizDoWorkspace();
+const SKILLS = join(ROOT, "Skills");
+const names = readdirSync(SKILLS);
 // One client only's skills and files: test runs in the workspace having them and skips in others.
-const so = (rel) => ({ skip: !existsSync(join(RAIZ, rel)) && `${rel} não existe neste workspace` });
+const onlyWith = (rel) => ({ skip: !existsSync(join(ROOT, rel)) && `${rel} não existe neste workspace` });
 
 test("Skills/ has only real folders: symlink to gustavo-kit breaks on VPS and brain__ler refuses it", () => {
-  for (const n of nomes) {
+  for (const n of names) {
     const st = lstatSync(join(SKILLS, n));
     assert.ok(!st.isSymbolicLink(), `${n} é symlink`);
     assert.ok(st.isDirectory(), `${n} não é pasta`);
-    if (!existsSync(join(SKILLS, n, "SKILL.md")) && nomeDeSkillDoMotor(n)
-      && readdirSync(join(SKILLS, n)).every((i) => SO_DO_WORKSPACE.includes(i))) continue;
+    if (!existsSync(join(SKILLS, n, "SKILL.md")) && isEngineSkillName(n)
+      && readdirSync(join(SKILLS, n)).every((i) => WORKSPACE_ONLY_FILES.includes(i))) continue;
     assert.ok(existsSync(join(SKILLS, n, "SKILL.md")), `${n} sem SKILL.md`);
   }
 });
 
 test("no skill asks to load research-skills-* or run a Python script", () => {
-  for (const n of nomes) {
+  for (const n of names) {
     if (!existsSync(join(SKILLS, n, "SKILL.md"))) continue;
-    const texto = readFileSync(join(SKILLS, n, "SKILL.md"), "utf8");
+    const text = readFileSync(join(SKILLS, n, "SKILL.md"), "utf8");
     // Dated learnings may tell history; what counts is Steps and header.
-    const corpo = texto.split(/^## Aprendizados/m)[0];
-    assert.ok(!/research-skills-/.test(corpo.replace(/Não carrego skill externa[^\n]*/g, "")), `${n} cita research-skills-*`);
-    assert.ok(!/\.py\b/.test(corpo), `${n} cita script Python`);
+    const body = text.split(/^## Aprendizados/m)[0];
+    assert.ok(!/research-skills-/.test(body.replace(/Não carrego skill externa[^\n]*/g, "")), `${n} cita research-skills-*`);
+    assert.ok(!/\.py\b/.test(body), `${n} cita script Python`);
   }
 });
 
-test("financeiro reads by pluggy__ tools and not by file outside workspace", so("Skills/financeiro/SKILL.md"), () => {
+test("financeiro reads by pluggy__ tools and not by file outside workspace", onlyWith("Skills/financeiro/SKILL.md"), () => {
   const t = readFileSync(join(SKILLS, "financeiro", "SKILL.md"), "utf8");
   assert.match(t, /pluggy__fatura_Banco Exemplo/);
   assert.match(t, /pluggy__investimentos_xp/);
   assert.ok(!/~\/\.openclaw/.test(t.split(/^## Aprendizados/m)[0]));
 });
 
-test("rotina-trabalho: read only, work Gmail, Gemini with transcript and marked fall", so("Skills/rotina-trabalho/SKILL.md"), () => {
+test("rotina-trabalho: read only, work Gmail, Gemini with transcript and marked fall", onlyWith("Skills/rotina-trabalho/SKILL.md"), () => {
   const t = readFileSync(join(SKILLS, "rotina-trabalho", "SKILL.md"), "utf8");
   const tools = /^tools:\s*(.+)$/m.exec(t)[1].split(",").map((s) => s.trim());
   assert.deepEqual(tools.sort(), ["calendar", "drive", "email", "github", "linear"]);
   for (const s of ["`trabalho`", "Notes by Gemini", "só resumo do Gemini", "AcmeLabs/caixa-de-ferramentas", "ATS workstream", "último dia útil"]) assert.ok(t.includes(s), `falta ${s}`);
-  const ordem = ["Começar por", "Pra daily", "Calls", "Agenda", "PRs", "Linear"].map((s) => t.indexOf(s));
-  assert.deepEqual([...ordem].sort((a, b) => a - b), ordem, "seções fora da ordem do spec");
+  const order = ["Começar por", "Pra daily", "Calls", "Agenda", "PRs", "Linear"].map((s) => t.indexOf(s));
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "seções fora da ordem do spec");
 });
 
-test("rotina-trabalho: Doc by Docs read tool, missing Drive falls to email, repo checked before PRs", so("Skills/rotina-trabalho/SKILL.md"), () => {
+test("rotina-trabalho: Doc by Docs read tool, missing Drive falls to email, repo checked before PRs", onlyWith("Skills/rotina-trabalho/SKILL.md"), () => {
   const t = readFileSync(join(SKILLS, "rotina-trabalho", "SKILL.md"), "utf8");
   assert.ok(t.includes("GOOGLEDOCS_GET_DOCUMENT_BY_ID"), "Doc tem de ser lido pela tool de leitura do Docs (download/export contam como escrita)");
   assert.ok(!/DOWNLOAD|EXPORT/.test(t), "download/export são escrita");
@@ -57,7 +57,7 @@ test("rotina-trabalho: Doc by Docs read tool, missing Drive falls to email, repo
   assert.match(t, /GITHUB_GET_A_REPOSITORY[^\n]*PRs indisponível/);
 });
 
-test("rotina-trabalho: link on everything, subject in parentheses, only Gustavo PRs, named tools and short message", so("Skills/rotina-trabalho/SKILL.md"), () => {
+test("rotina-trabalho: link on everything, subject in parentheses, only Gustavo PRs, named tools and short message", onlyWith("Skills/rotina-trabalho/SKILL.md"), () => {
   const t = readFileSync(join(SKILLS, "rotina-trabalho", "SKILL.md"), "utf8");
   assert.match(t, /\[UTI-\d+\]\(url\) \([^)]+\)/, "exemplo de ticket com link e assunto entre parênteses");
   assert.match(t, /\[#\d+\]\(url\) \([^)]+\)/, "exemplo de PR com link e assunto entre parênteses");
@@ -65,14 +65,14 @@ test("rotina-trabalho: link on everything, subject in parentheses, only Gustavo 
   assert.ok(!/outros:/.test(t), "o formato não lista PRs dos outros");
   for (const s of ["GMAIL_FETCH_EMAILS", "GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS", "GITHUB_FIND_PULL_REQUESTS", "list_issues"]) assert.ok(t.includes(s), `falta a tool ${s}`);
   assert.match(t, /2\.500 caracteres/);
-  const formato = /## Formato de saída\n```\n([\s\S]+?)```/.exec(t)[1];
-  assert.ok(!formato.includes("—"), "sem travessão no formato");
+  const format = /## Formato de saída\n```\n([\s\S]+?)```/.exec(t)[1];
+  assert.ok(!format.includes("—"), "sem travessão no formato");
 });
 
-test("label map in Resources/contas.md only cites config labels", so("Resources/contas.md"), () => {
-  const contas = JSON.parse(readFileSync(join(RAIZ, "config", "integracoes.json"), "utf8")).composio.contas.map((c) => c.rotulo);
-  const linha = readFileSync(join(RAIZ, "Resources", "contas.md"), "utf8").split("\n").find((l) => l.includes("Rótulos do parâmetro"));
-  const citados = [...linha.matchAll(/`([a-z0-9-]+)` =/g)].map((m) => m[1]);
-  assert.ok(citados.length > 0);
-  for (const r of citados) assert.ok(contas.includes(r), `rótulo ${r} não existe no config`);
+test("label map in Resources/contas.md only cites config labels", onlyWith("Resources/contas.md"), () => {
+  const accountLabels = JSON.parse(readFileSync(join(ROOT, "config", "integracoes.json"), "utf8")).composio.contas.map((c) => c.rotulo);
+  const line = readFileSync(join(ROOT, "Resources", "contas.md"), "utf8").split("\n").find((l) => l.includes("Rótulos do parâmetro"));
+  const cited = [...line.matchAll(/`([a-z0-9-]+)` =/g)].map((m) => m[1]);
+  assert.ok(cited.length > 0);
+  for (const r of cited) assert.ok(accountLabels.includes(r), `rótulo ${r} não existe no config`);
 });

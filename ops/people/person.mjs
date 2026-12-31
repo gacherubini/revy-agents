@@ -25,7 +25,7 @@ import { telegramOwner } from "../channel/telegram.mjs";
 import { arquivoPessoas } from "../common/paths.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
 import { REVY, idValido, lerAgentes } from "../agent/agents.mjs";
-import { indiceDeSkills } from "../skills/engine-skills.mjs";
+import { skillsIndex } from "../skills/engine-skills.mjs";
 import { ID_CONTA } from "../common/util.mjs";
 import { lerSenhas, removerSenha } from "./password.mjs";
 
@@ -232,7 +232,7 @@ function copiar(raiz, pasta, pessoa, topoDoAgentsMd = "") {
   for (const nome of COPIAS) {
     if (!existsSync(join(raiz, nome))) continue;
     const texto = readFileSync(join(raiz, nome), "utf8");
-    const adaptado = paraPerfil(nome === "SKILLS.md" ? indiceDeSkills(raiz, texto) : texto, pessoa);
+    const adaptado = paraPerfil(nome === "SKILLS.md" ? skillsIndex(raiz, texto) : texto, pessoa);
     writeFileSync(join(pasta, nome), nome === "AGENTS.md" ? topoDoAgentsMd + adaptado : adaptado);
   }
   tirarSemeado(pasta);

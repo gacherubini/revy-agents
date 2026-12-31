@@ -45,7 +45,7 @@ const QUEM_CONFIRMA = "O dono confirma num botão, a não ser que a mensagem int
 export const TOOLS_DE_TAREFA = Object.freeze([
   tool("tarefa_criar", "Cria uma tarefa para a equipe a partir de um pedido de mudança do dono. Uma chamada por pedido: três pedidos na mesma mensagem são três chamadas. Não use para pergunta.",
     { pedido: texto("o pedido completo: a primeira linha é um título curto, depois o que mudar e o contexto que a equipe precisa"),
-      repo: texto("dono/nome, só se o dono disse em qual repo; sem ele, vale o da conversa ou a equipe pergunta"),
+      repo: texto("dono/nome do repo em que o código muda, se você sabe qual é. Se o dono não falou dele, vale o da conversa; sem um, a tarefa pergunta ao dono, com este no começo da lista. A resposta diz em qual repo a tarefa ficou: confira"),
       modo: { type: "string", enum: ["normal", "cuidadosa"], description: "só se o dono pediu um modo; sem isso, a equipe decide. O modo rápido, sem plano para aprovar, só o dono escolhe, na tela da tarefa" } }, ["pedido"]),
   tool("tarefa_listar", "As tarefas desta conversa: número, título, etapa, quem está com ela, o que ela faz agora, quanto falta e o que espera o dono."),
   tool("tarefa_ver", "Uma tarefa por inteiro: se roda ou está na fila e há quanto tempo, a etapa, quanto cada etapa trabalhou, quem a devolveu e por quê, o modo e o motivo dele, quanto falta, a dúvida aberta, o plano, os achados da revisão e a PR.", { numero }, ["numero"]),

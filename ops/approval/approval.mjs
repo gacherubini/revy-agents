@@ -547,7 +547,7 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
 // `chave` is the conversation (gateway sessionKey); `sessao`, the id the dashboard knows.
 // `cron` marks a routine's request (ops/approval/routines.mjs): the "yes" counts from any Telegram conversation of the person.
 // `sim` (optional) is the card already built by whoever knows more than the tool name: the level 3 script
-// (ops/skills/scripts-execution.mjs, simDoScript) asks "yes" per action, not per name.
+// (ops/skills/scripts-execution.mjs, scriptApprovalCard) asks "yes" per action, not per name.
 async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null, via = null, ofereceSempre = null }, agora) {
   const sim = simDado ?? precisaDeSim(toolName, params);
   if (!sim) return { passa: true };

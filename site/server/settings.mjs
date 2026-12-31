@@ -2,7 +2,7 @@
 // rest of the tabs read the routes that already existed (profile, state, agents, skills), with the usual refusals.
 // Device notification and "Notify me" belong to the owner (dono() in the routes): for another person the list goes empty.
 import { lerAgentes, PERSONAGENS, REVY } from '../../ops/agent/agents.mjs';
-import { definirQuemUsa, lerQuemUsa } from '../../ops/skills/who-uses.mjs';
+import { setWhoUses, readWhoUses } from '../../ops/skills/who-uses.mjs';
 import { erro } from '../../ops/common/util.mjs';
 import { lerSilencio } from '../../ops/operations/silence.mjs';
 import { definirTetoDoAgente, lerTetos, tetoDoAgente, usoDoDia, validarTetos } from '../../ops/operations/spending.mjs';
@@ -36,7 +36,7 @@ export async function dadosDosAjustes({ raiz, dono, preferenciasDeAviso, estado 
   if (!dono) return { dono: false, agentes: [], niveis: {}, quemUsa: {} };
   const agentes = agentesDoRegistro(raiz);
   const niveis = Object.fromEntries(await Promise.all(agentes.map(async (a) => [a.id, await preferenciasDeAviso.ler(dono, a.id)])));
-  return { dono: true, agentes, niveis, quemUsa: lerQuemUsa(raiz), silencio: lerSilencio(raiz, dono), limites: await limitesDosAgentes({ raiz, agentes, estado }) };
+  return { dono: true, agentes, niveis, quemUsa: readWhoUses(raiz), silencio: lerSilencio(raiz, dono), limites: await limitesDosAgentes({ raiz, agentes, estado }) };
 }
 
 // A skill's "Who uses". `agentes` null: all (and those created); list: only them. An id outside the registry is refused.
@@ -45,5 +45,5 @@ export function gravarQuemUsa(raiz, { skill, agentes } = {}) {
     const registro = lerAgentes(raiz);
     if (!Array.isArray(agentes) || agentes.some((id) => !Object.hasOwn(registro, id))) throw erro(400, 'Esse agente não existe mais.');
   }
-  return definirQuemUsa(raiz, skill, agentes);
+  return setWhoUses(raiz, skill, agentes);
 }

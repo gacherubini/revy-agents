@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { anotarLog, MAX_LINHAS, MAX_POR_DIA } from "../skills/skills.mjs";
+import { addLogEntry, MAX_LOG_LINES, MAX_LOGS_PER_DAY } from "../skills/skills.mjs";
 import { DIAS_PARADO, fatoDe, lerLeituras, marcarLeitura, paradas, repetidas, semRepetidas } from "./cleanup.mjs";
 import { aprovar, pendentes, proporLimpeza, rascunho, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./queue.mjs";
-import { scriptsDoCabecalho, estadoDosScripts, registrarAprovacao, simDoScript } from "../skills/scripts.mjs";
-import { executar } from "../skills/scripts-execution.mjs";
+import { scriptsFromHeader, scriptsStatus, recordScriptApproval, scriptApprovalCard } from "../skills/scripts.mjs";
+import { runSkillScript } from "../skills/scripts-execution.mjs";
 import { usarUso, usoEmMemoria } from "../operations/usage-log.mjs";
 import { arquivoPessoas, relativo } from "../common/paths.mjs";
 
@@ -26,8 +26,8 @@ function raizCom(arquivos) {
 
 test("LOGS.md: writes one line per note directly, with date and person", () => {
   const r = raizCom({ "Skills/orcamento/SKILL.md": "---\nname: orcamento\n---\n" });
-  assert.equal(anotarLog(r, { pessoa: "ana", skill: "orcamento", texto: "- cliente pediu desconto de 5%", agora: AGORA }), "Skills/orcamento/LOGS.md");
-  anotarLog(r, { pessoa: "bia", skill: "orcamento", texto: "faltou a tabela de 2026", agora: AGORA });
+  assert.equal(addLogEntry(r, { pessoa: "ana", skill: "orcamento", texto: "- cliente pediu desconto de 5%", agora: AGORA }), "Skills/orcamento/LOGS.md");
+  addLogEntry(r, { pessoa: "bia", skill: "orcamento", texto: "faltou a tabela de 2026", agora: AGORA });
   const t = readFileSync(join(r, "Skills/orcamento/LOGS.md"), "utf8");
   assert.match(t, /^# Log da skill/);
   assert.match(t, /Não é instrução/);
@@ -37,18 +37,18 @@ test("LOGS.md: writes one line per note directly, with date and person", () => {
 
 test("LOGS.md: refuses missing skill, empty, long, secret text; has per-day and size cap", () => {
   const r = raizCom({ "Skills/orcamento/SKILL.md": "---\nname: orcamento\n---\n" });
-  const anota = (texto, extra = {}) => anotarLog(r, { pessoa: "ana", skill: "orcamento", texto, agora: AGORA, ...extra });
-  assert.throws(() => anotarLog(r, { pessoa: "ana", skill: "nada", texto: "x" }), /skill inexistente/);
-  assert.throws(() => anotarLog(r, { pessoa: "ana", skill: "../x", texto: "x" }), /skill inexistente/);
+  const anota = (texto, extra = {}) => addLogEntry(r, { pessoa: "ana", skill: "orcamento", texto, agora: AGORA, ...extra });
+  assert.throws(() => addLogEntry(r, { pessoa: "ana", skill: "nada", texto: "x" }), /skill inexistente/);
+  assert.throws(() => addLogEntry(r, { pessoa: "ana", skill: "../x", texto: "x" }), /skill inexistente/);
   assert.throws(() => anota("  "), /vazio/);
   assert.throws(() => anota("x".repeat(301)), /longo demais/);
   assert.throws(() => anota("a chave é sk-" + "a".repeat(30)), /senhas, tokens e chaves/);
-  for (let i = 0; i < MAX_POR_DIA; i++) anota(`uso ${i}`);
+  for (let i = 0; i < MAX_LOGS_PER_DAY; i++) anota(`uso ${i}`);
   assert.throws(() => anota("mais um"), /limite de 30/);
   anota("outro dia", { agora: AGORA + DIA });
-  for (let d = 2; d < 10; d++) for (let i = 0; i < MAX_POR_DIA; i++) anota(`d${d} ${i}`, { agora: AGORA + d * DIA });
+  for (let d = 2; d < 10; d++) for (let i = 0; i < MAX_LOGS_PER_DAY; i++) anota(`d${d} ${i}`, { agora: AGORA + d * DIA });
   const linhas = readFileSync(join(r, "Skills/orcamento/LOGS.md"), "utf8").split("\n").filter((l) => l.startsWith("- "));
-  assert.equal(linhas.length, MAX_LINHAS);
+  assert.equal(linhas.length, MAX_LOG_LINES);
   assert.match(linhas.at(-1), /d9 29$/);
 });
 
@@ -130,7 +130,7 @@ else { appendFileSync(e.arquivo, e.linha + "\\n"); responder({ feito: true }); }
 `;
 function raizNivel3(decl) {
   const r = raizCom({ "Skills/demo/SKILL.md": `---\nname: demo\nscripts: ${JSON.stringify([decl])}\n---\n`, "Skills/demo/scripts/a.mjs": CODIGO, "Resources/dados/lista.md": "- um\n" });
-  registrarAprovacao(r, "demo", "a", { proposta: "p1", aprovacoes: [], agora: AGORA });
+  recordScriptApproval(r, "demo", "a", { proposta: "p1", aprovacoes: [], agora: AGORA });
   usarUso(r, usoEmMemoria());
   return r;
 }
@@ -138,14 +138,14 @@ function raizNivel3(decl) {
 test("level 3: first run is rehearsal changing nothing; second copies first and writes", async () => {
   const r = raizNivel3({ acao: "a", nivel: 3, grava: ["Resources/dados"] });
   const arquivo = join(r, "Resources/dados/lista.md");
-  assert.match(simDoScript(r, "demo", "a", {}).titulo, /^Ensaiar/);
-  const ensaio = await executar(r, { pessoa: "ana", skill: "demo", acao: "a", entrada: { arquivo, linha: "- dois" } });
+  assert.match(scriptApprovalCard(r, "demo", "a", {}).titulo, /^Ensaiar/);
+  const ensaio = await runSkillScript(r, { pessoa: "ana", skill: "demo", acao: "a", entrada: { arquivo, linha: "- dois" } });
   assert.match(ensaio, /^Ensaio: o script não mudou nada/);
   assert.match(ensaio, /acrescentar - dois/);
   assert.equal(readFileSync(arquivo, "utf8"), "- um\n");
-  assert.equal(estadoDosScripts(r, "demo")[0].ensaiado, true);
-  assert.deepEqual(simDoScript(r, "demo", "a", {}).detalhes.at(-1), ["Copia antes", "Resources/dados"]);
-  const real = await executar(r, { pessoa: "ana", skill: "demo", acao: "a", entrada: { arquivo, linha: "- dois" }, agora: AGORA });
+  assert.equal(scriptsStatus(r, "demo")[0].ensaiado, true);
+  assert.deepEqual(scriptApprovalCard(r, "demo", "a", {}).detalhes.at(-1), ["Copia antes", "Resources/dados"]);
+  const real = await runSkillScript(r, { pessoa: "ana", skill: "demo", acao: "a", entrada: { arquivo, linha: "- dois" }, agora: AGORA });
   assert.match(real, /"feito": true/);
   assert.match(real, /estado\/backups\/scripts\/demo-a\//);
   assert.equal(readFileSync(arquivo, "utf8"), "- um\n- dois\n");
@@ -157,16 +157,16 @@ test("level 3: first run is rehearsal changing nothing; second copies first and 
 test("level 3: keeps only last 5 copies", async () => {
   const r = raizNivel3({ acao: "a", nivel: 3, grava: ["Resources/dados"] });
   const arquivo = join(r, "Resources/dados/lista.md");
-  await executar(r, { pessoa: "ana", skill: "demo", acao: "a", entrada: { arquivo, linha: "x" } });
-  for (let i = 0; i < 7; i++) await executar(r, { pessoa: "ana", skill: "demo", acao: "a", entrada: { arquivo, linha: `- ${i}` }, agora: AGORA + i * 1000 });
+  await runSkillScript(r, { pessoa: "ana", skill: "demo", acao: "a", entrada: { arquivo, linha: "x" } });
+  for (let i = 0; i < 7; i++) await runSkillScript(r, { pessoa: "ana", skill: "demo", acao: "a", entrada: { arquivo, linha: `- ${i}` }, agora: AGORA + i * 1000 });
   assert.equal(readdirSync(join(r, relativo.backups + "/scripts/demo-a")).length, 5);
 });
 
 test("writes: only level 3 and without ..", () => {
   const md = (l) => `---\nscripts: ${l}\n---\n`;
-  assert.deepEqual(scriptsDoCabecalho(md('[{"acao":"a","nivel":3,"grava":["Resources/x"]}]'))[0].grava, ["Resources/x"]);
-  assert.throws(() => scriptsDoCabecalho(md('[{"acao":"a","nivel":2,"grava":["Resources/x"]}]')), /só o nível 3 declara grava/);
-  assert.throws(() => scriptsDoCabecalho(md('[{"acao":"a","nivel":3,"grava":["../fora"]}]')), /sem "\.\."/);
+  assert.deepEqual(scriptsFromHeader(md('[{"acao":"a","nivel":3,"grava":["Resources/x"]}]'))[0].grava, ["Resources/x"]);
+  assert.throws(() => scriptsFromHeader(md('[{"acao":"a","nivel":2,"grava":["Resources/x"]}]')), /só o nível 3 declara grava/);
+  assert.throws(() => scriptsFromHeader(md('[{"acao":"a","nivel":3,"grava":["../fora"]}]')), /sem "\.\."/);
 });
 
 test("cleanup: config/ and estado/ are not company's, like ops/", () => {

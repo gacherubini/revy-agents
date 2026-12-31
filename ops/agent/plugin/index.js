@@ -107,9 +107,9 @@ export default {
       return c ? (await oferta).regraDaOferta(c.pessoa, await idiomaDe(ctx)) : "";
     };
     // Who uses each skill (Settings): the line disappears from the prompt and reading is blocked for an agent that does not have it.
-    const semSkills = async (ctx) => { try { return (await modulo("skills/who-uses.mjs")).skillsForaDoAgente(WORKSPACE, (await modulo("agent/agents.mjs")).agenteDaEntrada(String(entradaDoCtx(ctx) ?? ""))); } catch { return []; } };
+    const semSkills = async (ctx) => { try { return (await modulo("skills/who-uses.mjs")).skillsNotForAgent(WORKSPACE, (await modulo("agent/agents.mjs")).agenteDaEntrada(String(entradaDoCtx(ctx) ?? ""))); } catch { return []; } };
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
-      try { return (await modulo("skills/who-uses.mjs")).barrarSkill(WORKSPACE, (await modulo("agent/agents.mjs")).agenteDaEntrada(String(ctx.agentId ?? "")), ev.toolName, ev.params); } catch {
+      try { return (await modulo("skills/who-uses.mjs")).blockSkill(WORKSPACE, (await modulo("agent/agents.mjs")).agenteDaEntrada(String(ctx.agentId ?? "")), ev.toolName, ev.params); } catch {
         // Without being able to check, do not open the skill file.
         return /skills[\\/]/i.test(String(ev.params?.caminho ?? ev.params?.path ?? ev.params?.file_path ?? "")) ? { block: true, blockReason: "Não consegui conferir quem usa esta skill, então não abri." } : undefined;
       }
@@ -494,7 +494,7 @@ export default {
         const semNome = a.cliqueSemNome(ev.toolName, ev.params);
         if (semNome) { marcarBarrado(ctx, ev); return { block: true, blockReason: semNome }; }
         // brain__rodar with a level 3 script not yet approved asks for "yes"; levels 1 and 2 pass.
-        const simRodar = a.ehRodar(ev.toolName) ? a.scripts.simDoScript(WORKSPACE, ev.params?.skill, ev.params?.acao, ev.params?.entrada) : null;
+        const simRodar = a.ehRodar(ev.toolName) ? a.scripts.scriptApprovalCard(WORKSPACE, ev.params?.skill, ev.params?.acao, ev.params?.entrada) : null;
         const dl = await delegacao, quemEspera = dl?.quemEspera ?? (() => null);
         // The task chat, and the agent it calls, only read: there "Acts alone" and "Always allow" do not apply.
         const autonomia = dl?.turnoSoLe(WORKSPACE, a.entradaDe(ctx), sessao(ctx)) ? a.autonomia.soLendo() : a.autonomia;
@@ -525,7 +525,7 @@ export default {
         const r = await a.avaliarChamada(a.registro, { ...regra, lerAgentes: () => a.lerAgentes(WORKSPACE), chaveDaSessao: dl?.chaveDaSessao, viaDaSessao: dl?.viaDaSessao, destinoDaChave: dl?.destinoDaChave, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simPronto } });
         if (r.recusa) { marcarBarrado(ctx, ev); return { block: true, blockReason: r.recusa }; }
         const aprovador = r.aprovador;
-        if (r.passa) { marcarPassada(ctx, ev, r); if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
+        if (r.passa) { marcarPassada(ctx, ev, r); if (simRodar && r.id) a.scripts.countScriptRun(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
         // The dashboard card comes along with the turn's steps; on each new block it appears again.
         // `passo`: the call the request holds, so the dashboard shows "waiting for your yes" on it and not "failed".
         try { const p = await passos; gravar(p, ctx, { ...a.eventoDaAprovacao(r.aprovacao), passo: String(ev.toolCallId ?? "") }); esperasDe(p).barrou(ctx.runId, ev.toolName, r.aprovacao.id); } catch { /* no steps: the request goes on in the registry */ }

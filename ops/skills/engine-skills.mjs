@@ -7,7 +7,7 @@ import { lerCliente, moduloLigado } from "../common/client.mjs";
 import { gravarAtomico } from "../common/util.mjs";
 import { raizDoMotor } from "../common/roots.mjs";
 
-export const SKILLS_DO_MOTOR = Object.freeze({
+export const ENGINE_SKILLS = Object.freeze({
   anotar: { quando: '"anota", "não esquece"' },
   "captura-aprendizado": { quando: '"deu errado, faz assim": correção de skill' },
   lembretes: { quando: '"me lembra amanhã às 8h": lembrete com hora' },
@@ -18,7 +18,7 @@ export const SKILLS_DO_MOTOR = Object.freeze({
 });
 
 // The English index, for the English workspace. The skill name is the same in both.
-const QUANDO_EN = Object.freeze({
+const WHEN_EN = Object.freeze({
   anotar: '"note this", "don\'t forget"',
   "captura-aprendizado": '"that went wrong, do it like this": skill correction',
   lembretes: '"remind me tomorrow at 8": reminder with a time',
@@ -27,208 +27,208 @@ const QUANDO_EN = Object.freeze({
   entrevista: '"I want to teach a task"',
   promover: "repeated fact in memory becomes a rule or a skill",
 });
-const emIngles = (raiz) => { try { return lerCliente(raiz).idioma === "en"; } catch { return false; } };
-const quandoDe = (raiz, nome) => (emIngles(raiz) ? QUANDO_EN[nome] : SKILLS_DO_MOTOR[nome].quando);
+const isEnglish = (root) => { try { return lerCliente(root).idioma === "en"; } catch { return false; } };
+const whenToUse = (root, name) => (isEnglish(root) ? WHEN_EN[name] : ENGINE_SKILLS[name].quando);
 
-export const SO_DO_WORKSPACE = Object.freeze(["LOGS.md", "LEARNINGS.md"]);
+export const WORKSPACE_ONLY_FILES = Object.freeze(["LOGS.md", "LEARNINGS.md"]);
 
 // Per-workspace swaps, only for tests (like the brain queue).
-const pastas = new Map();
+const folderOverrides = new Map();
 
-export function usarSkillsDoMotor(raiz, pasta) {
-  pastas.set(resolve(raiz), pasta);
+export function useEngineSkills(root, folder) {
+  folderOverrides.set(resolve(root), folder);
 }
 
-export function pastaDoMotor(raiz) {
-  return pastas.get(resolve(raiz)) ?? join(raizDoMotor(), emIngles(raiz) ? "Skills-en" : "Skills");
+export function engineSkillsFolder(root) {
+  return folderOverrides.get(resolve(root)) ?? join(raizDoMotor(), isEnglish(root) ? "Skills-en" : "Skills");
 }
 
-export function nomeDeSkillDoMotor(nome) {
-  return Object.hasOwn(SKILLS_DO_MOTOR, nome);
+export function isEngineSkillName(name) {
+  return Object.hasOwn(ENGINE_SKILLS, name);
 }
 
-const real = (caminho) => { try { return realpathSync.native(caminho); } catch { return caminho; } };
+const realPath = (path) => { try { return realpathSync.native(path); } catch { return path; } };
 
-function ehArquivo(caminho) {
-  try { return statSync(caminho).isFile(); } catch { return false; }
+function isFile(path) {
+  try { return statSync(path).isFile(); } catch { return false; }
 }
 
-function ehLink(caminho) {
-  try { return lstatSync(caminho).isSymbolicLink(); } catch { return false; }
+function isLink(path) {
+  try { return lstatSync(path).isSymbolicLink(); } catch { return false; }
 }
 
 // Skill folder in the engine: a real folder (not a link) with SKILL.md.
-function pastaDaSkill(raiz, nome) {
-  const pasta = join(pastaDoMotor(raiz), nome);
+function skillFolder(root, name) {
+  const folder = join(engineSkillsFolder(root), name);
   let st;
-  try { st = lstatSync(pasta); } catch { return null; }
+  try { st = lstatSync(folder); } catch { return null; }
   if (!st.isDirectory() || st.isSymbolicLink()) return null;
-  return ehArquivo(join(pasta, "SKILL.md")) ? pasta : null;
+  return isFile(join(folder, "SKILL.md")) ? folder : null;
 }
 
 // A module that throws counts as off.
-function moduloAtivo(raiz, nome) {
-  try { return moduloLigado(nome, raiz); } catch { return false; }
+function isModuleOn(root, name) {
+  try { return moduloLigado(name, root); } catch { return false; }
 }
 
-export function skillsDoMotor(raiz) {
-  if (!pastas.has(resolve(raiz)) && real(raiz) === real(raizDoMotor())) return [];
-  return Object.keys(SKILLS_DO_MOTOR).filter((nome) => {
-    if (!pastaDaSkill(raiz, nome)) return false;
-    const { modulo } = SKILLS_DO_MOTOR[nome];
-    if (modulo && !moduloAtivo(raiz, modulo)) return false;
-    return !existsSync(join(raiz, "Skills", nome, "SKILL.md"));
+export function availableEngineSkills(root) {
+  if (!folderOverrides.has(resolve(root)) && realPath(root) === realPath(raizDoMotor())) return [];
+  return Object.keys(ENGINE_SKILLS).filter((name) => {
+    if (!skillFolder(root, name)) return false;
+    const { modulo } = ENGINE_SKILLS[name];
+    if (modulo && !isModuleOn(root, modulo)) return false;
+    return !existsSync(join(root, "Skills", name, "SKILL.md"));
   });
 }
 
-export function origemDaSkill(raiz, nome) {
-  if (!/^[a-z0-9-]+$/.test(nome)) return null;
-  if (existsSync(join(raiz, "Skills", nome, "SKILL.md"))) return "workspace";
-  return skillsDoMotor(raiz).includes(nome) ? "motor" : null;
+export function skillOrigin(root, name) {
+  if (!/^[a-z0-9-]+$/.test(name)) return null;
+  if (existsSync(join(root, "Skills", name, "SKILL.md"))) return "workspace";
+  return availableEngineSkills(root).includes(name) ? "motor" : null;
 }
 
-export function moduloDesligado(raiz, nome) {
-  if (!nomeDeSkillDoMotor(nome)) return null;
-  const { modulo } = SKILLS_DO_MOTOR[nome];
-  if (!modulo || !pastaDaSkill(raiz, nome)) return null;
-  return moduloAtivo(raiz, modulo) ? null : modulo;
+export function disabledModule(root, name) {
+  if (!isEngineSkillName(name)) return null;
+  const { modulo } = ENGINE_SKILLS[name];
+  if (!modulo || !skillFolder(root, name)) return null;
+  return isModuleOn(root, modulo) ? null : modulo;
 }
 
-export function arquivoDoMotor(raiz, rel) {
+export function engineSkillFile(root, rel) {
   const m = /^Skills\/([^/]+)\/(.+)$/.exec(rel);
   if (!m) return null;
-  const [, nome, resto] = m;
-  if (origemDaSkill(raiz, nome) !== "motor") return null;
-  const partes = resto.split("/");
-  if (partes.some((p) => p === "" || p === ".." || p.startsWith("."))) return null;
-  if (SO_DO_WORKSPACE.includes(resto)) return null;
-  const alvo = join(pastaDoMotor(raiz), nome, ...partes);
-  if (!ehArquivo(alvo)) return null;
-  const raizSkills = real(pastaDoMotor(raiz));
-  const realDoAlvo = real(alvo);
-  return realDoAlvo.startsWith(join(raizSkills, nome) + sep) ? alvo : null;
+  const [, name, rest] = m;
+  if (skillOrigin(root, name) !== "motor") return null;
+  const parts = rest.split("/");
+  if (parts.some((p) => p === "" || p === ".." || p.startsWith("."))) return null;
+  if (WORKSPACE_ONLY_FILES.includes(rest)) return null;
+  const target = join(engineSkillsFolder(root), name, ...parts);
+  if (!isFile(target)) return null;
+  const skillsRoot = realPath(engineSkillsFolder(root));
+  const realTarget = realPath(target);
+  return realTarget.startsWith(join(skillsRoot, name) + sep) ? target : null;
 }
 
-export function itensDoMotor(raiz, rel) {
+export function engineSkillItems(root, rel) {
   if (rel === "Skills") {
-    const nomes = skillsDoMotor(raiz);
-    return nomes.length ? nomes : null;
+    const names = availableEngineSkills(root);
+    return names.length ? names : null;
   }
   const m = /^Skills\/([^/]+)$/.exec(rel);
   if (!m) return null;
-  const nome = m[1];
-  if (origemDaSkill(raiz, nome) !== "motor") return null;
-  const pasta = join(pastaDoMotor(raiz), nome);
-  let nomes;
-  try { nomes = readdirSync(pasta); } catch { return null; }
-  return nomes.filter((n) => !n.startsWith(".") && !SO_DO_WORKSPACE.includes(n) && !ehLink(join(pasta, n))).sort();
+  const name = m[1];
+  if (skillOrigin(root, name) !== "motor") return null;
+  const folder = join(engineSkillsFolder(root), name);
+  let names;
+  try { names = readdirSync(folder); } catch { return null; }
+  return names.filter((n) => !n.startsWith(".") && !WORKSPACE_ONLY_FILES.includes(n) && !isLink(join(folder, n))).sort();
 }
 
-export function linhaNaTabela(texto, linha) {
-  const eol = texto.includes("\r\n") ? "\r\n" : "\n";
-  const linhas = texto.split(eol);
-  const ultima = linhas.findLastIndex((l) => l.startsWith("|"));
-  if (ultima < 0) return null;
-  linhas.splice(ultima + 1, 0, linha);
-  return linhas.join(eol);
+export function addTableRow(text, row) {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(eol);
+  const lastRow = lines.findLastIndex((l) => l.startsWith("|"));
+  if (lastRow < 0) return null;
+  lines.splice(lastRow + 1, 0, row);
+  return lines.join(eol);
 }
 
-function citadasNaTabela(texto) {
-  const nomes = new Set();
-  for (const linha of texto.split(/\r?\n/)) {
-    const m = linha.match(/^\s*\|\s*`([^`]+)`\s*\|/);
-    if (m) nomes.add(m[1]);
+function namesInTable(text) {
+  const names = new Set();
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*\|\s*`([^`]+)`\s*\|/);
+    if (m) names.add(m[1]);
   }
-  return nomes;
+  return names;
 }
 
 // Files of an engine skill, relative with "/": recursive, without links, without names starting with a dot,
 // without those that are always the workspace's, in order.
-function arquivosDaSkill(pasta, rel = "") {
-  const arquivos = [];
-  for (const nome of readdirSync(pasta).sort()) {
-    if (nome.startsWith(".") || (!rel && SO_DO_WORKSPACE.includes(nome))) continue;
-    const caminho = join(pasta, nome);
-    if (ehLink(caminho)) continue;
-    if (lstatSync(caminho).isDirectory()) arquivos.push(...arquivosDaSkill(caminho, `${rel}${nome}/`));
-    else arquivos.push(`${rel}${nome}`);
+function skillFiles(folder, rel = "") {
+  const files = [];
+  for (const name of readdirSync(folder).sort()) {
+    if (name.startsWith(".") || (!rel && WORKSPACE_ONLY_FILES.includes(name))) continue;
+    const path = join(folder, name);
+    if (isLink(path)) continue;
+    if (lstatSync(path).isDirectory()) files.push(...skillFiles(path, `${rel}${name}/`));
+    else files.push(`${rel}${name}`);
   }
-  return arquivos.sort();
+  return files.sort();
 }
 
 // Copies the engine skill to the workspace before changing (the workspace copy replaces the engine's).
 // Checks everything before touching disk. SKILL.md last: it is what makes the copy count.
 // Any failure, in the copy or in `depois`, deletes what this call created and restores the previous SKILLS.md.
-export function trazerDoMotor(raiz, nome, { depois } = {}) {
-  if (existsSync(join(raiz, "Skills", nome, "SKILL.md"))) throw new Error(`a skill ${nome} já está no workspace`);
-  if (origemDaSkill(raiz, nome) !== "motor") throw new Error(`a skill ${nome} não vem do motor`);
-  const origem = join(pastaDoMotor(raiz), nome);
-  const arquivos = arquivosDaSkill(origem); // relative with "/", recursive, without links, without names starting with a dot, without SO_DO_WORKSPACE, in .sort()
-  for (const a of arquivos) {
-    if (existsSync(join(raiz, "Skills", nome, a))) throw new Error(`Skills/${nome}/${a} já existe no workspace sem o SKILL.md: resolva antes`);
+export function copySkillFromEngine(root, name, { depois } = {}) {
+  if (existsSync(join(root, "Skills", name, "SKILL.md"))) throw new Error(`a skill ${name} já está no workspace`);
+  if (skillOrigin(root, name) !== "motor") throw new Error(`a skill ${name} não vem do motor`);
+  const source = join(engineSkillsFolder(root), name);
+  const files = skillFiles(source); // relative with "/", recursive, without links, without names starting with a dot, without WORKSPACE_ONLY_FILES, in .sort()
+  for (const a of files) {
+    if (existsSync(join(root, "Skills", name, a))) throw new Error(`Skills/${name}/${a} já existe no workspace sem o SKILL.md: resolva antes`);
   }
-  const tabela = join(raiz, "SKILLS.md");
-  const antes = existsSync(tabela) ? readFileSync(tabela, "utf8") : "";
-  const citada = citadasNaTabela(antes).has(nome);
-  const novaTabela = citada ? null : linhaNaTabela(antes, `| \`${nome}\` | ${quandoDe(raiz, nome)} |`);
-  if (!citada && novaTabela === null) throw new Error("SKILLS.md não tem tabela de skills");
+  const tableFile = join(root, "SKILLS.md");
+  const before = existsSync(tableFile) ? readFileSync(tableFile, "utf8") : "";
+  const isListed = namesInTable(before).has(name);
+  const newTable = isListed ? null : addTableRow(before, `| \`${name}\` | ${whenToUse(root, name)} |`);
+  if (!isListed && newTable === null) throw new Error("SKILLS.md não tem tabela de skills");
 
-  const criados = [], pastasCriadas = [];
-  let tabelaGravada = false;
-  const copiar = (a) => {
-    const destino = join(raiz, "Skills", nome, a);
-    for (let d = dirname(destino); !existsSync(d); d = dirname(d)) pastasCriadas.push(d);
-    criados.push(destino);
-    gravarAtomico(destino, readFileSync(join(origem, a), "utf8"));
+  const created = [], createdFolders = [];
+  let tableWritten = false;
+  const copyFile = (a) => {
+    const destination = join(root, "Skills", name, a);
+    for (let d = dirname(destination); !existsSync(d); d = dirname(d)) createdFolders.push(d);
+    created.push(destination);
+    gravarAtomico(destination, readFileSync(join(source, a), "utf8"));
   };
   try {
-    for (const a of arquivos) if (a !== "SKILL.md") copiar(a);
-    if (novaTabela !== null) { gravarAtomico(tabela, novaTabela); tabelaGravada = true; }
-    copiar("SKILL.md");
+    for (const a of files) if (a !== "SKILL.md") copyFile(a);
+    if (newTable !== null) { gravarAtomico(tableFile, newTable); tableWritten = true; }
+    copyFile("SKILL.md");
     depois?.();
-  } catch (erro) {
+  } catch (error) {
     // Each removal is independent: a path that cannot be deleted (child of a file, for example)
     // must not stop cleaning the rest and leave a half copy in the workspace.
-    const limpezas = [];
-    const limpar = (fn) => { try { fn(); } catch (e) { limpezas.push(e); } };
-    for (const c of criados.reverse()) {
-      limpar(() => rmSync(c, { force: true }));
-      limpar(() => rmSync(`${c}.tmp`, { force: true }));
+    const cleanupErrors = [];
+    const cleanUp = (fn) => { try { fn(); } catch (e) { cleanupErrors.push(e); } };
+    for (const c of created.reverse()) {
+      cleanUp(() => rmSync(c, { force: true }));
+      cleanUp(() => rmSync(`${c}.tmp`, { force: true }));
     }
-    if (tabelaGravada) limpar(() => gravarAtomico(tabela, antes));
-    limpar(() => rmSync(`${tabela}.tmp`, { force: true }));
-    for (const d of pastasCriadas.sort((x, y) => y.length - x.length)) {
-      limpar(() => { if (existsSync(d) && !readdirSync(d).length) rmSync(d, { recursive: true }); });
+    if (tableWritten) cleanUp(() => gravarAtomico(tableFile, before));
+    cleanUp(() => rmSync(`${tableFile}.tmp`, { force: true }));
+    for (const d of createdFolders.sort((x, y) => y.length - x.length)) {
+      cleanUp(() => { if (existsSync(d) && !readdirSync(d).length) rmSync(d, { recursive: true }); });
     }
-    if (limpezas.length) erro.message += ` (e a limpeza falhou: ${limpezas[0].message})`;
-    throw erro;
+    if (cleanupErrors.length) error.message += ` (e a limpeza falhou: ${cleanupErrors[0].message})`;
+    throw error;
   }
-  return [...arquivos.map((a) => `Skills/${nome}/${a}`), ...(novaTabela !== null ? ["SKILLS.md"] : [])];
+  return [...files.map((a) => `Skills/${name}/${a}`), ...(newTable !== null ? ["SKILLS.md"] : [])];
 }
 
 // A workspace folder with only files that are always the workspace's: the engine skill still counts.
-export function pastaSoComLog(raiz, nome) {
-  if (!nomeDeSkillDoMotor(nome)) return false;
-  const pasta = join(raiz, "Skills", nome);
-  if (!existsSync(pasta)) return false;
-  let itens;
-  try { itens = readdirSync(pasta); } catch { return false; }
-  return itens.every((n) => SO_DO_WORKSPACE.includes(n));
+export function hasOnlyWorkspaceFiles(root, name) {
+  if (!isEngineSkillName(name)) return false;
+  const folder = join(root, "Skills", name);
+  if (!existsSync(folder)) return false;
+  let items;
+  try { items = readdirSync(folder); } catch { return false; }
+  return items.every((n) => WORKSPACE_ONLY_FILES.includes(n));
 }
 
-export function indiceDeSkills(raiz, texto) {
-  const listadas = new Set();
-  for (const linha of texto.split(/\r?\n/)) {
-    const m = linha.match(/^\s*\|\s*`([^`]+)`\s*\|/);
-    if (m) listadas.add(m[1]);
+export function skillsIndex(root, text) {
+  const listed = new Set();
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*\|\s*`([^`]+)`\s*\|/);
+    if (m) listed.add(m[1]);
   }
-  const visiveis = skillsDoMotor(raiz);
-  let saida = texto;
-  for (const nome of Object.keys(SKILLS_DO_MOTOR)) {
-    if (listadas.has(nome) || !visiveis.includes(nome)) continue;
-    const novo = linhaNaTabela(saida, `| \`${nome}\` | ${quandoDe(raiz, nome)} |`);
-    if (novo === null) return texto;
-    saida = novo;
+  const available = availableEngineSkills(root);
+  let output = text;
+  for (const name of Object.keys(ENGINE_SKILLS)) {
+    if (listed.has(name) || !available.includes(name)) continue;
+    const updated = addTableRow(output, `| \`${name}\` | ${whenToUse(root, name)} |`);
+    if (updated === null) return text;
+    output = updated;
   }
-  return saida;
+  return output;
 }

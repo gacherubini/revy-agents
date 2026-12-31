@@ -187,10 +187,10 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
     return { id: r.id, nova: true, tela: await paraATela(linha(r)) };
   }
 
-  /** Creates a chat task: `t` is { titulo, pedido, repo, nivel, escolha }, and `pedido` is already the whole text the card receives. */
+  /** Creates a chat task: `t` is { titulo, pedido, repo, repoSugerido, falaDoDono, nivel, escolha }, and `pedido` is already the whole text the card receives. */
   async function nascer({ pessoa, agente, conversa, turno = null, rotina = null }, crua) {
     const t = limpar(crua);
-    const { card } = await escrever("/api/esteira/criar", { agente, repo: t.repo ?? null, pedido: t.pedido, ...(t.escolha ?? {}) }, { dono: pessoa, doChat: { origem: conversa, nivel: t.nivel ?? null, marca: { conversa, turno, pedido: t.resumo ?? t.pedido, ...(rotina && { rotina: rotina.id, nomeDaRotina: rotina.nome ?? null }) } } });
+    const { card } = await escrever("/api/esteira/criar", { agente, repo: t.repo ?? null, pedido: t.pedido, ...(t.escolha ?? {}) }, { dono: pessoa, doChat: { origem: conversa, nivel: t.nivel ?? null, repoSugerido: t.repoSugerido ?? null, falaDoDono: t.falaDoDono ?? null, marca: { conversa, turno, pedido: t.resumo ?? t.pedido, ...(rotina && { rotina: rotina.id, nomeDaRotina: rotina.nome ?? null }) } } });
     return card;
   }
 

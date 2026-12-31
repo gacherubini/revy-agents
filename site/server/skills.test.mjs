@@ -110,7 +110,7 @@ test('HTTP authenticates editor, blocks CSRF and origin, writes with revision, c
 
 test('dashboard shows level 3 script and owner revokes', async () => {
  const { criarServidor } = await import('./server.mjs');
- const { registrarAprovacao } = await import('../../ops/skills/scripts.mjs');
+ const { recordScriptApproval } = await import('../../ops/skills/scripts.mjs');
  const raiz=mkdtempSync(join(tmpdir(),'skill-revogar-'));
  mkdirSync(join(raiz,'Skills/anotar/scripts'),{recursive:true});
  mkdirSync(dirname(arquivoPessoas(raiz)),{recursive:true});
@@ -118,7 +118,7 @@ test('dashboard shows level 3 script and owner revokes', async () => {
  writeFileSync(arquivoPessoas(raiz),JSON.stringify({ana:{dono:true}}));
  writeFileSync(join(raiz,'Skills/anotar/SKILL.md'),'---\nname: anotar\nscripts: [{"acao":"subir","nivel":3,"chaves":["RD_TOKEN"]}]\n---\n');
  writeFileSync(join(raiz,'Skills/anotar/scripts/subir.mjs'),'// script\n');
- registrarAprovacao(raiz,'anotar','subir',{proposta:'p1',aprovacoes:[{por:'ana',papel:'dono',quando:'2026-10-23T12:00:00.000Z'},{por:'gustavo',papel:'desenvolvedor',quando:'2026-10-23T12:01:00.000Z'}]});
+ recordScriptApproval(raiz,'anotar','subir',{proposta:'p1',aprovacoes:[{por:'ana',papel:'dono',quando:'2026-10-23T12:00:00.000Z'},{por:'gustavo',papel:'desenvolvedor',quando:'2026-10-23T12:01:00.000Z'}]});
  const servidor=criarServidor({raiz,senha:'fixture',agente:{estado:()=>({disponivel:true,dono:'ana',motivo:null}),enviar:async()=>({mensagem:'Oi.'})}});
  await new Promise(r=>servidor.listen(0,'127.0.0.1',r));
  const base='http://127.0.0.1:'+servidor.address().port;

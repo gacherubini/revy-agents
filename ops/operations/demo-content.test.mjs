@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { PERSONAGENS } from "../agent/agents.mjs";
 import { validarHorario } from "../approval/crons.mjs";
 import { slugDe } from "../company/projects.mjs";
-import { problemasDaSkill } from "../skills/skills.mjs";
+import { skillProblems } from "../skills/skills.mjs";
 import { TETOS_PADRAO } from "./spending.mjs";
 import { lerConteudo as lerPasta, pastaDaDemo } from "./demo-content.mjs";
 
@@ -74,7 +74,7 @@ test(`${idioma}: routines with time timer accepts; projects and proposals only w
 });
 
 test(`${idioma}: as skills passam no contrato`, () => {
-  for (const { nome, conteudo, casos } of lerConteudo().skills) assert.deepEqual(problemasDaSkill({ nome, conteudo, casos }).erros, [], nome);
+  for (const { nome, conteudo, casos } of lerConteudo().skills) assert.deepEqual(skillProblems({ nome, conteudo, casos }).erros, [], nome);
 });
 
 test(`${idioma}: today consumption leaves slack in day cap: demo presenter still needs to chat`, () => {
