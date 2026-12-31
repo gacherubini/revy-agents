@@ -279,3 +279,12 @@ test('the guide\'s commands can be pasted into zsh, which takes a typed # as par
     for (const [, , commands] of blocks) assert.doesNotMatch(commands, /(^|\s)#/m, file);
   }
 });
+
+test('the guide\'s commands stop at the question for the key: a line pasted after it would be taken as the key', () => {
+  for (const file of ['docs/backup.md', 'docs/en/backup.md']) {
+    const blocks = [...readFileSync(join(raizDoMotor(), file), 'utf8').matchAll(/^( *)```(?:sh|powershell)\n([\s\S]*?)^\1```$/gm)].map(([, , commands]) => commands.trim().split('\n'));
+    const asks = (line) => /^\s*read\s|Read-Host/.test(line);
+    assert.equal(blocks.flat().filter(asks).length, 2, `${file}: one for Mac and Linux, one for Windows`);
+    for (const lines of blocks) assert.ok(!lines.slice(0, -1).some(asks), `${file}: ${lines.join(' | ')}`);
+  }
+});

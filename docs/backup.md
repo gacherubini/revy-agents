@@ -144,22 +144,32 @@ Baixe o arquivo pelo site do serviço. O nome tem a data e a hora: `openclaw-...
 [Restaurar, ou mudar de computador](docker.md#restaurar-ou-mudar-de-computador). O comando põe tudo no lugar.
 
 **A cópia é do app ou de uma instalação sem Docker:** os comandos abaixo a abrem numa pasta vazia, em qualquer computador com Git e
-[Node 24](https://nodejs.org/). No Mac e no Linux (no `read`, o terminal espera: cole a chave e aperte Enter; nada aparece):
+[Node 24](https://nodejs.org/). Eles vêm em duas partes, porque a primeira termina pedindo a chave. No Mac e no Linux, rode a primeira:
 
 ```sh
 git clone https://github.com/gacherubini/revy-agents.git
 cd revy-agents
 read -rs BACKUP_CHAVE
+```
+
+Quando o download terminar, o terminal espera a chave: cole-a e aperte Enter. Nada aparece. Depois rode a segunda parte:
+
+```sh
 export BACKUP_CHAVE
 node ops/operations/backup.mjs restaurar "$HOME/Downloads/<arquivo>.tgz.gbb" "$HOME/revy-aberto"
 ```
 
-No Windows, no PowerShell:
+No Windows, no PowerShell, rode a primeira parte:
 
 ```powershell
 git clone https://github.com/gacherubini/revy-agents.git
 cd revy-agents
 $env:BACKUP_CHAVE = Read-Host "Chave do backup"
+```
+
+Quando aparecer `Chave do backup:`, cole a chave e aperte Enter. Depois rode a segunda parte:
+
+```powershell
 node ops/operations/backup.mjs restaurar "$HOME\Downloads\<arquivo>.tgz.gbb" "$HOME\revy-aberto"
 ```
 

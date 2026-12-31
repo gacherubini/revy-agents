@@ -145,22 +145,32 @@ Download the file from the service's website. Its name has the date and time: `o
 [Restore, or move to another computer](docker.md#restore-or-move-to-another-computer). The command puts everything in place.
 
 **The backup is from the app or an installation without Docker:** the commands below open it in an empty folder, on any computer with Git and
-[Node 24](https://nodejs.org/). On Mac and Linux (at `read`, the terminal waits: paste the key and press Enter; nothing shows):
+[Node 24](https://nodejs.org/). They come in two parts, because the first one ends by asking for the key. On Mac and Linux, run the first:
 
 ```sh
 git clone https://github.com/gacherubini/revy-agents.git
 cd revy-agents
 read -rs BACKUP_CHAVE
+```
+
+When the download finishes, the terminal waits for the key: paste it and press Enter. Nothing shows. Then run the second part:
+
+```sh
 export BACKUP_CHAVE
 node ops/operations/backup.mjs restaurar "$HOME/Downloads/<file>.tgz.gbb" "$HOME/revy-opened"
 ```
 
-On Windows, in PowerShell:
+On Windows, in PowerShell, run the first part:
 
 ```powershell
 git clone https://github.com/gacherubini/revy-agents.git
 cd revy-agents
 $env:BACKUP_CHAVE = Read-Host "Backup key"
+```
+
+When `Backup key:` shows up, paste the key and press Enter. Then run the second part:
+
+```powershell
 node ops/operations/backup.mjs restaurar "$HOME\Downloads\<file>.tgz.gbb" "$HOME\revy-opened"
 ```
 
