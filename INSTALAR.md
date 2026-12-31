@@ -374,17 +374,20 @@ O que ele apaga:
 ## 10. Backup
 
 Um por dia, sozinho, na primeira vez depois das 2h30 em que o computador está ligado: banco, conversas, workspace e chaves, num
-arquivo cifrado em `~/Revy-backups`. Ficam os 7 últimos. As mensagens do WhatsApp pessoal não vão. Para guardar em outro
-lugar (pendrive, pasta de nuvem), ponha `BACKUP_DESTINO=<pasta que já existe>` no `.env` do workspace.
+arquivo cifrado em `~/Revy-backups`. Ficam os 7 últimos. As mensagens do WhatsApp pessoal não vão.
 
-Conte à pessoa duas coisas: os backups estão no mesmo disco, então ela precisa copiar os `.gbb` para fora de vez em quando; e eles
-só abrem com a `BACKUP_CHAVE` do `.env`, que ela guarda em outro lugar. Você não lê nem mostra essa chave.
+Peça à pessoa para abrir **Ajustes › Backup** no painel e fazer duas coisas ela mesma, porque as duas pedem a senha dela:
+- escolher onde o backup fica: no começo ele está só neste disco. A nuvem é a recomendada; também serve um HD externo ou uma pasta
+  sincronizada. O passo a passo está em [docs/backup.md](docs/backup.md);
+- clicar em **Ver a chave** e guardá-la fora deste computador: sem ela, nenhuma cópia abre.
+
+Você não lê, não pede e não mostra essa chave nem as do serviço de nuvem.
 
 Um agora, sem esperar (troca o de hoje, se já existe): `node ops/operations/service.mjs rodar backup --raiz "<workspace>"`.
 O resultado fica em `<workspace>/.git/brain-servico-backup.log`.
 
 Para abrir um backup numa pasta vazia, a pessoa põe a chave na variável `BACKUP_CHAVE` do terminal dela e roda
-`node ops/operations/backup.mjs restaurar <arquivo.gbb> <pasta vazia>`. Saem ali o workspace, o perfil do OpenClaw e
+`node ops/operations/backup.mjs restaurar <arquivo.gbb> <pasta vazia>` ([como fazer](docs/backup.md#abrir-uma-cópia-baixada)). Saem ali o workspace, o perfil do OpenClaw e
 `brain-banco.dump`. Não copie por cima de uma instalação de pé: o começo de `ops/operations/backup.mjs` diz a ordem.
 
 ## 11. Avisos

@@ -114,7 +114,10 @@ O `npm install` no Mac recusa o `@embedded-postgres/windows-x64` (`os: win32`): 
   há medida: as entradas que o tar já extraiu (ou o log silly do npm, na reserva) para o OpenClaw
   (`local/openclaw-prebuilt.mjs`, `local/progress-npm.mjs`) e o tamanho do binário do Claude Code no disco
   contra o `unpackedSize` do registro.
-- Fora por enquanto: backup e assinatura paga (Apple e Microsoft).
+- Backup: um por dia, cifrado, em `~/Revy-backups`, com o app aberto (o `backupLocal` do motor, na rodada lenta do timer). Ajustes › Backup o manda
+  para a nuvem ou para outra pasta; "Escolher pasta" abre a janela do sistema (`revyApp.esteComputador.escolherPasta`), só com a Revy neste
+  computador. Guia: [docs/backup.md](../docs/backup.md).
+- Fora por enquanto: assinatura paga (Apple e Microsoft).
 - Testar sem mexer na Revy instalada nem no seu `~`: `REVY_DADOS=<pasta> REVY_CASA=<pasta> npm start`.
 
 ### No Mac

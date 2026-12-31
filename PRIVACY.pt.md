@@ -1,6 +1,6 @@
 # Política de privacidade
 
-Atualizada em 28 de dezembro de 2026. [In English](PRIVACY.md).
+Atualizada em 31 de dezembro de 2026. [In English](PRIVACY.md).
 
 O Revy Agents é um programa livre que roda no seu computador ou no seu servidor. Não existe conta com a gente, nem
 telemetria, nem análise de uso, nem anúncio. Não conseguimos ver suas conversas, arquivos ou chaves. O único endereço nosso que ele
@@ -9,7 +9,8 @@ usa é o que completa o "Continuar com Google", explicado abaixo, e só se você
 ## O que fica com você
 
 As conversas, a memória, os arquivos, as rotinas, as tarefas, o banco de dados, os backups e as chaves do `.env` ficam na máquina
-onde você instalou o Revy Agents. Se você escolher guardar o workspace num repositório Git, ele vai para o repositório que você indicou.
+onde você instalou o Revy Agents. O backup do dia é cifrado e só sai dessa máquina se você escolher a nuvem, ou uma pasta sincronizada, em
+Ajustes › Backup. Se você escolher guardar o workspace num repositório Git, ele vai para o repositório que você indicou.
 
 ## O que sai da sua máquina, e quando
 
@@ -25,6 +26,7 @@ conecta ou quando a função que precisa deles é usada:
 | Groq, com a sua chave | O áudio que você grava ou recebe | Quando o áudio vira texto |
 | Google Gemini, com a sua chave | O áudio e o texto da chamada | Quando você usa a conversa por voz |
 | Google e `entrar.revyapp.com.br`, o nosso endereço | O email e o número da sua conta Google, e o endereço do seu painel | Quando você usa o "Continuar com Google" |
+| O serviço de armazenamento que você escolher para o backup (compatível com S3, como o Cloudflare R2) | O backup do dia, cifrado na sua máquina antes de sair. O serviço não recebe a chave que o abre | Só se você ligar a nuvem em Ajustes › Backup: ao salvar, uma vez por dia e quando você clica em "Testar agora" |
 | O serviço de notificação do seu navegador | A notificação, cifrada | Quando você liga as notificações |
 | GitHub | O seu endereço IP e a versão do app | O app de computador procura atualização 30 segundos depois de abrir e a cada 4 horas; instalar e atualizar também baixam arquivos |
 | GitHub | O seu endereço IP | No Docker ou num servidor, quando o dono clica em "Procurar versão nova", em Ajustes › Atualizações. O pedido não diz qual versão você tem |
@@ -58,7 +60,8 @@ Tudo está na sua máquina, então você pode ler, copiar ou apagar a qualquer h
 - **App de computador:** desinstale nas configurações do sistema e depois apague a pasta do workspace que você escolheu e a pasta de
   dados do app (`%APPDATA%\Revy` no Windows, `~/Library/Application Support/Revy` no Mac).
 
-O que você já mandou para um serviço de fora precisa ser apagado lá.
+Os dois últimos deixam os backups: apague também `~/Revy-backups`, ou a pasta que você escolheu. O que você já mandou para um serviço de fora,
+como os backups na nuvem, precisa ser apagado lá.
 
 ## O site
 

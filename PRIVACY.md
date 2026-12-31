@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: December 28, 2026. [Em português](PRIVACY.pt.md).
+Last updated: December 31, 2026. [Em português](PRIVACY.pt.md).
 
 Revy Agents is free software that runs on your computer or your server. There is no account with us, no telemetry, no
 analytics and no ads. We can't see your conversations, files or keys. The only address of ours it uses is the one that completes
@@ -9,7 +9,8 @@ analytics and no ads. We can't see your conversations, files or keys. The only a
 ## What stays with you
 
 Conversations, memory, files, routines, tasks, the database, the backups and the keys in `.env` stay on the machine where you
-installed Revy Agents. If you choose to back up the workspace to a Git repository, it goes to the repository you picked.
+installed Revy Agents. The daily backup is encrypted, and it only leaves that machine if you choose the cloud, or a folder that syncs, in
+Settings › Backup. If you choose to back up the workspace to a Git repository, it goes to the repository you picked.
 
 ## What leaves your machine, and when
 
@@ -25,6 +26,7 @@ the feature that needs them is used:
 | Groq, with your key | The audio you record or receive | When audio is turned into text |
 | Google Gemini, with your key | The audio and text of the call | When you use voice conversation |
 | Google and `entrar.revyapp.com.br`, our address | Your Google account's email and ID, and the address of your dashboard | When you use "Continue with Google" |
+| The storage service you choose for the backup (S3-compatible, such as Cloudflare R2) | The daily backup, encrypted on your machine before it goes. The service doesn't get the key that opens it | Only if you turn on the cloud in Settings › Backup: when you save, once a day and when you click "Test now" |
 | Your browser's push service | The notification, encrypted | When you turn notifications on |
 | GitHub | Your IP address and the app's version | The desktop app looks for updates 30 seconds after it opens and every 4 hours; installing and updating also download files |
 | GitHub | Your IP address | On Docker or a server, when the owner clicks "Check now" in Settings › Updates. The request doesn't say which version you have |
@@ -58,7 +60,8 @@ Everything is on your machine, so you can read, copy or delete it at any time. T
 - **Desktop app:** uninstall it in the system's settings, then delete the workspace folder you chose and the app's data folder
   (`%APPDATA%\Revy` on Windows, `~/Library/Application Support/Revy` on Mac).
 
-What you already sent to an outside service has to be deleted there.
+The last two leave the backups: also delete `~/Revy-backups`, or the folder you chose. What you already sent to an outside service, such as
+backups in the cloud, has to be deleted there.
 
 ## The website
 

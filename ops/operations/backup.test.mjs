@@ -707,7 +707,8 @@ test("local install: one backup a day in ~/Revy-backups, with own key and whole 
   const chave = /^BACKUP_CHAVE=(.+)$/m.exec(readFileSync(join(c.raiz, ".env"), "utf8"))[1].replace(/^"|"$/g, "");
   assert.equal(chave, pedidos[0].BACKUP_CHAVE);
   assert.equal(Buffer.from(chave, "base64").length, 32);
-  assert.match(readFileSync(join(c.casa, "Revy-backups", "LEIA-ME.txt"), "utf8"), /BACKUP_CHAVE/);
+  const readMe = readFileSync(join(c.casa, "Revy-backups", "LEIA-ME.txt"), "utf8");
+  for (const where of [/Ajustes › Backup/, /Settings › Backup/, /BACKUP_CHAVE/]) assert.match(readMe, where);
   assert.equal(await rodar(), null, "o de hoje já existe");
   assert.equal((await rodar({ agora: agora + DIA })).status, "ok");
   assert.equal(pedidos[1].BACKUP_CHAVE, chave, "a chave não muda");

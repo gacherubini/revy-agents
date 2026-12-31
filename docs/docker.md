@@ -311,8 +311,12 @@ as de outros projetos seus.
 ## Backup
 
 Um por dia, cifrado, no volume `backups`: workspace, banco, conversas e logins. Se o dia já tem o seu, o que você pede ou o
-que a atualização faz vai para uma pasta `extra-<data e hora>`, sem cobrir o primeiro; ficam os 5 últimos. O backup mora no mesmo computador, então copie
-para outro lugar, junto com a chave. Sem a chave, o backup não abre.
+que a atualização faz vai para uma pasta `extra-<data e hora>`, sem cobrir o primeiro; ficam os 5 últimos.
+
+O backup mora no mesmo computador. Em **Ajustes › Backup** você liga a nuvem, para uma cópia sair daqui todo dia, e vê a chave, que precisa
+ficar guardada em outro lugar: sem ela, o backup não abre. O passo a passo, e como usar outro disco, está em [backup.md](backup.md).
+
+À mão, pelo terminal:
 
 ```sh
 docker compose exec revy revy chave          # guarde num gerenciador de senhas

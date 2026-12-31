@@ -146,7 +146,8 @@ Para instalar direto no computador, sem Docker, aponte o seu agente de código p
 Para ficar ligado o tempo todo, uma linha instala num servidor Ubuntu novo, com HTTPS: os três jeitos de rodar, com preço, estão em
 [docs/instalar.md](docs/instalar.md).
 
-Atualizar, backup, VPS à mão e endereço próprio com HTTPS estão em [docs/docker.md](docs/docker.md). O funcionamento está em
+Atualizar, VPS à mão e endereço próprio com HTTPS estão em [docs/docker.md](docs/docker.md); mandar o backup para a nuvem, em
+[docs/backup.md](docs/backup.md). O funcionamento está em
 [docs/arquitetura.md](docs/arquitetura.md), e o vocabulário do código em [docs/glossario.md](docs/glossario.md).
 
 ## Segurança

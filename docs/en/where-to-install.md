@@ -92,4 +92,4 @@ sudo docker compose exec revy revy key                   # the key that opens th
 sudo docker compose exec revy revy password              # forgot the password
 ```
 
-The daily backup stays on the server itself. Copy it somewhere else: [docker.md](docker.md#backup).
+The daily backup stays on the server itself. In **Settings › Backup** you send a copy to the cloud: [backup.md](backup.md).

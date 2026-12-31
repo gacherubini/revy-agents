@@ -313,8 +313,13 @@ including those of your other projects.
 
 One a day, encrypted, in the `backups` volume: workspace, database, chats and sessions. If today already has one, the backup
 you ask for, or the one an update makes, goes to an `extra-<date and time>` folder without replacing the first; the last 5
-stay. The backup lives on the same computer, so copy
-it somewhere else, together with the key. Without the key, the backup can't be opened.
+stay.
+
+The backup lives on the same computer. In **Settings › Backup** you turn on the cloud, so a copy leaves this computer every day, and see the key,
+which you need to keep somewhere else: without it, the backup can't be opened. The step-by-step guide, and how to use another disk, is in
+[backup.md](backup.md).
+
+By hand, in the terminal:
 
 ```sh
 docker compose exec revy revy key            # keep it in a password manager

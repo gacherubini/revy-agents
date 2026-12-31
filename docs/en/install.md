@@ -391,17 +391,20 @@ What it erases:
 ## 10. Backup
 
 One a day, on its own, the first time the computer is on after 2:30 am: database, conversations, workspace and keys, in an encrypted
-file in `~/Revy-backups`. The last 7 are kept. Personal WhatsApp messages are left out. To keep them somewhere else (USB drive,
-cloud folder), set `BACKUP_DESTINO=<a folder that already exists>` in the workspace's `.env`.
+file in `~/Revy-backups`. The last 7 are kept. Personal WhatsApp messages are left out.
 
-Tell the person two things: the backups are on the same disk, so they need to copy the `.gbb` files elsewhere now and then; and
-they only open with the `BACKUP_CHAVE` in `.env`, which they should keep somewhere else. Don't read or show that key.
+Ask the person to open **Settings › Backup** in the dashboard and do two things themselves, because both ask for their password:
+- choose where the backup goes: at first it is only on this disk. The cloud is recommended; an external drive or a synced folder also
+  works. The step-by-step guide is [backup.md](backup.md);
+- click **See the key** and keep it away from this computer: without it, no backup opens.
+
+Don't read, ask for or show that key or the cloud service's keys.
 
 One right now (it replaces today's, if there is one): `node ops/operations/service.mjs rodar backup --raiz "<workspace>"`. The
 result is in `<workspace>/.git/brain-servico-backup.log`.
 
 To open a backup in an empty folder, the person puts the key in the `BACKUP_CHAVE` variable of their own terminal and runs
-`node ops/operations/backup.mjs restaurar <file.gbb> <empty folder>`. Out come the workspace, the OpenClaw profile and
+`node ops/operations/backup.mjs restaurar <file.gbb> <empty folder>` ([how to](backup.md#open-a-downloaded-backup)). Out come the workspace, the OpenClaw profile and
 `brain-banco.dump`. Don't copy them over a running installation: the top of `ops/operations/backup.mjs` has the order.
 
 ## 11. Heads-up

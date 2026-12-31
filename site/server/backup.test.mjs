@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { backupGuides } from './backup.mjs';
 import { criarServidor } from './server.mjs';
 import { subir as withoutPassword } from './fixtures/without-password.mjs';
 import { emMemoria } from '../../ops/approval/autonomy-database.mjs';
@@ -256,4 +257,12 @@ test('an installation from before: shows the newest file of the folder and says 
   assert.equal((await server.post('run', {})).d.started, true);
   assert.equal((await server.idle()).lastRun.ok, true);
   assert.equal(server.env().BACKUP_DESTINO, server.standard);
+});
+
+test('the tab\'s links lead to a guide that exists, and to a title in it, in both languages', () => {
+  for (const language of ['pt', 'en']) for (const address of Object.values(backupGuides(language))) {
+    const [, file, title] = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/main\/(docs\/[\w/.-]+\.md)(?:#(\S+))?$/.exec(address);
+    const titles = [...readFileSync(join(raizDoMotor(), file), 'utf8').matchAll(/^#+ (.+)$/gm)].map(([, t]) => t.toLowerCase().replace(/[^\p{L}\p{N} -]/gu, '').replaceAll(' ', '-'));
+    if (title) assert.ok(titles.includes(title), address);
+  }
 });

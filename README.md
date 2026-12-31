@@ -138,7 +138,8 @@ The first screen asks which of the two you want. To change later, open **Setting
 To keep it on all the time, one line installs it on a new Ubuntu server, with HTTPS: [docs/en/where-to-install.md](docs/en/where-to-install.md) has
 the three ways to run it, with prices.
 
-Updating, backups, a VPS by hand and your own domain with HTTPS are in [docs/en/docker.md](docs/en/docker.md). To install straight on
+Updating, a VPS by hand and your own domain with HTTPS are in [docs/en/docker.md](docs/en/docker.md); sending the backup to the cloud, in
+[docs/en/backup.md](docs/en/backup.md). To install straight on
 your computer, point your code agent at [docs/en/install.md](docs/en/install.md) (in Portuguese, [INSTALAR.md](INSTALAR.md)).
 
 ## How it works

@@ -76,4 +76,4 @@ sudo docker compose exec revy revy chave                 # a chave que abre os b
 sudo docker compose exec revy revy senha                 # esqueceu a senha
 ```
 
-O backup de todo dia fica no próprio servidor. Copie-o para outro lugar: [docker.md](docker.md#backup).
+O backup de todo dia fica no próprio servidor. Em **Ajustes › Backup** você manda uma cópia para a nuvem: [backup.md](backup.md).

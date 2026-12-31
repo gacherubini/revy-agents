@@ -175,17 +175,18 @@ export function despejarBanco({ container = containerDoBanco(lerCliente()), tmp 
 
 const LEIA_ME = `Backups do Revy Agents: um por dia, com o banco, as conversas, os arquivos e as chaves dele.
 
-Eles ficam neste computador: se o disco quebrar, vão junto. Copie os arquivos .gbb de vez em quando para um pendrive ou
-para a sua nuvem. Eles são cifrados e só abrem com a chave BACKUP_CHAVE, que está no arquivo .env da pasta da Revy.
-Guarde essa chave em outro lugar (um gerenciador de senhas serve). Sem ela, o backup não abre.
+Eles ficam neste computador: se o disco quebrar, vão junto. Em Ajustes › Backup, no painel, você manda uma cópia para a
+nuvem ou escolhe outra pasta. Eles são cifrados e só abrem com a chave, que também está ali, em "Ver a chave" (é a
+BACKUP_CHAVE do arquivo .env da pasta da Revy). Guarde essa chave fora deste computador. Sem ela, o backup não abre.
 
 --
 
 Revy Agents backups: one a day, with its database, conversations, files and keys.
 
-They live on this computer: if the disk fails, they go with it. Now and then, copy the .gbb files to a USB drive or to your
-cloud. They are encrypted and open only with the BACKUP_CHAVE key, which is in the .env file of Revy's folder. Keep that
-key somewhere else (a password manager works). Without it, the backup can't be opened.
+They live on this computer: if the disk fails, they go with it. In Settings › Backup, on the dashboard, you send a copy to
+the cloud or choose another folder. They are encrypted and open only with the key, which is also there, under "See the key"
+(it is the BACKUP_CHAVE in the .env file of Revy's folder). Keep that key away from this computer. Without it, the backup
+can't be opened.
 `;
 const MANTER_LOCAL = 7;
 const ESPERA_DA_FALHA_MS = 3 * 60 * 60 * 1000;
