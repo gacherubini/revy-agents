@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 import { evento, eventos, lerCard, listarCards, mudar } from "./cards.mjs";
 import { criarAvisos } from "./notices.mjs";
-import { ehUmSim, pendentes } from "./pipeline.mjs";
+import { ehUmSim, pendentes, situacaoDaPR } from "./pipeline.mjs";
 import { criarVagas } from "../claude-code/slots.mjs";
 import { PEDIDO, DO_DONO, nunca, ate, QA, PADRAO, PR, montar, cardEm, vermelha, rodada, tipos, comTela, semLinhaDeChecagem, TUDO, etapasDe, escrever, falsoGitHub, naPR, prontaCom, linhas, gravadas, respondidas, falasDe, fim, fimDePasso, aberto, comDevAberto, espera, verde, mandar } from "../tests/whole-pipeline.mjs";
 
@@ -169,6 +169,30 @@ test("vigiarPRs: failing CI reruns once; failing again, returns to Dev with log;
   assert.equal(gh2.de("rodarDeNovo").length, 1);
   assert.equal((await lerCard(banco, outro.numero)).estado, "pr-pronta");
   assert.equal((await tipos(banco, outro.numero, "ci-falhou")).length, 0);
+});
+
+test("vigiarPRs: tests GitHub never started keep the card ready and say why; tried again every 6 h, and a real failure still goes to Dev", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const gh = falsoGitHub({ runs: [RUN()], neverStarted: true });
+  const m = montar(t, banco, { github: gh, ciclo: { estadoDaPR: async () => "aberta" } });
+  const card = await naPR(m, banco), t0 = Date.now(), HOUR = 60 * MIN;
+  const state = async () => { const c = await lerCard(banco, card.numero); return [c.estado, situacaoDaPR(c, await eventos(banco, card.numero)).testes]; };
+  for (const at of [0, 6 * MIN, 5 * HOUR]) await m.esteira.vigiarPRs(t0 + at);
+  assert.deepEqual(await state(), ["pr-pronta", { estado: "not-started", pode: false, desde: null }]);
+  assert.equal(gh.de("rodarDeNovo").length, 0, "running again at once would meet the same wall");
+  assert.equal((await tipos(banco, card.numero, "volta")).length, 0);
+  await assert.rejects(m.esteira.mandarNaMain({ numero: card.numero, commit: "s1" }), /O GitHub não começou os testes/);
+
+  await m.esteira.vigiarPRs(t0 + 7 * HOUR);
+  assert.deepEqual(gh.de("rodarDeNovo"), [{ slug: "gustavocardoso/x", id: 11 }]);
+  // The quota is back: they run, and what they find counts as always, with its own new attempt.
+  gh.s.runs = [RUN({ tentativa: 2 })]; gh.s.neverStarted = false;
+  await m.esteira.vigiarPRs(t0 + 8 * HOUR);
+  assert.equal(gh.de("rodarDeNovo").length, 2);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  gh.s.runs = [RUN({ tentativa: 3 })];
+  await m.esteira.vigiarPRs(t0 + 9 * HOUR);
+  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
 });
 
 test("vigiarPRs: CI to return with PR already merged does not return card to Dev", { skip: semBanco }, async (t) => {

@@ -39,6 +39,7 @@ export function fraseDosTestes(testes, { main = true, agora = Date.now() } = {})
     case 'rodando': return [Number.isFinite(ha) ? tx`Testes rodando há ${tempoEmPalavras(Math.max(0, agora - ha))}.` : tx('Testes rodando.'), main && tx('Dá para mandar na main quando passarem.')].filter(Boolean).join(' ');
     case 'vermelhos': return tx('Os testes falharam. Estou rodando de novo e, se falharem outra vez, o Dev corrige.');
     case 'parados': return tx('Um teste foi cancelado ou espera aprovação no GitHub, e não terminou. Veja na PR.');
+    case 'not-started': return tx('O GitHub não começou os testes: a cota do mês ou o pagamento da conta pode ter acabado. Veja em Settings > Billing, no GitHub.');
     default: return tx('Não consegui ler os testes no GitHub. Tento de novo sozinho em até 5 min.');
   }
 }

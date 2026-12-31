@@ -3472,6 +3472,7 @@ export default {
   "Testes rodando.": "Tests running.",
   "Dá para mandar na main quando passarem.": "You can send to main once they pass.",
   "Os testes falharam. Estou rodando de novo e, se falharem outra vez, o Dev corrige.": "The tests failed. I'm running them again and, if they fail once more, the Dev fixes it.",
+  "O GitHub não começou os testes: a cota do mês ou o pagamento da conta pode ter acabado. Veja em Settings > Billing, no GitHub.": "GitHub didn't start the tests: the account may be out of monthly quota or payment. Check Settings > Billing on GitHub.",
   "Um teste foi cancelado ou espera aprovação no GitHub, e não terminou. Veja na PR.": "A test was cancelled or is waiting for approval on GitHub, and didn't finish. See it on the PR.",
   "Não consegui ler os testes no GitHub. Tento de novo sozinho em até 5 min.": "I couldn't read the tests on GitHub. I'll try again by myself within 5 min.",
   "A main mudou no mesmo lugar. O Dev vai juntar as duas partes sozinho.": "Main changed in the same place. The Dev will merge both parts alone.",

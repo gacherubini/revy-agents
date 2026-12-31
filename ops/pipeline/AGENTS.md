@@ -191,6 +191,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   última leitura do vigia (evento `leitura-pr`, `situacaoDaPR`), que só vale para aquele commit. O que não deu para ler nunca libera: `lida`
   é false sem leitura deste commit, e `aceitaMain` diz se o repo tem envio direto; com os dois a tela explica por que o botão não está ali.
   When GitHub protects main and refuses the push, the card goes in through its PR, at the tested commit (`mergeCardPR`, `ops/claude-code/cycle.mjs`).
+- Tests GitHub never started (`neverStarted`: red jobs with no step, which is how it refuses an account out of quota or payment) are `not-started`, not a failure: the card
+  stays ready, the screen says why, and the watcher asks for them again every 6 h (event `ci-not-started`). Nothing goes back to Dev, who has nothing to fix.
 - Sem testes é o repo sem workflow ativo, ou nenhum run 10 min depois do envio do commit (`ESPERA_DOS_TESTES`). Contam os runs do GitHub Actions e
   os checks e status que outros serviços põem no commit (sem Actions, o repo tem testes se a branch padrão tiver algum). Check de fora que falha
   volta direto ao Dev: não há rerun nem log por aqui. Só check de fora verde, num repo com workflow ativo, espera os mesmos 10 min pelo Actions (`temWorkflows`).

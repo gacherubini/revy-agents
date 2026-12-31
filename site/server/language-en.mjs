@@ -1116,6 +1116,7 @@ export default {
   "A pasta desta tarefa tem mudanças que não estão na PR. Peça aqui na conversa para incluir na PR ou desfazer.": "This task's folder has changes that are not in the PR. Ask here in the conversation to add them to the PR or undo them.",
   "Os testes da PR ainda estão rodando. Mande quando eles terminarem.": "The PR's tests are still running. Send it when they finish.",
   "Os testes da PR falharam. Vou resolver isso antes de ir para a main.": "The PR's tests failed. I'll fix that before it goes to main.",
+  "O GitHub não começou os testes da PR: a cota do mês ou o pagamento da conta pode ter acabado. Veja em Settings > Billing, no GitHub.": "GitHub didn't start the PR's tests: the account may be out of monthly quota or payment. Check Settings > Billing on GitHub.",
   "Os testes da PR não terminaram: foram cancelados ou esperam aprovação no GitHub. Abra a PR para ver.": "The PR's tests didn't finish: they were cancelled or are waiting for approval on GitHub. Open the PR to see.",
   "Não consegui ler os testes da PR no GitHub. Tente de novo em instantes.": "I couldn't read the PR's tests on GitHub. Try again in a moment.",
   "Este card não está esperando aprovação.": "This card isn't waiting for approval.",

@@ -26,6 +26,7 @@ export const semSuperados = (runs) => runs.filter((r) => r.status !== "completed
 // How the PR tests stand on its last commit: { estado, pode, desde }. `pode`: may it go to main; `desde`: when the oldest one still running began.
 // runs: those of that commit (runsDoCommit), or null if the read failed. configurado: does the repo have tests on GitHub (temTestes), or, with only outside checks
 // in `runs`, active workflows (temWorkflows); null: could not know.
+// "not-started" (GitHub refused to start them: quota or payment) is told by whoever reads the jobs, pipeline.mjs lerTestes.
 // enviadoEm: when the commit was pushed. "parados": cancelled or waiting for an approval on GitHub, which nobody here solves.
 const VERDES = ["success", "skipped", "neutral"], ESPERANDO_APROVACAO = ["waiting", "action_required"];
 export const ESPERA_DOS_TESTES = 10 * 60_000;

@@ -75,6 +75,15 @@ test("runsDoCommit: a run cancelled by a newer one of the same workflow, already
   const { executar } = falso({ "run list": ok(JSON.stringify([x(2, "success"), x(1, "cancelled")])), ...semForaDe("abc") });
   assert.deepEqual((await criarLeitorGitHub({ executar }).runsDoCommit({ slug: SLUG, branch: "b", sha: "abc" })).map((r) => r.id), [2]);
 });
+test("neverStarted: red jobs with no step at all, as GitHub leaves them when the account is out of quota or payment", async () => {
+  const job = (conclusion, steps) => JSON.stringify({ id: 1, name: "API", status: "completed", conclusion, attempt: 1, steps });
+  const read = (r) => criarLeitorGitHub({ executar: falso(r ? { [`actions/runs/11/jobs`]: r } : {}).executar }).neverStarted({ slug: SLUG, id: 11 });
+  assert.equal(await read(ok([job("failure", 0), job("failure", 0), job("skipped", 0)].join("\n"))), true);
+  assert.equal(await read(ok([job("failure", 0), job("failure", 4)].join("\n"))), false, "one of them ran and failed");
+  assert.equal(await read(ok("")), false, "no job: the workflow file itself was refused, and that is in the code");
+  assert.equal(await read(null), null, "could not read");
+});
+
 test("temWorkflows: only what Actions has active counts; null when it could not be read", async () => {
   const com = (r) => criarLeitorGitHub({ executar: falso(r ? { [`api repos/${SLUG}/actions/workflows?per_page=100`]: ok(JSON.stringify(r)) } : {}).executar }).temWorkflows({ slug: SLUG });
   assert.equal(await com({ total_count: 1, workflows: [{ state: "active" }] }), true);

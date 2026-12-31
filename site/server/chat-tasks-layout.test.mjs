@@ -496,7 +496,7 @@ test('PR card: only green (or no) tests without conflict offer Send to main; the
   const NAO_CONFERI = /^Não consegui conferir se há conflito com a main/;
   const casos = [
     ['rodando', TESTES('rodando', new Date(Date.now() - 3 * MIN).toISOString()), [/^Testes rodando há 3 min\. Dá para mandar na main quando passarem\.$/]],
-    ['vermelhos', TESTES('vermelhos'), [/^Os testes falharam\. Estou rodando de novo/]], ['parados', TESTES('parados'), [/^Um teste foi cancelado/]], ['nao-sei', TESTES('nao-sei'), [/^Não consegui ler os testes/]],
+    ['vermelhos', TESTES('vermelhos'), [/^Os testes falharam\. Estou rodando de novo/]], ['parados', TESTES('parados'), [/^Um teste foi cancelado/]], ['not-started', TESTES('not-started'), [/^O GitHub não começou os testes: a cota/]], ['nao-sei', TESTES('nao-sei'), [/^Não consegui ler os testes/]],
     ['nao-conferi', { ...TESTES('verdes'), conflito: 'nao-sei', podeMandarNaMain: false }, [/^Os testes passaram/, NAO_CONFERI]], ['sem-leitura', { ...TESTES('nao-sei'), conflito: 'nao-sei', lida: false }, [/^Ainda não conferi/]],
     ['so-pr', { ...TESTES('verdes'), aceitaMain: false, podeMandarNaMain: false }, [/^Os testes passaram/]], ['sem-testes', TESTES('sem-testes'), [/não tem testes no GitHub/]],
   ];
@@ -504,7 +504,7 @@ test('PR card: only green (or no) tests without conflict offer Send to main; the
     Object.assign(m.dados.tarefas[0], campos, { sobras: itens }); await reler(p);
     const linhas = await linhasDaPR(p), bs = await botoes(p); assert.equal(linhas.length, frases.length, nome); frases.forEach((f, i) => assert.match(linhas[i], f));
     assert.equal(bs.includes('Mandar na main'), nome === 'sem-testes', nome); assert.equal(bs.includes('Resolver'), Boolean(itens), nome);
-    assert.equal(await p.locator('.ch-pede li').count(), itens ? 2 : 0, nome); if (['so-pr', 'parados'].includes(nome)) assert.ok(bs.includes('Abrir a PR'), nome);
+    assert.equal(await p.locator('.ch-pede li').count(), itens ? 2 : 0, nome); if (['so-pr', 'parados', 'not-started'].includes(nome)) assert.ok(bs.includes('Abrir a PR'), nome);
     assert.deepEqual((await semSobra(p)).fora, [], nome); if (itens) await foto(p, `pr-${nome}-390`);
   }
   assert.deepEqual(m.erros, []);

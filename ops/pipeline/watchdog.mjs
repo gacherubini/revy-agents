@@ -188,6 +188,13 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     if (APPROVAL.includes(run.status) && w.jobs.length && !unseen.length) return list;
     return list.every((j) => j.status === "completed") ? [...list, itself] : list;
   }
+  // Did GitHub end this red run without starting any of its red jobs? It does so when the account is out of quota or payment. A run with no job at all is
+  // something else: a workflow file GitHub refused. null: could not read.
+  async function neverStarted({ slug, id }) {
+    const jobs = whole(await itens(`repos/${slug}/actions/runs/${id}/jobs?filter=latest&per_page=100`, `.jobs[] | ${JOB}`));
+    const red = jobs?.filter((j) => FALHAS_DE_CI.includes(j.conclusion));
+    return red ? red.length > 0 && red.every((j) => !j.steps) : null;
+  }
   async function testJobs({ slug, sha, workflows }) {
     const runs = await runsAt({ slug, sha, workflows });
     if (!runs) return null;
@@ -215,5 +222,5 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     for (const { run } of (await runsAt({ slug, sha, workflows })) ?? []) if (run.status !== "completed") await gh(["run", "cancel", String(run.id), "--repo", slug]);
   }
 
-  return { testJobs, mainJobs, cancelRuns, quemSouEu, lerPR, runsDoCommit, checksDoCommit, paiDoCommit, temTestes, temWorkflows, rodarDeNovo, logDaFalha, jobLog, comentarios };
+  return { neverStarted, testJobs, mainJobs, cancelRuns, quemSouEu, lerPR, runsDoCommit, checksDoCommit, paiDoCommit, temTestes, temWorkflows, rodarDeNovo, logDaFalha, jobLog, comentarios };
 }

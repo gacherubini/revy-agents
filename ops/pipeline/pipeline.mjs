@@ -52,7 +52,7 @@ import { copiarFontes, verTela } from "./view-screen.mjs";
 import { ABRA_O_PLANO, PLANO_MUDOU, instrucoesDaEtapa, planoDoDono, textoDaEtapa, versaoVista } from "./owner-plan.mjs";
 import { FALLBACK, lastTested, openDraft, owesLastCheck, testWorkflows, verdict, workflowsToWait } from "./github-check.mjs";
 import { numeroDaPR } from "./watchdog.mjs";
-import { avaliarCI, estadoDosTestes, separarComentarios } from "./watchdog-rules.mjs";
+import { FALHAS_DE_CI, avaliarCI, estadoDosTestes, separarComentarios } from "./watchdog-rules.mjs";
 import { cabeMais, medirRecursos } from "./resources.mjs";
 import { ENTRE_PARTIDAS, cabeOutroCard, cardDaEspera, ehEspera, ESPERA, tasksOfWait } from "./place.mjs";
 import { limitesDaMaquina } from "./machine-limits.mjs";
@@ -176,6 +176,7 @@ const TESTES_NAO_DEIXAM = {
   rodando: "Os testes da PR ainda estão rodando. Mande quando eles terminarem.",
   vermelhos: "Os testes da PR falharam. Vou resolver isso antes de ir para a main.",
   parados: "Os testes da PR não terminaram: foram cancelados ou esperam aprovação no GitHub. Abra a PR para ver.",
+  "not-started": "O GitHub não começou os testes da PR: a cota do mês ou o pagamento da conta pode ter acabado. Veja em Settings > Billing, no GitHub.",
   "nao-sei": "Não consegui ler os testes da PR no GitHub. Tente de novo em instantes.",
 };
 const FORA_DA_PR = "A pasta desta tarefa tem mudanças que não estão na PR. Peça aqui na conversa para incluir na PR ou desfazer.";
@@ -308,6 +309,8 @@ const textoDoResultado = (r) => turno(r).resposta;
 // --resume of a session Claude Code does not find: the stage restarts from scratch, once (probe on VPS and PC).
 const SEM_CONVERSA = /No conversation found/i;
 const VIGIA_MS = 5 * 60_000;
+// Tests GitHub did not start (quota or payment) are asked for again this often: the quota comes back by itself, and each refusal is an email to the owner.
+const NOT_STARTED_RETRY = 6 * 3_600_000;
 const LIMITE_SEM_HORA = 30 * 60_000;
 const noDeepseek = (card) => ehClaudeCodeOpencode(card?.modelo);
 const ZERADOS = Object.freeze({ volta: 0, semProgresso: 0, falhas: Object.freeze({}) });
@@ -3049,7 +3052,13 @@ export function criarEsteira({
     const semActions = Array.isArray(runs) && runs.every((r) => r.fora !== undefined);
     const configurado = semActions ? (await (runs.length ? github.temWorkflows : github.temTestes)?.({ slug })) ?? null : null;
     const enviado = lidos.find((e) => e.tipo === "pr" && e.dados?.commit === sha) ?? lidos.findLast((e) => e.tipo === "pr");
-    return { runs, testes: estadoDosTestes({ runs, configurado, enviadoEm: enviado?.quando ?? null, agora: ms }) };
+    const testes = estadoDosTestes({ runs, configurado, enviadoEm: enviado?.quando ?? null, agora: ms });
+    if (testes.estado === "vermelhos") {
+      const red = runs.filter((r) => FALHAS_DE_CI.includes(r.conclusao));
+      const refused = red.every((r) => r.fora === undefined) && (await Promise.all(red.map((r) => github.neverStarted?.({ slug, id: r.id })))).every((x) => x === true);
+      if (refused) testes.estado = "not-started";
+    }
+    return { runs, testes };
   }
   // What was read of the PR stays for the screen (situacaoDaPR). Only what changed becomes an event: the watcher reads every 5 min.
   async function guardarLeitura(numero, lidos, { commit, conflito, testes = null, mudou = false }) {
@@ -3118,6 +3127,15 @@ export function criarEsteira({
     const { runs, testes } = await lerTestes(lidos, { slug: alvo.slug, branch: pr.branch, sha: pr.sha }, ms);
     await guardar({ conflito: j.estado, testes });
     if (!Array.isArray(runs) || mandando.has(numero)) return;
+    // Nothing ran, so Dev has nothing to fix: the card stays ready, and the tests are asked for again from time to time.
+    if (testes.estado === "not-started") {
+      const last = lidos.findLast((e) => e.tipo === "ci-not-started" && e.dados?.sha === pr.sha);
+      if (last && ms - new Date(last.quando).getTime() < NOT_STARTED_RETRY) return;
+      const ids = runs.filter((r) => FALHAS_DE_CI.includes(r.conclusao)).map((r) => r.id);
+      if (last && rodarCiDeNovo) for (const id of ids) await github.rodarDeNovo({ slug: alvo.slug, id });
+      await anotar(numero, "ci-not-started", { sha: pr.sha, ids });
+      return;
+    }
     const rerun = new Map(lidos.filter((e) => e.tipo === "ci-rerun" && e.dados?.sha === pr.sha).map((e) => [e.dados.id, e.dados.resultado]));
     // Red on main too, as the last check of this commit saw: it is not the card's, and Dev has nothing to fix.
     const excused = lidos.findLast((e) => e.tipo === "last-check" && e.dados?.cabeca === pr.sha)?.dados.excusedRuns ?? [];

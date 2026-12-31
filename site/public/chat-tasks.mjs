@@ -314,7 +314,7 @@ export function criarChatDeTarefas(d) {
     const main = t.podeMandarNaMain ? botaoDaMain(t, e, qual === 'mandar' ? 'verde' : '') : null, cheio = !main || (qual === 'resolver' && armado !== chaveDaMain(t));
     const resolver = holds(e, tx('Resolver'), 'resolver', { url: '/api/esteira/arrumar', body: { numero: t.numero, commit }, done: tx('Pedido enviado para a equipe') }, cheio ? 'cheio' : '');
     return [el('h4', '', fraseDasSobras(total)), diz, listaDeAchados(itens), ...linhasDoEnvio(t),
-      acoes(...(qual === 'mandar' ? [main, resolver] : [resolver, main]), t.aceitaMain === false || t.mudou || t.testes?.estado === 'parados' ? linkDaPr(t) : null), appDaTarefa(t, e)];
+      acoes(...(qual === 'mandar' ? [main, resolver] : [resolver, main]), t.aceitaMain === false || t.mudou || ['parados', 'not-started'].includes(t.testes?.estado) ? linkDaPr(t) : null), appDaTarefa(t, e)];
   }
   function linkDaPr(t, classe = '') {
     const pr = prDe(t.acao.pr ?? t.pr); if (!pr) return null;
