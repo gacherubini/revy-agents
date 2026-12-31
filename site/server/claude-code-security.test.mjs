@@ -33,9 +33,12 @@ test('cancel first message after init: second uses --resume, not --session-id', 
   const raiz = pasta(t), registro = join(raiz, 'reg.jsonl');
   let cfg = { dormir: 400, registro };
   const rodar = (o) => rodarReal({ ...o, bin: process.execPath, binArgs: [FALSO], env: { FALSO_CLAUDE: JSON.stringify(cfg) } });
-  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar, ciclo: cicloFalso(raiz), env: {} });
+  // The real start, not a fixed wait: on a busy machine the process takes longer than that to begin.
+  const ciclo = cicloFalso(raiz), { iniciou } = ciclo;
+  const started = new Promise((ok) => { ciclo.iniciou = (c) => { iniciou(c); ok(); }; });
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar, ciclo, env: {} });
   const primeira = cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
-  await new Promise((r) => setTimeout(r, 250));
+  await started;
   assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), true);
   assert.equal((await primeira).parado, true, 'parar responde normal, sem 499');
   cfg = { registro };
