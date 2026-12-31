@@ -41,6 +41,17 @@ test('a task the agent stopped on waits for the owner, and the strip says so', (
   assert.equal(faixaDoCuidado(g([1, 2], { retidas: { 1: 'achado', 2: 'repetiu' } }), [t(1), t(2)]).sub, '2 esperam você');
 });
 
+test('stopped or live, a task says that, and never the last role that worked on it', () => {
+  const where = (acao, x = {}) => { const [i] = faixaDoCuidado(g([1]), [t(1, { acao, ...x })]).itens; return [i.estado, i.ponto]; };
+  assert.deepEqual(where({ tipo: 'retomar' }, { estado: 'travou' }), ['Travou', 'warn']);
+  assert.deepEqual(where({ tipo: 'retomar', parado: true }, { estado: 'travou' }), ['Pausada', '']);
+  assert.deepEqual(where({ tipo: 'decidir' }, { estado: 'travou' }), ['Esperando você', 'warn']);
+  assert.deepEqual(where({ tipo: 'comentario' }, { estado: 'pr-pronta' }), ['Comentário na PR', 'warn']);
+  // The chat's read may still name the role: what counts is that it is live.
+  assert.deepEqual(where({ tipo: 'conferir' }, { estado: 'conferir', papeis: [{ id: 'qa', nome: 'QA' }] }), ['No ar, falta você conferir', 'ok']);
+  assert.equal(faixaDoCuidado(g([1, 2, 3]), [t(1, { acao: { tipo: 'retomar' } }), t(2, { acao: { tipo: 'decidir' } }), t(3, { acao: { tipo: 'conferir' } })]).sub, '2 esperam você');
+});
+
 test('paused on the spending cap: all of it waits for the owner', () => {
   const f = faixaDoCuidado(g([1], { pausa: 'gasto' }), [t(1)]);
   assert.equal(f.espera, true);

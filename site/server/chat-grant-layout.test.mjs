@@ -134,6 +134,22 @@ test('looking after tasks: the strip names them, lists where each one is, the po
   assert.deepEqual(m.erros, []);
 });
 
+for (const [largura, altura, idioma] of [[1280, 800, 'pt'], [390, 844, 'en'], [320, 568, 'pt']]) test(`looking after tasks that stopped or went live: each one says so, and nothing overflows (${largura}, ${idioma})`, sem, async (t) => {
+  const casa = await subir(t), m = { dados: dados() };
+  Object.assign(m.dados.tarefas[0], { estado: 'conferir', etapa: 'qa', papeis: ['qa'], acao: { tipo: 'conferir' } });
+  Object.assign(m.dados.tarefas[1], { estado: 'travou', etapa: 'dev', papeis: ['dev'], indoParaMain: false, acao: { tipo: 'retomar' } });
+  Object.assign(m.dados.tarefas[2], { estado: 'travou', papeis: ['dev'], acao: { tipo: 'decidir' } });
+  m.dados.cuidando.tarefas.forEach((x, i) => { x.estado = m.dados.tarefas[i].estado; });
+  const p = await pagina(t, casa, m, { largura, altura, idioma });
+  await p.waitForSelector('#cuidando:not([hidden])');
+  if (largura < 761) await p.locator('.cg-abre').click();
+  assert.deepEqual(await p.locator('.cg-estado').allInnerTexts(), idioma === 'en' ? ['Live, waiting for you to check it', 'Stuck', 'Waiting for you'] : ['No ar, falta você conferir', 'Travou', 'Esperando você']);
+  assert.equal(await p.locator('.cg-sub').innerText(), idioma === 'en' ? '2 wait for you' : '2 esperam você');
+  assert.equal((await naTela(p)).sobra, 0);
+  await foto(p, `paradas-${largura}-${idioma}`);
+  assert.deepEqual(m.erros, []);
+});
+
 for (const idioma of ['pt', 'en']) test(`looking after tasks on the phone: short title, Stop in reach, list opens below (${idioma})`, sem, async (t) => {
   const casa = await subir(t), m = {}, p = await pagina(t, casa, m, { largura: 390, altura: 844, idioma });
   await p.waitForSelector('#cuidando:not([hidden])');

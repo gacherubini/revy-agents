@@ -6,7 +6,12 @@ import { listaEmTexto } from './numbers.mjs';
 import { nomesDosPapeis, papeisDaTarefa } from './task-shape.mjs';
 
 const prNumero = (url) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)\/?$/.exec(String(url ?? ''))?.[1] ?? null;
-const ACAO = { aprovar: () => tx('Plano para aprovar'), responder: () => tx('Dúvida da equipe'), pr: () => tx('PR pronta') };
+// Every situation of acaoDe (ops/pipeline/chat-conversation.mjs), with its dot. `warn`: only the owner can move it. Plan, question and ready PR are the agent's to handle.
+const ACAO = {
+  aprovar: () => [tx('Plano para aprovar')], responder: () => [tx('Dúvida da equipe')], pr: () => [tx('PR pronta')],
+  comentario: () => [tx('Comentário na PR'), 'warn'], decidir: () => [tx('Esperando você'), 'warn'],
+  retomar: (a) => (a.parado ? [tx('Pausada')] : [tx('Travou'), 'warn']), conferir: () => [tx('No ar, falta você conferir'), 'ok'],
+};
 
 function ondeEsta(x, t, retida) {
   if (retida) return { estado: tx('Esperando você'), ponto: 'warn' };
@@ -14,7 +19,7 @@ function ondeEsta(x, t, retida) {
   if (x.estado === 'cancelado') return { estado: tx('Cancelada'), ponto: '' };
   if (!t) return { estado: '', ponto: '' };
   if (t.indoParaMain) return { estado: tx('Indo para a main'), ponto: 'vai' };
-  if (ACAO[t.acao?.tipo]) return { estado: ACAO[t.acao.tipo](), ponto: '' };
+  if (ACAO[t.acao?.tipo]) { const [estado, ponto = ''] = ACAO[t.acao.tipo](t.acao); return { estado, ponto }; }
   const ids = papeisDaTarefa(t);
   return { estado: ids.length ? nomesDosPapeis(ids) : tx('Na fila'), ponto: '' };
 }
