@@ -130,6 +130,13 @@ function listarProcessos(filtro = "") {
   });
 }
 
+// A task.mjs step that went on after the app that started it died, with what it opened. The number alone may be another program's by now.
+export async function killLooseTask(pid) {
+  if (!(await listarProcessos()).some((p) => p.ProcessId === pid && String(p.CommandLine).includes(basename(TAREFA)))) return false;
+  await taskkill(pid);
+  return true;
+}
+
 // Kills all of the app (processosDoApp: its node.exe, MinGit, data folder, engine scripts with its root),
 // except Postgres and the app itself.
 async function varrer({ log, ...identidade }) {

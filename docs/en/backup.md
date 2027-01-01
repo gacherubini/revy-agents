@@ -168,6 +168,10 @@ cloud service's website. In Docker, [copy it from the volume](docker.md#backup).
 what will be replaced. It stays in `Revy-backups`, in a folder `antes-de-restaurar-<date and time>`, opens with the same key you pasted,
 doesn't go to the cloud and isn't deleted on its own.
 
+**If there is only what is left of a Revy Agents the app doesn't know,** such as the agents' data without the rest, the button is **Set aside
+and restore**. Nothing is deleted: it stays beside it, with `antes-de-restaurar-<date and time>` at the end of its name, and the last screen
+says where.
+
 **If the backup doesn't open,** the key isn't the one for that file, or the file is damaged or only partly downloaded: the message is the
 same. Check the key and, if it is right, download the file again. If the app says the backup is from a newer version, update the app and try
 again.

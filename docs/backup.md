@@ -167,6 +167,9 @@ do serviço de nuvem. No Docker, [copie-o do volume](docker.md#backup).
 uma cópia do que será substituído. Ela fica em `Revy-backups`, numa pasta `antes-de-restaurar-<data e hora>`, abre com a mesma chave que
 você colou, não vai para a nuvem e não sai sozinha.
 
+**Se só houver restos de um Revy Agents que o app não conhece,** como os dados dos agentes sem o resto, o botão é **Pôr de lado e
+restaurar**. Nada é apagado: eles ficam ao lado, com `antes-de-restaurar-<data e hora>` no fim do nome, e a última tela diz onde.
+
 **Se o backup não abrir,** a chave não é a desse arquivo, ou o arquivo está danificado ou veio pela metade: a mensagem é a mesma. Confira a
 chave e, se ela estiver certa, baixe o arquivo de novo. Se o app disser que o backup é de uma versão mais nova, atualize o app e tente
 outra vez.

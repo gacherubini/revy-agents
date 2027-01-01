@@ -50,7 +50,7 @@
 // The database: with Postgres up (node ops/common/database.mjs subir), docker exec -i <projetoBanco>-banco-1 pg_restore -U brain -d brain --clean --if-exists < brain-banco.dump
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, parse, relative, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -341,6 +341,16 @@ const tarFalhou = (r) => falha(`tar saiu com código ${r.status ?? "nenhum (temp
 const foraDaCopia = (nome) => EXCLUIR_DENTRO.some((p) => new RegExp(`^${p.split("*").map(escapar).join(".*")}$`).test(nome));
 // The `-C <base> <path>` arguments of extrasDoBackup, back into pairs.
 const paresDe = (extras) => Array.from({ length: extras.length / 3 }, (_, i) => [extras[3 * i + 1], extras[3 * i + 2]]);
+
+// What a backup of the whole workspace takes before compression, without the database.
+export function sizeOfBackup({ raiz, estado, casa }) {
+  const sizeOf = (path) => {
+    const s = lstatSync(path);
+    return s.isDirectory() ? readdirSync(path).filter((n) => !foraDaCopia(n)).reduce((sum, n) => sum + sizeOf(join(path, n)), 0) : s.size;
+  };
+  const state = existsSync(estado) ? readdirSync(estado).filter((n) => !FORA.includes(n) && !foraDaCopia(n)).map((n) => [estado, n]) : [];
+  return [...state, ...paresDe(extrasDoBackup({ raiz, casa, workspaceInteiro: true }))].reduce((sum, [base, path]) => sum + sizeOf(join(base, path)), 0);
+}
 
 // One backup. Returns { arquivo, bytes, entradas, removidos }; throws with a fixed cause if something fails,
 // without leaving a half file with the final name. `executar(args)` runs tar and returns { status, stdout }.

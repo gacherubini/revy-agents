@@ -7,6 +7,8 @@
 //   <node> task.mjs migrar      creates `brain` database if missing and runs migrations
 //   <node> task.mjs parar       kills this workspace's services (for app to start anew)
 //   <node> task.mjs open-backup decrypts a backup into a private folder and says what is in it (restore.mjs)
+//   <node> task.mjs weigh-install  how much a copy of the installation that is here takes (restore.mjs)
+//   <node> task.mjs keep-copy   a backup of the installation that is here, before a restore replaces it (restore.mjs)
 //   <node> task.mjs build-restore  from an opened backup, builds folder, agent state, logins and database beside their places (restore.mjs)
 //
 // Request arrives as JSON on stdin. Each stdout line is a JSON:
@@ -15,11 +17,12 @@
 // who does not know npm or OpenClaw: technical names stay in log.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statfsSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { cp } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { extrairComTar, pacoteDaVersao } from "./openclaw-prebuilt.mjs";
+import { trocarPortaDaUrl } from "./local-logic.mjs";
 import { fracaoDoArquivo, leitorDoNpm, npmQueConta } from "./progress-npm.mjs";
 
 const dizer = (objeto) => process.stdout.write(`${JSON.stringify(objeto)}\n`);
@@ -303,6 +306,59 @@ const FROM_HOME = [".claude", ".claude-contas", ".config", ".local"];
 const copyTree = (from, to) => cp(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE });
 const isFolder = (path) => { try { return statSync(path).isDirectory(); } catch { return false; } };
 
+// `files` and `database`: what a copy of this installation takes before compression. `backups`: the folder where it goes.
+async function weighInstall({ motor, workspace: ws, state, home, database }) {
+  const { defaultFolder, sizeOfBackup } = await doMotor(motor, "ops/operations/backup.mjs");
+  const tables = join(database, "base");
+  try { dizer({ ok: true, backups: defaultFolder(home), files: sizeOfBackup({ raiz: ws, estado: state, casa: home }), database: isFolder(tables) ? sizeOf(tables) : 0 }); }
+  catch (e) { throw new Error(fixedCause(e)); }
+}
+
+// The installation that is here in a file of its own, which the pasted `key` opens: the same as the daily backup, but outside its count, and
+// it goes to no cloud. `folder` is where it stays. Answers { file }, or { code, reason }: folder, database or files.
+async function keepCopy({ motor, workspace: ws, home, perfil, state, key, folder, database, stages, postgres }) {
+  const { createDefaultFolder, despejarPorUrl, fazerBackup, runTar } = await doMotor(motor, "ops/operations/backup.mjs");
+  const { lerVariaveis } = await doMotor(motor, "ops/common/env-file.mjs");
+  const texto = "Guardando uma cópia do que está aqui", tmp = join(stages.home, "copy"), toolOf = (name) => join(postgres, process.platform === "win32" ? `${name}.exe` : name);
+  let reason = "folder";
+  try {
+    progresso("keep", texto, { fracao: 0, teto: 0.3 });
+    createDefaultFolder(home);
+    mkdirSync(folder, { mode: 0o700 });
+    mkdirSync(tmp, { mode: 0o700 });
+
+    reason = "database";
+    // An installation whose first opening stopped halfway has no database or agents yet: empty ones go, so that the copy is whole.
+    const born = existsSync(join(database, "PG_VERSION")), pg = born ? database : join(stages.data, "no-pg");
+    const env = born ? lerVariaveis(ws) : await fillDatabase({ motor, postgres, pg, dump: null });
+    const { server, port } = await turnOn({ motor, postgres, pg, password: env.BRAIN_DB_SENHA });
+    let dump;
+    process.env.BRAIN_PG_DUMP = toolOf("pg_dump");
+    try { dump = despejarPorUrl({ url: trocarPortaDaUrl(env.BRAIN_DB_URL, port), tmp }); }
+    // Without the stage the app died, and another opening already took care of this database.
+    finally { if (existsSync(stages.data)) await server.parar(); }
+    progresso("keep", texto, { fracao: 0.3, teto: 0.95 });
+
+    reason = "files";
+    const agents = existsSync(state) && readdirSync(state).some((n) => !["cache", "tmp", "npm"].includes(n)), estado = agents ? state : join(stages.home, "no-state");
+    if (!agents) mkdirSync(join(estado, "agents"), { recursive: true });
+    const executar = (args) => {
+      const r = runTar(args);
+      if (r.status !== 0 && freeIn(tmp) < ALMOST_FULL) throw Object.assign(new Error(), { code: "ENOSPC" });
+      return r;
+    };
+    const { arquivo } = await fazerBackup({ raiz: ws, estado, destino: folder, perfil, chave: key.trim(), casa: home, tmp, executar, despejar: () => dump, workspaceInteiro: true });
+    // On the disk for good before anything is replaced, even if the power goes.
+    const fd = openSync(arquivo, "r+");
+    try { fsyncSync(fd); } finally { closeSync(fd); }
+    progresso("keep", texto, { fracao: 1, teto: 1 });
+    return { file: arquivo };
+  } catch (e) {
+    const full = ["ENOSPC", "disk-full"].includes(e.code) || freeIn(stages.home) < ALMOST_FULL;
+    return { code: full ? "no-space" : "copy-failed", reason: e.code === "folder-not-writable" ? "folder" : reason, cause: fixedCause(e) };
+  }
+}
+
 // Builds everything in the three `stages` (private folders beside the final places) and touches nothing else. Answers { moves, backupFolder }:
 // which piece goes where (`to` is missing here, or is what restore.mjs already checked), or { code } for a refusal.
 async function buildRestore({ motor, opened, name, perfil, key, folder, home, fullAccess, ghConfig, database, stages, postgres }) {
@@ -377,30 +433,40 @@ function pointWorktrees(ws, folder) {
   }
 }
 
-// A new database with a password of its own, filled from the dump, brought up to this engine's version and turned off. Returns its .env
-// variables.
-async function fillDatabase({ motor, postgres, pg, dump, andar }) {
+// Turns on the database in `pg`, in the first free port.
+async function turnOn({ motor, postgres, pg, password }) {
+  const { bancoEmbutido } = await import("./database.mjs");
+  const { primeiraLivre } = await doMotor(motor, "ops/common/ports.mjs");
+  let port = await primeiraLivre(5434);
+  // Another program may take the port between the look and the start: then the next one.
+  for (let left = 3; ; left--) {
+    const server = bancoEmbutido({ bin: postgres, dados: pg, porta: port, senha: password });
+    try { await server.subir(); return { server, port }; } catch (e) {
+      const next = await primeiraLivre(port);
+      if (!left || next === port) throw e;
+      port = next;
+    }
+  }
+}
+
+// A new database with a password of its own, filled from the dump (empty without one), brought up to this engine's version and turned
+// off. Returns its .env variables.
+async function fillDatabase({ motor, postgres, pg, dump, andar = () => {} }) {
   const { bancoEmbutido } = await import("./database.mjs");
   const { acessoDaUrl } = await doMotor(motor, "ops/operations/backup.mjs");
-  const { primeiraLivre } = await doMotor(motor, "ops/common/ports.mjs");
   const B = await doMotor(motor, "ops/common/database.mjs");
-  const password = randomBytes(24).toString("hex"), on = (porta) => bancoEmbutido({ bin: postgres, dados: pg, porta, senha: password });
-  await on(0).criarSeFalta();
-  let port = await primeiraLivre(5434), server = on(port);
-  // Another program may take the port between the look and the start: then the next one.
-  for (let left = 3; ; left--) try { await server.subir(); break; } catch (e) {
-    if (!left || (await primeiraLivre(port)) === port) throw e;
-    server = on(port = await primeiraLivre(port + 1));
-  }
+  const password = randomBytes(24).toString("hex");
+  await bancoEmbutido({ bin: postgres, dados: pg, senha: password }).criarSeFalta();
+  const { server, port } = await turnOn({ motor, postgres, pg, password });
   const url = `postgres://brain:${password}@127.0.0.1:${port}/brain`, access = acessoDaUrl(url);
   try {
     await createBase(B, url);
     andar({ fracao: 0.3, teto: 0.85 });
-    const r = spawnSync(join(postgres, process.platform === "win32" ? "pg_restore.exe" : "pg_restore"), [...access.args, "--no-owner", "--single-transaction", "--exit-on-error", basename(dump)], {
+    const r = dump && spawnSync(join(postgres, process.platform === "win32" ? "pg_restore.exe" : "pg_restore"), [...access.args, "--no-owner", "--single-transaction", "--exit-on-error", basename(dump)], {
       cwd: dirname(dump), stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...access.env, LC_ALL: "C" },
     });
     // What it prints may quote a row of the conversations: only the code goes on.
-    if (r.status !== 0) throw Object.assign(new Error(), { code: NO_ROOM.test(r.stderr) ? "ENOSPC" : `pg_restore: ${r.error?.code ?? r.signal ?? r.status}` });
+    if (r && r.status !== 0) throw Object.assign(new Error(), { code: NO_ROOM.test(r.stderr) ? "ENOSPC" : `pg_restore: ${r.error?.code ?? r.signal ?? r.status}` });
     andar({ fracao: 0.85, teto: 0.95 });
     const banco = B.abrir(url);
     try { await B.migrar(banco); } finally { await banco.fechar().catch(() => {}); }
@@ -411,7 +477,7 @@ async function fillDatabase({ motor, postgres, pg, dump, andar }) {
 // Only a fixed cause or a code goes to the log: the message of a file error carries the path; a database one, what is in it.
 const fixedCause = (e) => (e.causaFixa ? e.message : String(e.migracao ?? e.code ?? "erro inesperado"));
 
-const PASSOS = { workspace, baixar, migrar, parar, "open-backup": openBackup, "build-restore": async (pedido) => dizer({ ok: true, ...(await buildRestore(pedido)) }) };
+const PASSOS = { workspace, baixar, migrar, parar, "open-backup": openBackup, "weigh-install": weighInstall, "keep-copy": async (pedido) => dizer({ ok: true, ...(await keepCopy(pedido)) }), "build-restore": async (pedido) => dizer({ ok: true, ...(await buildRestore(pedido)) }) };
 try {
   const passo = PASSOS[process.argv[2]];
   if (!passo) throw new Error(`passo desconhecido: ${process.argv[2]}`);

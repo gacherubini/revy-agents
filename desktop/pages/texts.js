@@ -96,6 +96,7 @@
     "Não deu para abrir o backup. Tente de novo.": "Couldn't open the backup. Try again.",
     "Não deu para apagar o backup aberto. Feche e abra o Revy Agents.": "Couldn't delete the opened backup. Close Revy Agents and open it again.",
     "Conferindo este computador": "Checking this computer",
+    "Guardando uma cópia do que está aqui": "Saving a copy of what is here",
     "Preparando os arquivos": "Preparing the files",
     "Preparando as conversas": "Preparing the chats",
     "Pondo tudo no lugar": "Putting everything in place",
