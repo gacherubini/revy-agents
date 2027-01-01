@@ -52,7 +52,7 @@ const GH_SEM_LOGIN = "O GitHub CLI (gh) deste computador está sem login. Rode `
 // Past this a file's change is not read on the screen (fileChange).
 const MAX_CHANGED_LINES = 3000, MAX_CHANGE_CHARS = 300_000;
 // A character that hides or turns the order of what is around it shows as its code: the change has to be read as it is.
-const HIDDEN = /[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069]/g;
+const HIDDEN = /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069]/g;
 // git's patch of one file, without its header.
 function patchLines(patch) {
   const lines = patch.split("\n"), from = lines.findIndex((l) => l.startsWith("@@"));

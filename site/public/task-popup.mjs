@@ -279,13 +279,15 @@ function pintarAbas(c) {
   if (!t.completa) { trocar(partes.abas, []); trocar(partes.aba, []); return; }
   const longa = c.acao?.tipo === 'responder' && !perguntaCurta(c.acao), decide = (c.discordancias?.length ?? 0) + (c.comentarios?.length ?? 0);
   const abas = [longa && ['duvida', tx('Dúvida'), c.acao.pergunta.perguntas.length > 1 ? c.acao.pergunta.perguntas.length : ''], ['plano', tx('Plano'), partesDaTarefa(c).length || ''], c.arquivos?.design && ['tela', tx('Tela'), ''], c.prints?.length > 0 && ['fotos', tx('Fotos'), c.prints.length], c.videos?.length > 0 && ['videos', tx('Vídeos'), c.videos.length],
-    ['revisao', tx('Revisão'), decide || rodadas(c) || ''], ['arquivos', tx('Arquivos'), filesCount()]].filter(Boolean);
+    ['revisao', tx('Revisão'), decide || rodadas(c) || ''], ['arquivos', tx('Arquivos'), t.arquivos?.lista?.length || '']].filter(Boolean);
   const primeira = longa ? 'duvida' : (decide && ['decidir', 'comentario'].includes(c.acao?.tipo)) || temSobras(c) || c.travando || c.sozinho ? 'revisao' : 'plano';
   // The asked tab only holds while it exists: question answered, back to that of what the task waits now.
   const aba = abas.some(([id]) => id === t.aba) ? t.aba : primeira, mudou = partes.aba.dataset.aba !== aba;
   trocar(partes.abas, abas.map(([id, nome, n]) => el('button', { role: 'tab', id: `tarefa-aba-${id}`, 'data-k': `aba-${id}`, 'aria-selected': String(id === aba), 'aria-controls': 'tarefa-aba', tabindex: id === aba ? '0' : '-1', on: { click: () => { t.aba = id; pintarAbas(t.c); } } }, nome, n !== '' && el('span', {}, String(n)))));
   partes.aba.dataset.aba = aba; partes.aba.setAttribute('aria-labelledby', `tarefa-aba-${aba}`);
+  const beside = partes.aba.querySelector('.ta-side')?.scrollTop;
   trocar(partes.aba, { duvida: abaDuvida, plano: abaPlano, tela: abaTela, fotos: abaFotos, videos: abaVideos, revisao: abaRevisao, arquivos: abaArquivos }[aba](c));
+  if (beside) keepBeside(beside);
   if (aba === 'plano') mostrou(c);
   // Another tab starts at its beginning, with the tabs where they were.
   if (mudou) { partes.aba.scrollTop = 0; partes.meio.scrollTop = Math.min(partes.meio.scrollTop, tabsAt()); }
@@ -476,36 +478,72 @@ async function readChange(name, version) {
   if (first && partes.aba.dataset.aba === 'arquivos') toFile();
 }
 const seenFiles = createSeenFiles();
-function filesCount() {
-  const lista = t.arquivos?.lista; if (!lista?.length) return '';
-  const seen = lista.filter(seenFiles.of(t.numero)).length;
-  return seen ? tx`${seen} de ${lista.length} vistos` : lista.length;
+// By folder, which is the order on the screen: the next file is the one below.
+function byFolder(lista) {
+  const folders = new Map();
+  for (const a of lista) { const folder = a.nome.slice(0, a.nome.lastIndexOf('/') + 1); folders.set(folder, [...(folders.get(folder) ?? []), a]); }
+  return [...folders];
 }
+const inOrder = (lista) => byFolder(lista).flatMap(([, files]) => files);
+// Without `version` (an older app on the person's computer) the file cannot be read here.
+const readable = () => inOrder(t.arquivos?.lista ?? []).filter((a) => a.version);
 const fileName = (name) => { const i = name.lastIndexOf('/') + 1; return [el('i', {}, name.slice(0, i)), name.slice(i)]; };
+const lineCounts = (a) => [el('b', {}, a.mais ? `+${a.mais}` : ''), el('b', { class: 'menos' }, a.menos ? `−${a.menos}` : '')];
 const seenBox = (file, seen) => el('label', { class: 'ta-seen' }, el('input', { type: 'checkbox', 'data-k': `seen-${file.nome}`, 'aria-label': tx`Visto: ${file.nome}`, checked: seen, on: { change: (e) => { seenFiles.set(t.numero, file, e.target.checked); pintarAbas(t.c); } } }), tx('Visto'));
+function seenSoFar(isSeen) {
+  const files = readable(), seen = files.filter(isSeen).length;
+  return files.length > 0 && el('div', { class: 'ta-prog' }, el('span', {}, tx`${seen} de ${files.length} vistos`), el('progress', { max: files.length, value: seen, 'aria-hidden': 'true' }));
+}
 // The change gets the room, on a phone too. Again once it is there: until then there is too little to scroll.
 function toFile() { partes.aba.scrollTop = 0; partes.meio.scrollTop = tabsAt(); }
+// The list beside the file keeps its place, and the open file is always in it.
+function keepBeside(top) {
+  const side = partes.aba.querySelector('.ta-side'), open = side?.querySelector('[aria-current]');
+  if (!side) return;
+  side.scrollTop = top;
+  if (!open) return;
+  const box = side.getBoundingClientRect(), at = open.getBoundingClientRect();
+  if (at.top < box.top) side.scrollTop -= box.top - at.top + 8; else if (at.bottom > box.bottom) side.scrollTop += at.bottom - box.bottom + 8;
+}
 function openFile({ nome, version }) {
-  readChange(nome, version); pintarAbas(t.c); toFile();
-  partes.aba.querySelector('[data-k=files-back]').focus({ preventScroll: true });
+  const top = partes.aba.querySelector('.ta-side')?.scrollTop ?? 0, first = !t.file;
+  readChange(nome, version); pintarAbas(t.c); toFile(); keepBeside(top);
+  // From the list, the focus goes to what is on the screen: the way back on a phone, the same file in the list beside it on a computer.
+  if (first) [...partes.aba.querySelectorAll('[data-k=files-back],[aria-current]')].find((b) => b.checkVisibility())?.focus({ preventScroll: true });
 }
 function closeFile() {
   const { name } = t.file; t.file = null; pintarAbas(t.c);
   partes.aba.querySelector(`[data-k="${CSS.escape(`file-${name}`)}"]`)?.focus();
 }
-// Each line says in words what happened to it, for who does not see the colour; its sign comes from the CSS, so it is not copied with the code.
+// Ticks what was read and goes to the next file still to see, from this one on and around. None left: it stays. Ticked already: takes the tick away.
+function seenAndNext(read, seen) {
+  if (!read.version) return;
+  seenFiles.set(t.numero, read, !seen);
+  const files = readable(), i = files.findIndex((a) => a.nome === read.nome), isSeen = seenFiles.of(t.numero);
+  const next = !seen && [...files.slice(i + 1), ...files.slice(0, i)].find((a) => !isSeen(a));
+  if (next) openFile(next); else pintarAbas(t.c);
+}
+// Out of reach they stay on the screen and in the focus order, so that Enter again and again never loses its place.
+const step = (k, name, file, sign) => el('button', { class: `ta-step ${k}`, 'data-k': k, 'aria-label': name, title: name, 'aria-disabled': file ? null : 'true', on: { click: () => { if (file) openFile(file); } } }, icone(sign));
+// Each line says in words what happened to it, for who does not see the colour; its sign and its number come from the CSS, so they are not copied with the code.
 const LINES = { '+': ['add', tx('Adicionada:')], '-': ['cut', tx('Removida:')] };
-function changeLine([sign, text]) {
-  if (sign === '@') return text > 0 && el('h4', {}, tx`A partir da linha ${text}`);
-  if (sign === '\\') return el('p', { class: 'ta-end' }, tx('Sem quebra de linha no fim do arquivo'));
-  const [name, word] = LINES[sign] ?? [];
-  return el('p', { class: name }, word && el('span', { class: 'ta-said' }, `${word} `), text);
+function changeLines(lines) {
+  let at = 1; // the line of the file as it is now: a removed one has no number
+  return lines.map(([sign, text]) => {
+    if (sign === '@') {
+      const from = at; at = text;
+      return text > from && el('h4', {}, text - from === 1 ? tx`Linha ${from} não mudou` : tx`Linhas ${from} a ${text - 1} não mudaram`);
+    }
+    if (sign === '\\') return el('p', { class: 'ta-end' }, tx('Sem quebra de linha no fim do arquivo'));
+    const [name, word] = LINES[sign] ?? [];
+    return el('p', { class: name, 'data-n': sign === '-' ? null : at++ }, word && el('span', { class: 'ta-said' }, `${word} `), text);
+  });
 }
 function changeBody({ change, failed, name, version }, pr) {
   if (failed) return [vazio(failed), botao(tx('Tentar de novo'), () => { readChange(name, version); pintarAbas(t.c); }, { k: 'file-again' })];
   if (!change) return ossos();
   const why = change.binary ? tx('Este arquivo não é de texto e não dá para ler aqui.') : change.big ? tx('A mudança deste arquivo é grande demais para ler aqui.') : !change.lines.length && tx('Nenhuma linha mudou neste arquivo.');
-  return why ? [vazio(why), pr && link(tx('Ver no GitHub'), `${pr.url}/files`)] : el('div', { class: 'ta-change' }, change.lines.map(changeLine));
+  return why ? [vazio(why), pr && link(tx('Ver no GitHub'), `${pr.url}/files`)] : el('div', { class: 'ta-change' }, changeLines(change.lines));
 }
 function abaArquivos(c) {
   lerArquivos();
@@ -516,15 +554,26 @@ function abaArquivos(c) {
     if (!now?.version) t.file = null; // changed back: it left the list
     else if (now.version !== t.file.version) readChange(now.nome, now.version);
   }
-  if (t.file) {
-    const read = { nome: t.file.name, version: t.file.change?.version };
-    return [el('button', { class: 'ta-link', 'data-k': 'files-back', on: { click: closeFile } }, tx('Voltar aos arquivos')), el('div', { class: 'ta-file-top' }, el('h3', {}, el('span', {}, fileName(t.file.name))), read.version && seenBox(read, isSeen(read))), changeBody(t.file, pr)];
-  }
+  if (t.file && lista) return [openedFile(lista, isSeen, pr)];
   if (falhou) return [vazio(falhou)];
   if (!lista?.length) return [vazio(pr ? tx('Os arquivos estão na PR.') : tx('Nenhum arquivo mudado ainda.')), pr && link(tx('Ver no GitHub'), `${pr.url}/files`)];
-  // Without `version` (an older app on the person's computer) the file cannot be read here.
-  return [el('ul', { class: 'ta-caixa ta-arquivos' }, lista.map((a) => el('li', {}, a.version ? el('button', { class: 'ta-cresce ta-file', title: a.nome, 'data-k': `file-${a.nome}`, on: { click: () => openFile(a) } }, fileName(a.nome)) : el('span', { class: 'ta-cresce', title: a.nome }, fileName(a.nome)),
-    el('b', {}, a.mais ? `+${a.mais}` : ''), el('b', { class: 'menos' }, a.menos ? `−${a.menos}` : ''), a.version && seenBox(a, isSeen(a)))))];
+  return [seenSoFar(isSeen), el('ul', { class: 'ta-caixa ta-arquivos' }, inOrder(lista).map((a) => el('li', {}, a.version ? el('button', { class: 'ta-cresce ta-file', title: a.nome, 'data-k': `file-${a.nome}`, on: { click: () => openFile(a) } }, fileName(a.nome)) : el('span', { class: 'ta-cresce', title: a.nome }, fileName(a.nome)),
+    lineCounts(a), a.version && seenBox(a, isSeen(a)))))];
+}
+// The file with the list beside it. On a phone there is only room for the file: the list is one tap back.
+function openedFile(lista, isSeen, pr) {
+  const { name, change } = t.file, files = readable(), i = files.findIndex((a) => a.nome === name), file = files[i] ?? { nome: name };
+  const read = { nome: name, version: change?.version }, seen = isSeen(read), left = files.some((a) => a.nome !== name && !isSeen(a));
+  const row = (a) => [el('i', { class: `ta-dot${isSeen(a) ? ' on' : ''}` }, isSeen(a) && icone('ok')), el('span', { class: 'ta-cresce' }, a.nome.slice(a.nome.lastIndexOf('/') + 1), isSeen(a) && el('span', { class: 'ta-said' }, ` ${tx('Visto')}`)), lineCounts(a)];
+  return el('div', { class: 'ta-files' },
+    el('nav', { class: 'ta-side ta-arquivos', 'aria-label': tx('Arquivos') }, seenSoFar(isSeen), byFolder(lista).map(([folder, inside]) => [folder && el('h4', { title: folder }, folder), el('ul', {}, inside.map((a) => el('li', {}, a.version
+      ? el('button', { class: 'ta-pick', title: a.nome, 'data-k': `file-${a.nome}`, 'aria-current': a.nome === name ? 'true' : null, on: { click: () => openFile(a) } }, row(a)) : el('span', { class: 'ta-pick', title: a.nome }, row(a)))))])),
+    el('div', { class: 'ta-read' },
+      el('div', { class: 'ta-file-top' }, el('button', { class: 'ta-step', 'data-k': 'files-back', 'aria-label': tx('Voltar aos arquivos'), title: tx('Voltar aos arquivos'), on: { click: closeFile } }, icone('lado')),
+        el('div', {}, el('h3', {}, el('span', {}, fileName(name))), el('small', {}, tx`${i + 1} de ${files.length}`)), el('div', { class: 'ta-arquivos' }, lineCounts(file))),
+      el('div', { class: 'ta-file-nav' }, step('file-before', tx('Arquivo anterior'), files[i - 1], 'lado'), step('file-after', tx('Próximo arquivo'), files[i + 1], 'lado'),
+        el('button', { class: `ta-bt${seen ? '' : ' cheio'}`, 'data-k': 'file-seen', 'aria-pressed': String(seen), 'aria-disabled': read.version ? null : 'true', on: { click: () => seenAndNext(read, seen) } }, seen && icone('ok'), !seen && left ? tx('Visto, próximo') : tx('Visto'))),
+      el('div', { class: 'ta-body' }, changeBody(t.file, pr))));
 }
 
 // ---- The foot: what the task waits from you ----

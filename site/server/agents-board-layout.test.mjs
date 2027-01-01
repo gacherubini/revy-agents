@@ -247,39 +247,51 @@ test('popup: opens on whole card, focus trapped, tab switch keeps size; Esc, X a
   assert.deepEqual(estado.erros, []);
 });
 
-test('files: one opens in the tab with each line named; Seen is per version and survives a reload', sem, async (t) => {
+test('files: one opens beside the list, each line numbered and named; Seen goes to the next one, is per version and survives a reload', sem, async (t) => {
   const file = (nome, mais, menos, version) => ({ nome, mais, menos, version }), wide = `const total = ${'soma + '.repeat(60)}0;`;
   const arquivos = [file('src/<b>x</b>.js', 2, 1, 'a1'), file('src/carrinho/paginas/checkout/resumo-da-compra.js', 4000, 0, 'b1'), file('fotos/capa.png', null, null, 'c1'), file('bin/subir.sh', 0, 0, 'd1'), { nome: 'velho.js', mais: 1, menos: 0 }];
   const changes = {
-    'src/<b>x</b>.js': { name: 'src/<b>x</b>.js', version: 'a1', lines: [['@', 12], [' ', 'function somar() {'], ['-', '  return 0;'], ['+', '  <img src=x onerror="window.furou=1">'], ['+', wide], ['\\', ' No newline at end of file']] },
+    'src/<b>x</b>.js': { name: 'src/<b>x</b>.js', version: 'a1', lines: [['@', 12], [' ', 'function somar() {'], ['-', '  return 0;'], ['+', '  <img src=x onerror="window.furou=1">'], ['+', wide], ['@', 40], [' ', '}'], ['\\', ' No newline at end of file']] },
     'src/carrinho/paginas/checkout/resumo-da-compra.js': { version: 'b1', big: true }, 'fotos/capa.png': { version: 'c1', binary: true }, 'bin/subir.sh': { version: 'd1', lines: [] },
   };
   for (const largura of [1280, 390]) {
-    const { p, estado } = await abrir(t, { largura, altura: 844, arquivos, changes, toque: largura === 390 }), focused = () => p.evaluate(() => document.activeElement.dataset.k), tab = p.locator('#tarefa-aba-arquivos');
-    const open = async (nome) => { await p.locator(`[data-k="file-${nome}"]`).click(); await p.locator('.ta-change,.ta-aba .ta-sem').waitFor(); };
+    const { p, estado } = await abrir(t, { largura, altura: 844, arquivos, changes, toque: largura === 390 }), phone = largura === 390, seen = () => p.locator('.ta-prog span:visible').innerText(), focused = () => p.evaluate(() => document.activeElement.dataset.k), tab = p.locator('#tarefa-aba-arquivos');
+    const next = p.locator('[data-k=file-seen]'), title = () => p.locator('.ta-file-top h3').innerText(), open = async (nome) => { await p.locator(`[data-k="file-${nome}"]`).click(); await p.locator('.ta-change,.ta-aba .ta-sem').waitFor(); };
     const inside = () => p.locator('.ta-aba').evaluate((x) => x.scrollWidth <= x.clientWidth);
     if (largura === 390) await p.evaluate(() => { location.href = '/quadro?agente=dev&tarefa=2'; }); else await abrirCartao(p, 2);
     await tab.click(); await p.locator('.ta-arquivos').waitFor(); assert.equal(await tab.innerText().then((x) => x.replace(/\s+/g, ' ')), 'Arquivos 5'); assert.ok(await inside()); await foto(p, `files-${largura}`);
     assert.deepEqual([await p.locator('.ta-file').count(), await p.locator('.ta-seen').count()], [4, 4], 'without a version it is only listed');
 
-    await open('src/<b>x</b>.js'); assert.equal(await focused(), 'files-back');
-    assert.deepEqual(await p.locator('.ta-change>*').allTextContents(), ['A partir da linha 12', 'function somar() {', 'Removida:   return 0;', 'Adicionada:   <img src=x onerror="window.furou=1">', `Adicionada: ${wide}`, 'Sem quebra de linha no fim do arquivo']);
-    assert.equal(await p.locator('.ta-aba :is(img,b)').count(), 0); assert.ok(await inside(), 'a long line wraps');
-    assert.ok(await p.locator('.ta-change').evaluate((x) => document.querySelector('.ta-pe').getBoundingClientRect().top - x.getBoundingClientRect().top >= 150), 'the change is on the screen without scrolling'); await foto(p, `file-${largura}`);
-    await p.locator('.ta-aba').getByLabel('Visto: src/<b>x</b>.js').check(); assert.match(await tab.innerText(), /1 de 5 vistos/); assert.equal(await focused(), 'seen-src/<b>x</b>.js');
-    await p.locator('[data-k=files-back]').click(); assert.equal(await focused(), 'file-src/<b>x</b>.js');
-    if (largura === 390) { assert.deepEqual(estado.erros, []); continue; }
-    for (const [nome, says] of [['src/carrinho/paginas/checkout/resumo-da-compra.js', /grande demais/], ['fotos/capa.png', /não é de texto/], ['bin/subir.sh', /Nenhuma linha mudou/]]) { await open(nome); assert.match(await p.locator('.ta-aba .ta-sem').innerText(), says); await p.locator('[data-k=files-back]').click(); }
+    assert.equal(await seen(), '0 de 4 vistos');
+
+    await open('src/<b>x</b>.js'); assert.equal(await focused(), phone ? 'files-back' : 'file-src/<b>x</b>.js'); assert.deepEqual([await p.locator('.ta-side').isVisible(), await p.locator('[data-k=files-back]').isVisible()], [!phone, phone]);
+    assert.deepEqual(await p.locator('.ta-change>*').allTextContents(), ['Linhas 1 a 11 não mudaram', 'function somar() {', 'Removida:   return 0;', 'Adicionada:   <img src=x onerror="window.furou=1">', `Adicionada: ${wide}`, 'Linhas 15 a 39 não mudaram', '}', 'Sem quebra de linha no fim do arquivo']);
+    assert.deepEqual(await p.locator('.ta-change p').evaluateAll((l) => l.map((x) => x.dataset.n ?? '')), ['12', '', '13', '14', '40', ''], 'a removed line has no number');
+    assert.equal(await p.locator('.ta-aba img').count(), 0); assert.ok(await inside(), 'a long line wraps');
+    assert.ok(await p.locator('.ta-change').evaluate((x) => document.querySelector('.ta-pe').getBoundingClientRect().top - x.getBoundingClientRect().top >= 300), 'the change gets most of the screen'); await foto(p, `file-${largura}`);
+    // At the end of the change the buttons are still there, whole, and above the foot.
+    await p.locator('.ta-end').scrollIntoViewIfNeeded(); assert.ok(await next.evaluate((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }));
+    // Seen ticks it and goes on, past the one that cannot be read here; the focus stays on the button, so Enter goes through them all.
+    assert.equal(await next.innerText(), 'Visto, próximo'); await next.focus();
+    for (const [name, says] of [['resumo-da-compra.js', /grande demais/], ['capa.png', /não é de texto/], ['subir.sh', /Nenhuma linha mudou/]]) { await p.keyboard.press('Enter'); await p.locator('.ta-file-top h3', { hasText: name }).waitFor(); await p.locator('.ta-aba .ta-sem', { hasText: says }).waitFor(); assert.equal(await focused(), 'file-seen'); }
+    // The last one stays where it is, and a second press takes the tick away.
+    assert.equal(await next.innerText(), 'Visto'); const last = await title(); await p.keyboard.press('Enter'); await p.locator('[data-k=file-seen][aria-pressed=true]').waitFor(); assert.equal(await title(), last);
+    if (!phone) assert.equal(await seen(), '4 de 4 vistos');
+    await p.keyboard.press('Enter'); await p.locator('[data-k=file-seen][aria-pressed=false]').waitFor();
+    // At the end the arrow does nothing, and the other one goes back.
+    await p.locator('[data-k=file-after]').click({ force: true }); assert.equal(await title(), last); await p.locator('[data-k=file-before]').click(); assert.notEqual(await title(), last);
+    if (phone) { const name = await title(); await p.locator('[data-k=files-back]').click(); assert.equal(await focused(), `file-${name}`); assert.equal(await seen(), '3 de 4 vistos'); assert.deepEqual(estado.erros, []); continue; }
 
     await p.reload(); await p.locator('.ta-trilha').waitFor(); await tab.click(); await p.locator('.ta-arquivos').waitFor();
-    assert.match(await tab.innerText(), /1 de 5 vistos/); assert.equal(await p.locator('.ta-seen :checked').count(), 1);
+    assert.equal(await seen(), '3 de 4 vistos'); assert.equal(await p.locator('.ta-seen :checked').count(), 3);
+    await p.getByLabel('Visto: src/<b>x</b>.js').uncheck(); assert.equal(await seen(), '2 de 4 vistos'); await p.getByLabel('Visto: src/<b>x</b>.js').check();
     // The Developer changes it again, with the file open: the new lines come in and the tick is gone.
     await open('src/<b>x</b>.js'); estado.arquivos = [file('src/<b>x</b>.js', 1, 0, 'a2'), ...arquivos.slice(1)]; estado.changes = { ...changes, 'src/<b>x</b>.js': { version: 'a2', lines: [['@', 1], ['+', 'novo']] } };
     estado.cards.find((c) => c.numero === 2).atualizado = new Date(AGORA).toISOString();
-    await p.locator('.ta-change .add', { hasText: 'novo' }).waitFor(); assert.equal(await p.locator('.ta-seen :checked').count(), 0); assert.equal(await tab.innerText().then((x) => x.replace(/\s+/g, ' ')), 'Arquivos 5'); assert.equal(await focused(), 'files-back');
+    await p.locator('.ta-change .add', { hasText: 'novo' }).waitFor(); assert.equal(await seen(), '2 de 4 vistos'); assert.equal(await next.getAttribute('aria-pressed'), 'false'); assert.equal(await focused(), 'file-src/<b>x</b>.js');
     // It leaves the list: so does the open file.
     estado.arquivos = arquivos.slice(1); estado.cards.find((c) => c.numero === 2).atualizado = new Date(AGORA + 1000).toISOString();
-    await p.locator('.ta-arquivos').waitFor();
+    await p.locator('.ta-files').waitFor({ state: 'detached' });
     // A read that fails says why and can be tried again.
     delete estado.changes['fotos/capa.png']; await open('fotos/capa.png'); assert.match(await p.locator('.ta-aba .ta-sem').innerText(), /Não achei a mudança/);
     estado.changes['fotos/capa.png'] = changes['fotos/capa.png'] ?? { version: 'c1', binary: true }; await p.locator('[data-k=file-again]').click(); await p.locator('.ta-sem', { hasText: 'não é de texto' }).waitFor();

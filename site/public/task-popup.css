@@ -67,11 +67,30 @@
 .ta-linhas li{align-items:baseline;min-height:36px;padding:6px 0;font-size:14px}.ta-linhas small{font-variant-numeric:tabular-nums}
 .ta-arquivos .ta-cresce{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ta-arquivos i{color:var(--muted)}.ta-arquivos b{flex:none;min-width:42px;color:var(--ok);font-weight:550;text-align:right;font-variant-numeric:tabular-nums}.ta-arquivos .menos{color:var(--error)}
 .tarefa .ta-file{min-height:36px;scroll-margin-top:60px}.tarefa .ta-file:hover{text-decoration:underline;text-decoration-color:var(--line-forte);text-underline-offset:4px}
-.ta-seen{flex:none;display:flex;align-items:center;gap:8px;min-height:36px;color:var(--muted);font-size:14px;cursor:pointer}.ta-seen:hover,.ta-seen:has(:checked){color:var(--ink)}.ta-seen input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--ink)}
-.ta-file-top{display:flex;align-items:flex-start;gap:8px 16px;margin-bottom:10px}.ta-aba .ta-file-top h3{flex:1;min-width:0;margin:7px 0 0;overflow-wrap:anywhere}.ta-file-top i{color:var(--muted);font-weight:450}.ta-aba .ta-file-top h3 span{color:var(--ink);font-weight:650}
-.ta-change{padding:10px 0;border-radius:12px;background:var(--raised);font:13px/1.6 var(--font-mono);tab-size:4}.ta-change h4{margin:14px 0 6px;padding:0 14px;color:var(--muted);font:450 13px/1.45 var(--font-body)}.ta-change h4:first-child{margin-top:0}
-.ta-change p{position:relative;min-height:1.6em;padding:0 14px 0 30px;white-space:pre-wrap;overflow-wrap:anywhere}.ta-change p::before{position:absolute;left:14px;font-weight:650}
-.ta-change .add{background:color-mix(in srgb,var(--ok) 16%,transparent)}.ta-change .add::before{content:"+";content:"+" / "";color:var(--ok)}.ta-change .cut{background:color-mix(in srgb,var(--error) 16%,transparent)}.ta-change .cut::before{content:"−";content:"−" / "";color:var(--error)}
+.ta-seen{flex:none;display:flex;align-items:center;gap:8px;min-height:36px;color:var(--muted);font-size:14px;cursor:pointer}.ta-seen:hover,.ta-seen:has(:checked){color:var(--ink)}
+/* Seen is the same round tick in the list and beside the code. */
+.ta-dot,.ta-seen input{flex:none;display:grid;place-items:center;width:18px;height:18px;margin:0;border:1.5px solid var(--line-forte);border-radius:50%;appearance:none;cursor:inherit}
+span.ta-pick .ta-dot{visibility:hidden}.ta-dot.on,.ta-seen input:checked{border-color:var(--ok);background:var(--ok);color:#000}.tarefa .ta-dot svg{width:12px;height:12px;stroke-width:3.2}.ta-seen input:checked::before{content:"";width:5px;height:9px;margin-top:-2px;border:solid currentColor;border-width:0 2px 2px 0;rotate:45deg}
+.ta-prog{display:grid;gap:8px;margin-bottom:12px;font-size:14px;font-weight:600}.ta-prog progress{display:block;width:100%;height:4px;border:0;border-radius:4px;overflow:hidden;background:var(--line);appearance:none}
+.ta-prog ::-webkit-progress-bar{background:var(--line)}.ta-prog ::-webkit-progress-value{border-radius:4px;background:var(--ok)}.ta-prog ::-moz-progress-bar{border-radius:4px;background:var(--ok)}
+/* A file open: the strip and the numbers scroll away, the tabs stick, and the code gets the whole popup, with the list and the buttons always at hand. */
+.ta-meio:has(.ta-files){--tabs:45px;container-type:size}.ta-abas:has(+.ta-aba .ta-files){margin-bottom:0}.ta-aba:has(>.ta-files){margin:0 -24px}
+.ta-files{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:calc(100cqh - var(--tabs))}
+.ta-side{position:sticky;top:var(--tabs);max-height:calc(100cqh - var(--tabs));padding:16px 10px 16px 16px;overflow:hidden auto;align-self:start}.ta-side .ta-prog{padding:0 8px}
+.ta-side h4{margin:0;padding:10px 8px 4px;overflow:hidden;color:var(--muted);font:500 13px/1.4 var(--font-body);text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left;unicode-bidi:plaintext}
+.tarefa .ta-pick{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:0 8px;border-radius:8px;font-size:14px;font-weight:550}.tarefa button.ta-pick:hover{background:var(--raised)}.tarefa .ta-pick[aria-current]{background:var(--hover)}.ta-pick:has(.on) .ta-cresce{color:var(--muted)}
+.tarefa .ta-pick:focus-visible{outline-offset:-2px}.ta-side .ta-pick b{min-width:0;font-size:13px}.ta-side .ta-pick b:empty,.ta-file-top b:empty{display:none}
+.ta-read{display:flex;flex-wrap:wrap;align-content:flex-start;min-width:0;border-left:1px solid var(--line)}
+.ta-file-top,.ta-file-nav{position:sticky;top:var(--tabs);z-index:1;display:flex;align-items:center;gap:8px;min-height:60px;background:var(--surface);border-bottom:1px solid var(--line)}
+.ta-file-top{flex:1;min-width:0;gap:12px;padding:8px 0 8px 18px}.ta-file-top>div:first-of-type{min-width:0}.ta-file-nav{padding:8px 24px 8px 12px}.ta-file-top small{display:none}
+.ta-aba .ta-file-top h3{margin:0;font-size:15px;overflow-wrap:anywhere}.ta-aba .ta-file-top h3 span{color:var(--ink);font-weight:650}.ta-aba .ta-file-top h3 i{color:var(--muted);font-weight:450}.ta-file-top .ta-arquivos{flex:none;display:flex;gap:8px;font-size:14px}.ta-file-top b{min-width:0}
+.tarefa .ta-step{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:var(--raised)}.tarefa .ta-step[data-k=files-back]{display:none}.tarefa .ta-step:hover{background:var(--hover)}.tarefa :is(.file-before,[data-k=files-back]) svg{rotate:180deg}.tarefa .ta-file-nav [aria-disabled]{opacity:.35;cursor:default}
+.tarefa .ta-file-nav .ta-bt{min-height:38px;padding:6px 16px;border-radius:10px;font-size:14px;font-weight:650;white-space:nowrap}
+.ta-body{flex:0 0 100%;min-width:0;padding:16px 24px 18px 18px}.ta-body:has(>.ta-change){padding:0}
+/* The code as it was written: no ligatures, and neither the numbers nor the signs are text. */
+.ta-change{padding:10px 0;font:13px/1.6 var(--font-mono);font-variant-ligatures:none;tab-size:4}.ta-change h4{margin:10px 0;padding:6px 18px;background:var(--raised);color:var(--muted);font:450 13px/1.45 var(--font-body)}.ta-change h4:first-child{margin-top:0}
+.ta-change p{position:relative;min-height:1.6em;padding:0 24px 0 76px;white-space:pre-wrap;overflow-wrap:anywhere}.ta-change p::before{position:absolute;left:0;width:48px;color:var(--muted);text-align:right}.ta-change [data-n]::before{content:attr(data-n);content:attr(data-n) / ""}
+.ta-change p::after{position:absolute;top:0;left:58px;font-weight:650}.ta-change .add{background:color-mix(in srgb,var(--ok) 14%,transparent)}.ta-change .add::after{content:"+";content:"+" / "";color:var(--ok)}.ta-change .cut{background:color-mix(in srgb,var(--error) 14%,transparent)}.ta-change .cut::after{content:"−";content:"−" / "";color:var(--error)}
 .ta-change .ta-end{color:var(--muted);font-family:var(--font-body)}.ta-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;user-select:none}
 .ta-pergunta+.ta-pergunta{margin-top:22px}.ta-pergunta legend{margin-bottom:10px;padding:0;font-size:16px;font-weight:650;overflow-wrap:anywhere}
 .ta-opcao{display:flex;align-items:flex-start;gap:12px;margin-bottom:8px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;cursor:pointer}.ta-opcao:hover{background:var(--raised)}.ta-opcao:has(:checked){border-color:var(--ink);background:var(--raised)}.ta-opcao:has(:focus-visible){outline:2px solid var(--gelo);outline-offset:2px}
@@ -139,6 +158,7 @@
 /* With the strip, larger, or a short window with open findings: the strip and the numbers scroll away and the tabs stick, so the tab gets the whole popup. */
 @media(min-width:761px) and (min-height:660px){.tarefa:is(.grande,:has(.ts)) .ta-meio{display:block;overflow:hidden auto;padding-bottom:18px}.tarefa:is(.grande,:has(.ts)) .ta-meio>.ta-aba{overflow:visible;padding-bottom:0}}
 @media(min-width:761px) and (min-height:660px) and (max-height:839px){.tarefa:has(.ta-sobra) .ta-meio{display:block;overflow:hidden auto;padding-bottom:18px}.tarefa:has(.ta-sobra) .ta-meio>.ta-aba{overflow:visible;padding-bottom:0}}
+@media(min-width:761px){.tarefa .ta-meio:has(.ta-files){display:block;overflow:hidden auto;padding-bottom:0}.tarefa .ta-meio:has(.ta-files)>.ta-aba{overflow:visible;padding-bottom:0}}
 .tarefa .ta-abas{position:sticky;top:0;z-index:2;background:var(--surface)}
 @media(min-width:761px){.tarefa.grande{width:min(1240px,100% - 48px);height:calc(100% - 32px)}.grande .ta-aba{min-height:100%;font-size:17px}.grande .ta-cru{padding:20px 24px;font-size:17px}}
 /* On a phone, a sheet rising from below. */
@@ -148,7 +168,12 @@
   .ta-topo{padding:10px 16px 14px}.tarefa .ta-ico{width:44px;height:44px}.ta-meio{padding:0 16px 20px}.ta-pe{padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
   .ta-fotos{grid-template-columns:repeat(2,minmax(0,1fr))}.ta-visor-foto{padding:0 12px 84px}.ta-seta{top:auto;bottom:20px;translate:none}.ta-seta.antes{left:calc(50% - 60px)}.ta-seta.depois{right:calc(50% - 60px)}
   .ta-videos li{flex-wrap:wrap;gap:8px 12px;padding:12px 0}.ta-videos .ta-cresce{flex:1 1 0}.ta-videos small{min-width:0;margin:0}.ta-videos-acoes{width:100%}.tarefa .ta-videos .ta-bt{flex:1 1 0;min-height:44px;border-radius:22px;font-size:15px}
-  .ta-arquivos li:has(.ta-file){flex-wrap:wrap;gap:0 12px}.ta-arquivos .ta-file{flex:1 0 100%;white-space:normal}.tarefa :is(.ta-file,.ta-seen){min-height:44px}.ta-arquivos .ta-seen{margin-left:auto}.ta-arquivos li:has(.ta-file) b{min-width:0}.tarefa .ta-aba [data-k=files-back]{min-height:44px;margin:0}.ta-file-top{flex-wrap:wrap}.ta-aba .ta-file-top h3{flex:1 0 100%}
+  .ta-arquivos li:has(.ta-file){flex-wrap:wrap;gap:0 12px}.ta-arquivos .ta-file{flex:1 0 100%;white-space:normal}.tarefa :is(.ta-file,.ta-seen){min-height:44px}.ta-arquivos .ta-seen{margin-left:auto}.ta-arquivos li:has(.ta-file) b{min-width:0}
+  /* Only the file, with its buttons under the thumb. */
+  .ta-meio:has(.ta-files){padding-bottom:0}.ta-aba:has(>.ta-files){margin:0 -16px}.ta-files{grid-template-columns:minmax(0,1fr)}.ta-side{display:none}.ta-read{flex-flow:column;border:0}
+  .ta-file-top{flex:none;gap:4px;padding:6px 16px 6px 4px}.ta-file-top>div:first-of-type{flex:1}.ta-file-top small{display:block;color:var(--muted);font-size:14px}.tarefa .ta-step{width:46px;height:46px}.tarefa .ta-step[data-k=files-back]{display:grid;background:none}
+  .ta-body{flex:1 0 auto;padding:16px}.ta-file-nav{top:auto;bottom:0;order:1;padding:10px 16px;border-width:1px 0 0}.tarefa .ta-file-nav .ta-bt{min-height:46px;font-size:15px}
+  .ta-change{font-size:12.5px}.ta-change p{padding:0 12px 0 58px}.ta-change p::before{width:36px}.ta-change p::after{left:43px}.ta-change h4{padding-inline:16px}
   .ta-num{grid-template-columns:repeat(2,minmax(0,1fr))}.ta-trilha{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 0}
   .ta-sobra>div{flex:1 0 100%}.tarefa .ta-sobra .ta-bt{flex:1 1 0}.tarefa .ta-atalhos .ta-link{display:inline-flex;align-items:center;min-height:44px}
   .ts-stage{height:138px}.ts-stage.so{height:72px}.ts-stage .ts-say,.ts-stage.left .ts-say,.ts-stage.so .ts-say,.ts-stage.so.left .ts-say{top:4px;right:0;bottom:auto;left:0;width:auto;text-align:left;font-size:15px}
