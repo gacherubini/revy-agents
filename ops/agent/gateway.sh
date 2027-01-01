@@ -140,7 +140,7 @@ if [ "${1:-}" = "--so-config" ]; then exit 0; fi
 if [ $# -eq 0 ]; then
   # Only on gateway startup, so as not to clutter every command's stderr.
   # The fallback does not block startup, but without the key it does not exist: provider down = silent agent.
-  [ -n "${GROQ_API_KEY:-}" ] || echo "aviso: GROQ_API_KEY vazia no .env, áudio não será transcrito" >&2
+  [ -n "${GROQ_API_KEY:-}" ] || grep -q gateway-audio.mjs "${OPENCLAW_CONFIG_PATH:-}" 2>/dev/null || echo "aviso: GROQ_API_KEY vazia no .env, áudio não será transcrito" >&2
   [ -n "${DEEPSEEK_API_KEY:-}" ] || echo "aviso: DEEPSEEK_API_KEY vazia no .env, o gateway sobe sem reserva de modelo" >&2
   # Reinstalling OpenClaw undoes the deepseek-v4.1-flash patch; reapply before starting.
   OPENCLAW_BIN="$(command -v openclaw || true)"

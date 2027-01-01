@@ -10,6 +10,7 @@ import { configDaNuvem } from "./cloud.mjs";
 import { abrir, saude, urlDoBanco } from "../common/database.mjs";
 import { montarConfig } from "../agent/config.mjs";
 import { lerCliente } from "../common/client.mjs";
+import { localTranscriptionOn } from "../transcription/model.mjs";
 import { lerVariaveis } from "../common/env-file.mjs";
 import { lerMcpsDoWorkspace } from "../agent/mcps-workspace.mjs";
 import { lerIntegracoesComCatalogo } from "../connections/integrations.mjs";
@@ -69,7 +70,7 @@ export function diagnosticar(raiz, { ambiente = process.env, mcp = false, motor 
   // Model fallback, audio, alert, backup and Telegram belong to the VPS only: they do not apply to a local installation.
   // They do not stop the gateway from starting, but without them the agent goes mute if the provider goes down and nobody is told.
   if (!local) anotar("DEEPSEEK_API_KEY", ambiente.DEEPSEEK_API_KEY?.trim() ? "ok" : "pendente", "reserva de modelo; sem ela não há fallback");
-  if (!local) anotar("GROQ_API_KEY", ambiente.GROQ_API_KEY?.trim() ? "ok" : "pendente", "transcrição de áudio; sem ela o agente não entende áudio");
+  if (!local) anotar("GROQ_API_KEY", ambiente.GROQ_API_KEY?.trim() || localTranscriptionOn(raiz) ? "ok" : "pendente", "transcrição de áudio; sem ela, ou sem a transcrição neste computador (Ajustes, Áudio), o agente não entende áudio");
   if (!local) anotar("alerta", canalDoAlerta(raiz, ambiente) ? "ok" : "pendente", "canal de alerta: grupo Brain do Telegram com tópico alertas (config/pessoas.json) ou email (ALERTA_* no ambiente); sem canal o alerta fica só no stderr");
   // Without database there is no history, queue or approval: the dashboard and tools answer "database down".
   anotar("BRAIN_DB_URL", urlDoBanco({ raiz, env: ambiente }) ? "ok" : "pendente", "endereço do banco do brain (ambiente ou .env); valor não exibido");

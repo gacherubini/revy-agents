@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: December 31, 2026. [Em português](PRIVACY.pt.md).
+Last updated: January 1, 2027. [Em português](PRIVACY.pt.md).
 
 Revy Agents is free software that runs on your computer or your server. There is no account with us, no telemetry, no
 analytics and no ads. We can't see your conversations, files or keys. The only address of ours it uses is the one that completes
@@ -23,7 +23,8 @@ the feature that needs them is used:
 | Apps you connect (such as Gmail, Calendar, Drive, GitHub, Telegram, WhatsApp, or an MCP server) | What the agent reads, sends or changes in that app | When you connect the app and an agent uses it |
 | Composio, if you use it to connect apps | The requests to those apps and their answers | When an agent uses an app connected through it |
 | Web search (Parallel by default, or Brave with your key) and the pages it opens | The search terms, and the address of the page | When an agent searches or opens a page |
-| Groq, with your key | The audio you record or receive | When audio is turned into text |
+| Groq, with your key | The audio you record or receive | When audio is turned into text, unless Settings › Audio is on: then the audio is transcribed on the machine where Revy Agents runs, and Groq gets nothing |
+| Hugging Face | Your IP address | When the owner clicks "Download and turn on" in Settings › Audio |
 | Google Gemini, with your key | The audio and text of the call | When you use voice conversation |
 | Google and `entrar.revyapp.com.br`, our address | Your Google account's email and ID, and the address of your dashboard | When you use "Continue with Google" |
 | The storage service you choose for the backup (S3-compatible, such as Cloudflare R2) | The daily backup, encrypted on your machine before it goes. The service doesn't get the key that opens it | Only if you turn on the cloud in Settings › Backup: when you save, once a day and when you click "Test now" |

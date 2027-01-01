@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { conferir, decidir, registroNoBanco } from "../../approval/approval.mjs";
+import { FILES, modelFolder } from "../../transcription/model.mjs";
 import { lerErros } from "../../common/errors.mjs";
 import { bancoDeTeste, semBanco } from "../../tests/database-fixture.mjs";
 import { chamarServico, lerServico, lerSituacoes } from "./common.mjs";
@@ -155,6 +156,22 @@ test("transcribe: common ptt downloads, transcribes, writes in message and secon
   assert.deepEqual(proibidas, []);
   // Nothing went to disk: workspace (and service folder inside) keeps the same files.
   assert.deepEqual(readdirSync(raiz, { recursive: true }).sort(), antes);
+});
+
+test("local transcription on: the audio stays here, and a long one goes on after the deadline", { skip: semBanco }, async (t) => {
+  let finish, calls = 0;
+  const transcribe = (_, bytes) => { calls++; assert.equal(bytes.length, 2000); return new Promise((ok) => { finish = ok; }); };
+  const { transcrever, texto, contas, raiz } = await montarAudio(t, { transcribe, localWaitMs: 40 });
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { whatsappPessoal: true, localTranscription: true } }));
+  mkdirSync(modelFolder(raiz), { recursive: true });
+  for (const f of FILES) { writeFileSync(join(modelFolder(raiz), f.name), ""); truncateSync(join(modelFolder(raiz), f.name), f.bytes); }
+  await assert.rejects(transcrever("A1"), { status: 504, message: /Ainda estou transcrevendo/ });
+  await assert.rejects(transcrever("A1"), { status: 504 });
+  finish(FALA);
+  for (let i = 0; i < 200 && !(await texto("A1")).texto; i++) await esperar();
+  assert.deepEqual(await transcrever("A1"), { texto: FALA, cache: true });
+  assert.equal(calls, 1);
+  assert.deepEqual(contas, { baixar: 1, groq: 0 });
 });
 
 test("transcribe only for owner, with module on and session linked; else nothing downloaded", { skip: semBanco }, async (t) => {

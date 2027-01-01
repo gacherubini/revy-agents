@@ -78,7 +78,7 @@ const FORA = ["cache", "tmp", "npm"];
 // Inside the folders that go: plugin node_modules (extensions/<plugin>/node_modules reached 51 thousand entries
 // in the early hours of 9 Nov 2026, after `plugins update`), safety copies OpenClaw creates on update
 // and old installation folders. All reinstallable. Cache, Code Cache and GPUCache belong to the browser profile's Chromium (it rebuilds them). Databases, credentials/ (includes creds.json.bak), agents/ and config stay.
-const EXCLUIR_DENTRO = ["node_modules", ".openclaw-install-backups", "*.pre-startup-migration-*.bak", "Cache", "Code Cache", "GPUCache", "Singleton*"]; // Singleton*: the lock of the open Chromium
+const EXCLUIR_DENTRO = ["node_modules", ".openclaw-install-backups", "*.pre-startup-migration-*.bak", "Cache", "Code Cache", "GPUCache", "Singleton*", "*.gguf", "*.gguf.part"]; // Singleton*: the lock of the open Chromium. *.gguf: the transcription model, 335 MB that download again
 const TEMPO_MS = 30 * 60 * 1000;
 const DIA_MS = 24 * 60 * 60 * 1000;
 

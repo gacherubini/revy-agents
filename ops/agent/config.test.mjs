@@ -397,6 +397,15 @@ test("audio transcription (Groq) stays in config", () => {
   assert.equal(montarConfig({ gustavo }).tools.media.models[0].provider, "groq");
 });
 
+test("local transcription: the audio goes to our program, and Groq is not in the list, on a server and on a computer", () => {
+  const localAudio = ["/usr/bin/node", "/engine/gateway-audio.mjs", "/ws", "{{AttachmentPath}}"];
+  for (const local of [false, true]) {
+    const { media } = montarConfig({ gustavo }, {}, undefined, {}, Date.now(), false, {}, [], {}, false, true, {}, [], [], { local, localAudio }).tools;
+    assert.deepEqual(media.models, [{ type: "cli", command: "/usr/bin/node", args: localAudio.slice(1), timeoutSeconds: 240, capabilities: ["audio"] }]);
+    assert.equal(media.audio.enabled, true);
+  }
+});
+
 test("with telegram null config declares no channel or binding", () => {
   const config = montarConfig({ gustavo: { dono: true, telegram: null } });
   assert.equal("channels" in config, false);

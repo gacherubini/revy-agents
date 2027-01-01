@@ -343,6 +343,8 @@ function comSegredos(c) {
   mkdirSync(join(nav, "Default", "Cache"), { recursive: true });
   mkdirSync(join(nav, "Default", "Code Cache"), { recursive: true });
   mkdirSync(join(nav, "GPUCache"), { recursive: true });
+  mkdirSync(join(c.raiz, "estado", "transcription"), { recursive: true });
+  for (const f of ["speech.gguf", "speech.gguf.part"]) writeFileSync(join(c.raiz, "estado", "transcription", f), "model");
   writeFileSync(join(nav, "Default", "Cookies"), "SEGREDO-COOKIES");
   writeFileSync(join(nav, "Default", "Cache", "lixo"), "lixo");
   writeFileSync(join(nav, "Default", "Code Cache", "lixo"), "lixo");
@@ -363,7 +365,7 @@ test("backup carries .env, estado/, Claude and gh logins and browser profile (wi
   assert.ok(lista.includes(".local/share/brain/navegador/Default/Cookies"));
   assert.ok(!lista.some((n) => n.includes("Singleton")), "com a trava de outra máquina o Chromium restaurado não abre");
   assert.ok(lista.includes("credentials/creds.json"));
-  assert.ok(!lista.some((n) => /historico/.test(n) || /Cache/.test(n)));
+  assert.ok(!lista.some((n) => /historico/.test(n) || /Cache/.test(n) || /gguf/.test(n)));
   // Full round with system tar.
   const volta = join(c.base, "volta");
   mkdirSync(volta);

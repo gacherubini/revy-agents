@@ -23,6 +23,7 @@ import { itemDaFila, dicaRodarAgora } from './queue-list.mjs';
 import { acharModelo, bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, nomeDoLogin, podeEnviar, rotaDaMensagem, rotaDeCancelar, usaConta, usoDaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './context.mjs';
 import { tamanho } from './numbers.mjs';
+import { toWav } from './audio-wav.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './characters.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { chavesDasFalas, reconciliar, textoVisto } from './conversation-place.mjs';
@@ -118,7 +119,7 @@ addEventListener('storage', (e) => { if (conversa && (e.key === null || e.key ==
 let skills = [], skillEscolhida = null, achadas = [], destaque = 0;
 // slug -> title, for the "Using skill …" step to say the name the owner sees (the slug stays in the tip)
 const titulosDasSkills = () => Object.fromEntries(skills.filter(s => s?.nome && s.titulo).map(s => [s.nome, s.titulo]));
-let audioLigado = false, audioMotivo = '', gravador = null, transcrevendo = false, relogio = null;
+let audioLigado = false, audioLocal = false, audioMotivo = '', gravador = null, transcrevendo = false, relogio = null;
 const MAX_GRAVACAO_S = 120;
 // History in the database (/api/conversas?leve=1): {id,titulo,quando,projeto,canal,mensagens}, MAX_HIST chats a page (history.mjs). Messages
 // come only for the open conversation and the ones answering (the last 100); an opened one reads its newest 50 (`comMensagens`).
@@ -2649,9 +2650,9 @@ async function abrir() {
     if (agenteFixo?.tipo === 'prospeccao' && !agenteApagado) montarTrabalho($('faixa-trabalho'), { agente: agenteId });
     // Microphone only exists on a secure page (https or localhost) and in a browser with MediaRecorder.
     const microfone = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
-    audioLigado = Boolean(dados.audio && microfone);
+    audioLigado = Boolean(dados.audio && microfone); audioLocal = dados.audioLocal === true;
     // Without a button, the screen says why: otherwise it looks like the audio was not built.
-    audioMotivo = audioLigado ? '' : !dados.audio ? tx('Áudio desligado: a transcrição ainda não foi configurada. Avise quem instalou o Revy Agents.') : tx('Áudio indisponível: este navegador não libera o microfone nesta página.');
+    audioMotivo = audioLigado ? '' : !dados.audio ? tx('Áudio desligado. O dono liga em Ajustes, na aba Áudio.') : tx('Áudio indisponível: este navegador não libera o microfone nesta página.');
     $('nome-agente').textContent = !agente.disponivel ? tx('Agente indisponível') : agente.donoNome ? tx`Agente de ${agente.donoNome}` : tx('Agente');
     // Model notice: that of this agent's selector; without it (test agent), the notice the agent gave.
     const msg = agente.disponivel ? (doTipo && 'aviso' in doTipo ? doTipo.aviso : agente.aviso) : (agente.motivo || tx('O agente não está disponível.'));
@@ -4689,7 +4690,10 @@ async function transcreverGravacao(pedacos, tipo) {
   const chat = conversa, key = draftKey;
   transcrevendo = true; controles();
   try {
-    const r = await pedir('/api/agente/audio', { audio: await emBase64(new Blob(pedacos, { type: tipo })), tipo });
+    const send = async (blob) => pedir('/api/agente/audio', { audio: await emBase64(blob), tipo: blob.type });
+    const wav = async () => toWav(new Blob(pedacos, { type: tipo })).catch(() => { throw new Error(tx('Não foi possível ler a gravação. Grave de novo ou escreva.')); });
+    // 415: the owner turned the local transcription on after this page opened.
+    const r = await (audioLocal ? send(await wav()) : send(new Blob(pedacos, { type: tipo })).catch(async (e) => { if (e.status !== 415) throw e; audioLocal = true; return send(await wav()); }));
     // The text goes to the field, not the agent: the person checks and sends.
     if (conversa !== chat) { toDraft(chat, { text: r.texto }, { after: true, key }); return; }
     const campo = $('pedido');

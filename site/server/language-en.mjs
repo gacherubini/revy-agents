@@ -1,5 +1,22 @@
 // English of what the server writes in responses (language.mjs). Stays outside site/public/languages/en.mjs so as not to weigh down the page.
 export default {
+  // Audio to text (transcription.mjs, local-transcription.mjs, ops/transcription/local.mjs)
+  "A conversa por áudio ainda não foi ligada.": "Audio isn't turned on yet.",
+  "Formato de áudio não aceito.": "That audio format isn't accepted.",
+  "Áudio inválido.": "Invalid audio.",
+  "Áudio longo demais. Grave até 2 minutos.": "The audio is too long. Record up to 2 minutes.",
+  "Não foi possível transcrever agora. Escreva a mensagem.": "Couldn't transcribe right now. Type the message.",
+  "Não entendi o áudio. Grave de novo ou escreva.": "I didn't catch the audio. Record again or type.",
+  "Não consigo ler esse formato de áudio aqui. Grave de novo ou escreva.": "I can't read that audio format here. Record again or type.",
+  "Áudio longo demais para transcrever aqui. Mande até 10 minutos por vez.": "The audio is too long to transcribe here. Send up to 10 minutes at a time.",
+  "Falta memória livre para transcrever no computador do Revy Agents. Feche algum programa e tente de novo.": "There isn't enough free memory to transcribe on the computer where Revy Agents runs. Close a program and try again.",
+  "A transcrição demorou demais. Tente de novo daqui a pouco.": "The transcription took too long. Try again in a moment.",
+  "Falta espaço no disco para baixar o modelo. Libere espaço e tente de novo.": "There isn't enough disk space to download the model. Free some space and try again.",
+  "O download parou no meio. Confira a internet e tente de novo.": "The download stopped halfway. Check the internet and try again.",
+  "O arquivo baixado veio diferente do esperado e foi apagado. Tente de novo.": "The downloaded file wasn't what was expected and was deleted. Try again.",
+  "O modelo baixou, mas não funciona neste computador. Nada mudou.": "The model downloaded, but it doesn't work on this computer. Nothing changed.",
+  "O modelo baixou, mas falta memória livre para usar. Feche algum programa e tente de novo.": "The model downloaded, but there isn't enough free memory to use it. Close a program and try again.",
+  "Não consegui salvar a mudança. Tente de novo.": "Couldn't save the change. Try again.",
   "Banco fora do ar. Avise o dono.": "Database down. Tell the owner.",
   "O banco não terminou de atualizar. Avise o dono.": "The database did not finish updating. Tell the owner.",
   "O Monitor guarda os números no banco de dados, e esta instalação está sem ele.": "The Monitor keeps its numbers in the database, and this installation runs without one.",

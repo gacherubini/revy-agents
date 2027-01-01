@@ -118,6 +118,17 @@ Medições que sustentam as escolhas: sonda do card 4 da esteira (13/12/2026).
 - **Passos.** Abrir aparece como "Delegando uma parte" (modelo e tarefa no detalhe); a espera, como "Esperando as partes".
   O texto do ajudante não entra na conversa, só a resposta final.
 
+## Áudio em texto
+
+O microfone do chat e os áudios do Telegram e do WhatsApp viram texto antes de o agente ler. Há dois caminhos:
+
+- **Na máquina onde o Revy Agents roda**: o dono liga em **Ajustes › Áudio**, que baixa o modelo (335 MB). Ele descobre o idioma sozinho (são
+  14, com português e inglês). Cada áudio abre um processo que termina com ele: parado, não gasta memória; trabalhando, usa de 600 a 900 MB. Um
+  áudio por vez, de até 10 minutos. `ops/transcription/`.
+- **Groq**, com `GROQ_API_KEY` no `.env` do workspace. Com o primeiro ligado, nenhum áudio vai para a Groq, nem quando ele falha.
+
+A conversa por voz ao vivo (`voz`) é outra coisa, e o áudio dela vai ao Google.
+
 ## Estado
 
 - **Postgres** guarda o estado de operação (aprovações, fila de propostas, cards da esteira): `ops/common/database.mjs`, sobe por `ops/common/database/compose.yml`, só em `127.0.0.1`.
