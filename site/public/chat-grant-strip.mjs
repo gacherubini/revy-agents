@@ -14,11 +14,12 @@ const ACAO = {
 };
 
 function ondeEsta(x, t, retida) {
-  if (retida) return { estado: tx('Esperando você'), ponto: 'warn' };
   if (x.estado === 'feito') return { estado: tx('Pronta'), ponto: 'ok' };
   if (x.estado === 'cancelado') return { estado: tx('Cancelada'), ponto: '' };
+  if (t?.indoParaMain) return { estado: tx('Indo para a main'), ponto: 'vai' };
+  // The grant keeps the mark of a task the agent stopped on: it only counts while the owner has not taken the task on from there.
+  if (retida && t?.acao?.tipo !== 'conferir') return { estado: tx('Esperando você'), ponto: 'warn' };
   if (!t) return { estado: '', ponto: '' };
-  if (t.indoParaMain) return { estado: tx('Indo para a main'), ponto: 'vai' };
   if (ACAO[t.acao?.tipo]) { const [estado, ponto = ''] = ACAO[t.acao.tipo](t.acao); return { estado, ponto }; }
   const ids = papeisDaTarefa(t);
   return { estado: ids.length ? nomesDosPapeis(ids) : tx('Na fila'), ponto: '' };

@@ -41,6 +41,15 @@ test('a task the agent stopped on waits for the owner, and the strip says so', (
   assert.equal(faixaDoCuidado(g([1, 2], { retidas: { 1: 'achado', 2: 'repetiu' } }), [t(1), t(2)]).sub, '2 esperam você');
 });
 
+test('a task the agent had stopped on, and the owner took on from there, no longer waits for the owner', () => {
+  const where = (estado, x = {}) => { const f = faixaDoCuidado(g([1, 2], { retidas: { 1: 'repetiu' }, tarefas: [{ numero: 1, titulo: 't1', estado }, { numero: 2, titulo: 't2', estado: 'fazendo' }] }), [t(1, { estado, ...x }), t(2)]); return [f.itens[0].estado, f.itens[0].ponto, f.espera]; };
+  assert.deepEqual(where('feito'), ['Pronta', 'ok', false]);
+  assert.deepEqual(where('cancelado'), ['Cancelada', '', false]);
+  assert.deepEqual(where('pr-pronta', { indoParaMain: true }), ['Indo para a main', 'vai', false]);
+  assert.deepEqual(where('conferir', { acao: { tipo: 'conferir' } }), ['No ar, falta você conferir', 'ok', false]);
+  assert.deepEqual(where('pr-pronta', { acao: { tipo: 'pr' } }), ['Esperando você', 'warn', true]);
+});
+
 test('stopped or live, a task says that, and never the last role that worked on it', () => {
   const where = (acao, x = {}) => { const [i] = faixaDoCuidado(g([1]), [t(1, { acao, ...x })]).itens; return [i.estado, i.ponto]; };
   assert.deepEqual(where({ tipo: 'retomar' }, { estado: 'travou' }), ['Travou', 'warn']);
