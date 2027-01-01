@@ -84,7 +84,7 @@ async function photo(p, name) {
 
 test('only the owner has the tab; everyone else falls on General', opts, async (t) => {
   const ana = await open(t);
-  assert.deepEqual(await ana.locator('#aj-abas a').allInnerTexts(), ['Geral', 'Notificações', 'Modelos', 'Agentes', 'Skills', 'Backup', 'Atualizações']);
+  assert.deepEqual(await ana.locator('#aj-abas a').allInnerTexts(), ['Geral', 'Notificações', 'Modelos', 'Agentes', 'Skills', 'Áudio', 'Backup', 'Atualizações']);
   assert.equal(await ana.locator('#aj-abas a[aria-current]').innerText(), 'Backup');
   const other = await open(t, { owner: false });
   assert.equal(await other.locator('#aj-abas a[href="#backup"]').count(), 0);

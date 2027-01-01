@@ -66,13 +66,13 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', hash = '
 }
 const largura = (p) => p.evaluate(() => { const m = document.querySelector('.aj'); return Math.max(m.scrollWidth - m.clientWidth, document.documentElement.scrollWidth - innerWidth); });
 const abrir = async (p, aba) => { await p.evaluate((a) => { location.hash = a; }, aba); await p.locator(`.aj-folha[data-aba="${aba.split('/')[0]}"] :is(.aj-cartao,.cc-prov)`).first().waitFor(); await p.waitForFunction(() => !document.querySelector('.aj-folha .aj-vazio')?.textContent.startsWith('Lendo') && !document.querySelector('.aj-folha[aria-busy=true]')); };
-const ABAS = ['geral', 'notificacoes', 'modelos', 'agentes', 'skills', 'backup', 'atualizacoes'];
+const ABAS = ['geral', 'notificacoes', 'modelos', 'agentes', 'skills', 'audio', 'backup', 'atualizacoes'];
 
 test('owner sees all tabs, no side overflow, on phone and computer', sem, async (t) => {
   for (const [w, h] of [[390, 844], [1440, 900], [1920, 1080], [1909, 820]]) {
     for (const tema of ['light', 'dark']) {
       const p = await subir(t, { largura: w, altura: h, tema });
-      assert.equal(await p.locator('#aj-abas a').count(), 7);
+      assert.equal(await p.locator('#aj-abas a').count(), 8);
       for (const aba of ABAS) {
         await abrir(p, aba);
         assert.ok(await largura(p) <= 0, `${aba} ${w} ${tema} sobra para o lado`);
