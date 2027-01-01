@@ -124,7 +124,7 @@ function varrerClaros(tmp, agora) {
   } catch { /* unreadable tmp: no reason to fail the backup */ }
 }
 
-function executarTar(args) {
+export function runTar(args) {
   const r = spawnSync(tarDoSistema(), args, { encoding: "utf8", timeout: TEMPO_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   return { status: r.status, stdout: r.stdout ?? "" };
 }
@@ -349,7 +349,7 @@ const paresDe = (extras) => Array.from({ length: extras.length / 3 }, (_, i) => 
 // encrypted to .tgz.gbb and deleted; on the VPS (`plataforma` linux) without a key there is no backup. `casa` and `navegador`
 // (Chromium profile, absolute) come from the caller. On linux GNU tar exits with 1 when a file changes or vanishes during
 // reading (the profile's Chromium is alive): that counts, 2 or more does not. On other platforms any warning is a failure.
-export async function fazerBackup({ raiz, estado, destino, perfil = "", manter = MANTER_PADRAO, agora = Date.now(), executar = executarTar, despejar = null, chave = "", casa = homedir(), navegador = null, plataforma = process.platform, tmp = tmpdir(), workspaceInteiro = false }) {
+export async function fazerBackup({ raiz, estado, destino, perfil = "", manter = MANTER_PADRAO, agora = Date.now(), executar = runTar, despejar = null, chave = "", casa = homedir(), navegador = null, plataforma = process.platform, tmp = tmpdir(), workspaceInteiro = false }) {
   if (!chave && plataforma === "linux") throw falha("BACKUP_CHAVE ausente");
   if (chave) {
     try { validarChave(chave); } catch (err) { throw falha(err.message); }
@@ -432,7 +432,7 @@ export async function fazerBackup({ raiz, estado, destino, perfil = "", manter =
 
 // Restores a .tgz.gbb into an empty (or not yet existing) folder: decrypts to a temporary .tgz next to
 // the folder, extracts and deletes the temporary. Returns { entradas }. Errors with fixed cause, without key or paths.
-export async function restaurarBackup({ arquivo, pasta, chave, executar = executarTar }) {
+export async function restaurarBackup({ arquivo, pasta, chave, executar = runTar }) {
   if (!chave) throw falha("BACKUP_CHAVE ausente");
   if (!arquivo || !existsSync(arquivo) || !statSync(arquivo).isFile()) throw falha("arquivo de backup não existe");
   const alvo = resolve(pasta);

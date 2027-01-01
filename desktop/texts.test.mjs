@@ -26,7 +26,7 @@ test("each screen text has English, screen loads dictionary before own script", 
 
 test("menus, notices and progress have English; in Portuguese sentence unchanged", () => {
   const main = ler("main.mjs"), rotulos = [...main.matchAll(/(?:label|title|content|erro): (?:tx\()?"([^"]+)"/g)].map((m) => m[1]);
-  const andamento = ["local/local-mode.mjs", "local/task.mjs"].flatMap((f) => [...ler(f).matchAll(/texto(?:: | = (?:\w+ \? )?)"([^"]+)"/g)].map((m) => m[1]).filter(Boolean));
+  const andamento = ["local/local-mode.mjs", "local/task.mjs", "local/restore.mjs"].flatMap((f) => [...ler(f).matchAll(/texto(?:: | = (?:\w+ \? )?)"([^"]+)"/g)].map((m) => m[1]).filter(Boolean));
   assert.ok(rotulos.length > 20 && andamento.length > 5);
   for (const x of [...rotulos, ...andamento]) if (!IGUAIS.has(x)) assert.ok(Object.hasOwn(EN, x), x);
   usar("pt"); assert.equal(traduzir("Sair"), "Sair");

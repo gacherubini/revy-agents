@@ -1,17 +1,20 @@
-// Opening a backup, end to end: the engine's own backup function makes the file (real tar and encryption), the module opens it in its
-// separate process. All the data is invented.
+// Opening and restoring a backup, end to end: the engine's own backup function makes the file (real tar and encryption), the module opens it
+// and puts it in place, in its separate process and with the app's Postgres. All the data is invented, and so is the home folder.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NOME_DUMP, despejarPorUrl, rodadaDoBackup } from "../../ops/operations/backup.mjs";
+import { NOME_DUMP, SEARCH_TABLES, ambienteDoLocal, despejarPorUrl, rodadaDoBackup } from "../../ops/operations/backup.mjs";
+import { lerVariaveis } from "../../ops/common/env-file.mjs";
 import { abrir, migrar } from "../../ops/common/database.mjs";
 import { primeiraLivre } from "../../ops/common/ports.mjs";
 import { bancoEmbutido, pastaDosBinarios } from "./database.mjs";
 import { createRestore } from "./restore.mjs";
+import { voltaAoLocal } from "./local-logic.mjs";
+import { primeiraTela } from "../logic.mjs";
 
 const MOTOR = join(import.meta.dirname, "..", "..");
 const KEY = randomBytes(32).toString("base64"), SERVICE_KEY = "sk-falsa-da-integracao", LOGIN = "login-falso-do-claude";
@@ -35,7 +38,7 @@ const dumpWith = (...names) => `SET row_security = off;\n\nCOPY public.migracoes
 
 // An installation with one owner, two agents, conversations, a project, a service key and a login; and its backup, made by the real function.
 // `supervisor`: "desktop" or "docker". `change(workspace)` spoils it before the backup. `dump()` writes the database's dump in a folder.
-async function makeBackup({ supervisor = "desktop", name = "Revy", dump = (file) => writeFileSync(file, dumpWith("001-conversas.sql")), madeAt = MADE_AT, change = () => {} } = {}) {
+async function makeBackup({ supervisor = "desktop", name = "Revy", dump = (file) => writeFileSync(file, dumpWith("001-conversas.sql")), madeAt = MADE_AT, change = () => {}, browser = "" } = {}) {
   const base = newFolder(), home = join(base, "home"), workspace = join(base, "place", name), target = join(base, "backups"), tmp = join(base, "tmp");
   for (const p of [target, tmp]) mkdirSync(p);
   put(join(home, ".openclaw-revy"), { "openclaw.json": "{}", "agents/ana-souza/sessions/1.jsonl": "Olá, amanhã às 9h? 🚀\n" });
@@ -48,10 +51,10 @@ async function makeBackup({ supervisor = "desktop", name = "Revy", dump = (file)
     "estado/crons.log": "ok\n",
     "Projects/padaria/orçamento 🥐.md": "# Orçamento\n",
   });
-  change(workspace);
+  change(workspace, home);
   const saved = Object.values(snapshot(workspace)), r = await rodadaDoBackup({
     raiz: workspace, casa: home, tmp,
-    ambiente: { BRAIN_SUPERVISOR: supervisor, BRAIN_PERFIL: "revy", BACKUP_DESTINO: target, BACKUP_CHAVE: KEY },
+    ambiente: { BRAIN_SUPERVISOR: supervisor, BRAIN_PERFIL: "revy", BACKUP_DESTINO: target, BACKUP_CHAVE: KEY, BRAIN_NAVEGADOR: browser },
     despejar: dump && (() => {
       const folder = mkdtempSync(join(tmp, "dump-"));
       dump(join(folder, NOME_DUMP));
@@ -60,14 +63,18 @@ async function makeBackup({ supervisor = "desktop", name = "Revy", dump = (file)
     }),
   });
   assert.equal(r.status, "ok", r.causa);
-  return { base, file: r.arquivo, workspace, saved };
+  return { base, home, file: r.arquivo, workspace, saved };
 }
 
-function app({ postgres = FAKE_TOOLS, exe, currentInstall = () => null } = {}) {
-  const data = newFolder(), lines = [], progress = [];
+// An app on a computer: its data folder, a home and the configuration it saves. `config`: what `saveInstall` wrote.
+function app({ postgres = FAKE_TOOLS, exe, freeSpace, onProgress = () => {}, data, home, base = newFolder(), config = {}, currentInstall = () => (config.workspace ? { owner: config.dono, folder: config.workspace } : null), saveInstall = (change) => Object.assign(config, change) } = {}) {
+  const lines = [], progress = [];
+  data ??= join(base, "data");
+  home ??= join(base, "home");
   put(data, { "config.json": "{}" });
-  const restore = createRestore({ data, exe, resources: { motor: MOTOR, postgres }, currentInstall, log: (l) => lines.push(l) });
-  return { ...restore, data, lines, progress, open: (request) => restore.open({ key: KEY, ...request }, (p) => progress.push(p)), left: () => readdirSync(data).filter((n) => n !== "config.json") };
+  mkdirSync(home, { recursive: true });
+  const restore = createRestore({ data, home, exe, resources: { motor: MOTOR, postgres }, currentInstall, saveInstall, freeSpace, log: (l) => lines.push(l) });
+  return { ...restore, base, data, home, config, lines, progress, restore: (request = {}) => restore.restore({ folder: join(home, "Revy"), ...request }, (p) => { progress.push(p); onProgress(p); }), open: (request) => restore.open({ key: KEY, ...request }, (p) => progress.push(p)), left: () => readdirSync(data).filter((n) => n !== "config.json") };
 }
 
 test("summary: date of the database inside, size and owner, whatever the file is called and dated", { skip: NO_FAKE, timeout: 60_000 }, async () => {
@@ -281,4 +288,285 @@ test("real Postgres: backups of the app and of Docker, an older one, a newer one
   assert.deepEqual(await open(), { ok: false, code: "newer-version" });
   await db.consultar("drop table migracoes");
   assert.deepEqual(await open(), { ok: false, code: "incomplete" });
+});
+
+// ---- restoring ----
+
+// A database with invented chats, dumped once: as the app makes it, and as an older Docker one (its `public` schema made by hand).
+let invented;
+const databases = () => (invented ??= (async () => {
+  const folder = newFolder(), port = await primeiraLivre(42000 + Math.floor(Math.random() * 6000)), server = bancoEmbutido({ bin: BIN, dados: join(folder, "pg"), porta: port, senha: "senha-de-teste" });
+  await server.criarSeFalta();
+  await server.subir();
+  process.env.BRAIN_PG_DUMP = tool("pg_dump");
+  try {
+    const url = `postgres://brain:senha-de-teste@127.0.0.1:${port}/postgres`, db = abrir(url), made = {};
+    try {
+      for (const kind of ["app", "older"]) {
+        if (kind === "older") await db.consultar("drop schema public cascade; create schema public");
+        await migrar(db, kind === "older" ? olderMigrations(folder) : undefined);
+        await db.consultar("insert into conversas (id, pessoa, titulo) values ('00000000-0000-4000-8000-000000000001', 'ana-souza', 'Orçamento da padaria 🥐')");
+        await db.consultar("insert into mensagens (conversa, ordem, papel, texto) values ('00000000-0000-4000-8000-000000000001', 0, 'user', 'Olá! Amanhã às 9h? 🚀'), ('00000000-0000-4000-8000-000000000001', 1, 'assistant', 'Combinado, até lá')");
+        const file = join(folder, `${kind}.dump`);
+        renameSync(join(despejarPorUrl({ url, tmp: folder }), NOME_DUMP), file);
+        made[kind] = { dump: (to) => cpSync(file, to), rows: await rowsOf(db) };
+      }
+      return made;
+    } finally { await db.fechar(); }
+  } finally { delete process.env.BRAIN_PG_DUMP; await server.parar(); }
+})());
+function olderMigrations(folder) {
+  const all = join(MOTOR, "ops", "common", "database", "migrations"), some = join(folder, "migrations");
+  mkdirSync(some);
+  for (const name of readdirSync(all)) if (name < "045") cpSync(join(all, name), join(some, name));
+  return some;
+}
+// Every row of every table, but the search index, which the backup leaves out.
+async function rowsOf(db) {
+  const { rows } = await db.consultar("select tablename from pg_tables where schemaname = 'public' order by 1"), found = {};
+  for (const { tablename: name } of rows) if (!SEARCH_TABLES.includes(name)) found[name] = (await db.consultar(`select to_jsonb(t)::text as row from "${name}" t order by 1`)).rows.map((r) => r.row);
+  return found;
+}
+// The restored database, turned on as the app does: by the restored .env.
+async function restoredRows(a, folder) {
+  const env = lerVariaveis(folder), server = bancoEmbutido({ bin: BIN, dados: join(a.data, "banco", "pg"), porta: Number(env.BRAIN_DB_PORTA), senha: env.BRAIN_DB_SENHA });
+  await server.subir();
+  const db = abrir(env.BRAIN_DB_URL);
+  try { return await rowsOf(db); } finally { await db.fechar(); await server.parar(); }
+}
+// A folder's files by name inside it. A Mac's tar takes names apart (NFD).
+const inside = (folder) => Object.fromEntries(Object.entries(snapshot(folder)).map(([f, h]) => [f.slice(folder.length + 1).replaceAll("\\", "/").normalize(), h]));
+const without = (files, ...names) => Object.fromEntries(Object.entries(files).filter(([name]) => !names.includes(name)));
+const clientOf = (folder) => JSON.parse(readFileSync(join(folder, "config", "cliente.json"), "utf8"));
+const NO_RESTORE = NO_POSTGRES || (process.platform === "win32" && "its helpers are shell scripts");
+const stages = (a) => [a.home, a.data, join(a.home, "..")].flatMap((f) => readdirSync(f)).filter((n) => n.startsWith(".revy-restoring") || n.startsWith("restore"));
+const LOCAL_ONLY = ["BRAIN_DB_SENHA", "BRAIN_DB_URL", "BRAIN_DB_PORTA"];
+
+test("restore: the app's backup on an empty computer brings the same files, chats, agents and keys, and the app opens inside it", { skip: NO_RESTORE, timeout: 120_000 }, async () => {
+  const { app: source } = await databases(), made = await makeBackup({ dump: source.dump, change: (ws) => writeFileSync(join(ws, ".env"), "# minhas chaves\nPAINEL_PORT=8790\nOUTRA='com espaço'\n", { flag: "a" }) });
+  const sealed = hash(made.file), a = app({ postgres: BIN }), folder = join(a.home, "Revy");
+  assert.equal((await a.open({ file: made.file })).ok, true);
+  assert.deepEqual(await a.restore(), { ok: true, workspace: folder, owner: "Ana Souza", keptCopy: null, setAside: [], backupFolder: null });
+
+  const changed = [".env", "config/cliente.json", "estado/backup-result.json"]; // the last one is written when the backup is already done
+  assert.deepEqual(without(inside(folder), ...changed), without(inside(made.workspace), ...changed));
+  assert.deepEqual(without(lerVariaveis(folder), ...LOCAL_ONLY), lerVariaveis(made.workspace));
+  assert.match(readFileSync(join(folder, ".env"), "utf8"), /^# minhas chaves$/m);
+  assert.equal(statSync(join(folder, ".env")).mode & 0o777, 0o600);
+  assert.deepEqual(clientOf(folder), { ...clientOf(made.workspace), claudeSemTerminal: true, ocultar: ["tela"] });
+  assert.deepEqual(inside(join(a.home, ".openclaw-revy")), inside(join(made.home, ".openclaw-revy")));
+  assert.equal(statSync(join(a.home, ".openclaw-revy")).mode & 0o777, 0o700);
+  assert.equal(readFileSync(join(a.home, ".claude", ".credentials.json"), "utf8"), LOGIN);
+  assert.deepEqual(await restoredRows(a, folder), source.rows);
+
+  assert.deepEqual(a.config, { modo: "local", workspace: folder, dono: "ana-souza", endereco: null, conectarVisto: true });
+  assert.deepEqual(primeiraTela(a.config, "darwin"), { local: true });
+  assert.equal(voltaAoLocal(a.config, existsSync), "religar");
+  assert.deepEqual([...new Set(a.progress.map((p) => p.passo))], ["open", "check", "files", "chats", "place"]);
+  assert.ok(a.progress.every((p) => p.texto && p.fracao <= p.teto));
+  assert.deepEqual(a.left(), ["banco"]);
+  assert.deepEqual(stages(a), []);
+  assert.equal(hash(made.file), sealed);
+  for (const secret of [KEY, SERVICE_KEY, LOGIN]) assert.ok(!(a.lines.join("\n") + JSON.stringify(a.progress) + JSON.stringify(a.config)).includes(secret));
+
+  // The next backup goes to the default folder and opens with the same key.
+  const next = await rodadaDoBackup({ raiz: folder, casa: a.home, tmp: newFolder(), ambiente: ambienteDoLocal({ raiz: folder, ambiente: { BRAIN_SUPERVISOR: "desktop" }, casa: a.home }), despejar: () => { const d = newFolder(); source.dump(join(d, NOME_DUMP)); return d; } });
+  assert.equal(next.status, "ok", next.causa);
+  assert.equal(join(next.arquivo, ".."), join(a.home, "Revy-backups"));
+  assert.equal((await app({ postgres: BIN }).open({ file: next.arquivo })).ok, true);
+});
+
+const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=Ana", "-c", "user.email=ana@exemplo.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const DOCKER_ENV = "BRAIN_DB_SENHA=da-outra-maquina\nBRAIN_DB_URL=postgres://brain:da-outra-maquina@banco:5432/brain\nBRAIN_DB_PORTA=5432\nPAINEL_PORT=8787\nPAINEL_DOMINIO=painel.exemplo.com.br\nPAINEL_APPS_DOMINIO=app.exemplo.com.br\nBRAIN_NAVEGADOR=servico\nBACKUP_DESTINO=/backups\n";
+
+test("restore: an older Docker backup, in a folder with another name, keeps nothing of the other machine", { skip: NO_RESTORE, timeout: 120_000 }, async (t) => {
+  const { older, app: newest } = await databases(), id = "0a1b2c3d";
+  const made = await makeBackup({
+    supervisor: "docker", name: "dados do cliente", browser: "servico", dump: older.dump,
+    change: (ws, home) => {
+      writeFileSync(join(ws, ".env"), DOCKER_ENV, { flag: "a" });
+      put(ws, { "config/cliente.json": JSON.stringify({ ...clientOf(ws), local: true, pastaDados: ".local/share/revy", ocultar: ["whatsapp"] }), "Projects/lib/trancada/a.txt": "a" });
+      put(home, { ".local/share/revy/navegador-claude-code/Cookies": "do container", ".config/gh/hosts.yml": "github.com: do backup\n" });
+      git(ws, "init", "-q"); git(ws, "add", "config"); git(ws, "commit", "-qm", "one"); git(ws, "worktree", "add", "-q", "-b", "tarefa", join(".claude", "worktrees", id));
+      chmodSync(join(ws, "Projects", "lib", "trancada"), 0o555);
+    },
+  });
+  const a = app({ postgres: BIN }), folder = join(a.home, "Minha Revy");
+  t.after(() => { for (const ws of [made.workspace, folder]) chmodSync(join(ws, "Projects", "lib", "trancada"), 0o755); });
+  mkdirSync(folder); put(folder, { ".DS_Store": "do sistema" });
+  assert.equal((await a.open({ file: made.file })).summary.hadFullAccess, true);
+  const done = await a.restore({ folder });
+  assert.deepEqual(done, { ok: true, workspace: folder, owner: "Ana Souza", keptCopy: null, setAside: [], backupFolder: { before: "/backups", now: join(a.home, "Revy-backups") } });
+
+  const env = lerVariaveis(folder);
+  assert.deepEqual(Object.keys(env).sort(), ["BACKUP_CHAVE", "BRAIN_DB_PORTA", "BRAIN_DB_SENHA", "BRAIN_DB_URL", "COMPOSIO_API_KEY", "PAINEL_PORT"]);
+  assert.equal(env.BACKUP_CHAVE, KEY);
+  assert.equal(env.BRAIN_DB_URL, `postgres://brain:${env.BRAIN_DB_SENHA}@127.0.0.1:${env.BRAIN_DB_PORTA}/brain`);
+  assert.ok(!/da-outra-maquina|@banco|exemplo\.com|\/backups/.test(readFileSync(join(folder, ".env"), "utf8")));
+  const client = clientOf(folder);
+  assert.deepEqual([client.terminal, client.claudeSemTerminal, client.ocultar], [false, true, ["tela", "whatsapp"]], "the access is the one of the screen");
+  assert.equal(readFileSync(join(a.data, "gh-config", "hosts.yml"), "utf8"), "github.com: do backup\n", "Revy's own GitHub login, where the app looks for it");
+  assert.equal(existsSync(join(a.home, ".local")), false, "the container's browser doesn't come");
+  assert.equal(existsSync(join(folder, ".DS_Store")), false);
+  const copy = join(folder, ".claude", "worktrees", id);
+  assert.equal(git(copy, "status", "--porcelain"), "");
+  assert.equal(git(copy, "rev-parse", "--show-toplevel"), copy);
+  assert.match(git(folder, "worktree", "list"), new RegExp(`worktrees/${id} `));
+  assert.ok(!git(folder, "worktree", "list").includes("prunable"));
+  const rows = await restoredRows(a, folder);
+  assert.deepEqual(Object.keys(rows), Object.keys(newest.rows), "brought up to this version");
+  assert.equal(rows.migracoes.length, newest.rows.migracoes.length);
+  assert.deepEqual(rows.mensagens.length, older.rows.mensagens.length);
+  assert.ok(rows.mensagens.some((r) => r.includes("Olá! Amanhã às 9h? 🚀")));
+  assert.deepEqual(stages(a), []);
+});
+
+test("restore: full access when chosen, a backup folder that exists here stays, and so do this computer's logins", { skip: NO_RESTORE, timeout: 120_000 }, async () => {
+  const { app: source } = await databases(), kept = newFolder(), a = app({ postgres: BIN });
+  const { file } = await makeBackup({ dump: source.dump, change: (ws, home) => {
+    writeFileSync(join(ws, ".env"), `BACKUP_DESTINO=${kept}\n`, { flag: "a" });
+    put(home, { ".config/gh/hosts.yml": "do backup", ".claude-contas/empresa/.credentials.json": "da empresa" });
+  } });
+  put(a.home, { ".claude/.credentials.json": "daqui", ".config/gh/hosts.yml": "daqui" });
+  await a.open({ file });
+  const done = await a.restore({ fullAccess: true });
+  assert.equal(done.ok, true);
+  assert.equal(done.backupFolder, null);
+  assert.equal(lerVariaveis(done.workspace).BACKUP_DESTINO, kept);
+  assert.equal(clientOf(done.workspace).terminal, true);
+  assert.deepEqual([[".claude", ".credentials.json"], [".config", "gh", "hosts.yml"], [".claude-contas", "empresa", ".credentials.json"]].map((p) => readFileSync(join(a.home, ...p), "utf8")), ["daqui", "daqui", "da empresa"]);
+  assert.equal(existsSync(join(a.data, "gh-config")), false, "the person's own login isn't handed to the app");
+});
+
+test("restore: refused before anything changes, and the backup stays open", { skip: NO_FAKE, timeout: 60_000 }, async () => {
+  const { file } = await makeBackup(), roomy = async () => ({ bytes: 1e12, disk: "Macintosh HD" });
+  const refused = async (code, { prepare = () => {}, folder, more = {}, ...options } = {}) => {
+    const a = app({ freeSpace: roomy, ...options }), target = folder?.(a) ?? join(a.home, "Revy");
+    prepare(a);
+    await a.open({ file });
+    const before = snapshot(a.base);
+    for (const replace of [undefined, true]) assert.deepEqual(await a.restore({ folder: target, replace }), { ok: false, code, step: "check", ...more, ...(code.startsWith("folder") && { folder: target }) });
+    assert.deepEqual(snapshot(a.base), before);
+    assert.ok(a.lines.every((l) => !l.includes(KEY)));
+  };
+  await refused("needs-yes", { currentInstall: () => ({ owner: "beto-lima", folder: "/casa/Revy" }) });
+  await refused("needs-yes", { prepare: (a) => put(a.home, { ".openclaw-revy/openclaw.json": "{}" }) });
+  await refused("needs-yes", { prepare: (a) => put(a.data, { "banco/pg/PG_VERSION": "16" }) });
+  await refused("folder-in-use", { prepare: (a) => put(a.home, { "Revy/foto.jpg": "x" }) });
+  await refused("folder-in-use", { prepare: (a) => put(a.home, { "Revy": "a file" }) });
+  await refused("folder-of-another-install", { prepare: (a) => put(a.home, { "Revy/config/cliente.json": "{}" }) });
+  const small = (...bytes) => { let n = 0; return async () => ({ bytes: bytes[Math.min(n++, bytes.length - 1)], disk: "HD" }); };
+  const a = app({ freeSpace: small(1e12, 5e6) });
+  await a.open({ file });
+  const { missing, ...short } = await a.restore();
+  assert.deepEqual(short, { ok: false, code: "no-space", step: "check", disk: "HD" });
+  assert.ok(missing > 190e6 && missing < 230e6, `the files, the state and a new database: ${missing}`);
+  const before = app({ freeSpace: small(1000) });
+  assert.deepEqual(await before.open({ file }), { ok: false, code: "no-space", missing: 2 * statSync(file).size - 1000, disk: "HD" });
+  assert.deepEqual(before.left(), []);
+  await assert.rejects(before.restore(), /Não deu para abrir o backup/, "nothing is open");
+});
+
+// The app's Postgres, with a pg_restore that fails while `broken` has what it says.
+function breakable() {
+  const folder = newFolder(), broken = join(folder, "broken");
+  for (const name of ["initdb", "pg_ctl"]) put(folder, { [name]: `#!/bin/sh\nexec '${tool(name)}' "$@"\n` });
+  put(folder, { pg_restore: `#!/bin/sh\ncase "$*" in *--single-transaction*) if [ -f '${broken}' ]; then cat '${broken}' >&2; exit 1; fi;; esac\nexec '${tool("pg_restore")}' "$@"\n` });
+  for (const name of ["initdb", "pg_ctl", "pg_restore"]) chmodSync(join(folder, name), 0o755);
+  return { folder, say: (text) => (text ? writeFileSync(broken, text) : rmSync(broken, { force: true })) };
+}
+const postgresOf = (folder) => execFileSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" }).split("\n").filter((l) => l.includes(folder) && /postgres/.test(l));
+
+test("restore: a failure at any step leaves nothing half done, and trying again works without opening the file again", { skip: NO_RESTORE, timeout: 180_000 }, async () => {
+  const { app: source } = await databases(), { file } = await makeBackup({ dump: source.dump }), tools = breakable();
+  let onProgress = () => {}, save = null;
+  const a = app({ postgres: tools.folder, onProgress: (p) => onProgress(p), saveInstall: (change) => { if (save) save(); Object.assign(a.config, change); } }), folder = join(a.home, "Revy");
+  mkdirSync(folder);
+  put(a.home, { ".claude/.credentials.json": "daqui" });
+  await a.open({ file });
+  const before = snapshot(a.base), fails = async (expected, request) => {
+    const { missing, ...answer } = await a.restore(request);
+    assert.deepEqual(answer, { ok: false, ...expected });
+    assert.deepEqual(snapshot(a.base), before);
+    assert.deepEqual(stages(a), ["restore-open"]);
+    assert.deepEqual([readdirSync(folder), postgresOf(a.base), a.config], [[], [], {}]);
+    return missing;
+  };
+  tools.say("pg_restore: error: could not write to file: No space left on device");
+  assert.ok(await fails({ code: "no-space", step: "chats", disk: await diskHere() }) >= 200 * 1024 * 1024);
+  tools.say("CONTEXT: COPY mensagens, line 1: a conversa secreta");
+  await fails({ code: "database-failed", step: "chats" });
+  assert.ok(!a.lines.join().includes("secreta"));
+  tools.say(null);
+  save = () => { throw new Error("config.json"); };
+  await fails({ code: "place-failed", step: "place", folder });
+  save = null;
+  const closed = join(a.home, "fechada");
+  mkdirSync(closed, { mode: 0o555 });
+  await fails({ code: "place-failed", step: "check", folder: join(closed, "Revy") }, { folder: join(closed, "Revy") });
+  chmodSync(closed, 0o755);
+  // The person puts something in the folder while the app works.
+  onProgress = (p) => { if (p.passo === "place") put(folder, { "foto.jpg": "da pessoa" }); };
+  assert.deepEqual(await a.restore(), { ok: false, code: "folder-in-use", step: "place", folder });
+  assert.equal(readFileSync(join(folder, "foto.jpg"), "utf8"), "da pessoa");
+  rmSync(join(folder, "foto.jpg"));
+  onProgress = () => {};
+  assert.deepEqual(snapshot(a.base), before);
+
+  assert.equal((await a.restore()).ok, true, a.lines.join("\n"));
+  assert.deepEqual(await restoredRows(a, folder), source.rows);
+  assert.deepEqual(stages(a), []);
+});
+// The name of the disk of the tests' folder, as the answer has it: on a Mac, the one its Finder shows.
+const diskHere = async () => (process.platform === "darwin" ? execFileSync("diskutil", ["info", "-plist", "/"], { encoding: "utf8" }).match(/<key>VolumeName<\/key>\s*<string>(.*)<\/string>/)[1] : "/");
+
+test("recover: an app killed in the middle of a restore goes back to an empty computer, or is already restored", { skip: NO_RESTORE, timeout: 180_000 }, async () => {
+  const { app: source } = await databases(), { file } = await makeBackup({ dump: source.dump });
+  const script = `import { createRestore } from ${JSON.stringify(new URL("./restore.mjs", import.meta.url).href)};
+    import { writeFileSync } from "node:fs";
+    const { at, file, key, folder, config, ...options } = JSON.parse(process.env.REQUEST), die = (when) => { if (when === at) process.kill(process.pid, "SIGKILL"); };
+    const r = createRestore({ ...options, currentInstall: () => null, saveInstall: (c) => { die("placed"); writeFileSync(config, JSON.stringify(c)); die("saved"); } });
+    await r.open({ file, key });
+    await r.restore({ folder }, (p) => die(p.passo + (p.fracao > 0 ? "+" : "")));`;
+  for (const at of ["files", "chats+", "place", "placed", "saved"]) {
+    const a = app({ postgres: BIN }), folder = join(a.home, "Revy"), config = join(a.data, "config.json"), before = snapshot(a.base);
+    const request = { at, file, key: KEY, folder, config, data: a.data, home: a.home, resources: { motor: MOTOR, postgres: BIN } };
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: "ignore", env: { ...process.env, REQUEST: JSON.stringify(request) } });
+    assert.equal(await new Promise((done) => child.on("exit", (_code, signal) => done(signal))), "SIGKILL", at);
+    assert.ok(stages(a).length > 1, `${at}: there was something to clean`);
+    Object.assign(a.config, JSON.parse(readFileSync(config, "utf8")));
+    assert.equal(await a.recover(), at === "saved" ? "finished" : "undone", at);
+    assert.deepEqual(stages(a), [], at);
+    assert.deepEqual(postgresOf(a.base), [], at);
+    if (at === "saved") assert.deepEqual(await restoredRows(a, folder), source.rows);
+    else assert.deepEqual(snapshot(a.base), before, at);
+    assert.equal(await a.recover(), "nothing", at);
+  }
+});
+
+test("a real disk that fills up: opening, preparing the files and preparing the chats say so, and leave nothing", { skip: NO_RESTORE || (process.platform !== "darwin" && "only the Mac makes a small disk without asking"), timeout: 120_000 }, async (t) => {
+  const { app: source } = await databases(), small = await makeBackup({ dump: source.dump });
+  const big = await makeBackup({ dump: source.dump, change: (ws) => writeFileSync(join(ws, "Projects", "video.bin"), randomBytes(22 * 1024 * 1024)) });
+  const folder = newFolder(), disk = join(folder, "disk");
+  execFileSync("hdiutil", ["create", "-quiet", "-size", "40m", "-fs", "HFS+", "-volname", "Pequeno", join(folder, "small.dmg")]);
+  execFileSync("hdiutil", ["attach", "-quiet", "-nobrowse", "-mountpoint", disk, join(folder, "small.dmg")]);
+  t.after(() => execFileSync("hdiutil", ["detach", "-quiet", "-force", disk]));
+  // The app believes there is room: what is tried here is the disk filling up in the middle.
+  const onDisk = (options) => app({ postgres: BIN, freeSpace: async () => ({ bytes: 1e12, disk: "Pequeno" }), ...options });
+  const opening = onDisk({ data: join(disk, "a") });
+  const { missing, ...answer } = await opening.open({ file: big.file });
+  assert.deepEqual(answer, { ok: false, code: "no-space", disk: "Pequeno" });
+  assert.ok(missing > 0);
+  assert.deepEqual(opening.left(), []);
+
+  writeFileSync(join(disk, "outras-coisas.bin"), randomBytes(20 * 1024 * 1024));
+  for (const [step, options, file] of [["files", { home: join(disk, "b") }, big.file], ["chats", { data: join(disk, "c") }, small.file]]) {
+    const a = onDisk(options);
+    assert.equal((await a.open({ file })).ok, true, step);
+    const before = [snapshot(a.home), snapshot(a.data)], { missing, ...answer } = await a.restore();
+    assert.deepEqual(answer, { ok: false, code: "no-space", step, disk: "Pequeno" });
+    assert.ok(missing > 0);
+    assert.deepEqual([snapshot(a.home), snapshot(a.data)], before);
+    await a.discard();
+  }
 });

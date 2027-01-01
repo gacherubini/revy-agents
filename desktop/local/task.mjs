@@ -7,14 +7,17 @@
 //   <node> task.mjs migrar      creates `brain` database if missing and runs migrations
 //   <node> task.mjs parar       kills this workspace's services (for app to start anew)
 //   <node> task.mjs open-backup decrypts a backup into a private folder and says what is in it (restore.mjs)
+//   <node> task.mjs build-restore  from an opened backup, builds folder, agent state, logins and database beside their places (restore.mjs)
 //
 // Request arrives as JSON on stdin. Each stdout line is a JSON:
 // { passo, texto, fracao?, teto? } for progress, { ok: true, ... } at end, or { erro } (without secret). `fracao` (0 to 1)
 // is how much of the step really walked; `teto`, how far screen may advance alone (progress.js). Text is for
 // who does not know npm or OpenClaw: technical names stay in log.
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statfsSync, statSync, writeFileSync } from "node:fs";
+import { cp } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { extrairComTar, pacoteDaVersao } from "./openclaw-prebuilt.mjs";
 import { fracaoDoArquivo, leitorDoNpm, npmQueConta } from "./progress-npm.mjs";
@@ -166,6 +169,19 @@ async function baixar({ motor, runtime, claude, claudeCode, node, npm, openclawP
 async function migrar({ motor, url }) {
   const B = await doMotor(motor, "ops/common/database.mjs");
   progresso("banco", "Arrumando seus dados", { fracao: 0.6, teto: 0.75 });
+  await createBase(B, url);
+  const banco = B.abrir(url);
+  try {
+    progresso("banco", "Arrumando seus dados", { fracao: 0.7, teto: 0.95 });
+    await B.migrar(banco);
+  } finally {
+    await banco.fechar().catch(() => {});
+  }
+  dizer({ ok: true });
+}
+
+// The URL's database, if missing.
+async function createBase(B, url) {
   const u = new URL(url);
   const base = decodeURIComponent(u.pathname.slice(1));
   const admin = new URL(url);
@@ -177,14 +193,6 @@ async function migrar({ motor, url }) {
   } finally {
     await adm.fechar().catch(() => {});
   }
-  const banco = B.abrir(url);
-  try {
-    progresso("banco", "Arrumando seus dados", { fracao: 0.7, teto: 0.95 });
-    await B.migrar(banco);
-  } finally {
-    await banco.fechar().catch(() => {});
-  }
-  dizer({ ok: true });
 }
 
 // Stops this workspace's services by `service.mjs parar` hunt (command line with --raiz, and the profile's orphan
@@ -206,16 +214,29 @@ function startsLikeBackup(file) {
 
 // Opens a backup inside `folder` and looks at it. Answers { summary } or, for a refusal, { code } (the codes of restore.mjs).
 async function readBackup({ motor, file, key, folder, pgRestore }, aoAndar) {
-  const { NOME_DUMP, restaurarBackup } = await doMotor(motor, "ops/operations/backup.mjs");
+  const { NOME_DUMP, restaurarBackup, runTar } = await doMotor(motor, "ops/operations/backup.mjs");
   const { donoDe, lerPessoas, nomeDoDono } = await doMotor(motor, "ops/people/person.mjs");
   const { MIGRACOES } = await doMotor(motor, "ops/common/database.mjs");
   const { arquivoPessoas } = await doMotor(motor, "ops/common/paths.mjs");
+  const { lerCliente } = await doMotor(motor, "ops/common/client.mjs");
   const about = statSync(file);
   if (!about.isFile() || !startsLikeBackup(file)) return { code: "not-a-backup" };
 
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const opened = join(folder, "files");
-  try { await restaurarBackup({ arquivo: file, pasta: opened, chave: key }); } catch (e) {
+  let unpacked = about.size;
+  // tar only says it failed: how much the files take and how much room there is tell a full disk.
+  const executar = (args) => {
+    if (args[0] !== "-xzf") return runTar(args);
+    const room = freeIn(folder);
+    unpacked = gunzippedSize(args[1]);
+    const r = unpacked > room ? { status: 1 } : runTar(args);
+    if (r.status === 0 || (unpacked <= room && freeIn(folder) > ALMOST_FULL)) return r;
+    while (unpacked <= room) unpacked += 2 ** 32;
+    throw Object.assign(new Error(), { code: "ENOSPC" });
+  };
+  try { await restaurarBackup({ arquivo: file, pasta: opened, chave: key, executar }); } catch (e) {
+    if (e.code === "ENOSPC" || /ENOSPC/.test(e.message)) return { code: "no-space", need: about.size + unpacked };
     // The file starts like a backup, so these are the key or a damaged file (crypto.mjs); the rest is this computer's (disk, permission).
     if (/^(BACKUP_CHAVE|arquivo cifrado incompleto|não foi possível decifrar)/.test(e.message)) return { code: "wrong-key-or-damaged" };
     throw e;
@@ -227,10 +248,12 @@ async function readBackup({ motor, file, key, folder, pgRestore }, aoAndar) {
   if (!name) return { code: has(".env") || has("estado") ? "server-without-docker" : "not-a-backup" };
   const ws = join(opened, name);
   if (!has(NOME_DUMP) || !has(name, ".env") || !existsSync(arquivoPessoas(ws))) return { code: "incomplete" };
-  let owner, hadFullAccess;
+  let owner, slug, hadFullAccess, perfil;
   try {
-    owner = nomeDoDono(ws) ?? donoDe(lerPessoas(ws)) ?? null;
+    slug = donoDe(lerPessoas(ws)) ?? null;
+    owner = nomeDoDono(ws) ?? slug;
     hadFullAccess = JSON.parse(readFileSync(join(ws, "config", "cliente.json"), "utf8")).terminal === true;
+    perfil = lerCliente(ws, { registrar() {} }).perfil ?? "";
   } catch { return { code: "incomplete" }; }
 
   const applied = appliedMigrations({ pgRestore, opened, dump: NOME_DUMP });
@@ -238,7 +261,23 @@ async function readBackup({ motor, file, key, folder, pgRestore }, aoAndar) {
   const known = readdirSync(MIGRACOES);
   if (applied.some((m) => !known.includes(m))) return { code: "newer-version" };
   // tar keeps when the dump was written: an instant, which the date in `pg_restore --list` (no time zone) is not.
-  return { summary: { madeAt: statSync(join(opened, NOME_DUMP)).mtimeMs, bytes: about.size, owner, hadFullAccess } };
+  const summary = { madeAt: statSync(join(opened, NOME_DUMP)).mtimeMs, bytes: about.size, owner, hadFullAccess };
+  const workspace = sizeOf(ws), dumpSize = statSync(join(opened, NOME_DUMP)).size;
+  return { summary, found: { name, perfil, slug, sizes: { workspace, state: sizeOf(opened) - workspace, dump: dumpSize } } };
+}
+
+const ALMOST_FULL = 16 * 1024 * 1024;
+const freeIn = (folder) => { const s = statfsSync(folder); return s.bavail * s.bsize; };
+// gzip ends with the size of what it holds, modulo 4 GiB.
+function gunzippedSize(file) {
+  const fd = openSync(file, "r"), end = Buffer.alloc(4);
+  try { readSync(fd, end, 0, 4, statSync(file).size - 4); } finally { closeSync(fd); }
+  return end.readUInt32LE();
+}
+// What a file or folder takes on disk, in blocks of 4 KB.
+function sizeOf(path) {
+  const s = lstatSync(path);
+  return s.isDirectory() ? readdirSync(path).reduce((sum, n) => sum + sizeOf(join(path, n)), 4096) : Math.ceil(s.size / 4096) * 4096;
 }
 
 // Names in table `migracoes`, read from the dump without a server; none when the dump can't be read or doesn't have it.
@@ -256,11 +295,123 @@ async function openBackup(pedido) {
   const texto = "Abrindo o backup", aoAndar = (f) => progresso("open", texto, f);
   aoAndar({ fracao: 0, teto: 0.9 });
   try { dizer({ ok: true, ...(await readBackup(pedido, aoAndar)) }); }
-  // Only a fixed cause or a code: the message of a file error carries the path.
-  catch (e) { throw new Error(e.causaFixa ? e.message : String(e.code ?? "erro inesperado")); }
+  catch (e) { throw new Error(fixedCause(e)); }
 }
 
-const PASSOS = { workspace, baixar, migrar, parar, "open-backup": openBackup };
+// What a backup has at its root besides the workspace, the dump and the agents' state: paths relative to home.
+const FROM_HOME = [".claude", ".claude-contas", ".config", ".local"];
+const copyTree = (from, to) => cp(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE });
+const isFolder = (path) => { try { return statSync(path).isDirectory(); } catch { return false; } };
+
+// Builds everything in the three `stages` (private folders beside the final places) and touches nothing else. Answers { moves, backupFolder }:
+// which piece goes where (`to` is missing here, or is what restore.mjs already checked), or { code } for a refusal.
+async function buildRestore({ motor, opened, name, perfil, key, folder, home, fullAccess, ghConfig, database, stages, postgres }) {
+  const { NOME_DUMP, defaultFolder } = await doMotor(motor, "ops/operations/backup.mjs");
+  const { lerVariaveis, setVariables } = await doMotor(motor, "ops/common/env-file.mjs");
+  const ws = join(stages.folder, "workspace"), state = join(stages.home, "state"), pg = join(stages.data, "pg");
+  let step = "files";
+  try {
+    let texto = "Preparando os arquivos";
+    progresso(step, texto, { fracao: 0, teto: 0.6 });
+    await copyTree(join(opened, name), ws);
+    progresso(step, texto, { fracao: 0.6, teto: 0.95 });
+    mkdirSync(state, { mode: 0o700 });
+    for (const n of readdirSync(opened)) if (![name, NOME_DUMP, ...FROM_HOME].includes(n)) await copyTree(join(opened, n), join(state, n));
+    const moves = [{ from: ws, to: folder }, { from: state, to: join(home, `.openclaw${perfil && `-${perfil}`}`) }, { from: pg, to: database }];
+
+    const env = lerVariaveis(ws), docker = /@banco[:/]/.test(env.BRAIN_DB_URL ?? "");
+    for (const { file, to } of missingLogins({ opened, home, ghConfig: docker ? ghConfig : join(home, ".config", "gh") })) {
+      const from = join(stages.home, `login-${moves.length}`);
+      await copyTree(file, from);
+      moves.push({ from, to });
+    }
+    const before = env.BACKUP_DESTINO?.trim(), lost = Boolean(before) && (docker || !isAbsolute(before) || !isFolder(before));
+    setVariables(ws, {
+      BACKUP_CHAVE: key.trim(), PAINEL_DOMINIO: null, PAINEL_APPS_DOMINIO: null, ...(env.BRAIN_NAVEGADOR === "servico" && { BRAIN_NAVEGADOR: null }), ...(lost && { BACKUP_DESTINO: null }),
+    });
+    await ownClient(motor, ws, fullAccess);
+    pointWorktrees(ws, folder);
+    progresso(step, texto, { fracao: 1, teto: 1 });
+
+    step = "chats";
+    texto = "Preparando as conversas";
+    progresso(step, texto, { fracao: 0, teto: 0.3 });
+    setVariables(ws, await fillDatabase({ motor, postgres, pg, dump: join(opened, NOME_DUMP), andar: (f) => progresso(step, texto, f) }));
+    progresso(step, texto, { fracao: 1, teto: 1 });
+    return { moves, backupFolder: lost ? { before, now: defaultFolder(home) } : null };
+  } catch (e) {
+    const where = step === "files" ? [stages.folder, stages.home] : [stages.data];
+    const full = e.code === "ENOSPC" || where.some((f) => freeIn(f) < ALMOST_FULL) || (step === "chats" && ["initdb.saida", "postgres.log"].some((f) => NO_ROOM.test(readOr(join(stages.data, f)))));
+    return { code: full ? "no-space" : step === "files" ? "place-failed" : "database-failed", cause: fixedCause(e) };
+  }
+}
+const NO_ROOM = /No space left on device|not enough space on the disk/i;
+const readOr = (file) => { try { return readFileSync(file, "utf8"); } catch { return ""; } };
+
+// The logins the backup has and this computer doesn't: { file, to }. Docker's GitHub login was Revy's own, so it goes to the app's folder.
+function missingLogins({ opened, home, ghConfig }) {
+  const inside = (...path) => { try { return readdirSync(join(opened, ...path)); } catch { return []; } };
+  const claude = [[".claude", ".credentials.json"], ...inside(".claude-contas").map((n) => [".claude-contas", n, ".credentials.json"])].map((path) => ({ file: join(opened, ...path), to: join(home, ...path) }));
+  const github = existsSync(join(ghConfig, "hosts.yml")) ? [] : inside(".config", "gh").map((n) => ({ file: join(opened, ".config", "gh", n), to: join(ghConfig, n) }));
+  return [...claude, ...github].filter(({ file, to }) => existsSync(file) && !existsSync(to));
+}
+
+// cliente.json for this app: local, without Docker's Screen item, and with the access the person chose on the screen.
+async function ownClient(motor, ws, fullAccess) {
+  const { gravarAtomico } = await doMotor(motor, "ops/common/util.mjs");
+  const { gravarAcesso } = await import("./local-mode.mjs");
+  const file = join(ws, "config", "cliente.json"), client = JSON.parse(readFileSync(file, "utf8")), hidden = Array.isArray(client.ocultar) ? client.ocultar : [];
+  if (client.local !== true || !hidden.includes("tela")) gravarAtomico(file, JSON.stringify({ ...client, local: true, ocultar: [...new Set(["tela", ...hidden])] }, null, 2) + "\n");
+  gravarAcesso(ws, fullAccess);
+}
+
+// The conversations' working copies inside the workspace: git keeps the whole path on both sides, and the folder has another one now.
+function pointWorktrees(ws, folder) {
+  const copies = join(ws, ".claude", "worktrees"), slashes = (p) => p.replaceAll("\\", "/");
+  if (!isFolder(copies)) return;
+  for (const id of readdirSync(copies)) {
+    const own = join(ws, ".git", "worktrees", id), pointer = join(copies, id, ".git");
+    if (!isFolder(own)) continue;
+    writeFileSync(join(own, "gitdir"), `${slashes(join(folder, ".claude", "worktrees", id, ".git"))}\n`);
+    if (existsSync(pointer) && lstatSync(pointer).isFile()) writeFileSync(pointer, `gitdir: ${slashes(join(folder, ".git", "worktrees", id))}\n`);
+  }
+}
+
+// A new database with a password of its own, filled from the dump, brought up to this engine's version and turned off. Returns its .env
+// variables.
+async function fillDatabase({ motor, postgres, pg, dump, andar }) {
+  const { bancoEmbutido } = await import("./database.mjs");
+  const { acessoDaUrl } = await doMotor(motor, "ops/operations/backup.mjs");
+  const { primeiraLivre } = await doMotor(motor, "ops/common/ports.mjs");
+  const B = await doMotor(motor, "ops/common/database.mjs");
+  const password = randomBytes(24).toString("hex"), on = (porta) => bancoEmbutido({ bin: postgres, dados: pg, porta, senha: password });
+  await on(0).criarSeFalta();
+  let port = await primeiraLivre(5434), server = on(port);
+  // Another program may take the port between the look and the start: then the next one.
+  for (let left = 3; ; left--) try { await server.subir(); break; } catch (e) {
+    if (!left || (await primeiraLivre(port)) === port) throw e;
+    server = on(port = await primeiraLivre(port + 1));
+  }
+  const url = `postgres://brain:${password}@127.0.0.1:${port}/brain`, access = acessoDaUrl(url);
+  try {
+    await createBase(B, url);
+    andar({ fracao: 0.3, teto: 0.85 });
+    const r = spawnSync(join(postgres, process.platform === "win32" ? "pg_restore.exe" : "pg_restore"), [...access.args, "--no-owner", "--single-transaction", "--exit-on-error", basename(dump)], {
+      cwd: dirname(dump), stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...access.env, LC_ALL: "C" },
+    });
+    // What it prints may quote a row of the conversations: only the code goes on.
+    if (r.status !== 0) throw Object.assign(new Error(), { code: NO_ROOM.test(r.stderr) ? "ENOSPC" : `pg_restore: ${r.error?.code ?? r.signal ?? r.status}` });
+    andar({ fracao: 0.85, teto: 0.95 });
+    const banco = B.abrir(url);
+    try { await B.migrar(banco); } finally { await banco.fechar().catch(() => {}); }
+  } finally { await server.parar(); }
+  return { BRAIN_DB_SENHA: password, BRAIN_DB_URL: url, BRAIN_DB_PORTA: String(port) };
+}
+
+// Only a fixed cause or a code goes to the log: the message of a file error carries the path; a database one, what is in it.
+const fixedCause = (e) => (e.causaFixa ? e.message : String(e.migracao ?? e.code ?? "erro inesperado"));
+
+const PASSOS = { workspace, baixar, migrar, parar, "open-backup": openBackup, "build-restore": async (pedido) => dizer({ ok: true, ...(await buildRestore(pedido)) }) };
 try {
   const passo = PASSOS[process.argv[2]];
   if (!passo) throw new Error(`passo desconhecido: ${process.argv[2]}`);
