@@ -1,0 +1,28 @@
+// Every dashboard screen with the sidebar starts with a skip link: the first Tab shows it, and it moves the focus to <main>.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import en from '../public/languages/en.mjs';
+
+const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
+const telas = [];
+for (const nome of await readdir(PUBLIC)) {
+  if (!nome.endsWith('.html')) continue;
+  const html = await readFile(join(PUBLIC, nome), 'utf8');
+  if (html.includes('<!--trilho-->')) telas.push({ nome, html });
+}
+
+test('the sidebar screens were found', () => {
+  assert.ok(telas.length >= 20, `found ${telas.length} screens with the sidebar`);
+});
+
+for (const { nome, html } of telas) {
+  test(`${nome} starts with a skip link to its main content`, () => {
+    const corpo = html.match(/<body[^>]*>\s*(<a class="skip" href="#([\w-]+)">([^<]+)<\/a>)/);
+    assert.ok(corpo, `${nome} has no skip link as the first child of <body>`);
+    const texto = corpo[3];
+    assert.ok(en[texto], `${nome}: "${texto}" has no English text in site/public/languages/en.mjs`);
+  });
+}
