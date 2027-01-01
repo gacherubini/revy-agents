@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -238,4 +238,33 @@ test("sweep: every MCP tool classified, and none shows project agent does not se
   // The same request, from who sees all, shows: the sweep above does not pass by lack of data.
   assert.match(await como("ana")("buscar", { texto: SEGREDO }), /Projects\/loja[\s\S]*da Revy/);
   assert.match(await como("ana")("ler", { caminho: "Projects/loja/MEMORY.md" }), new RegExp(SEGREDO));
+});
+
+test("own folder: each caller lists only theirs, on both engines, with or without a project rule", async (t) => {
+  for (const regra of [null, { zelador: ["obra"] }]) {
+    const { raiz, grava } = montar(t, { regra });
+    grava("privado/ana/MEMORY.md", "x"); grava("privado/ana/agentes/zelador/MEMORY.md", "x"); grava("privado/ana/agentes/zelador/arquivos/foto.png", "x");
+    grava("privado/ana/agentes/zelador/.oculto", "x"); grava("privado/ana/agentes/corredor/segredo.md", "x"); grava("privado/bia/diario.md", "x");
+    const { como, crua } = abrir(t, raiz), zelador = como("ana--zelador"), revy = como("ana"), refused = /^Erro: (fora do alcance|não existe: )/;
+    for (const pasta of ["minha", "minha/", "/minha", "privado/ana/agentes/zelador"]) assert.equal(await zelador("listar", { pasta }), "MEMORY.md\narquivos/", pasta);
+    assert.equal(await zelador("listar", { pasta: "minha/arquivos" }), "foto.png");
+    for (const pasta of ["privado", "privado/ana", "privado/bia", "privado/ana/agentes", "privado/ana/agentes/corredor", "minha/../corredor", "minha/..", "minha/.oculto", "minha/nada", "minha/MEMORY.md", "minhas"]) assert.match(await zelador("listar", { pasta }), refused, pasta);
+    assert.match(await zelador("ler", { caminho: "privado/ana/agentes/zelador/MEMORY.md" }), refused);
+    assert.match(await revy("listar", { pasta: "minha" }), /^MEMORY\.md\nagentes\/\narquivos\/$/);
+    assert.match(await revy("listar", { pasta: "privado/bia" }), refused);
+    // Without the plugin's seal nobody knows who calls, so nothing private shows.
+    assert.match(await crua("listar", { pasta: "minha" }), refused);
+    assert.match(await zelador("listar"), /Projects\//);
+    const claude = abrir(t, raiz, { BRAIN_MCP_AGENTE: "zelador" });
+    assert.equal(await claude.crua("listar", { pasta: "minha" }), "MEMORY.md\narquivos/");
+  }
+});
+
+test("own folder: a link that leaves it does not show and does not open", { skip: process.platform === "win32" }, async (t) => {
+  const { raiz, grava } = montar(t);
+  grava("privado/ana/agentes/zelador/MEMORY.md", "x"); grava("privado/ana/agentes/corredor/segredo.md", "x");
+  symlinkSync(join(raiz, "privado", "ana", "agentes", "corredor"), join(raiz, "privado", "ana", "agentes", "zelador", "atalho"));
+  const zelador = abrir(t, raiz).como("ana--zelador");
+  assert.equal(await zelador("listar", { pasta: "minha" }), "MEMORY.md");
+  assert.match(await zelador("listar", { pasta: "minha/atalho" }), /^Erro: não existe/);
 });

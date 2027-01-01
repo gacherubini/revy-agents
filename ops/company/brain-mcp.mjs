@@ -39,6 +39,7 @@ import { raizDoWorkspace } from "../common/roots.mjs";
 import { ajustarArgumentos } from "./arguments.mjs";
 import { CAMPO, quemChamou } from "../agent/caller.mjs";
 import { comAgente, haRegra, restritoNoPedido } from "./agent-projects.mjs";
+import { listOwnFolder, pathInOwnFolder } from "./own-folder.mjs";
 
 const RAIZ = raizDoWorkspace();
 const PESSOA = process.env.BRAIN_PESSOA;
@@ -153,9 +154,12 @@ const TOOLS = [
   },
   {
     name: "listar",
-    description: "Mostra o índice de uma pasta do brain. Sem pasta, mostra o que existe na raiz. Use antes de ler, para achar o arquivo certo.",
-    inputSchema: { type: "object", properties: { pasta: texto("pasta relativa, por exemplo Spaces ou Spaces/revy; vazio para a raiz") } },
-    rodar: (a) => listar(RAIZ, PESSOA, a.pasta ?? ""),
+    description: "Mostra o índice de uma pasta do brain. Sem pasta, mostra o que existe na raiz. Use antes de ler, para achar o arquivo certo. A pasta `minha` mostra os arquivos da sua própria pasta, que você abre pelo nome com a ferramenta de ler arquivos, não com esta.",
+    inputSchema: { type: "object", properties: { pasta: texto("pasta relativa, por exemplo Spaces ou Spaces/revy; vazio para a raiz; minha ou minha/arquivos para a sua própria pasta") } },
+    rodar: (a, caller) => {
+      const agent = [caller()].flat().at(-1) ?? null, mine = pathInOwnFolder(PESSOA, agent, a.pasta);
+      return mine === null ? listar(RAIZ, PESSOA, a.pasta ?? "") : listOwnFolder(RAIZ, PESSOA, agent, mine);
+    },
   },
   {
     name: "buscar",
@@ -509,7 +513,7 @@ aCadaLinha(process.stdin, async (linha) => {
       tool.antes?.(args);
       const falta = (tool.inputSchema?.required ?? []).filter((k) => args[k] === undefined);
       if (falta.length) throw new Error(`falta ${falta.map((k) => `"${k}"`).join(", ")}; recebi ${Object.keys(args).join(", ") || "nenhum argumento"}`);
-      saida = { content: [{ type: "text", text: await comRegra(selo, tool.name, () => tool.rodar(args)) }], isError: false };
+      saida = { content: [{ type: "text", text: await comRegra(selo, tool.name, () => tool.rodar(args, () => quemPediu(selo, tool.name))) }], isError: false };
     } catch (err) {
       registrarErro(RAIZ, { pessoa: PESSOA, origem: "tool", tipo: tool?.name ?? "desconhecida", frase: tool ? `falha na tool: ${err.message}` : "tool desconhecida" });
       // Database down (503): the proposal was not saved, and the agent needs to say so, not "sent".

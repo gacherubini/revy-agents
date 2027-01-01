@@ -452,11 +452,30 @@ test("sincronizar creates each owner agent folder, with copies and AGENTE.md", (
   sincronizar(r);
   const pasta = join(r, "privado", "gustavo", "agentes", "financas");
   assert.equal(readFileSync(join(pasta, "AGENTE.md"), "utf8"), "# Finanças\n\nCuida das contas.\n\n## Instruções\n\nNunca pague nada sem pedir.\n");
-  assert.equal(readFileSync(join(pasta, "AGENTS.md"), "utf8"), "Você é Finanças, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\n\n# AGENTS.md v1\n");
+  assert.equal(readFileSync(join(pasta, "AGENTS.md"), "utf8"), "Você é Finanças, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\nSua pasta é esta onde você está: abra os arquivos pelo nome, como `MEMORY.md`. Para ver o que tem nela, use `brain_gustavo__listar` com a pasta `minha`.\n\n# AGENTS.md v1\n");
   assert.equal(readFileSync(join(pasta, "RULES.md"), "utf8"), "# RULES.md v1\n");
   assert.equal(readFileSync(join(r, "privado", "gustavo", "agentes", ".gitignore"), "utf8"), "*\n");
   assert.equal(existsSync(join(r, "privado", "ana", "agentes")), false);
   assert.equal(existsSync(join(r, "privado", "gustavo", "agentes", "revy")), false);
+});
+
+test("an agent's guide points to its own folder and does not promise the shell; the person's stays as written", () => {
+  const r = raiz();
+  registrar(r, { pessoa: "gustavo" });
+  definirPapel(r, "gustavo", "dono");
+  criarAgente(r, AGENTE);
+  const folder = "**Minha pasta** `privado/gustavo/` (leio e escrevo direto): `MEMORY.md`.\n";
+  const table = "| Tool | Acesso |\n|---|---|\n| `area-privada` | escrita só em `privado/gustavo/` |\n";
+  writeFileSync(join(r, "WORKSPACE.md"), folder);
+  writeFileSync(join(r, "TOOLS.md"), `${table}\nShell na VPS (exec), sem sandbox: risco alto. Postgres é interno. Tool fora daqui não existe para mim.\n`);
+  sincronizar(r);
+  const person = join(r, "privado", "gustavo"), agent = join(person, "agentes", "financas"), text = (dir, name) => readFileSync(join(dir, name), "utf8");
+  assert.equal(text(person, "WORKSPACE.md"), folder);
+  assert.match(text(person, "TOOLS.md"), /Shell na VPS \(exec\)/);
+  assert.equal(text(agent, "WORKSPACE.md"), "**Minha pasta** `./` (leio e escrevo direto): `MEMORY.md`.\n");
+  const tools = text(agent, "TOOLS.md");
+  assert.match(tools, /^Esta lista foi escrita para a Revy\. Você só tem as ferramentas que aparecem na conversa/);
+  assert.ok(tools.endsWith("| `area-privada` | escrita só em `./` |\n\nPostgres é interno. Tool fora daqui não existe para mim.\n"), tools);
 });
 
 test("sincronizar removes deleted agent folder, and only it", () => {
