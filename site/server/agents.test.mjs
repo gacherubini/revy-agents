@@ -680,7 +680,7 @@ test('POST /api/agentes/autonomia: enabling without requester password is 403, w
   const arquivo = readFileSync(arquivoAgentes(raiz), 'utf8'), VENDAS = { agente: 'vendas', nascido: String(JSON.parse(arquivo).agentes.vendas.criadoEm ?? '') };
   const daLista = async () => (await (await fetch(url + '/api/agentes?id=vendas', { headers: dono })).json()).agentes[0];
   assert.equal((await daLista()).autonomia, 'pergunta');
-  assert.deepEqual((await daLista()).rehearsal, { total: 1, alone: 1, refused: [{ id: 'a1', action: 'sair', where: 'x', when }] });
+  assert.deepEqual((await daLista()).rehearsal, { total: 1, alone: 1, unanswered: 0, refused: [{ id: 'a1', action: 'sair', where: 'x', when }] });
   for (const senha of [undefined, 'errada', 'senha-da-ana-123', ['senha-do-gustavo-1']]) assert.equal((await pedir(dono, { id: 'vendas', autonomia: 'sozinho', confirmo: true, senha })).status, 403);
   assert.equal((await pedir(dono, { id: 'vendas', autonomia: 'outro', senha: 'senha-do-gustavo-1' })).status, 400);
   assert.equal((await pedir(dono, { id: 'sumiu', autonomia: 'sozinho', senha: 'senha-do-gustavo-1' })).status, 404);

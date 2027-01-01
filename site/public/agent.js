@@ -181,7 +181,7 @@ function pintarNotas(memoria) {
   $('notas').textContent = n > 1 ? tx`${n} anotações` : n ? tx('1 anotação') : tx('Memória');
 }
 const sozinho = openSource ? { receber() {} } : montarSozinho({ atual: () => agente, csrf, marca, aoMudar: () => { mexeu.add('agente'); document.dispatchEvent(new Event('revy-agentes')); } });
-if (!openSource) $('ajustes').firstElementChild.after(sozinho.chave, sozinho.rehearsal, sozinho.sempre);
+if (!openSource) $('ajustes').firstElementChild.after(sozinho.chave, sozinho.sempre);
 
 // ---- conversation model (the same the chat selector remembers for this agent) ----
 const seletor = opcoes.seletores?.comum ?? { modelos: [], padrao: null };

@@ -157,8 +157,9 @@ async function mudarSozinho(id, lugar) {
     mostrarAviso(tx('Salvo'));
   };
   if (a.autonomia === 'sozinho') return gravar({ autonomia: 'pergunta' }).catch(dizer);
-  const { janelaDeCerteza } = await import('/agent-autonomy.mjs');
-  janelaDeCerteza().perguntar(a, (senha) => gravar({ autonomia: 'sozinho', senha }));
+  // The list does not bring the terminal nor last week: the window needs both.
+  const [{ janelaDeCerteza }, sheet] = await Promise.all([import('/agent-autonomy.mjs'), ler(`/api/agentes?id=${encodeURIComponent(id)}`).then((r) => r.agentes?.[0], () => null)]);
+  janelaDeCerteza().perguntar({ ...a, ...sheet }, (senha) => gravar({ autonomia: 'sozinho', senha }));
 }
 
 // ---- Skills ----

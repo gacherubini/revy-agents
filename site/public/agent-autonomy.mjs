@@ -8,6 +8,27 @@ import { mostrarAviso } from './toast.mjs';
 import { criarJanela, ICONE } from './agent-dialogs.mjs';
 import { partesDaFrase, servicoDaAcao } from './agent-parts.mjs';
 
+// The rehearsal (ops/approval/rehearsal.mjs): what last week's requests would have done with the switch on. It is shown while the switch is
+// off, inside its card, and again in the "Are you sure?".
+const ENOUGH = 5;
+const day = (ms) => new Date(ms).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
+export function rehearsalText({ total, alone, unanswered = 0, refused }) {
+  if (total < ENOUGH) return { title: tx('Ainda é cedo para dizer'), line: tx`Pedidos na última semana: ${total}. Com ${ENOUGH}, você vê aqui quantos teriam saído sozinhos.` };
+  const week = [tx('Na última semana.'), alone > 0 && (refused.length ? tx`Você recusou ${refused.length}.` : tx('Você não recusou nenhum.'))];
+  return {
+    title: alone === 1 ? tx`1 de ${total} teria saído sozinho` : tx`${alone} de ${total} teriam saído sozinhos`,
+    line: week.filter(Boolean).join(' '), whole: [...week, unanswered > 0 && tx`Sem resposta: ${unanswered}.`].filter(Boolean).join(' '),
+  };
+}
+// The four ends a request had, in the order of the bar. Together they are the week.
+const ends = ({ total, alone, unanswered = 0, refused }) => [
+  ['said-yes', tx('Você aceitou'), alone - unanswered - refused.length], ['no-answer', tx('Você não respondeu'), unanswered],
+  ['said-no', tx('Você recusou'), refused.length], ['asks', tx('Perguntaria mesmo assim'), total - alone],
+];
+const bar = (data) => `<div class="cf-bar" aria-hidden="true">${ends(data).filter(([, , n]) => n > 0).map(([end, , n]) => `<i class="${end}" data-n="${n}"></i>`).join('')}</div>`;
+// The page takes no inline style: the widths go in by code.
+const fill = (place) => { for (const i of place.querySelectorAll('.cf-bar i')) i.style.flexGrow = i.dataset.n; };
+
 // The "Are you sure?" with the danger warning and the dashboard password: the same in the agent's Settings and in Preferences.
 // `perguntar(agente, confirmar)`: `confirmar(senha)` writes; its error shows in the window itself.
 let janelaUnica = null;
@@ -15,17 +36,22 @@ export function janelaDeCerteza() {
   if (janelaUnica) return janelaUnica;
   let confirmar = null;
   const certeza = criarJanela({ id: 'dlg-certeza', classe: 'certeza', titulo: tx('Tem certeza?'), aoFechar: () => campo.limpar() });
-  certeza.el.setAttribute('aria-describedby', 'dlg-certeza-p');
+  certeza.el.setAttribute('aria-describedby', 'dlg-certeza-p dlg-certeza-week');
   certeza.titulo.insertAdjacentHTML('beforebegin', ICONE.alerta);
-  certeza.meio.innerHTML = txHtml`<div id="dlg-certeza-p"></div><form id="f-certeza"><label class="cf-rot" for="cf-senha">Sua senha do painel</label><input type="password" id="cf-senha" autocomplete="current-password" required><p class="cf-erro" role="alert" hidden></p></form>`;
+  certeza.meio.innerHTML = txHtml`<div id="dlg-certeza-p"></div><div id="dlg-certeza-week" hidden></div><form id="f-certeza"><label class="cf-rot" for="cf-senha">Sua senha do painel</label><input type="password" id="cf-senha" autocomplete="current-password" required><p class="cf-erro" role="alert" hidden></p></form>`;
   certeza.pe.innerHTML = txHtml`<button type="submit" form="f-certeza" class="cf-bt risco" data-sim>Deixar agir sozinho</button><button type="button" class="cf-bt cheio" data-nao data-fechar>Cancelar</button>`;
   certeza.pe.hidden = false;
   const senha = certeza.meio.querySelector('input'), erro = certeza.meio.querySelector('.cf-erro'), sim = certeza.pe.querySelector('[data-sim]'), nao = certeza.pe.querySelector('[data-nao]');
   const campo = campoDeSenha(senha);
   const travar = (t) => { sim.disabled = nao.disabled = senha.readOnly = t; certeza.el.toggleAttribute('data-travado', t); };
 
-  function perguntar({ nome, terminal }, aoConfirmar) {
+  const week = certeza.meio.querySelector('#dlg-certeza-week');
+
+  function perguntar({ nome, terminal, rehearsal }, aoConfirmar) {
     confirmar = aoConfirmar;
+    // What it would have done last week is read where the decision is made. Too few requests say nothing.
+    week.hidden = !rehearsal || rehearsal.total < ENOUGH;
+    if (!week.hidden) { const { title, whole } = rehearsalText(rehearsal); week.innerHTML = `<b>${escapar(title)}</b>${bar(rehearsal)}<small>${escapar(whole)}</small>`; fill(week); }
     certeza.meio.querySelector('#dlg-certeza-p').innerHTML = `<p>${escapar(tx`${nome} vai mandar mensagens, publicar e mexer nas suas contas sem perguntar. Um e-mail ou site mal-intencionado pode enganar ele. Só pergunta antes de gastar dinheiro, apagar de vez ou mudar senha e acesso.`)}</p>${terminal ? txHtml`<p class="cf-terminal">Este agente tem terminal. Pelo terminal ele pode tudo na máquina onde o Revy Agents roda, sem exceção e sem perguntar: gastar, apagar, trocar senhas e mudar esta própria escolha.</p>` : ''}`;
     travar(false); erro.hidden = true;
     certeza.abrir(nao);
@@ -45,42 +71,32 @@ export function janelaDeCerteza() {
   return janelaUnica;
 }
 
-// The rehearsal (ops/approval/rehearsal.mjs): what last week's requests would have done with the switch on. It is shown while the switch is off.
-const ENOUGH = 5;
-const day = (ms) => new Date(ms).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
-export function rehearsalText({ total, alone, refused }) {
-  if (total < ENOUGH) return { line: tx('Ainda é cedo'), sentences: [tx`Pedidos nos últimos 7 dias: ${total}. Com ${ENOUGH} ou mais, você vê aqui quantos teriam saído sem perguntar.`] };
-  const said = refused.length ? tx`Você disse não a ${refused.length} deles.` : tx('Você não disse não a nenhum deles.');
-  return {
-    line: refused.length ? tx`Você recusou ${refused.length}` : tx`${alone} de ${total}`,
-    sentences: [[tx`${total} pedidos nos últimos 7 dias.`, alone === 1 ? tx('1 teria saído sem perguntar.') : tx`${alone} teriam saído sem perguntar.`, ...(alone ? [said] : [])].join(' ')],
-    note: tx('Isto é sobre os pedidos da semana passada. Não diz que a próxima semana é segura.'),
-  };
-}
-
-// `atual()` returns the agent as the page has it now; `marca(toolkit)` draws the service tablet. Returns { chave, sempre, rehearsal }: the
-// three blocks, for the caller to place, and `receber`, for the data the network brings later.
+// `atual()` returns the agent as the page has it now; `marca(toolkit)` draws the service tablet. Returns { chave, sempre }: the
+// two blocks, for the caller to place, and `receber`, for the data the network brings later.
 export function montarSozinho({ atual, csrf, marca, aoMudar = () => {} }) {
   let ligado, sempre;
   const caixa = document.createElement('div'); caixa.className = 'cf-perigo'; caixa.id = 'sozinho';
-  caixa.innerHTML = txHtml`${ICONE.alerta}<b id="r-soz">Age sozinho</b><button type="button" class="cf-chave" role="switch" data-sozinho aria-checked="false" aria-labelledby="r-soz" aria-describedby="r-soz2"></button><small id="r-soz2"></small>`;
+  caixa.innerHTML = txHtml`${ICONE.alerta}<b id="r-soz">Age sozinho</b><button type="button" class="cf-chave" role="switch" data-sozinho aria-checked="false" aria-labelledby="r-soz" aria-describedby="r-soz2"></button><small id="r-soz2"></small><button type="button" class="cf-week" id="rehearsal"></button>`;
   const lista = document.createElement('button'); lista.type = 'button'; lista.className = 'cf-lin'; lista.id = 'sempre';
-  const rehearsal = document.createElement('button'); rehearsal.type = 'button'; rehearsal.className = 'cf-lin'; rehearsal.id = 'rehearsal';
-  const chave = caixa.querySelector('[data-sozinho]');
+  const chave = caixa.querySelector('[data-sozinho]'), rehearsal = caixa.querySelector('#rehearsal');
 
   const janelaDoSim = janelaDeCerteza(), jSempre = criarJanela({ id: 'dlg-sempre', titulo: tx('Sempre deixar, do chat') }), rehearsalDialog = criarJanela({ id: 'dlg-rehearsal', titulo: tx('E se agisse sozinho?') });
   function paintRehearsal() {
     const data = atual().rehearsal; rehearsal.hidden = ligado || !data;
     if (!data) return;
-    const { line, sentences, note } = rehearsalText(data), refused = data.total < ENOUGH ? [] : data.refused;
-    rehearsal.innerHTML = `<span>${tx('E se agisse sozinho?')}</span><small>${escapar(line)}</small>${ICONE.seta}`;
-    rehearsalDialog.meio.innerHTML = (refused.length ? `<h3 class="cf-rot">${tx('O que você recusou')}</h3><ul>${refused.map((r) => { const action = txDado(r.action); return `<li class="cf-item"><span class="cf-txt"><b>${escapar(action.charAt(0).toUpperCase() + action.slice(1))}</b><small>${escapar([r.where, day(r.when)].filter(Boolean).join(' · '))}</small></span></li>`; }).join('')}</ul>` : '')
-      + sentences.map((s) => `<p class="cf-nota">${escapar(s)}</p>`).join('') + (note ? `<p class="cf-nota">${escapar(note)}</p>` : '');
+    const { title, line } = rehearsalText(data);
+    rehearsal.innerHTML = `<span><b>${escapar(title)}</b><span>${escapar(line)}</span></span>${ICONE.seta}`;
+    if (data.total < ENOUGH) { rehearsalDialog.meio.innerHTML = `<p class="cf-nota">${escapar(line)}</p>`; return; }
+    const said = data.refused.map((r) => { const action = txDado(r.action); return `<li class="cf-item"><span class="cf-txt"><b>${escapar(action.charAt(0).toUpperCase() + action.slice(1))}</b><small>${escapar([r.where, day(r.when)].filter(Boolean).join(' · '))}</small></span></li>`; });
+    rehearsalDialog.meio.innerHTML = `<p class="cf-big"><b>${data.alone}</b> <span>${escapar(tx`de ${data.total}`)}</span></p><p class="cf-big-of">${data.alone === 1 ? tx('pedido da última semana teria saído sem perguntar') : tx('pedidos da última semana teriam saído sem perguntar')}</p>${bar(data)}`
+      + `<ul class="cf-ends">${ends(data).filter(([end, , n]) => n > 0 || end === 'said-no').map(([end, name, n]) => `<li><i class="${end}"></i><span>${name}</span><b>${n}</b></li>`).join('')}</ul>`
+      + (said.length ? `<h3 class="cf-rot">${tx('Teriam saído, e você recusou')}</h3><ul>${said.join('')}</ul>` : '') + `<p class="cf-nota">${tx('Mostra só a semana passada. Não garante a próxima.')}</p>`;
+    fill(rehearsalDialog.meio);
   }
   function pintar() {
     caixa.classList.toggle('on', ligado);
     chave.setAttribute('aria-checked', String(ligado));
-    caixa.querySelector('small').textContent = ligado ? tx('Ligado: envia e publica sem perguntar a você.') : tx('Só pergunta antes de gastar dinheiro, apagar de vez ou mudar senha e acesso. É perigoso: ligue só em agente em que você confia.');
+    caixa.querySelector('#r-soz2').textContent = ligado ? tx('Ligado: envia e publica sem perguntar a você.') : tx('Só pergunta antes de gastar dinheiro, apagar de vez ou mudar senha e acesso. É perigoso: ligue só em agente em que você confia.');
     const marcas = [...new Set(sempre.map((a) => servicoDaAcao(a.acao)))];
     lista.innerHTML = txHtml`<span>Sempre deixar, do chat</span>${sempre.length ? `<i class="cf-logos">${marcas.slice(0, 3).map(marca).join('')}${marcas.length > 3 ? `<b>+${marcas.length - 3}</b>` : ''}</i>` : txHtml('<small>Nenhuma</small>')}${ICONE.seta}`;
     lista.setAttribute('aria-label', sempre.length ? tx`Sempre deixar, do chat: ${sempre.length}` : tx('Sempre deixar, do chat: nenhuma'));
@@ -112,5 +128,5 @@ export function montarSozinho({ atual, csrf, marca, aoMudar = () => {} }) {
     try { await gravar({ tirar: b.dataset.tirar }); mostrarAviso(tx('Salvo')); (jSempre.meio.querySelector('[data-tirar]') ?? jSempre.el.querySelector('[data-fechar]')).focus(); } catch (x) { mostrarAviso(x.message, { ms: 8000 }); b.disabled = false; }
   });
   receber(atual());
-  return { chave: caixa, rehearsal, sempre: lista, receber };
+  return { chave: caixa, sempre: lista, receber };
 }

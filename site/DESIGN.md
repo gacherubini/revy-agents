@@ -462,11 +462,12 @@ Duas esperas, as duas em `waiting.mjs` e `shell.css`, monocromáticas:
   de cada conta, sem duas linhas iguais.
 - **Ajustes:** uma pilha de linhas que dividem a altura que sobra: "Aprende com você" com a chave, e as que abrem janela, com o resumo à
   direita: Modelo (ou Etapas no Desenvolvedor, Prospecção na de prospecção), Rotinas e Pessoas.
-- **Age sozinho:** a segunda linha dos Ajustes, na mesma caixa das outras. Desligado, a dica inteira fica embaixo, em vermelho. Ligado é
-  discreto: a linha encurta, e só o ícone, ela e a chave levam a cor (`--perigo*`), mais um triângulo no menu. Nada de caixa vermelha, contorno
-  no personagem ou etiqueta no título.
-- **E se agisse sozinho?:** a linha seguinte, só com a chave desligada. À direita, quantos pedidos dos últimos 7 dias você recusou e
-  teriam saído sem perguntar; sem nenhum, quantos teriam saído. A janela traz os recusados primeiro, depois a frase inteira. Com menos de 5 pedidos, "Ainda é cedo".
+- **Acts on its own:** the second line of Settings, in the same box as the others. Off, the whole hint sits below in `--muted`, and only the triangle has the danger color. On, it
+  stays quiet: the line gets shorter, and only the icon, the line and the switch take the color (`--perigo*`), plus a triangle in the menu. No red box, outline on the character or tag
+  in the title.
+- **What if it acted on its own?:** inside that card, below a thin line, only while the switch is off: "21 of 23 would have gone out on their own" and how many you said no to. It opens
+  the window: the number in large type, a bar with the four ends of the week's requests (yes, no answer, no, would still ask), the count of each, and the ones you said no to. Red is only for
+  those. The same bar is in the "Are you sure?", above the password, from here and from Preferences. With fewer than 5 requests the line says it is too soon, and the window says why.
 - **Sempre deixar, do chat:** a linha seguinte, com as marcas dos serviços liberados. A janela lista cada ação com a conta embaixo e "Voltar a
   perguntar".
 - **O que grava quando:** nome, papel, grupo, o que faz e instruções esperam o Salvar. Contas, chaves, personagem, modelo, etapas, rotinas e

@@ -99,13 +99,17 @@ async function counts(log) {
   await log.gravar({ id: "1".repeat(16), agente: `ana--${OTHER}`, titulo: "x", criado: NOW, expira: NOW + 1, estado: "recusado", wouldPass: true });
   const seen = await rehearsal(log, { id: AGENT }, NOW + 3_600_000);
   assert.deepEqual({ ...seen, refused: seen.refused.map(({ id: _, ...r }) => r) }, {
-    total: 23, alone: 21,
+    total: 23, alone: 21, unanswered: 19,
     refused: [1, 0].map((i) => ({ action: `mandar um e-mail para p${i}@z.com`, where: "Gmail · Personal", when: NOW + i * 60_000 })).map((r, i) => ({ ...r, where: seen.refused[i].where })),
   });
+  // One that got its yes is not without an answer.
+  const sent = await ask({ log, params: { recipient_email: "yes@z.com" }, at: NOW + 3_500_000 });
+  await decidir(log, { id: sent.answer.aprovacao.id, pessoa: "ana", decisao: "aceitar" }, NOW + 3_500_001);
+  const after = await rehearsal(log, { id: AGENT }, NOW + 3_600_000); assert.deepEqual([after.total, after.alone, after.unanswered], [24, 22, 19]);
   // A deleted agent's requests are not those of another with the same id.
-  assert.equal((await rehearsal(log, { id: AGENT, born: new Date(NOW + 20 * 60_000).toISOString() }, NOW + 3_600_000)).total, 3);
+  assert.equal((await rehearsal(log, { id: AGENT, born: new Date(NOW + 20 * 60_000).toISOString() }, NOW + 3_600_000)).total, 4);
   // Seven days on, only the newer ones are left.
-  assert.equal((await rehearsal(log, { id: AGENT }, NOW + GUARDA_MS + 20 * 60_000)).total, 2);
+  assert.equal((await rehearsal(log, { id: AGENT }, NOW + GUARDA_MS + 20 * 60_000)).total, 3);
 }
 test("counts the week, with what was refused and would have passed, the newest first", () => counts(registroEmMemoria()));
 test("counts the same in the database", { skip: semBanco }, async (t) => { const db = await bancoDeTeste(t, { migrado: true }); await counts(registroNoBanco(async () => db)); });
@@ -116,7 +120,7 @@ test("the sheet has the rehearsal only while the agent asks, and opens without t
   const { id } = criarAgente(raiz, { nome: "Zq", personagem: "ideias", faz: "Testa.", instrucoes: "", contas: [] }, NOW), registro = registroEmMemoria();
   await registro.gravar({ id: "a", agente: `ana--${id}`, titulo: "Você quer sair?", onde: "x", criado: NOW + 1, expira: NOW + 2, estado: "recusado", wouldPass: true });
   const sheet = (autonomia, log = registro) => withRehearsal({ raiz, registro: log, agentes: [{ id, autonomia }], agora: NOW + 5 }).then(([a]) => a);
-  assert.deepEqual((await sheet("pergunta")).rehearsal, { total: 1, alone: 1, refused: [{ id: "a", action: "sair", where: "x", when: NOW + 1 }] });
+  assert.deepEqual((await sheet("pergunta")).rehearsal, { total: 1, alone: 1, unanswered: 0, refused: [{ id: "a", action: "sair", where: "x", when: NOW + 1 }] });
   assert.equal("rehearsal" in await sheet("sozinho"), false);
   assert.deepEqual(await sheet("pergunta", { listar: async () => { throw new Error("down"); } }), { id, autonomia: "pergunta" });
 });
