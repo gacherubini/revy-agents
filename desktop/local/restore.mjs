@@ -30,6 +30,9 @@ const databaseSize = (dump) => 200 * MB + 5 * dump;
 // A disk that filled up although the numbers said it would fit: free at least this.
 const SOME_ROOM = 200 * MB;
 
+// A database server that a killed process was turning on takes a moment to show up, and only then can be turned off.
+const serverShowsUp = () => new Promise((r) => setTimeout(r, 500));
+
 const firstExisting = (path) => { while (!existsSync(path) && dirname(path) !== path) path = dirname(path); return path; };
 const sizeOr0 = (file) => { try { return statSync(file).size; } catch { return 0; } };
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
@@ -76,6 +79,8 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
   const places = pastasDeDados(data), database = join(places.banco, "pg");
   // One at a time. `opening`: the last open, which `stop` cuts in the middle. `opened`: what `restore` needs of it.
   let queue = Promise.resolve(), opening = null, opened = null;
+  // `building`: the process of the restore that is running. `leaving`: a `discard` came, so it stops there.
+  let building = null, leaving = false;
   const inTurn = (work) => { const turn = queue.then(work); queue = turn.catch(() => {}); return turn; };
   function stop() {
     if (!opening) return;
@@ -244,9 +249,10 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
       for (const stage of Object.values(stages)) await mkdir(stage, { mode: 0o700 });
       const common = { key, home, database, stages, postgres: resources.postgres };
       // The process that builds outlives an app that dies: the next start needs its number.
-      const inJournal = { aoProgresso: tell, onStart: ({ pid }) => note({ ...record, pid }) };
+      const inJournal = { aoProgresso: tell, onStart: (child) => { building = child; note({ ...record, pid: child.pid }); if (leaving) matarArvore(child); } };
       const kept = install && await task("keep-copy", { ...common, workspace: target, perfil: install.perfil, state: install.state, folder: record.copy }, inJournal);
       const built = kept?.code ? kept : await task("build-restore", { ...common, opened: join(folder, "files"), name, perfil, folder: target, fullAccess: fullAccess === true, ghConfig: places.ghConfig }, inJournal);
+      if (leaving) throw new Error("discarded");
       if (built.moves) {
         // The configuration of an installation already prepared: the app opens inside it, without the first setup.
         const setAside = await place({ target, here, built, record, stamp, config: { modo: "local", workspace: target, dono: slug, endereco: null, conectarVisto: true } }, tell);
@@ -258,6 +264,8 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
       }
       failure = built;
     } catch (e) { failure = { code: e.refusal ?? (e.code === "ENOSPC" ? "no-space" : { keep: "copy-failed", chats: "database-failed" }[step] ?? "place-failed"), cause: e.code ?? "stopped" }; }
+    building = null;
+    if (leaving) await serverShowsUp();
     let stuck = false;
     try { await undo(record); } catch (e) { stuck = true; log(`restore: not undone, stays for the next start: ${e.code}`); }
     const { code, cause, reason = "files" } = failure;
@@ -317,11 +325,17 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
       });
     },
 
-    // Deletes what is open and unencrypted. Any time: also with nothing open, or in the middle of an `open`.
+    // Deletes what is open and unencrypted. Any time: also with nothing open, or in the middle of an `open` or a `restore`, which stops and
+    // undoes what it did; one already putting things in place ends first.
     discard() {
       stop();
-      return inTurn(erase);
+      leaving = true;
+      if (building) matarArvore(building);
+      return inTurn(() => { leaving = false; return erase(); });
     },
+
+    // Is there a restore that didn't end, for `recover`?
+    pending: () => existsSync(journal),
 
     // When the app starts, before any service: a restore cut in the middle is undone ("undone"), or ended when everything was already in
     // its place ("finished"), and what was open and unencrypted goes. "stuck": a piece could not go back, because another program holds it.
@@ -331,8 +345,7 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
         const record = readJson(journal);
         let outcome = "nothing";
         if (record) try {
-          // A server it was turning on takes a moment to show up, and only then can be turned off.
-          if (record.pid && await killLooseTask(record.pid)) await new Promise((r) => setTimeout(r, 500));
+          if (record.pid && await killLooseTask(record.pid)) await serverShowsUp();
           await turnOff(currentInstall()?.folder);
           outcome = await settle(record);
         } catch (e) { log(`restore: not undone: ${e.code}`); outcome = "stuck"; }

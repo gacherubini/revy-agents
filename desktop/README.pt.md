@@ -110,13 +110,16 @@ O `npm install` no Mac recusa o `@embedded-postgres/windows-x64` (`os: win32`): 
   sobe o serviço, que só volta se cair com erro. Só roda com o app aberto (o computador desligado desconecta).
 - Tela "preparando" (primeira instalação e toda abertura): barra de 0 a 100% que só anda para frente e só chega a 100% com o
   painel respondendo (`{ passo: "pronto" }` do `local-mode.mjs`). A conta fica em `pages/progress.js` (pesos por passo,
-  teto, o que "já está aqui" não gasta barra), com teste em `progress.test.mjs`. Os avisos trazem `fracao` e `teto` quando
-  há medida: as entradas que o tar já extraiu (ou o log silly do npm, na reserva) para o OpenClaw
+  teto, o que "já está aqui" não gasta barra), com teste em `progress.test.mjs`; quem pinta é o `pages/meter.js`, aqui e ao
+  restaurar. Os avisos trazem `fracao` e `teto` quando há medida: as entradas que o tar já extraiu (ou o log silly do npm, na reserva) para o OpenClaw
   (`local/openclaw-prebuilt.mjs`, `local/progress-npm.mjs`) e o tamanho do binário do Claude Code no disco
   contra o `unpackedSize` do registro.
 - Backup: um por dia, cifrado, em `~/Revy-backups`, com o app aberto (o `backupLocal` do motor, na rodada lenta do timer). Ajustes › Backup o manda
   para a nuvem ou para outra pasta; "Escolher pasta" abre a janela do sistema (`revyApp.esteComputador.escolherPasta`), só com a Revy neste
   computador. Guia: [docs/backup.md](../docs/backup.md).
+- Restaurar um backup: "Restaurar um backup" na primeira tela (`pages/restore.html`). O `local/restore.mjs` abre o arquivo, põe tudo no lugar e desfaz o que
+  parar no meio; o `local/restore-screen.mjs` é o que a página pede ao app. Enquanto uma restauração roda ou precisa ser desfeita, o menu do ícone não abre
+  mais nada. A cada abertura, antes de qualquer serviço, o app termina ou desfaz a que foi cortada.
 - Fora por enquanto: assinatura paga (Apple e Microsoft).
 - Testar sem mexer na Revy instalada nem no seu `~`: `REVY_DADOS=<pasta> REVY_CASA=<pasta> npm start`.
 

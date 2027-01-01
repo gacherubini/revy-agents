@@ -1,7 +1,7 @@
 /* Same look as the dashboard's sign-in (site/public/signin.css): black, Sora on titles, Manrope on text, the team and its threads beside it. */
 @font-face { font-family: Sora; src: url(assets/sora.woff2) format("woff2"); font-weight: 100 800; }
 @font-face { font-family: Manrope; src: url(assets/manrope.woff2) format("woff2"); font-weight: 200 800; }
-:root { color-scheme: dark; accent-color: #fff; --fundo: #000000; --texto: #ffffff; --fraco: #a8a8a8; --borda: #2a2a2a; --campo: #141414; --acao: #ffffff; --acao-texto: #000000; --erro: #ff8a7a; }
+:root { color-scheme: dark; accent-color: #fff; --fundo: #000000; --texto: #ffffff; --fraco: #a8a8a8; --borda: #2a2a2a; --campo: #141414; --acao: #ffffff; --acao-texto: #000000; --erro: #ff8a7a; --aviso: #fbbf24; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
@@ -123,6 +123,79 @@ label.opcao strong { display: block; color: var(--texto); font-size: 14px; font-
 .codigo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 14px; margin: 0 0 14px; border: 1px solid var(--borda); border-radius: 14px; background: var(--campo); }
 .codigo span { color: var(--fraco); font-size: 13px; }
 .codigo strong { flex: 1; font: 600 22px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .12em; }
+
+/* ---- restoring a backup: its entry on the first screen and restore.html ---- */
+main.roomy { padding: 40px 0; }
+/* Not a place to run, so it doesn't have the fill of the other two. */
+.escolha.restore-entry { margin-top: 14px; background: transparent; }
+.escolha.restore-entry:hover { background: #191919; }
+.escolha.restore-entry strong { font-size: 16px; }
+
+.restore p { text-wrap: pretty; }
+.restore form { display: grid; gap: 20px; margin-top: 24px; }
+.restore .label { font-size: 13px; font-weight: 600; }
+.restore small, .restore fieldset.escolha-acesso small { display: block; font-size: 13px; line-height: 1.5; }
+.restore .erro-campo { margin: 0; font-size: 13px; }
+.restore .campo { min-width: 0; }
+.restore .linha input { text-overflow: ellipsis; }
+.restore .linha button { flex: none; min-width: 116px; padding-inline: 12px; }
+.restore input::placeholder { color: var(--fraco); opacity: 1; }
+.restore [aria-invalid="true"] { border-color: var(--erro); }
+.restore .acoes { gap: 12px; margin: 0; }
+.restore .acoes.end { justify-content: flex-end; }
+.restore button.link { min-height: 44px; margin-left: -8px; padding: 0 8px; }
+.restore button.link:hover { color: var(--texto); }
+.restore fieldset.escolha-acesso { gap: 12px; padding: 14px 16px 16px; min-width: 0; }
+.restore .opcao input { width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; }
+.restore .opcao input:focus-visible { outline: 2px solid #8a8a8a; outline-offset: 2px; }
+/* The summary is the tallest step: without the icon, its button fits a 1280x800 window. */
+main[data-step="summary"] { padding-bottom: 32px; }
+main[data-step="summary"] > img { display: none; }
+main[data-step="summary"] form { gap: 16px; margin-top: 20px; }
+
+/* The open backup. The date is what the person looks for; the rest supports it. */
+.facts { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 0; padding: 16px 18px; background: var(--campo); border: 1px solid var(--borda); border-radius: 18px; font-size: 14px; color: var(--fraco); }
+.facts dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts .when { grid-column: 1 / -1; font: 600 20px/1.35 Sora, Manrope, sans-serif; letter-spacing: -.02em; color: var(--texto); }
+.facts .size { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.facts .back { grid-column: 1 / -1; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--borda); color: var(--texto); }
+
+/* A dot of color and the text; the rest stays neutral. */
+.notice { display: grid; grid-template-columns: 8px 1fr; gap: 2px 12px; margin: 0; overflow-wrap: anywhere; }
+.notice::before { content: ""; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--aviso); }
+.notice.error::before { background: var(--erro); }
+.notice.calm::before { background: var(--fraco); }
+.notice strong { font-size: 14px; font-weight: 600; }
+.notice p { grid-column: 2; margin: 0; font-size: 13px; }
+
+/* The exchange: what comes in above, what goes out below. */
+.swap { margin: 0; border: 1px solid var(--borda); border-radius: 18px; background: var(--campo); }
+.swap > div { display: grid; grid-template-columns: 76px 1fr; padding: 16px 18px; }
+.swap > div + div { border-top: 1px solid var(--borda); }
+.swap dt { padding-top: 2px; font-size: 13px; color: var(--fraco); }
+.swap dd { margin: 0; min-width: 0; font-size: 14px; color: var(--fraco); overflow-wrap: anywhere; }
+.swap dd strong { display: block; font-size: 16px; font-weight: 600; color: var(--texto); }
+.swap .path { display: block; }
+.restore .yes { padding: 14px 16px; border: 1px solid #4a4a4a; border-radius: 14px; }
+.restore .yes > span { color: var(--texto); font-size: 14px; }
+.restore .yes:has([aria-invalid]) { border-color: var(--erro); }
+
+.restore ol.etapas { margin-bottom: 0; }
+.after { margin-top: 28px; }
+.after:not(:has(> .acoes:not([hidden]))) { display: none; }
+.after .notice { margin-bottom: 24px; }
+/* What the person has to know at the end. */
+.know { list-style: none; margin: 24px 0 28px; padding: 0; border-top: 1px solid var(--borda); }
+.know li { padding: 14px 0; border-bottom: 1px solid var(--borda); font-size: 14px; color: var(--fraco); }
+.know strong { display: block; color: var(--texto); font-weight: 600; }
+.know .path { display: block; margin: 4px 0; color: var(--texto); overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 420px) {
+  .swap > div { grid-template-columns: 1fr; gap: 2px; }
+  .restore .linha button { min-width: 100px; }
+  .facts .when { font-size: 18px; }
+  .restore fieldset.escolha-acesso legend { font-size: 12px; }
+}
 
 /* The team, at the left on a wide window. Decoration only: it leaves on a narrow one, where the form takes everything. */
 @media (min-width: 900px) {

@@ -1,5 +1,5 @@
 // Mode B rules not depending on Electron, to test with node --test.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, posix, win32 } from "node:path";
 import { bashDoMinGit } from "./paths.mjs";
 
@@ -155,4 +155,13 @@ export async function trocarDeModo({ desligar, gravar, abrirModo, log = () => {}
 export function voltaAoLocal({ workspace, dono } = {}, existe) {
   if (typeof workspace !== "string" || !workspace || typeof dono !== "string" || !dono) return "preparar";
   return existe(join(workspace, "config", "cliente.json")) && existe(join(workspace, ".env")) ? "religar" : "preparar";
+}
+
+// The installation this app has on this computer, also turned off, for a restore (restore.mjs): { owner, folder }, or null.
+export function currentInstall(config, { exists = existsSync, read = readFileSync } = {}) {
+  if (voltaAoLocal(config, exists) !== "religar") return null;
+  const { workspace: folder, dono } = config;
+  let name;
+  try { name = JSON.parse(read(join(folder, "config", "pessoas.json"), "utf8"))[dono]?.nome?.trim(); } catch { /* the id, then */ }
+  return { owner: name || dono, folder };
 }

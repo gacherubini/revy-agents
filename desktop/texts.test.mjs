@@ -24,6 +24,15 @@ test("each screen text has English, screen loads dictionary before own script", 
   }
 });
 
+test("the sentences restore.js writes have English", () => {
+  const sentences = [...ler("pages", "restore.js").replace(/^\s*\/\/.*$/gm, "").matchAll(/"([^"\n]*)"|`([^`]*)`/g)].map(([, plain, template]) => {
+    let n = 0;
+    return plain ?? template.replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, () => `{${n++}}`);
+  }).filter((x) => /^[A-ZÉ][a-zà-ú]* ?[a-zà-ú]/.test(x));
+  assert.ok(sentences.length > 50, String(sentences.length));
+  for (const x of sentences) assert.ok(Object.hasOwn(EN, x), x);
+});
+
 test("menus, notices and progress have English; in Portuguese sentence unchanged", () => {
   const main = ler("main.mjs"), rotulos = [...main.matchAll(/(?:label|title|content|erro): (?:tx\()?"([^"]+)"/g)].map((m) => m[1]);
   const andamento = ["local/local-mode.mjs", "local/task.mjs", "local/restore.mjs"].flatMap((f) => [...ler(f).matchAll(/texto(?:: | = (?:\w+ \? )?)"([^"]+)"/g)].map((m) => m[1]).filter(Boolean));

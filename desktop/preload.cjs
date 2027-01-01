@@ -25,6 +25,17 @@ if (location.protocol === "file:") {
     devClaude: () => ipcRenderer.invoke("revy:dev-claude"),
     aoCodigoDoGithub: (fn) => ipcRenderer.on("revy:dev-codigo", (_e, c) => fn(c)),
     aoAndamentoDoNavegador: (fn) => ipcRenderer.on("revy:dev-navegador-andamento", (_e, l) => fn(l)),
+    // Restoring a backup (local/restore-screen.mjs). The file's path stays in the main process; the answers are those of local/restore.mjs.
+    restore: {
+      start: () => ipcRenderer.invoke("revy:restore-start"),
+      resume: () => ipcRenderer.invoke("revy:restore-resume"),
+      chooseFile: () => ipcRenderer.invoke("revy:restore-choose-file"),
+      open: (key) => ipcRenderer.invoke("revy:restore-open", key),
+      confirm: (request) => ipcRenderer.invoke("revy:restore-confirm", request),
+      cancel: () => ipcRenderer.invoke("revy:restore-cancel"),
+      undo: () => ipcRenderer.invoke("revy:restore-undo"),
+      openApp: () => ipcRenderer.invoke("revy:restore-open-app"),
+    },
   });
 }
 

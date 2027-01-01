@@ -99,7 +99,7 @@ test("leftovers of an installation the app doesn't know are set aside with the y
 
 // An installation here, the backup open, and what has to be true after a refusal: everything as before, and trying again possible.
 async function exchange({ postgres, ...options } = {}) {
-  const { app: source } = await databases(), { file } = await makeBackup({ dump: source.dump }), a = app({ postgres: postgres ?? BIN, ...options }), here = await installHere(a);
+  const { app: source } = await databases(), { file } = await makeBackup({ dump: source.dump }), a = Object.assign(app({ postgres: postgres ?? BIN, ...options }), { file }), here = await installHere(a);
   await a.open({ file });
   const before = mine(a), fails = async (expected) => {
     const answer = await a.restore({ replace: true });
@@ -179,13 +179,31 @@ test("recover: an app killed in the middle of an exchange is as before or alread
 
 test("recover: what can't go back yet stops the app from going on, and the next try ends it", { skip: NO_RESTORE, timeout: 120_000 }, async () => {
   const { app: source } = await databases(), { file } = await makeBackup({ dump: source.dump }), a = app({ postgres: BIN }), { folder, rows } = await installHere(a), before = mine(a);
+  assert.equal(a.pending(), false);
   await killedAt(a, "place 4", { file, folder, replace: true, install: { owner: "beto-lima", folder } });
   chmodSync(dirname(folder), 0o555);
   assert.equal(await a.recover(), "stuck");
+  assert.equal(a.pending(), true);
   await a.open({ file });
   assert.deepEqual(await a.restore({ replace: true }), { ok: false, code: "place-failed", step: "check", stuck: true }, "a new restore doesn't lose the way back");
   chmodSync(dirname(folder), 0o755);
   assert.equal(await a.recover(), "undone");
+  assert.equal(a.pending(), false);
   assert.deepEqual(mine(a), before);
   assert.deepEqual(await restoredRows(a, folder), rows);
+});
+
+// Quitting the app calls discard.
+test("discard in the middle of an exchange: it stops, everything goes back, and nothing stays open", { skip: NO_RESTORE, timeout: 120_000 }, async () => {
+  let at = "", leaving;
+  const { a, here } = await exchange({ onProgress: (p) => { if (p.passo === at) leaving ??= a.discard(); } }), before = mine(a);
+  for (at of ["keep", "chats"]) {
+    leaving = null;
+    const answer = await a.restore({ replace: true });
+    assert.deepEqual([answer.ok, answer.step], [false, at]);
+    await leaving;
+    assert.deepEqual([mine(a), stages(a), copiesOf(a), postgresOf(a.base)], [before, [], [], []]);
+    assert.deepEqual(await restoredRows(a, here.folder), here.rows);
+    await a.open({ file: a.file });
+  }
 });

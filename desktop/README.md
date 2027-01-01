@@ -110,13 +110,16 @@ On Mac, `npm install` rejects `@embedded-postgres/windows-x64` (`os: win32`). Fi
   starts the service, which restarts only if it crashes with an error. It works only while the app is open (turning off the computer disconnects it).
 - "Preparing" screen (first installation and every launch): a progress bar from 0 to 100% that only moves forward and reaches 100% only when
   the dashboard responds (`{ passo: "pronto" }` from `local-mode.mjs`). The calculation is in `pages/progress.js` (weights per step,
-  cap, steps that are "already here" do not consume the bar), tested in `progress.test.mjs`. Notifications include `fracao` and `teto` when
-  a measurement is available: the entries tar has extracted (or npm's silly log, on fallback) for OpenClaw
+  cap, steps that are "already here" do not consume the bar), tested in `progress.test.mjs`; `pages/meter.js` paints it, here and when
+  restoring. Notifications include `fracao` and `teto` when a measurement is available: the entries tar has extracted (or npm's silly log, on fallback) for OpenClaw
   (`local/openclaw-prebuilt.mjs`, `local/progress-npm.mjs`) and the Claude Code binary's size on disk
   compared with the registry's `unpackedSize`.
 - Backup: one a day, encrypted, in `~/Revy-backups`, while the app is open (the engine's `backupLocal`, in the timer's slow run). Settings › Backup sends it
   to the cloud or to another folder; "Choose folder" opens the system's window (`revyApp.esteComputador.escolherPasta`), only with Revy on this
   computer. Guide: [docs/en/backup.md](../docs/en/backup.md).
+- Restoring a backup: "Restore a backup" on the first screen (`pages/restore.html`). `local/restore.mjs` opens the file, puts it in place and undoes what stops
+  halfway; `local/restore-screen.mjs` is what the page asks of the app. While a restore is running or has to be undone, the tray opens nothing else.
+  On every launch, before any service, the app ends or undoes one that was cut.
 - Not included yet: paid code signing (Apple and Microsoft).
 - Test without touching the installed Revy or your `~`: `REVY_DADOS=<pasta> REVY_CASA=<pasta> npm start`.
 
