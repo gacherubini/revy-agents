@@ -2846,6 +2846,12 @@ export function criarEsteira({
     if (!card) throw erro(404, "Card não encontrado.");
     return (await Promise.resolve(ciclo.linhasMudadas?.({ conversa: card.conversa })).catch(() => null)) ?? null;
   }
+  // The change of one file of that list; null for any other name (cycle.mjs).
+  async function fileChange({ numero, name }) {
+    const card = await lerCard(banco, numeroDoCard(numero));
+    if (!card) throw erro(404, "Card não encontrado.");
+    return (await Promise.resolve(ciclo.fileChange?.({ conversa: card.conversa, name })).catch(() => null)) ?? null;
+  }
   // The queue moves by arrival order (the card number), or the order the owner set (`ordem`, reordenar). In the background, the first starts as always; the others only with room on the
   // computer now, one at a time. Whoever arrived later does not get ahead of whoever waits for room (`cheio`). Two that touch the same file move together: each has its
   // worktree, and a real conflict goes back to Dev before the PR goes in (devolverConflito).
@@ -4292,6 +4298,6 @@ export function criarEsteira({
 
   return {
     githubRepos, criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, reordenar, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, reverterMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados, adotar, retrato,
+    mandarNaMain, reverterMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados, fileChange, adotar, retrato,
   };
 }

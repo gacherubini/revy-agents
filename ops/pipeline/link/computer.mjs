@@ -73,7 +73,7 @@ export function runAtHome({ url, key, headers: first = {}, raiz = raizDoWorkspac
     if (!ACTIONS.includes(name)) throw Object.assign(new Error("not on the list"), { status: 400 });
     const [one, ...rest] = args, numero = Number(one?.numero ?? one);
     // Stop does not wait for anything.
-    if (name === "parar" || name === "arquivosMudados") return esteira[name](...args);
+    if (["parar", "arquivosMudados", "fileChange"].includes(name)) return esteira[name](...args);
     const given = Array.isArray(one?.anexos) ? [{ ...one, anexos: one.anexos.map((n) => join(pastaDeTrabalho(raiz, numero), "anexos", String(n).replace(/^.*[/\\]/, ""))) }, ...rest] : args;
     try { return await esteira[name](...given); } finally { esteira.tique().catch(fail); }
   }

@@ -126,7 +126,7 @@
   "site/server/agent-sweep.test.mjs": 34,
   "site/server/agent.test.mjs": 6,
   "site/server/agents-alike-layout.test.mjs": 36,
-  "site/server/agents-board-layout.test.mjs": 95,
+  "site/server/agents-board-layout.test.mjs": 107,
   "site/server/agents.test.mjs": 11,
   "site/server/attachments.test.mjs": 7,
   "site/server/backup.test.mjs": 14,

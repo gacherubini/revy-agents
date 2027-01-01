@@ -15,6 +15,7 @@
 //  - full access always (owner's decision, 19 Dec 2026): every conversation writes and the server commits and pushes; there is
 //    no more read-only mode or "Unlock writing" switch. Approval of external systems remains in the hooks.
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { TRAVAS_GIT, ambienteGit } from "./safe-git.mjs";
 import { cabeNo, padroesDoRecorte, podeGravar, porGitVazio, veDoRecorte } from "./project-subset.mjs";
@@ -48,6 +49,20 @@ const PARADO = "Save work in progress";
 export const DIAS_PARADA = 7;
 const SEM_GH = "O GitHub CLI (gh) não está instalado neste computador. Instale de https://cli.github.com e rode `gh auth login`.";
 const GH_SEM_LOGIN = "O GitHub CLI (gh) deste computador está sem login. Rode `gh auth login` nele.";
+// Past this a file's change is not read on the screen (fileChange).
+const MAX_CHANGED_LINES = 3000, MAX_CHANGE_CHARS = 300_000;
+// A character that hides or turns the order of what is around it shows as its code: the change has to be read as it is.
+const HIDDEN = /[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069]/g;
+// git's patch of one file, without its header.
+function patchLines(patch) {
+  const lines = patch.split("\n"), from = lines.findIndex((l) => l.startsWith("@@"));
+  if (from < 0) return [];
+  if (lines.at(-1) === "") lines.pop();
+  return lines.slice(from).map((l) => {
+    const stretch = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(l);
+    return stretch ? ["@", Number(stretch[1])] : [l[0], l.slice(1).replace(/\r$/, "").replace(HIDDEN, (x) => `[U+${x.codePointAt(0).toString(16).toUpperCase()}]`)];
+  });
+}
 // How many new untracked files descartarMudancas lists for the card event.
 const MAX_NOVOS = 20;
 // Never push to these (case-insensitive), nor to the repo default, nor to what GitHub marks as protected.
@@ -1020,15 +1035,42 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch { return null; }
   }
 
-  // The same files with added and removed lines, for the screen: [{ nome, mais, menos }] (null in both for binary files), or null.
+  // What changed between the two ends of the card: { base, head, files }. `version` tells one change of a file from the next.
+  async function changedLines(e) {
+    conferirPonteiro(e);
+    const head = await exigirWt(e, ["rev-parse", "HEAD"]), base = await exigirWt(e, ["merge-base", head, e.base ?? `origin/${e.padrao ?? "main"}`]);
+    const parts = (await exigirWt(e, ["diff", "--raw", "--no-abbrev", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base, head])).split("\0").filter(Boolean);
+    const versions = new Map(), files = [];
+    // First ":<modes> <blobs> <letter>" and the name, for every file; then "<added>\t<removed>\t<name>", for every file.
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i].startsWith(":")) { versions.set(parts[i + 1], createHash("sha256").update(parts[i]).digest("hex").slice(0, 16)); i++; continue; }
+      const [, mais, menos, nome] = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(parts[i]);
+      files.push({ nome, mais: mais === "-" ? null : Number(mais), menos: menos === "-" ? null : Number(menos), version: versions.get(nome) });
+    }
+    return { base, head, files };
+  }
+
+  // The same files with added and removed lines, for the screen: [{ nome, mais, menos, version }] (null in both counts for binary files), or null.
   async function linhasMudadas({ conversa }) {
     const e = ler(conversa);
     if (!e?.worktree) return null;
+    try { return (await changedLines(e)).files; } catch { return null; }
+  }
+
+  // The change of one of those files: { name, version, lines: [[sign, text]] }, where the sign is git's ("+", "-", " ", "\\") or "@", with the number of the
+  // first line of a stretch. `binary` or `big` comes in place of `lines`. null for a name outside the card's list: it never reaches git.
+  async function fileChange({ conversa, name }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return null;
     try {
-      conferirPonteiro(e);
-      const base = await exigirWt(e, ["merge-base", "HEAD", e.base ?? `origin/${e.padrao ?? "main"}`]);
-      const saida = await exigirWt(e, ["diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base, "HEAD"]);
-      return saida.split("\0").filter(Boolean).map((l) => { const [, mais, menos, nome] = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(l); return { nome, mais: mais === "-" ? null : Number(mais), menos: menos === "-" ? null : Number(menos) }; });
+      const { base, head, files } = await changedLines(e), file = files.find((f) => f.nome === name);
+      if (!file) return null;
+      const is = { name, version: file.version };
+      if (file.mais === null) return { ...is, binary: true };
+      if (file.mais + file.menos > MAX_CHANGED_LINES) return { ...is, big: true };
+      const r = await gitWt(e, ["diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "-U3", base, head, "--", `:(top,literal)${name}`]);
+      if (r.status !== 0) return null;
+      return r.stdout.length > MAX_CHANGE_CHARS ? { ...is, big: true } : { ...is, lines: patchLines(r.stdout) };
     } catch { return null; }
   }
 
@@ -1377,5 +1419,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turn stopped by the button: the flag stays in the state until the conversation's next message reads it (and erases it).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, bringBranch, conflitoComPadrao, joinedSince, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, bringBranch, conflitoComPadrao, joinedSince, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, fileChange, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
 }

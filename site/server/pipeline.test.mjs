@@ -1518,6 +1518,22 @@ test('files: what branch changed, with lines; forged number 400', async (t) => {
   assert.equal((await ler('7;ls')).status, 400);
 });
 
+test('file: the change of one file of the list; a name outside it gets nothing', async (t) => {
+  const raiz = await comDesign(t), agentes = JSON.parse(await readFile(arquivoAgentes(raiz), 'utf8')), id = linhaDoCard().agente, asked = [];
+  const withChat = async (chat) => { agentes.agentes[id] = { ...agentes.agentes[id], nome: 'X', esteira: { ...agentes.agentes[id]?.esteira, chat } }; await writeFile(arquivoAgentes(raiz), JSON.stringify(agentes)); };
+  await withChat(true);
+  const change = { name: 'src/a b.js', version: 'v1', lines: [['@', 1], ['+', '<b>']] };
+  const esteira = { fileChange: async (o) => { asked.push(o); return o.numero === 7 && o.name === change.name ? change : null; }, recuperar: async () => {}, tique: async () => {} };
+  const { url, entrar } = await subir(t, { raiz, banco: bancoComCard(linhaDoCard()), esteira });
+  const headers = await entrar('gustavo', 'senha-do-gustavo-1'), read = (n, name) => fetch(`${url}/api/esteira/arquivo?numero=${n}${name === undefined ? '' : `&nome=${encodeURIComponent(name)}`}`, { headers });
+  assert.deepEqual((await (await read(7, change.name)).json()).change, change);
+  for (const name of ['.env', '../../.env', '/etc/passwd', '', undefined]) { const r = await read(7, name); assert.equal(r.status, 404, String(name)); assert.equal((await r.json()).change, undefined); }
+  assert.equal((await read('7;ls', change.name)).status, 400);
+  assert.equal((await fetch(`${url}/api/esteira/arquivo?numero=7&nome=x`, { redirect: 'manual' })).ok, false, 'without a login');
+  const before = asked.length; await withChat(false);
+  assert.equal((await read(7, change.name)).status, 404); assert.equal(asked.length, before, 'with the chat off nobody is asked');
+});
+
 test('fix before: owner only, CSRF and own origin; sends number and commit, calls tick and passes 409', async (t) => {
   const raiz = await fixture(t), chamadas = [];
   const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });

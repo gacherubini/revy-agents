@@ -690,13 +690,16 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
     async ler(caminho, consulta, { dono, pessoa }) {
       if (caminho === "/api/esteira/cards") return cards(consulta);
       if (caminho === "/api/esteira/card") return card(consulta);
-      if (caminho === "/api/esteira/arquivos") {
+      if (caminho === "/api/esteira/arquivos" || caminho === "/api/esteira/arquivo") {
         const n = consulta.get("numero") ?? "";
         if (!/^[1-9]\d{0,8}$/.test(n)) throw erro(400, "Card inválido.");
         // It is the popup's: with the chat off the route does not exist.
         const c = await lerCard(banco, Number(n));
         if (c && !chatLigado(raiz, c.agente)) throw erro(404, "Card não encontrado.");
-        return { arquivos: await esteira.arquivosMudados(Number(n)) };
+        if (caminho === "/api/esteira/arquivos") return { arquivos: await esteira.arquivosMudados(Number(n)) };
+        const change = await esteira.fileChange({ numero: Number(n), name: consulta.get("nome") ?? "" });
+        if (!change) throw erro(404, "Não achei a mudança deste arquivo.");
+        return { change };
       }
       if (caminho === "/api/esteira/conversa") return conversa(consulta, dono);
       if (caminho === "/api/esteira/chat/cuidando") return algumChatLigado(raiz) ? cuidando(consulta, dono) : undefined;

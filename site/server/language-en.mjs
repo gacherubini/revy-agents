@@ -174,6 +174,7 @@ export default {
   "Não há o que pedir agora.": "There's nothing to ask for right now.",
   "Conversa não encontrada.": "Chat not found.",
   "Card inválido.": "Invalid card.",
+  "Não achei a mudança deste arquivo.": "I couldn't find this file's change.",
   "Tarefa inválida.": "Invalid task.",
   "O plano mudou depois que você abriu. Leia de novo antes de aprovar.": "The plan changed after you opened it. Read it again before approving.",
   "Nome de imagem inválido.": "Invalid image name.",

@@ -67,16 +67,16 @@ export async function subir(t, { chat = true } = {}) {
   return { raiz, url, cookie: e.headers.get('set-cookie').split(';')[0] };
 }
 /**
- * Opens page. `cards`: list; `detalhes`: { numero: extra } of open card; `recusar`: { route: { status, erro } }. Returns page and
+ * Opens page. `cards`: list; `detalhes`: { numero: extra } of open card; `arquivos` and `changes` ({ name: change }): its Files tab; `recusar`: { route: { status, erro } }. Returns page and
  * `estado`, with `cards`, `detalhes`, `recusar`, `posts` ([route, body]), `rede` (false: all fails) and page `erros`.
  */
-export async function abrirQuadro(t, navegador, { largura = 1635, altura = 860, cards = TAREFAS(), detalhes = {}, arquivos = null, tema = 'dark', idioma = 'pt', caminho = '/quadro?agente=dev', movimento = 'reduce', esperar = true, espera = 0, toque = false } = {}) {
+export async function abrirQuadro(t, navegador, { largura = 1635, altura = 860, cards = TAREFAS(), detalhes = {}, arquivos = null, changes = {}, tema = 'dark', idioma = 'pt', caminho = '/quadro?agente=dev', movimento = 'reduce', esperar = true, espera = 0, toque = false } = {}) {
   const srv = await subir(t), ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: idioma === 'en' ? 'en-US' : 'pt-BR', reducedMotion: movimento, serviceWorkers: 'block', hasTouch: toque });
   t.after(() => ctx.close());
   const [nome, valor] = srv.cookie.split('=');
   await ctx.addCookies([{ name: nome, value: valor, url: srv.url }, ...(idioma === 'en' ? [{ name: 'painel_idioma', value: 'en', url: srv.url }] : [])]);
   await ctx.addInitScript((v) => { try { localStorage.setItem('revy-tema', v); } catch { /* page without origin */ } }, tema);
-  const p = await ctx.newPage(), estado = { cards, detalhes, arquivos, recusar: {}, posts: [], rede: true, erros: [], leituras: [], vps: { conversas: [], rotinas: [] }, espera };
+  const p = await ctx.newPage(), estado = { cards, detalhes, arquivos, changes, recusar: {}, posts: [], rede: true, erros: [], leituras: [], vps: { conversas: [], rotinas: [] }, espera };
   p.on('pageerror', (e) => estado.erros.push(e.message)); p.on('console', (m) => { if (/Content Security|Refused/.test(m.text())) estado.erros.push(m.text()); });
   const json = (rota, corpo, status = 200) => rota.fulfill({ status, contentType: 'application/json', body: JSON.stringify(corpo) });
   await p.route('**/api/esteira/**', async (rota) => {
@@ -98,6 +98,7 @@ export async function abrirQuadro(t, navegador, { largura = 1635, altura = 860, 
     if (qual === 'cards') return json(rota, { cards: estado.cards });
     if (qual === 'vps') return json(rota, estado.vps);
     if (qual === 'arquivos') return json(rota, { arquivos: estado.arquivos });
+    if (qual === 'arquivo') { const change = estado.changes[u.searchParams.get('nome')]; return change ? json(rota, { change }) : json(rota, { erro: 'Não achei a mudança deste arquivo.' }, 404); }
     if (qual === 'design') return rota.fulfill({ contentType: 'text/html', body: '<body style="margin:0;background:#fff;font:40px sans-serif;padding:60px">Seu carrinho ficou guardado</body>' });
     if (qual === 'card' && n) return achar(n) ? json(rota, detalhe(achar(n), estado.detalhes[n])) : json(rota, { erro: 'Card não encontrado.' }, 404);
     return json(rota, {}, 404);

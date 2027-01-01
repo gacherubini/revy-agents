@@ -22,6 +22,7 @@ import { createTimeStrip } from './task-time-strip.mjs';
 import { abrirContas, abrirMenu, chatDaTarefa, el, fecharMenu, icone, itensDaTarefa, itensDeModo, ler, mandar, menuAbertoEm, numeroDaTarefa, ring, rosto, cssDaTarefa } from './task-actions.mjs';
 import { FECHADAS, agoraNaTrilha, colunaDaTarefa, decisoesEmLista, desdeQuando, faixaDeTempo, fotosDaTarefa, fraseDaTarefa, nomeDoModo, nomeDoPapel, nomesDosPapeis, papeisDaTarefa, perguntaCurta, prDaTarefa, tamanhoDaTarefa, tokensDaTarefa, trilhaDaTarefa } from './task-shape.mjs';
 import { classeDoPapel } from './dev-team.mjs';
+import { createSeenFiles } from './seen-files.mjs';
 import { linhaDaRecomendacao, linhasDoEnvio, listaDeAchados, oQueTrava, recomendacao } from './review-findings.mjs';
 
 const PERIODO = 4000;
@@ -31,7 +32,7 @@ let comTeclado = false;
 if (typeof document !== 'undefined') { document.addEventListener('keydown', () => { comTeclado = true; }, true); document.addEventListener('pointerdown', () => { comTeclado = false; }, true); }
 
 let dialogo = null;
-let t = null; // the open task: { numero, opcoes, c, aba, falha, campo, rascunho, marcadas, erro, enviando, tapped, sending, arquivos, relogio, vez }
+let t = null; // the open task: { numero, opcoes, c, aba, falha, campo, rascunho, marcadas, erro, enviando, tapped, sending, arquivos, file, relogio, vez }
 const partes = {}; // topo, faixa (o tempo), cabeca (trilha e números), abas, aba, pe
 
 function montar() {
@@ -59,7 +60,7 @@ export async function abrirTarefa(numero, opcoes = {}) {
   if (!dialogo) montar();
   if (t) { clearTimeout(t.relogio); fecharMenu(); semFaixa(); }
   const { cartao = null, aba = null, ...resto } = opcoes;
-  const esta = t = { numero: Number(numero), opcoes: { ...resto, volta: resto.volta ?? document.activeElement }, c: cartao, completa: false, aba, falha: null, campo: null, rascunho: new Map(), marcadas: new Map(), erro: '', enviando: false, arquivos: null, relogio: null, vez: 0 };
+  const esta = t = { numero: Number(numero), opcoes: { ...resto, volta: resto.volta ?? document.activeElement }, c: cartao, completa: false, aba, falha: null, campo: null, rascunho: new Map(), marcadas: new Map(), erro: '', enviando: false, arquivos: null, file: null, relogio: null, vez: 0 };
   await Promise.race([cssDaTarefa(), new Promise((ok) => setTimeout(ok, 1500))]);
   if (t !== esta) return;
   pintar();
@@ -278,7 +279,7 @@ function pintarAbas(c) {
   if (!t.completa) { trocar(partes.abas, []); trocar(partes.aba, []); return; }
   const longa = c.acao?.tipo === 'responder' && !perguntaCurta(c.acao), decide = (c.discordancias?.length ?? 0) + (c.comentarios?.length ?? 0);
   const abas = [longa && ['duvida', tx('Dúvida'), c.acao.pergunta.perguntas.length > 1 ? c.acao.pergunta.perguntas.length : ''], ['plano', tx('Plano'), partesDaTarefa(c).length || ''], c.arquivos?.design && ['tela', tx('Tela'), ''], c.prints?.length > 0 && ['fotos', tx('Fotos'), c.prints.length], c.videos?.length > 0 && ['videos', tx('Vídeos'), c.videos.length],
-    ['revisao', tx('Revisão'), decide || rodadas(c) || ''], ['arquivos', tx('Arquivos'), t.arquivos?.lista?.length || '']].filter(Boolean);
+    ['revisao', tx('Revisão'), decide || rodadas(c) || ''], ['arquivos', tx('Arquivos'), filesCount()]].filter(Boolean);
   const primeira = longa ? 'duvida' : (decide && ['decidir', 'comentario'].includes(c.acao?.tipo)) || temSobras(c) || c.travando || c.sozinho ? 'revisao' : 'plano';
   // The asked tab only holds while it exists: question answered, back to that of what the task waits now.
   const aba = abas.some(([id]) => id === t.aba) ? t.aba : primeira, mudou = partes.aba.dataset.aba !== aba;
@@ -464,13 +465,66 @@ async function lerArquivos() {
   esta.lendoArquivos = false; esta.arquivos = { de, lista: Array.isArray(lista) ? lista : null, falhou };
   if (t === esta) pintarAbas(esta.c);
 }
+// The file open in the tab: { name, version, change, failed }, with the version the list had when it was read. Another version in the list reads it again.
+async function readChange(name, version) {
+  const esta = t, file = esta.file = { name, version, change: esta.file?.name === name ? esta.file.change : null, failed: '' };
+  let change = null, failed = '';
+  try { ({ change } = await ler(`/api/esteira/arquivo?numero=${esta.numero}&nome=${encodeURIComponent(name)}`)); } catch (e) { failed = e.message; }
+  if (t !== esta || esta.file !== file) return;
+  const first = !file.change;
+  Object.assign(file, { change, failed }); pintarAbas(esta.c);
+  if (first && partes.aba.dataset.aba === 'arquivos') toFile();
+}
+const seenFiles = createSeenFiles();
+function filesCount() {
+  const lista = t.arquivos?.lista; if (!lista?.length) return '';
+  const seen = lista.filter(seenFiles.of(t.numero)).length;
+  return seen ? tx`${seen} de ${lista.length} vistos` : lista.length;
+}
+const fileName = (name) => { const i = name.lastIndexOf('/') + 1; return [el('i', {}, name.slice(0, i)), name.slice(i)]; };
+const seenBox = (file, seen) => el('label', { class: 'ta-seen' }, el('input', { type: 'checkbox', 'data-k': `seen-${file.nome}`, 'aria-label': tx`Visto: ${file.nome}`, checked: seen, on: { change: (e) => { seenFiles.set(t.numero, file, e.target.checked); pintarAbas(t.c); } } }), tx('Visto'));
+// The change gets the room, on a phone too. Again once it is there: until then there is too little to scroll.
+function toFile() { partes.aba.scrollTop = 0; partes.meio.scrollTop = tabsAt(); }
+function openFile({ nome, version }) {
+  readChange(nome, version); pintarAbas(t.c); toFile();
+  partes.aba.querySelector('[data-k=files-back]').focus({ preventScroll: true });
+}
+function closeFile() {
+  const { name } = t.file; t.file = null; pintarAbas(t.c);
+  partes.aba.querySelector(`[data-k="${CSS.escape(`file-${name}`)}"]`)?.focus();
+}
+// Each line says in words what happened to it, for who does not see the colour; its sign comes from the CSS, so it is not copied with the code.
+const LINES = { '+': ['add', tx('Adicionada:')], '-': ['cut', tx('Removida:')] };
+function changeLine([sign, text]) {
+  if (sign === '@') return text > 0 && el('h4', {}, tx`A partir da linha ${text}`);
+  if (sign === '\\') return el('p', { class: 'ta-end' }, tx('Sem quebra de linha no fim do arquivo'));
+  const [name, word] = LINES[sign] ?? [];
+  return el('p', { class: name }, word && el('span', { class: 'ta-said' }, `${word} `), text);
+}
+function changeBody({ change, failed, name, version }, pr) {
+  if (failed) return [vazio(failed), botao(tx('Tentar de novo'), () => { readChange(name, version); pintarAbas(t.c); }, { k: 'file-again' })];
+  if (!change) return ossos();
+  const why = change.binary ? tx('Este arquivo não é de texto e não dá para ler aqui.') : change.big ? tx('A mudança deste arquivo é grande demais para ler aqui.') : !change.lines.length && tx('Nenhuma linha mudou neste arquivo.');
+  return why ? [vazio(why), pr && link(tx('Ver no GitHub'), `${pr.url}/files`)] : el('div', { class: 'ta-change' }, change.lines.map(changeLine));
+}
 function abaArquivos(c) {
   lerArquivos();
   if (!t.arquivos) return [ossos()];
-  const { lista, falhou } = t.arquivos, pr = prDaTarefa(c.pr);
+  const { lista, falhou } = t.arquivos, pr = prDaTarefa(c.pr), isSeen = seenFiles.of(t.numero);
+  if (t.file && lista) {
+    const now = lista.find((a) => a.nome === t.file.name);
+    if (!now?.version) t.file = null; // changed back: it left the list
+    else if (now.version !== t.file.version) readChange(now.nome, now.version);
+  }
+  if (t.file) {
+    const read = { nome: t.file.name, version: t.file.change?.version };
+    return [el('button', { class: 'ta-link', 'data-k': 'files-back', on: { click: closeFile } }, tx('Voltar aos arquivos')), el('div', { class: 'ta-file-top' }, el('h3', {}, el('span', {}, fileName(t.file.name))), read.version && seenBox(read, isSeen(read))), changeBody(t.file, pr)];
+  }
   if (falhou) return [vazio(falhou)];
   if (!lista?.length) return [vazio(pr ? tx('Os arquivos estão na PR.') : tx('Nenhum arquivo mudado ainda.')), pr && link(tx('Ver no GitHub'), `${pr.url}/files`)];
-  return [el('ul', { class: 'ta-caixa ta-arquivos' }, lista.map((a) => { const i = a.nome.lastIndexOf('/') + 1; return el('li', {}, el('span', { class: 'ta-cresce', title: a.nome }, el('i', {}, a.nome.slice(0, i)), a.nome.slice(i)), el('b', {}, a.mais ? `+${a.mais}` : ''), el('b', { class: 'menos' }, a.menos ? `−${a.menos}` : '')); }))];
+  // Without `version` (an older app on the person's computer) the file cannot be read here.
+  return [el('ul', { class: 'ta-caixa ta-arquivos' }, lista.map((a) => el('li', {}, a.version ? el('button', { class: 'ta-cresce ta-file', title: a.nome, 'data-k': `file-${a.nome}`, on: { click: () => openFile(a) } }, fileName(a.nome)) : el('span', { class: 'ta-cresce', title: a.nome }, fileName(a.nome)),
+    el('b', {}, a.mais ? `+${a.mais}` : ''), el('b', { class: 'menos' }, a.menos ? `−${a.menos}` : ''), a.version && seenBox(a, isSeen(a)))))];
 }
 
 // ---- The foot: what the task waits from you ----
