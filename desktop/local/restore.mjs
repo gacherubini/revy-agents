@@ -119,9 +119,10 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
 
   // ---- putting in place ----
 
+  const fromEngine = (path) => import(pathToFileURL(join(resources.motor, ...path.split("/"))).href);
   // The engine's writer of state files, loaded before `restore` or `recover` write the journal.
   let writeAtomic;
-  const loadWriter = async () => { writeAtomic ??= (await import(pathToFileURL(join(resources.motor, "ops", "common", "util.mjs")).href)).gravarAtomico; };
+  const loadWriter = async () => { writeAtomic ??= (await fromEngine("ops/common/util.mjs")).gravarAtomico; };
   // `flush`: the power may go right after the first renaming.
   const note = (record) => writeAtomic(journal, JSON.stringify(record), 0o600, { flush: true });
   const databaseIn = (folder) => bancoEmbutido({ bin: resources.postgres, dados: folder, log });
@@ -184,7 +185,7 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
     const install = currentInstall(), loose = [], state = stateFolder(perfil);
     let here = null;
     if (install) {
-      const { lerCliente } = await import(pathToFileURL(join(resources.motor, "ops", "common", "client.mjs")).href);
+      const { lerCliente } = await fromEngine("ops/common/client.mjs");
       // Without a profile to read (a damaged cliente.json) it has no state here: ~/.openclaw may be the person's own OpenClaw.
       const own = lerCliente(install.folder, { registrar() {} }).perfil ?? "";
       here = { folder: existsSync(install.folder) ? realpathSync(install.folder) : install.folder, perfil: own, state: own && stateFolder(own) };
@@ -315,6 +316,8 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
         if (answer?.summary && !mine.discarded) {
           const install = currentInstall(), { loose } = await whatIsHere(answer.found.perfil), paths = loose.length ? { paths: loose } : null;
           opened = { key, owner: answer.summary.owner, ...answer.found };
+          // `currentInstall` knows its owner by the id; the screen says the name the dashboard shows.
+          if (install) install.owner = (await fromEngine("site/server/profile.mjs")).nomeDe(install.folder, install.owner);
           return { ok: true, summary: { ...answer.summary, existing: install ? { kind: "install", ...install, ...paths } : paths && { kind: "leftovers", ...paths } } };
         }
         await erase();

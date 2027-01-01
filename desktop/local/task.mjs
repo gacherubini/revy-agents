@@ -218,7 +218,8 @@ function startsLikeBackup(file) {
 // Opens a backup inside `folder` and looks at it. Answers { summary } or, for a refusal, { code } (the codes of restore.mjs).
 async function readBackup({ motor, file, key, folder, pgRestore }, onProgress) {
   const { NOME_DUMP, restaurarBackup, runTar } = await doMotor(motor, "ops/operations/backup.mjs");
-  const { donoDe, lerPessoas, nomeDoDono } = await doMotor(motor, "ops/people/person.mjs");
+  const { donoDe, lerPessoas } = await doMotor(motor, "ops/people/person.mjs");
+  const { nomeDe } = await doMotor(motor, "site/server/profile.mjs");
   const { MIGRACOES } = await doMotor(motor, "ops/common/database.mjs");
   const { arquivoPessoas } = await doMotor(motor, "ops/common/paths.mjs");
   const { lerCliente } = await doMotor(motor, "ops/common/client.mjs");
@@ -254,7 +255,7 @@ async function readBackup({ motor, file, key, folder, pgRestore }, onProgress) {
   let owner, slug, hadFullAccess, perfil;
   try {
     slug = donoDe(lerPessoas(ws)) ?? null;
-    owner = nomeDoDono(ws) ?? slug;
+    owner = slug && nomeDe(ws, slug); // the name the dashboard shows
     hadFullAccess = JSON.parse(readFileSync(join(ws, "config", "cliente.json"), "utf8")).terminal === true;
     // The app's own name when the folder has none: the engine doesn't run an installation of the app on OpenClaw's default profile.
     perfil = lerCliente(ws, { registrar() {} }).perfil ?? "revy";

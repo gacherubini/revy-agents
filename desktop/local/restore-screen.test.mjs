@@ -110,10 +110,9 @@ test("starting after the app died with everything in place: the page says it is 
   await started;
 });
 
-test("the installation here, also turned off: its folder and the name of its owner", () => {
-  const ws = join(FILE, "..", "Revy"), here = (read, exists = () => true) => currentInstall({ modo: null, workspace: ws, dono: "ana-souza" }, { exists, read });
-  assert.deepEqual(here(() => '{"ana-souza":{"nome":" Ana Souza "}}'), { owner: "Ana Souza", folder: ws });
-  assert.deepEqual(here(() => "{"), { owner: "ana-souza", folder: ws });
-  assert.equal(here(() => "{}", () => false), null);
+test("the installation here, also turned off: its folder and the id of its owner", () => {
+  const ws = join(FILE, "..", "Revy"), here = (exists) => currentInstall({ modo: null, workspace: ws, dono: "ana-souza" }, { exists });
+  assert.deepEqual(here(() => true), { owner: "ana-souza", folder: ws });
+  assert.equal(here(() => false), null);
   assert.equal(currentInstall({ modo: "remoto" }, { exists: () => true }), null);
 });

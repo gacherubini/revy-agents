@@ -22,7 +22,7 @@ test("replace: only with the yes, after a copy of what was here, which the paste
   put(folder, { "Projects/oficina/src/Cache/Singleton.java": "class Singleton {}\n", "Projects/oficina/GPUCache/notas.txt": "notas\n", "Projects/oficina/dados.pre-startup-migration-1.bak": "antes\n", "Singleton.md": "# Um só\n" });
   const old = { folder: inside(folder), state: inside(state) }, before = mine(a);
   const { summary } = await a.open({ file: made.file });
-  assert.deepEqual(summary.existing, { kind: "install", owner: "beto-lima", folder });
+  assert.deepEqual(summary.existing, { kind: "install", owner: "Beto Lima", folder });
   assert.deepEqual(await a.restore(), { ok: false, code: "needs-yes", step: "check" });
   assert.deepEqual(mine(a), before);
 
@@ -70,7 +70,7 @@ test("replace: an installation whose first opening stopped halfway, and the agen
   const { app: source } = await databases(), { file } = await makeBackup({ dump: source.dump }), a = app({ postgres: BIN });
   const { folder } = await installHere(a, { perfil: "loja", started: false }), stranger = join(a.home, ".openclaw-revy");
   put(stranger, { "openclaw.json": "de outro programa" });
-  assert.deepEqual((await a.open({ file })).summary.existing, { kind: "install", owner: "beto-lima", folder, paths: [stranger] });
+  assert.deepEqual((await a.open({ file })).summary.existing, { kind: "install", owner: "Beto Lima", folder, paths: [stranger] });
   const done = await a.restore({ replace: true });
   assert.equal(done.ok, true, a.lines.join("\n"));
   assert.equal(done.setAside.length, 1);

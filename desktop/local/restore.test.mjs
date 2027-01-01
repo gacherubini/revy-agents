@@ -24,12 +24,26 @@ test("summary: date of the database inside, size and owner, whatever the file is
   assert.deepEqual(snapshot(base), before, "neither the backup nor the person's folders changed");
 });
 
+// The app's first opening writes the typed name only in config/identidade-git.json: pessoas.json has no `nome`.
+test("summary: the owner's name as typed at the first opening, of the backup and of the installation here", { skip: NO_FAKE, timeout: 60_000 }, async () => {
+  const firstOpening = {
+    "config/pessoas.json": JSON.stringify({ "helena-prado": { dono: true } }),
+    "config/identidade-git.json": JSON.stringify({ padrao: { nome: "Helena Prado", email: "helena@exemplo.invalid" }, repos: {} }),
+  };
+  const { file } = await makeBackup({ change: (ws) => put(ws, firstOpening) });
+  const folder = newFolder();
+  put(folder, firstOpening);
+  const { summary } = await app({ currentInstall: () => ({ owner: "helena-prado", folder }) }).open({ file });
+  assert.equal(summary.owner, "Helena Prado");
+  assert.deepEqual(summary.existing, { kind: "install", owner: "Helena Prado", folder });
+});
+
 test("summary: a Docker backup with any folder name, full access, and the installation already here", { skip: NO_FAKE, timeout: 60_000 }, async () => {
   const { file } = await makeBackup({ supervisor: "docker", name: "dados do cliente", change: (ws) => put(ws, { "config/pessoas.json": JSON.stringify({ "ana-souza": { dono: true } }) }) });
-  const a = app({ currentInstall: () => ({ owner: "Beto Lima", folder: "/casa/Revy" }) });
+  const a = app({ currentInstall: () => ({ owner: "beto-lima", folder: "/casa/Revy" }) });
   const { ok, summary } = await a.open({ file });
   assert.equal(ok, true);
-  assert.equal(summary.owner, "ana-souza", "an owner without a display name is known by the id");
+  assert.equal(summary.owner, "Ana Souza", "without a typed name, the one the dashboard makes from the id");
   assert.equal(summary.hadFullAccess, true);
   assert.deepEqual(summary.existing, { kind: "install", owner: "Beto Lima", folder: "/casa/Revy" });
 });
