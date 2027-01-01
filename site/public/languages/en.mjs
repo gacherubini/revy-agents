@@ -3673,6 +3673,8 @@ export default {
   "ferramenta": "tool",
   "Ver os passos": "See the steps",
   "Nenhum erro aqui.": "No errors here.",
+  "Mais 1 comando rodou e só respondeu que não deu certo. Ele não conta como erro.": "1 more command ran and only answered that it didn't work. It doesn't count as an error.",
+  "Mais {0} comandos rodaram e só responderam que não deu certo. Eles não contam como erro.": "{0} more commands ran and only answered that it didn't work. They don't count as errors.",
   "Nada falhou hoje.": "Nothing failed today.",
   "Nada falhou nos últimos {0} dias.": "Nothing failed in the last {0} days.",
   "O que o gráfico mostra": "What the chart shows",

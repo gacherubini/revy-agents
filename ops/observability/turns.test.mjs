@@ -100,6 +100,14 @@ test("collector: tools by label, without envelope, yes-waiting one and one that 
   assert.equal(c.primeira(), 400, "o pensamento não é o primeiro sinal; o passo é");
 });
 
+test("collector: a command that answered no is counted apart, and a refused access stays an error", () => {
+  const c = createCollector({ inicio: 0 });
+  const end = (id, rotulo, failure) => c.evento({ tipo: "passo", fase: "fim", id, rotulo, ms: 1, ok: false, ...(failure && { failure }) }, 1);
+  end("a", "Rodando um comando", "answered"); end("b", "Rodando um comando", "answered"); end("c", "Rodando um comando");
+  end("d", "Olhando o GitHub", "login"); end("e", "Olhando o GitHub"); end("f", "Lendo arquivos", "anything else");
+  assert.deepEqual(c.ferramentas(), [{ nome: "Rodando um comando", n: 3, erros: 1, ms: 3, answered: 2 }, { nome: "Olhando o GitHub", n: 2, erros: 2, ms: 2, login: 1 }, { nome: "Lendo arquivos", n: 1, erros: 1, ms: 1 }]);
+});
+
 test("collector: digest tokens; without it, from calls, once each", () => {
   const c = createCollector({ inicio: 0 });
   c.evento({ tipo: "modelo", fase: "fim", id: "modelo-1", desde: 1, ms: 1, entrada: 5, cacheLido: 100 }, 1);

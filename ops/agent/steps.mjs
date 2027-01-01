@@ -13,6 +13,7 @@ import { gravarAtomico, lerJson } from "../common/util.mjs";
 import { mascarar, segredosPadrao } from "../common/mask.mjs";
 import { nomeDoModelo } from "./helpers.mjs";
 import { semNotaDaResposta } from "./agent-speech.mjs";
+import { toolFailureKind } from "../observability/tool-failure.mjs";
 import { alvoDaAcao } from "../approval/card-recipients.mjs";
 import { DO_WHATSAPP, ENVIO_WHATSAPP } from "../connections/personal-whatsapp/common.mjs";
 import { ROTULO_ENVIAR, ROTULO_LER } from "../connections/personal-whatsapp/trail.mjs";
@@ -287,8 +288,10 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   const dentro = toolDeDentro(toolName, params);
   const nome = dentro || String(toolName ?? "");
   const esperando = fase === "fim" && error && typeof sim === "string" && sim ? { sim } : {};
+  const kind = fase === "fim" && error ? toolFailureKind(nome, `${typeof error === "string" ? error : error.message ?? ""}\n${saidaDe(result) ?? ""}`) : null;
+  const failed = kind ? { failure: kind } : {};
   // Personal WhatsApp: the step shows, but neither the request nor the conversation read go to the steps file.
-  if (DO_WHATSAPP.test(nome)) return { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(nome), ...(fase === "inicio" ? {} : { ...duracaoDoPasso(durationMs, agora), ok: !error, ...esperando }) };
+  if (DO_WHATSAPP.test(nome)) return { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(nome), ...(fase === "inicio" ? {} : { ...duracaoDoPasso(durationMs, agora), ok: !error, ...failed, ...esperando }) };
   // In the envelope, the detail is the inner tool + the first text of its arguments.
   const espera = fase === "fim" && nome === "agents_wait" && !error ? esperaDe(result) : null;
   const detalhe = espera ?? (dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}, modelo) : detalheDe(toolName, params, modelo));
@@ -310,7 +313,7 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   // The called agent asked others: the path goes in the detail, after the request ("request · Finance asked Legal").
   const trilha = EH_DELEGACAO.test(nome) && !recusada ? trilhaDaSaida(saida) : "";
   const comTrilha = trilha ? { detalhe: [base.detalhe, trilha].filter(Boolean).join(" · ") } : {};
-  return { ...base, ...comTrilha, ...duracaoDoPasso(durationMs, agora), ok: !error, ...esperando, ...(saida ? { saida } : {}), ...(anotei ? { anotei } : {}) };
+  return { ...base, ...comTrilha, ...duracaoDoPasso(durationMs, agora), ok: !error, ...failed, ...esperando, ...(saida ? { saida } : {}), ...(anotei ? { anotei } : {}) };
 }
 
 // `ms` of the step and, with the end time (`agora`), `desde`: the time it started (epoch ms). Without a duration, only ms null.

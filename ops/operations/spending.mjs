@@ -21,6 +21,7 @@ import { diaDe, registrarErro } from "../common/errors.mjs";
 import { fraseEm } from "../common/text.mjs";
 import { idiomaDaPessoa } from "../agent/language.mjs";
 import { lerPessoas } from "../people/person.mjs";
+import { PERFIL_REFLEXAO } from "../people/person-base.mjs";
 import { agenteDaEntrada, entradasDasPessoas, pessoaDaEntrada } from "../agent/agents.mjs";
 import { arquivoTetos } from "../common/paths.mjs";
 import { raizDoWorkspace } from "../common/roots.mjs";
@@ -50,6 +51,8 @@ export const PRECOS = {
 // cost US$ 0.023. 20 calls gives twice the p90; US$ 0.50 a day covers about 400 common turns.
 // claudeUsdPorMes: the Claude cap chosen on the dashboard, per person per month (database spec, section 6).
 export const TETOS_PADRAO = { toolsPorTurno: 20, usdPorDia: 0.5, claudeUsdPorMes: 100 };
+// The nightly reflection reads the whole day before proposing: with the common cap it stopped in the middle almost every night.
+export const REFLECTION_TOOLS = 60;
 export const PISO_PADRAO = { USD: 2, CNY: 15 };
 
 export const FRASE_TETO_DIA = "Seu limite de uso de hoje acabou. Amanhã eu volto a responder.";
@@ -154,7 +157,8 @@ export function lerTetos(raiz) {
 }
 
 export function tetoDe(tetos, pessoa, agora = Date.now()) {
-  const teto = { ...tetos.padrao, ...(Object.hasOwn(tetos.pessoas, pessoa) ? tetos.pessoas[pessoa] : {}) };
+  const own = pessoa === PERFIL_REFLEXAO ? { toolsPorTurno: Math.max(tetos.padrao.toolsPorTurno, REFLECTION_TOOLS) } : {};
+  const teto = { ...tetos.padrao, ...own, ...(Object.hasOwn(tetos.pessoas, pessoa) ? tetos.pessoas[pessoa] : {}) };
   const extra = Object.hasOwn(tetos.extras ?? {}, pessoa) ? tetos.extras[pessoa] : null;
   if (extra && extra.dia === diaDe(agora)) { teto.extraHoje = extra.usd; teto.usdPorDia = Math.round((teto.usdPorDia + extra.usd) * 100) / 100; }
   return teto;

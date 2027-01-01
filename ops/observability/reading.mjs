@@ -119,8 +119,8 @@ export async function turnById(database, { id, eu }) {
 // ---- the error list ----
 // Groups with how many, from when to when, the last ids and the newest one's conversation. `total`: the sum of `n` of all, also those the limit cut.
 const EDGES = `min(t.quando) as primeira, max(t.quando) as ultima, (array_agg(t.id order by t.quando desc, t.id desc))[1:${MAX_TURNS}] as turnos`;
-async function groups(database, { de, ate }, agent, viewer, { colunas, soma, origem, onde }) {
-  const { rows } = await database.consultar(`with g as (select ${colunas}, ${soma}::int as n, ${EDGES}, (sum(${soma}) over ())::int as total
+async function groups(database, { de, ate }, agent, viewer, { colunas, soma, extra = "", origem, onde }) {
+  const { rows } = await database.consultar(`with g as (select ${colunas}, ${extra}${soma}::int as n, ${EDGES}, (sum(${soma}) over ())::int as total
       from ${origem} where ${IN_REQUEST} and ${onde} group by ${colunas.split(", ").map((_, i) => i + 1).join(", ")} order by ultima desc limit ${MAX_GROUPS})
     select g.*, c.id as conversa from g join turnos t on t.id = g.turnos[1] ${conversationJoin("$4")} order by g.ultima desc, g.turnos[1] desc, g.n desc`, [iso(de), iso(ate), agent, viewer]);
   return { total: rows[0]?.total ?? 0, grupos: rows.map(({ total, turnos, primeira, ultima, conversa: c, n, ...key }) => ({ ...key, n, primeira: primeira.toISOString(), ultima: ultima.toISOString(), turnos: turnos.map(Number), conversa: c })) };
@@ -131,7 +131,14 @@ export async function replyErrors(database, { janela: j, agente = null, eu }) {
   const r = await groups(database, j, agente, eu, { colunas: "t.agente, t.canal, t.motivo, t.erro", soma: "count(*)", origem: "turnos t", onde: "t.resultado = 'falhou' and t.canal <> 'sistema' and not (t.canal = 'rotina' and t.rotina is not null)" });
   return { ...r, grupos: r.grupos.map((g) => ({ ...g, motivo: g.motivo ?? "outro" })) };
 }
-export const toolErrors = (database, { janela: j, agente = null, eu }) => groups(database, j, agente, eu, { colunas: "t.agente, f.nome", soma: "sum(f.erros)", origem: "turnos t cross join lateral jsonb_to_recordset(t.ferramentas) f (nome text, erros int)", onde: "t.ferramentas <> '[]' and f.erros > 0" });
+/** The tools with errors. `login`: at least one of them was the app refusing the access. */
+export const toolErrors = (database, { janela: j, agente = null, eu }) => groups(database, j, agente, eu, { colunas: "t.agente, f.nome", soma: "sum(f.erros)", extra: "coalesce(sum(f.login), 0) > 0 as login, ", origem: "turnos t cross join lateral jsonb_to_recordset(t.ferramentas) f (nome text, erros int, login int)", onde: "t.ferramentas <> '[]' and f.erros > 0" });
+
+/** How many commands ran and answered no: not errors, counted apart. */
+export async function answeredCommands(database, { janela: { de, ate }, agente = null }) {
+  const { rows } = await database.consultar(`select coalesce(sum(f.answered), 0)::int as n from turnos t cross join lateral jsonb_to_recordset(t.ferramentas) f (answered int) where ${IN_REQUEST} and t.ferramentas <> '[]'`, [iso(de), iso(ate), agente]);
+  return rows[0].n;
+}
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** The failed routine replies, oldest to newest (`erraram`: the tools with errors in them), and which of the `conversas` (those of crons.log) belong to the asker.

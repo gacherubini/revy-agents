@@ -44,11 +44,15 @@ export function criarErros(lugar, { mudar, abrirPassos, agenteDe, tentar }) {
     h('h2', null, S.fonte || dados.banco ? tx('Nenhum erro aqui.') : S.periodo === 1 ? tx('Nada falhou hoje.') : tx`Nada falhou nos últimos ${S.periodo} dias.`),
     S.fonte && h('button', { type: 'button', class: 'mo-bt cheio', onclick: () => mudar({ fonte: null }) }, tx('Ver tudo')));
 
+  // The commands that ran and answered no are not in the list: the screen says how many, so nobody looks for them there.
+  const answered = () => h('p', { class: 'mo-nota' }, dados.answered === 1 ? tx('Mais 1 comando rodou e só respondeu que não deu certo. Ele não conta como erro.') : tx`Mais ${numero(dados.answered)} comandos rodaram e só responderam que não deu certo. Eles não contam como erro.`);
+
   function repintar() {
     const foco = lugar.contains(document.activeElement) ? document.activeElement.closest('[data-foco]')?.dataset.foco : null;
     const l = dados.itens, algum = Object.values(dados.contagem).some((n) => n > 0);
     lugar.replaceChildren(...[dados.banco && semBanco(), (algum || S.fonte) && filtros(), l.length ? h('ul', { class: 'mo-cx mo-erros' }, l.slice(0, quantos).map(linha)) : nadaFalhou(),
-      l.length > quantos && h('button', { type: 'button', class: 'mo-bt mo-mais', onclick: () => { const primeira = quantos; quantos += POR_VEZ; repintar(); lugar.querySelectorAll('.mo-erros>li')[primeira]?.querySelector('button,a')?.focus(); } }, tx('Ver mais'))].filter(Boolean));
+      l.length > quantos && h('button', { type: 'button', class: 'mo-bt mo-mais', onclick: () => { const primeira = quantos; quantos += POR_VEZ; repintar(); lugar.querySelectorAll('.mo-erros>li')[primeira]?.querySelector('button,a')?.focus(); } }, tx('Ver mais')),
+      dados.answered > 0 && (!S.fonte || S.fonte === 'ferramenta') && answered()].filter(Boolean));
     if (foco) lugar.querySelector(`[data-foco="${foco}"]`)?.focus({ preventScroll: true });
   }
   return { pintar(novos, estado) { if (dados !== novos) quantos = POR_VEZ; dados = novos; S = estado; repintar(); } };

@@ -372,6 +372,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
         FONTE_DA_TELA,
         TELAS_PARA_FOTO,
       ]),
+      "Chave, senha e token de exemplo na tela são claramente inventados e só com palavras, como `exemplo-de-chave-nao-use`, mesmo no JS da página: o que parece uma senha de verdade fica fora do git, e a tela junto.",
       "Não mexa no repo do card: o design.html fica só na pasta do card.",
       `Se o dono pedir algo que muda o que será feito (escopo, comportamento, critério), atualize você mesmo ${spec} nesta sessão: só as seções afetadas, sem reescrever o resto, e diga a ele o que mudou no plano. Se o pedido é só visual, mude só a tela.`,
       CONTE_O_QUE_FAZ(L),

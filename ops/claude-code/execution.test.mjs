@@ -1414,3 +1414,14 @@ test('outside signal exit becomes out-of-memory sentence; others go on with code
   for (const c of [137, 143, null]) assert.match(motivoDaSaida(c), /falta de memória/);
   assert.equal(motivoDaSaida(1), 'o claude saiu com código 1');
 });
+
+test('a failed command says in the step what kind of failure it was, even with an output longer than what is kept', () => {
+  const read = (name, content) => {
+    const f = criarFluxo({ cwd: '/work' });
+    const events = [{ type: 'assistant', message: { id: 'm', content: [{ type: 'tool_use', id: 't', name, input: { command: 'x' } }] } }, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content }] } }].flatMap((e) => f.linha(JSON.stringify(e)));
+    return events.find((e) => e.fase === 'fim' && e.tipo === 'passo');
+  };
+  assert.equal(read('Bash', `Exit code 1\n${'a'.repeat(200_000)}`).failure, 'answered');
+  assert.equal('failure' in read('Bash', 'Exit code 127\nbash: jq: command not found'), false);
+  assert.equal(read('mcp__github__get_issue', [{ type: 'text', text: '401 Bad credentials' }]).failure, 'login');
+});

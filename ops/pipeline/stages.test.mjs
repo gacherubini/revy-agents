@@ -141,6 +141,7 @@ test("pedidoDaEtapa design opens with /frontend-design and asks design.html in f
   assert.ok(t.includes(join("/p/2", "design.html")));
   for (const trecho of ["/frontend-design", "design.html", "1 MB", "codebase-design"]) assert.ok(t.includes(trecho), trecho);
   assert.ok(t.includes("Não mexa no repo do card: o design.html fica só na pasta do card."));
+  assert.match(t, /Chave, senha e token de exemplo na tela são claramente inventados/);
   assert.ok(!t.includes("versão anterior"));
   const volta = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [], designAnterior: join("/p/2", "design-volta-0.html") });
   assert.ok(volta.includes(`A versão anterior da tela está em \`${join("/p/2", "design-volta-0.html")}\``));

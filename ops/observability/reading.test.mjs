@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { bancoDeTeste, semBanco } from "../tests/database-fixture.mjs";
 import { writeConversation, writeTurns, useTimeZone } from "./reading-fixture.mjs";
-import { coveredErrors, toolErrors, replyErrors, routineFailures, periodWindow, periodSummary, turnById } from "./reading.mjs";
+import { answeredCommands, coveredErrors, toolErrors, replyErrors, routineFailures, periodWindow, periodSummary, turnById } from "./reading.mjs";
 
 const withDatabase = { skip: semBanco };
 // Tuesday, 22 Dec 2026, 12:00 in São Paulo.
@@ -209,13 +209,14 @@ test("tool errors: grouped by agent and name, counting errors; who had none stay
   useTimeZone(t, "America/Sao_Paulo");
   const database = await bancoDeTeste(t, { migrado: true }), j = periodWindow({ periodo: 7, agora: NOW });
   const toolList = (nome, erros) => [{ nome, n: 5, erros, ms: 1 }];
-  const ids = await writeTurns(database, [{ quando: "2026-12-20T10:00:00Z", ferramentas: toolList("Olhando o GitHub", 2) }, { quando: "2026-12-21T10:00:00Z", ferramentas: [...toolList("Olhando o GitHub", 3), ...toolList("Lendo arquivos", 0)] }, { quando: "2026-12-19T10:00:00Z", agente: "vendas", ferramentas: toolList("Olhando o GitHub", 1) }]);
+  const ids = await writeTurns(database, [{ quando: "2026-12-20T10:00:00Z", ferramentas: [{ ...toolList("Olhando o GitHub", 2)[0], login: 1 }, { ...toolList("Rodando um comando", 0)[0], answered: 4 }] }, { quando: "2026-12-21T10:00:00Z", ferramentas: [...toolList("Olhando o GitHub", 3), ...toolList("Lendo arquivos", 0)] }, { quando: "2026-12-19T10:00:00Z", agente: "vendas", ferramentas: toolList("Olhando o GitHub", 1) }]);
   const { total, grupos } = await toolErrors(database, { janela: j, agente: null, eu: "ana" });
   assert.equal(total, 6);
   assert.deepEqual(grupos, [
-    { agente: "revy", nome: "Olhando o GitHub", n: 5, primeira: "2026-12-20T10:00:00.000Z", ultima: "2026-12-21T10:00:00.000Z", turnos: [ids[1], ids[0]], conversa: null },
-    { agente: "vendas", nome: "Olhando o GitHub", n: 1, primeira: "2026-12-19T10:00:00.000Z", ultima: "2026-12-19T10:00:00.000Z", turnos: [ids[2]], conversa: null },
+    { agente: "revy", nome: "Olhando o GitHub", login: true, n: 5, primeira: "2026-12-20T10:00:00.000Z", ultima: "2026-12-21T10:00:00.000Z", turnos: [ids[1], ids[0]], conversa: null },
+    { agente: "vendas", nome: "Olhando o GitHub", login: false, n: 1, primeira: "2026-12-19T10:00:00.000Z", ultima: "2026-12-19T10:00:00.000Z", turnos: [ids[2]], conversa: null },
   ]);
+  assert.deepEqual([await answeredCommands(database, { janela: j }), await answeredCommands(database, { janela: j, agente: "vendas" })], [4, 0]);
 });
 
 test("routine failures: routine lines, and log conversation only when asker's", withDatabase, async (t) => {

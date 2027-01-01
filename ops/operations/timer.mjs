@@ -14,7 +14,7 @@
 //   node ops/operations/timer.mjs --a-cada <seconds>  keeps running (minimum 30)
 //
 // Installing this as a service (systemd, launchd or Scheduled Task) belongs to the installation,
-// not to this file. The alert goes to stderr, the run exits with 2 and, with ALERTA_* in the
+// not to this file. The alert goes to stderr, the run exits with 2 (0 when the only alert is a file held for a possible password) and, with ALERTA_* in the
 // environment (node --env-file=.env ops/operations/timer.mjs), goes by email to the owner, once
 // a day per alert (ops/operations/alert.mjs). ops/operations/watchdog.mjs notices a stopped timer.
 import { execFile, spawnSync } from "node:child_process";
@@ -623,6 +623,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.log(JSON.stringify(r));
     avisar(r);
     await avisarPorEmail(raiz, r);
-    process.exit(r.alertas.length ? 2 : 0);
+    // A file held for looking like it has a password is the sync working: it already warned, and the run did not fail.
+    process.exit(r.alertas.some((a) => a.tipo !== "segredo") ? 2 : 0);
   }
 }
