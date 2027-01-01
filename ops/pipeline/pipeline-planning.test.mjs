@@ -1081,6 +1081,75 @@ test("answer with another card working with owner: stored, never refused, and st
   assert.equal((await lerCard(banco, a.numero)).estado, "spec-para-aprovar");
 });
 
+for (const etapa of ["produto", "design"]) test(`change asked in the plan (${etapa}) with another card working with owner: stored, never refused, and opens with it when slot frees`, { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let releaseB;
+  const held = new Promise((r) => { releaseB = r; });
+  const m = montar(t, banco, { rodar: { ...comTela(true), grill: async (o) => { if (o.card.titulo === "Segundo") await held; await comTela(true).grill(o); } } });
+  const a = await m.esteira.criarCard({ ...PEDIDO, pedido: "Primeiro" });
+  await m.esteira.ocioso();
+  assert.equal((await lerCard(banco, a.numero)).estado, "spec-para-aprovar");
+  const b = await m.esteira.criarCard({ ...PEDIDO, pedido: "Segundo" });
+  await ate(() => m.chamadas.some((c) => c.card.numero === b.numero));
+  const before = m.chamadas.length, runsOfA = () => m.chamadas.slice(before).filter((c) => c.card.numero === a.numero);
+
+  const waiting = await m.esteira.pedirMudanca(a.numero, "Tire o Visto", { etapa });
+  assert.deepEqual([waiting.estado, waiting.etapa], ["grill", etapa], "no longer waits for the owner");
+  assert.ok((await tipos(banco, a.numero, "andamento")).some((e) => e.dados.texto === LI.atrasDe("Segundo")), "says what it waits for");
+  await assert.rejects(m.esteira.pedirMudanca(a.numero, "Tire o Visto", { etapa }), (e) => e.status === 409, "a second tap does not ask twice");
+  await m.esteira.tique();
+  assert.equal(m.esteira.vivo(b.numero), true, "the card that works is not cut");
+  assert.equal(runsOfA().length, 0);
+
+  releaseB();
+  await ate(() => runsOfA().length > 0);
+  await m.esteira.ocioso();
+  await m.esteira.tique();
+  await m.esteira.ocioso();
+  assert.equal(runsOfA()[0].etapa, etapa);
+  assert.match(runsOfA()[0].texto, /Mensagens do dono:\n- Tire o Visto/);
+  assert.equal(runsOfA().filter((c) => /Tire o Visto/.test(c.texto)).length, 1, "asked once");
+  assert.equal((await lerCard(banco, a.numero)).estado, "spec-para-aprovar");
+});
+
+test("change stored in the plan: opens when the other card stops on a question", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let ask;
+  const asked = new Promise((r) => { ask = r; });
+  const m = montar(t, banco, { rodar: { grill: async (o) => {
+    if (o.card.titulo === "Segundo") { await asked; await o.aoPergunta({ id: "qb", perguntas: [] }); await nunca(); }
+    PADRAO.grill(o);
+  } } });
+  const a = await m.esteira.criarCard({ ...PEDIDO, pedido: "Primeiro" });
+  await m.esteira.ocioso();
+  const b = await m.esteira.criarCard({ ...PEDIDO, pedido: "Segundo" });
+  await ate(() => m.chamadas.some((c) => c.card.numero === b.numero));
+  await m.esteira.pedirMudanca(a.numero, "Inclua PDF");
+  assert.equal(m.esteira.vivo(a.numero), false);
+  ask();
+  await ate(() => m.chamadas.some((c) => c.card.numero === a.numero && /Inclua PDF/.test(c.texto)));
+  await ate(async () => (await lerCard(banco, a.numero)).estado === "spec-para-aprovar");
+});
+
+test("change stored in the plan: survives a dashboard restart", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { grill: async (o) => { if (o.card.titulo === "Segundo") await nunca(); PADRAO.grill(o); } } });
+  const a = await m.esteira.criarCard({ ...PEDIDO, pedido: "Primeiro" });
+  await m.esteira.ocioso();
+  const b = await m.esteira.criarCard({ ...PEDIDO, pedido: "Segundo" });
+  await ate(() => m.chamadas.some((c) => c.card.numero === b.numero));
+  await m.esteira.pedirMudanca(a.numero, "Inclua PDF");
+  // The other card no longer holds the slot when the new dashboard comes up.
+  await banco.consultar("update esteira_cards set estado = 'cancelado', despacho = null where numero = $1", [b.numero]);
+  const again = montar(t, banco);
+  await again.esteira.recuperar();
+  await again.esteira.ocioso();
+  const [first] = again.chamadas.filter((c) => c.card.numero === a.numero);
+  assert.equal(first?.etapa, "produto");
+  assert.match(first.texto, /Mensagens do dono:\n- Inclua PDF/);
+  assert.equal((await lerCard(banco, a.numero)).estado, "spec-para-aprovar");
+});
+
 // --- fix round 1 ---
 test("cancel while concluir publishes: card stays cancelled and nothing runs again", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
