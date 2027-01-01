@@ -7,11 +7,11 @@ const T = Date.parse('2026-12-18T17:27:00Z');
 const MIN = 60_000;
 
 test('separadorDeHora: first block gets day and time; rest only after 10 min or day change', () => {
-  assert.equal(separadorDeHora(null, T), 'sex., 18 dez · 14:27');
+  assert.equal(separadorDeHora(null, T, { agora: T }), 'sex., 18 dez · 14:27');
   assert.equal(separadorDeHora(T, T + 9 * MIN), null, 'menos de 10 min: mesmo bloco');
   assert.equal(separadorDeHora(T, T + 10 * MIN), '14:37', 'mesmo dia: só a hora');
-  assert.equal(separadorDeHora(T, Date.parse('2026-12-19T13:05:00Z')), 'sáb., 19 dez · 10:05', 'outro dia: dia e hora');
-  assert.equal(separadorDeHora(Date.parse('2026-12-19T02:50:00Z'), Date.parse('2026-12-19T03:05:00Z')), 'sáb., 19 dez · 00:05', 'virou o dia em São Paulo');
+  assert.equal(separadorDeHora(T, Date.parse('2026-12-19T13:05:00Z'), { agora: T }), 'sáb., 19 dez · 10:05', 'outro dia: dia e hora');
+  assert.equal(separadorDeHora(Date.parse('2026-12-19T02:50:00Z'), Date.parse('2026-12-19T03:05:00Z'), { agora: T }), 'sáb., 19 dez · 00:05', 'virou o dia em São Paulo');
 });
 
 test('separadorDeHora: other year carries year; no time, no separator', () => {
@@ -20,7 +20,7 @@ test('separadorDeHora: other year carries year; no time, no separator', () => {
   assert.equal(separadorDeHora(T, 0), null);
   assert.equal(separadorDeHora(undefined, NaN), null);
   // Previous without time (old message): block restarts with day and time.
-  assert.equal(separadorDeHora(0, T), 'sex., 18 dez · 14:27');
+  assert.equal(separadorDeHora(0, T, { agora: T }), 'sex., 18 dez · 14:27');
 });
 
 test('headline: first sentence of first paragraph becomes bold', () => {
