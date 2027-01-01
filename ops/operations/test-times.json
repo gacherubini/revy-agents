@@ -83,7 +83,7 @@
   "ops/pipeline/pipeline-conversation.test.mjs": 21,
   "ops/pipeline/pipeline-dev.test.mjs": 27,
   "ops/pipeline/pipeline-main.test.mjs": 6,
-  "ops/pipeline/pipeline-planning.test.mjs": 14,
+  "ops/pipeline/pipeline-planning.test.mjs": 30,
   "ops/pipeline/pipeline-pr.test.mjs": 12,
   "ops/pipeline/pipeline-screen.test.mjs": 4,
   "ops/pipeline/pipeline-verify.test.mjs": 22,
