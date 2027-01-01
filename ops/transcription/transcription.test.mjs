@@ -91,9 +91,9 @@ test("what the worker answers becomes the text or a sentence for the screen", as
 });
 
 test("the worker gets none of the keys", async (t) => {
-  process.env.GROQ_API_KEY = "fake-key"; t.after(() => delete process.env.GROQ_API_KEY);
+  process.env.FAKE_API_KEY = "fake-key"; t.after(() => delete process.env.FAKE_API_KEY);
   const seen = await transcribeLocally(workspace(t), Buffer.from("x"), answering("console.log(JSON.stringify({ text: Object.keys(process.env).join() }))"));
-  assert.doesNotMatch(seen, /GROQ/);
+  assert.doesNotMatch(seen, /FAKE/);
 });
 
 test("the real worker: refuses before loading, steps over a turn left behind and gives its own back", async (t) => {

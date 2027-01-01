@@ -1,4 +1,4 @@
-// Settings › Audio: turning audio into text on this machine instead of sending it to Groq. Turning it on downloads the model (once), tries it, and
+// Settings › Audio: turning audio into text on this machine. Turning it on downloads the model (once), tries it, and
 // only then changes the module and the gateway's config. Everything is the owner's; the routes are in server.mjs.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,11 +33,11 @@ function setModule(raiz, on) {
   gravarAtomico(file, JSON.stringify({ ...client, modulos: { ...client.modulos, [MODULE]: on } }, null, 2) + '\n');
 }
 
-export function createLocalTranscription({ raiz, regenerate, commit = async () => {}, groq = () => false, download = downloadModel, attempt = (r) => transcribeLocally(r, SILENCE, { deadlineMs: 60_000 }) }) {
+export function createLocalTranscription({ raiz, regenerate, commit = async () => {}, download = downloadModel, attempt = (r) => transcribeLocally(r, SILENCE, { deadlineMs: 60_000 }) }) {
   let job = null, failure = null; // job: { done, step, stop }
 
   const status = () => ({
-    on: localTranscriptionOn(raiz), bytes: TOTAL_BYTES, groq: groq(),
+    on: localTranscriptionOn(raiz), bytes: TOTAL_BYTES,
     ...(job && { job: { step: job.step, done: job.done } }), ...(failure && { failure: WHY[failure] }),
   });
 

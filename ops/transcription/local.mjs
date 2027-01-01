@@ -1,5 +1,5 @@
 // Audio to text on this machine, for whoever needs it: the chat's microphone, WhatsApp and the gateway (gateway-audio.mjs).
-// The audio goes to the worker by stdin: it never touches the disk. With this on, no audio goes to Groq, not even when this fails.
+// The audio goes to the worker by stdin: it never touches the disk, and never leaves this machine, not even when this fails.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { erro } from "../common/util.mjs";

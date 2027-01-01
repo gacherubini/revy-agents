@@ -256,7 +256,7 @@ async function installOld(old) {
 async function becomeServer() {
   const { brain } = JSON.parse(readFileSync(join(ENGINE, "package.json"), "utf8"));
   run("node", ["ops/operacao/servico.mjs", "remover", "--raiz", WS]);
-  // The two plugins a server's gateway needs (ops/agent/gateway.sh).
+  // The two plugins the gateway of the version before needs; from 2027 on it no longer asks for groq.
   for (const p of ["groq-provider", "parallel-plugin"]) run("bash", ["ops/agente/gateway.sh", "plugins", "install", `@openclaw/${p}@${brain.openclaw}`], { env: { BRAIN_CONFIG_GERAR: "0" } });
   renameSync(join(ENGINE, "runtime"), join(HOME, `.openclaw-${PREFIX.slice(0, -1)}`, "runtime"));
   rmSync(join(ENGINE, "estado", "instalacao.json"));

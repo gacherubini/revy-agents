@@ -205,13 +205,13 @@ function printTable(results) {
   for (const r of results) console.log(`${String(r.numero).padStart(3)}  ${String(r.rodada).padStart(6)}  ${r.erro ? "ERR" : r.ok ? "ok " : "XX "}  ${(r.ms / 1000).toFixed(0).padStart(3)}   ${String(r.chamadas ?? "-").padStart(8)}  ${String(r.procuras ?? "-").padStart(8)}  ${String(r.erros ?? "-").padStart(5)}  ${r.nome}`);
 }
 
-// Once per profile: the two outside plugins, at the gateway version. Only installs on the test profile.
+// Once per profile: the outside plugin, at the gateway version. Only installs on the test profile.
 async function installPlugins(engine) {
   const ws = mkdtempSync(join(tmpdir(), "brain-usuario-"));
   try {
     buildWorkspace(ws, { cache: "nenhum" });
     const env = childEnvironment({ BRAIN_PERFIL: PROFILE, BRAIN_WORKSPACE: ws, BRAIN_RAIZ: ws, BRAIN_DB_URL: process.env.BRAIN_DB_URL_TESTE ?? "", OPENCODE_API_KEY: process.env.OPENCODE_API_KEY ?? "", PATH: process.env.PATH });
-    for (const packageName of ["@openclaw/parallel-plugin@2026.9.6", "@openclaw/groq-provider@2026.9.6"]) {
+    for (const packageName of ["@openclaw/parallel-plugin@2026.9.6"]) {
       const r = spawnSync("bash", [bash(engine), "plugins", "install", packageName], { cwd: ws, env, encoding: "utf8", timeout: 300_000 });
       console.log(`${packageName}: ${r.status === 0 ? "instalado" : `falhou (${String(r.stderr || r.stdout).trim().split("\n").filter(Boolean).slice(-4).join(" | ").slice(0, 400)})`}`);
     }

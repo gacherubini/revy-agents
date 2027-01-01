@@ -23,7 +23,6 @@ conecta ou quando a função que precisa deles é usada:
 | Os apps que você conecta (como Gmail, Agenda, Drive, GitHub, Telegram, WhatsApp ou um servidor MCP) | O que o agente lê, envia ou muda naquele app | Quando você conecta o app e um agente o usa |
 | Composio, se você conectar apps por ela | Os pedidos a esses apps e as respostas | Quando um agente usa um app conectado por ela |
 | Pesquisa na internet (Parallel por padrão, ou Brave com a sua chave) e as páginas abertas | O que foi pesquisado e o endereço da página | Quando um agente pesquisa ou abre uma página |
-| Groq, com a sua chave | O áudio que você grava ou recebe | Quando o áudio vira texto, a não ser com Ajustes › Áudio ligado: aí a transcrição acontece na máquina onde o Revy Agents roda, e a Groq não recebe nada |
 | Hugging Face | Seu endereço IP | Quando o dono clica em “Baixar e ligar”, em Ajustes › Áudio |
 | Google Gemini, com a sua chave | O áudio e o texto da chamada | Quando você usa a conversa por voz |
 | Google e `entrar.revyapp.com.br`, o nosso endereço | O email e o número da sua conta Google, e o endereço do seu painel | Quando você usa o "Continuar com Google" |

@@ -8,7 +8,7 @@ import { arquivoPessoas } from '../../ops/common/paths.mjs';
 import { moduloLigado } from '../../ops/common/client.mjs';
 import { FILES, localTranscriptionOn, modelFolder } from '../../ops/transcription/model.mjs';
 import { createLocalTranscription } from './local-transcription.mjs';
-import { audioLigado, transcrever } from './transcription.mjs';
+import { MAX_AUDIO_BYTES, transcrever } from './transcription.mjs';
 
 const ON = { modulos: { localTranscription: true } };
 // Files of the right size and nothing inside: the disk keeps them empty.
@@ -70,20 +70,23 @@ test('turning off that cannot be saved keeps it on, with the model', async (t) =
   assert.equal(localTranscriptionOn(raiz), true);
 });
 
-test('the microphone: with it on the audio never goes to Groq, not even when it fails here', async (t) => {
-  const raiz = workspace(t, { client: ON, model: true }), ambiente = { GROQ_API_KEY: 'fake-key' }, sent = [], heard = [];
-  const buscar = async (url) => { sent.push(url); return { ok: true, json: async () => ({ text: 'from groq' }) }; };
-  const say = (local, tipo = 'audio/wav') => transcrever({ base64: Buffer.alloc(2048, 7).toString('base64'), tipo }, { ambiente, buscar, raiz, local });
-  assert.equal(audioLigado({}, raiz), true);
-  assert.equal(await say(async (r, bytes) => { heard.push([r, bytes.length]); return ' bom\n dia '; }), 'bom dia');
-  assert.deepEqual(heard, [[raiz, 2048]]);
-  await assert.rejects(say(async () => ''), { status: 422 });
-  await assert.rejects(say(async () => { throw Object.assign(new Error('memory'), { status: 503 }); }), { status: 503 });
-  assert.deepEqual(sent, []);
-  assert.equal(audioLigado({}, workspace(t)), false);
+test('the microphone: only with it on, only WAV, and the text comes back clean', async (t) => {
+  const raiz = workspace(t, { client: ON, model: true }), heard = [], audio = (n = 2048) => Buffer.alloc(n, 7).toString('base64');
+  const say = (answer, { base64 = audio(), tipo = 'audio/wav', where = raiz } = {}) => transcrever({ base64, tipo }, { raiz: where, local: async (r, bytes) => { heard.push([r, bytes.length]); if (answer instanceof Error) throw answer; return answer; } });
+  assert.equal(await say(' bom\n dia '), 'bom dia');
+  assert.equal((await say('a'.repeat(9000))).length, 4000);
+  assert.deepEqual(heard.splice(0), [[raiz, 2048], [raiz, 2048]]);
+  await assert.rejects(say('  '), { status: 422, message: 'Não entendi o áudio. Grave de novo ou escreva.' });
+  await assert.rejects(say(Object.assign(new Error('memory'), { status: 503 })), { status: 503, message: 'memory' });
+  heard.length = 0;
+  for (const [change, status, message] of [[{ where: workspace(t) }, 503, 'A conversa por áudio ainda não foi ligada.'], [{ tipo: 'audio/webm' }, 400, 'Formato de áudio não aceito.'], [{ tipo: null }, 400, 'Formato de áudio não aceito.'],
+    [{ base64: 'não é base64!' }, 400, 'Áudio inválido.'], [{ base64: { a: 1 } }, 400, 'Áudio inválido.'], [{ base64: audio(100) }, 400, 'Áudio curto demais. Grave de novo.'], [{ base64: audio(MAX_AUDIO_BYTES + 1) }, 413, 'Áudio longo demais. Grave até 2 minutos.']]) {
+    await assert.rejects(say('x', change), { status, message });
+  }
+  assert.deepEqual(heard, []);
 });
 
-test('routes: only the owner, and the page learns the recording has to go as WAV', async (t) => {
+test('routes: only the owner, and the page shows the microphone', async (t) => {
   const { criarServidor } = await import('./server.mjs');
   const { definirSenha } = await import('../../ops/people/password.mjs');
   const { emMemoria } = await import('../../ops/approval/autonomy-database.mjs');
@@ -102,7 +105,7 @@ test('routes: only the owner, and the page learns the recording has to go as WAV
     return { agent, get: () => fetch(`${url}/api/transcription`, { headers: { cookie } }), post: (what, csrf = agent.csrf) => fetch(`${url}/api/transcription/${what}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' }) };
   };
   const ana = await enter('ana');
-  assert.deepEqual([ana.agent.audio, ana.agent.audioLocal], [true, true]);
+  assert.equal(ana.agent.audio, true);
   assert.deepEqual(await (await ana.get()).json(), { on: true });
   assert.equal((await ana.post('on', 'wrong')).status, 403);
   assert.deepEqual(asked, []);

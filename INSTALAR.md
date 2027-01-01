@@ -220,9 +220,9 @@ node ops/operations/diagnostics.mjs --raiz "<workspace>"
 ```
 
 O `diagnostics.mjs` numa instalação local lê o `.env` do workspace e mostra só nomes, nunca valores, e não cobra nada
-da VPS (Telegram, backup, alerta, DeepSeek, Groq). Sem modelo conectado sai `aviso: modelo: Conecte um modelo...`: é
+da VPS (Telegram, backup, alerta, DeepSeek). Sem modelo conectado sai `aviso: modelo: Conecte um modelo...`: é
 normal até a seção 6, e não impede o `pronto`. `pendente` ou `erro` em `OPENCLAW_GATEWAY_TOKEN`, `BRAIN_DB_URL`,
-`openclaw-runtime` ou `banco` é real: rode o instalador de novo. Não peça à pessoa chave de Telegram, DeepSeek ou Groq.
+`openclaw-runtime` ou `banco` é real: rode o instalador de novo. Não peça à pessoa chave de Telegram ou DeepSeek.
 
 Se não bastar, pare. Peça à pessoa para abrir o log que a mensagem aponta no terminal ou no editor dela, e para não colar
 o conteúdo na conversa: ela conta o que viu, ou manda a quem a convidou.

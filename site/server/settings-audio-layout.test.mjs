@@ -15,7 +15,7 @@ import { RATE, toPcm } from '../../ops/transcription/pcm.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = findChrome(), opts = { skip: CHROME ? false : 'no Chrome on this machine' };
-const PASSWORD = 'senha-da-ana-123', OFF = { on: false, bytes: TOTAL_BYTES, groq: true };
+const PASSWORD = 'senha-da-ana-123', OFF = { on: false, bytes: TOTAL_BYTES };
 let browser;
 test.after(async () => { await browser?.close(); });
 
@@ -51,7 +51,7 @@ const overflow = (p) => p.evaluate(() => document.documentElement.scrollWidth - 
 
 test('off, downloading, trying, on and off again, following the server by itself', opts, async (t) => {
   const p = await open(t, { after: { on: { ...OFF, job: { step: 'downloading', done: TOTAL_BYTES * 0.45 } }, off: OFF } });
-  await state(p, 'Hoje o áudio vai para a Groq'); await photo(p, 'audio-off');
+  await state(p, 'Desligada. Os agentes não entendem áudio.'); await photo(p, 'audio-off');
   await button(p, 'Baixar e ligar (320,4 MB)').click();
   await state(p, 'Baixando: 45%'); await photo(p, 'audio-downloading');
   const bar = await p.locator('.aj-barra').evaluate((b) => b.firstElementChild.getBoundingClientRect().width / b.getBoundingClientRect().width);
@@ -60,17 +60,17 @@ test('off, downloading, trying, on and off again, following the server by itself
   p.at.now = { ...OFF, job: { step: 'trying', done: TOTAL_BYTES } }; await state(p, 'Testando neste computador');
   p.at.now = { ...OFF, on: true }; await state(p, 'Ligada'); await photo(p, 'audio-on');
   await button(p, 'Desligar e apagar').click();
-  await state(p, 'Hoje o áudio vai para a Groq');
+  await state(p, 'Desligada. Os agentes não entendem áudio.');
   assert.deepEqual(p.at.asked, ['on', 'off']); assert.deepEqual(p.problems, []);
 });
 
-test('a failure is told on the screen, and without Groq it says agents do not hear', opts, async (t) => {
+test('a failure is told on the screen, in both languages', opts, async (t) => {
   const failure = 'Falta espaço no disco para baixar o modelo. Libere espaço e tente de novo.';
-  const p = await open(t, { now: { ...OFF, groq: false, failure }, width: 390, theme: 'light' });
-  await state(p, failure); await state(p, 'Hoje os agentes não entendem áudio.'); await photo(p, 'audio-failure-phone');
+  const p = await open(t, { now: { ...OFF, failure }, width: 390, theme: 'light' });
+  await state(p, failure); await state(p, 'Desligada. Os agentes não entendem áudio.'); await photo(p, 'audio-failure-phone');
   assert.ok(await overflow(p) <= 0);
-  const en = await open(t, { now: { ...OFF, groq: false, failure }, language: 'en' });
-  await state(en, "There isn't enough disk space"); await state(en, "the agents don't understand audio"); await photo(en, 'audio-failure-en');
+  const en = await open(t, { now: { ...OFF, failure }, language: 'en' });
+  await state(en, "There isn't enough disk space"); await state(en, "The agents don't understand audio"); await photo(en, 'audio-failure-en');
   assert.deepEqual([...p.problems, ...en.problems], []);
 });
 
@@ -102,18 +102,14 @@ test('what the browser records becomes the WAV the local transcription reads', o
   assert.ok(Math.abs(waves / (middle.length / RATE) - 440) < 25, `${waves / (middle.length / RATE)} Hz`);
 });
 
-test('the chat microphone: refused once by the local transcription, it sends WAV from then on', opts, async (t) => {
+test('the chat microphone sends the recording as WAV and the text goes to the field', opts, async (t) => {
   const kinds = [];
-  const transcrever = async ({ base64, tipo }) => {
-    kinds.push(tipo.split(';')[0]);
-    if (!tipo.startsWith('audio/wav')) throw Object.assign(new Error('format'), { status: 415 });
-    return `audio de ${(await toPcm(Buffer.from(base64, 'base64'))).length > RATE / 4 ? 'verdade' : 'nada'}`;
-  };
+  const transcrever = async ({ base64, tipo }) => { kinds.push(tipo); return `audio de ${(await toPcm(Buffer.from(base64, 'base64'))).length > RATE / 4 ? 'verdade' : 'nada'}`; };
   const p = await open(t, { audio: { ligado: () => true, transcrever }, page: '/conversa', ready: '#gravar:not([hidden])' });
-  const record = async () => { await p.click('#gravar'); await p.locator('#gravar.gravando').waitFor(); await p.waitForTimeout(900); await p.click('#gravar'); };
-  const field = (text) => p.waitForFunction((x) => document.getElementById('pedido').value === x, text, { timeout: 8000 });
-  await record(); await field('audio de verdade');
-  await record(); await field('audio de verdade audio de verdade');
-  assert.deepEqual(kinds, ['audio/webm', 'audio/wav', 'audio/wav']);
+  for (const text of ['audio de verdade', 'audio de verdade audio de verdade']) {
+    await p.click('#gravar'); await p.locator('#gravar.gravando').waitFor(); await p.waitForTimeout(900); await p.click('#gravar');
+    await p.waitForFunction((x) => document.getElementById('pedido').value === x, text, { timeout: 8000 });
+  }
+  assert.deepEqual(kinds, ['audio/wav', 'audio/wav']);
   assert.deepEqual(p.problems, []);
 });

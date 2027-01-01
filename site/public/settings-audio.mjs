@@ -12,7 +12,7 @@ export async function mountAudio(place) {
   let data = await ler('/api/transcription'), clock = null, sending = false;
 
   function state() {
-    const { on, job, failure, groq, bytes } = data;
+    const { on, job, failure, bytes } = data;
     const line = (tone, text) => `<p class="aj-estado ${tone}">${tone === 'busy' ? anelHtml(18) : '<i></i>'}<span>${text}</span></p>`;
     if (job?.step === 'trying') return line('busy', tx('Testando neste computador'));
     if (job) {
@@ -21,7 +21,7 @@ export async function mountAudio(place) {
     }
     if (on) return line('ok', tx('Ligada. Os áudios viram texto aqui.'));
     return (failure ? line('problema', esc(failure)) : '')
-      + line(groq ? '' : 'atencao', groq ? tx('Hoje o áudio vai para a Groq, com a sua chave.') : tx('Hoje os agentes não entendem áudio.'));
+      + line('atencao', tx('Desligada. Os agentes não entendem áudio.'));
   }
   function paint(focused = place.contains(document.activeElement)) {
     const { on, job, bytes } = data;
