@@ -547,6 +547,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // media: incoming audio (Telegram voice notes included: tools.media applies to every channel, nodes/audio.md) becomes text before the model sees it, on this
     // machine, by localAudio ([command, ...args], once the owner turns it on in Settings). Off is said out loud: without it OpenClaw picks a
     // service by itself from the keys it finds in the environment, and the audio would leave without anyone asking.
+    // timeoutSeconds is longer than the wait in ops/transcription/local.mjs (4 minutes), which then ends first and says why.
     tools: {
       toolSearch: { enabled: true, mode: "directory" },
       loopDetection: { enabled: true },
@@ -559,7 +560,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         fetch: { enabled: true, ssrfPolicy: { dangerouslyAllowPrivateNetwork: false } },
       },
       media: localAudio ? {
-        models: [{ type: "cli", command: localAudio[0], args: localAudio.slice(1), timeoutSeconds: 240, capabilities: ["audio"] }],
+        models: [{ type: "cli", command: localAudio[0], args: localAudio.slice(1), timeoutSeconds: 260, capabilities: ["audio"] }],
         audio: { enabled: true },
       } : { audio: { enabled: false } },
     },

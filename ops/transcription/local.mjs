@@ -19,11 +19,11 @@ const refusal = (code) => Object.assign(erro(...REFUSALS[code] ?? REFUSALS.engin
 // The worker sees none of the keys in this process's environment.
 const ENVIRONMENT = ["PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "TMPDIR", "ELECTRON_RUN_AS_NODE", "LD_LIBRARY_PATH"];
 
-/** The spoken text, or "" when there is no voice in it. Throws with `status` and a sentence that can go on screen. */
-export function transcribeLocally(raiz, bytes, { deadlineMs = DEADLINE_MS, command = [process.execPath, WORKER, modelFolder(raiz)] } = {}) {
+/** The spoken text, or "" when there is no voice in it. Throws with `code`, `status` and a sentence for the chat's screen. `trying`: see worker.mjs. */
+export function transcribeLocally(raiz, bytes, { deadlineMs = DEADLINE_MS, trying = false, signal, command = [process.execPath, WORKER, modelFolder(raiz), ...(trying ? ["try"] : [])] } = {}) {
   return new Promise((resolve, reject) => {
     const env = Object.fromEntries(ENVIRONMENT.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
-    const child = spawn(command[0], command.slice(1), { stdio: ["pipe", "pipe", "ignore"], env, windowsHide: true });
+    const child = spawn(command[0], command.slice(1), { stdio: ["pipe", "pipe", "ignore"], env, windowsHide: true, signal, killSignal: "SIGKILL" });
     let out = "", late = false;
     const clock = setTimeout(() => { late = true; child.kill("SIGKILL"); }, deadlineMs);
     child.stdout.setEncoding("utf8").on("data", (d) => { out += d; });

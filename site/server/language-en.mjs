@@ -17,6 +17,7 @@ export default {
   "O modelo baixou, mas não funciona neste computador. Nada mudou.": "The model downloaded, but it doesn't work on this computer. Nothing changed.",
   "O modelo baixou, mas falta memória livre para usar. Feche algum programa e tente de novo.": "The model downloaded, but there isn't enough free memory to use it. Close a program and try again.",
   "Não consegui salvar a mudança. Tente de novo.": "Couldn't save the change. Try again.",
+  "A transcrição foi desligada, mas não consegui apagar o modelo. Ele será apagado quando o Revy Agents abrir de novo.": "The transcription was turned off, but the model couldn't be deleted. It will be deleted when Revy Agents opens again.",
   "Banco fora do ar. Avise o dono.": "Database down. Tell the owner.",
   "O banco não terminou de atualizar. Avise o dono.": "The database did not finish updating. Tell the owner.",
   "O Monitor guarda os números no banco de dados, e esta instalação está sem ele.": "The Monitor keeps its numbers in the database, and this installation runs without one.",

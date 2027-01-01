@@ -1,6 +1,6 @@
 # Política de privacidade
 
-Atualizada em 31 de dezembro de 2026. [In English](PRIVACY.md).
+Atualizada em 1º de janeiro de 2027. [In English](PRIVACY.md).
 
 O Revy Agents é um programa livre que roda no seu computador ou no seu servidor. Não existe conta com a gente, nem
 telemetria, nem análise de uso, nem anúncio. Não conseguimos ver suas conversas, arquivos ou chaves. O único endereço nosso que ele
@@ -9,7 +9,7 @@ usa é o que completa o "Continuar com Google", explicado abaixo, e só se você
 ## O que fica com você
 
 As conversas, a memória, os arquivos, as rotinas, as tarefas, o banco de dados, os backups e as chaves do `.env` ficam na máquina
-onde você instalou o Revy Agents. O backup do dia é cifrado e só sai dessa máquina se você escolher a nuvem, ou uma pasta sincronizada, em
+onde você instalou o Revy Agents. Gravações e mensagens de voz também viram texto nessa máquina. O backup do dia é cifrado e só sai dessa máquina se você escolher a nuvem, ou uma pasta sincronizada, em
 Ajustes › Backup. Se você escolher guardar o workspace num repositório Git, ele vai para o repositório que você indicou.
 
 ## O que sai da sua máquina, e quando

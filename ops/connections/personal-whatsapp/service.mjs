@@ -30,9 +30,14 @@ import { transcribeLocally } from "../../transcription/local.mjs";
 import { localTranscriptionOn } from "../../transcription/model.mjs";
 
 const OCIOSO_MS = 30_000, MAX_CORPO = 64 * 1024, PRAZO_DO_ENVIO_MS = 30_000;
-// 15 s download + 35 s transcription stay below the 55 s the MCP waits (the gateway cuts the tool at 60 s).
+// The download has 15 s, and the answer 45 s in all: below the 55 s the MCP waits (the gateway cuts the tool at 60 s).
 const PRAZO_DO_DOWNLOAD_MS = 15_000, MAX_SEGUNDOS = 300, MAX_BYTES = 5 * 1024 * 1024;
 const GRANDE = "Esse áudio é grande demais para transcrever (até 5 minutos e 5 MB). Peça à pessoa para ouvir no celular.";
+// ops/transcription says it for whoever recorded the audio; here an agent reads it about someone else's.
+const NOT_TRANSCRIBED = { long: [413, GRANDE], format: [415, "Não consigo ler o formato desse áudio. Peça à pessoa para ouvir no celular."],
+  memory: [503, "Falta memória livre no computador do Revy Agents para transcrever esse áudio. Tente de novo daqui a pouco."],
+  deadline: [504, "A transcrição desse áudio demorou demais. Tente de novo daqui a pouco."] };
+const NOT_NOW = [502, "Não foi possível transcrever esse áudio agora. Tente de novo daqui a pouco."];
 const VIVAS = new Set(["conectando", "qr", "ligada", "esperando"]);
 const AVISOS = {
   deslogada: "WhatsApp pessoal: o aparelho foi desconectado no celular. Reconecte em Conexões.",
@@ -151,7 +156,8 @@ export function criarServico({ raiz, pasta, abrirBanco, abrirSocket, baixar, ago
       // On a small machine a long audio takes longer than whoever asked waits: it goes on, and the next ask finds it ready.
       const key = `${pessoa} ${conversa} ${id}`;
       if (!transcribing.has(key)) transcribing.set(key, (async () => {
-        const spoken = (await transcribe(raiz, await baixarAudio(m.midia))).replace(/\s+/g, " ").trim().slice(0, 8000);
+        const bytes = await baixarAudio(m.midia);
+        const spoken = (await transcribe(raiz, bytes).catch((e) => { throw erro(...NOT_TRANSCRIBED[e.code] ?? NOT_NOW); })).replace(/\s+/g, " ").trim().slice(0, 8000);
         if (!spoken) throw erro(422, "Esse áudio não tem fala que dê para entender.");
         await guarda.gravarTranscricao(conversa, id, spoken);
         return { texto: spoken, cache: false };

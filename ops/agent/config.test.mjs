@@ -393,7 +393,7 @@ test("audio goes only to our program, on a server and on a computer; off, the ga
   const localAudio = ["/usr/bin/node", "/engine/gateway-audio.mjs", "/ws", "{{AttachmentPath}}"];
   for (const local of [false, true]) {
     const { media } = montarConfig({ gustavo }, {}, undefined, {}, Date.now(), false, {}, [], {}, false, true, {}, [], [], { local, localAudio }).tools;
-    assert.deepEqual(media.models, [{ type: "cli", command: "/usr/bin/node", args: localAudio.slice(1), timeoutSeconds: 240, capabilities: ["audio"] }]);
+    assert.deepEqual(media.models, [{ type: "cli", command: "/usr/bin/node", args: localAudio.slice(1), timeoutSeconds: 260, capabilities: ["audio"] }]);
     assert.equal(media.audio.enabled, true);
     const off = montarConfig({ gustavo }, {}, undefined, {}, Date.now(), false, {}, [], {}, false, true, {}, [], [], { local });
     assert.deepEqual(off.tools.media, { audio: { enabled: false } });

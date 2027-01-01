@@ -2,7 +2,7 @@
 // On = the module `localTranscription` and both files. The owner turns it on and off in Settings › Audio (site/server/local-transcription.mjs).
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
-import { statfs } from "node:fs/promises";
+import { rm, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -23,7 +23,8 @@ const SPARE_DISK_BYTES = 500 * 1024 * 1024;
 export const modelFolder = (raiz) => join(raiz, "estado", "transcription");
 export const downloaded = (raiz, files = FILES) => files.every((f) => { try { return statSync(join(modelFolder(raiz), f.name)).size === f.bytes; } catch { return false; } });
 export const localTranscriptionOn = (raiz) => moduloLigado(MODULE, raiz) && downloaded(raiz);
-export const removeModel = (raiz) => rmSync(modelFolder(raiz), { recursive: true, force: true });
+// Windows keeps a file that is open: it waits a little for an audio that is going on.
+export const removeModel = (raiz) => rm(modelFolder(raiz), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 
 const fail = (code) => Object.assign(new Error(code), { code });
 

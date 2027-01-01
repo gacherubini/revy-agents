@@ -1,7 +1,7 @@
 // Turning the local transcription on and off from Settings › Audio, and the chat microphone that uses it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { arquivoPessoas } from '../../ops/common/paths.mjs';
@@ -52,6 +52,8 @@ test('a failure says why, changes nothing and can be tried again', async (t) => 
     const raiz = workspace(t), it = build(raiz, options);
     it.turnOn(); await it.ended();
     assert.match(it.status().failure, sentence); assert.equal(it.status().on, false); assert.notEqual(client(raiz).modulos.localTranscription, true);
+    // What doesn't work may be a damaged file: it goes, and the next try downloads it again. Without memory the file is fine.
+    if (options.attempt) assert.equal(existsSync(modelFolder(raiz)), /memória/.test(it.status().failure));
   }
 });
 
@@ -70,6 +72,37 @@ test('turning off that cannot be saved keeps it on, with the model', async (t) =
   assert.equal(localTranscriptionOn(raiz), true);
 });
 
+test('files that do not open never turn it on: the real worker tries them', async (t) => {
+  const raiz = workspace(t); // files of zeros: neither opens
+  const it = createLocalTranscription({ raiz, regenerate: async () => {}, download: async (r) => pretendModel(r) });
+  it.turnOn(); await it.ended();
+  assert.equal(it.status().on, false); assert.ok(it.status().failure);
+});
+
+test('a click on turning on while it is being turned off starts nothing', async (t) => {
+  let go; const saved = new Promise((r) => { go = r; });
+  const raiz = workspace(t, { client: ON, model: true }), it = build(raiz, { regenerate: () => saved });
+  const off = it.turnOff();
+  assert.equal(it.turnOn().job, undefined);
+  go(); await off;
+  assert.equal(moduloLigado('localTranscription', raiz), false); assert.equal(existsSync(modelFolder(raiz)), false); assert.deepEqual(it.calls, [['commit', 'config/cliente.json']]);
+});
+
+test('the model that could not be deleted goes on the next start, and so does a download cut short', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'needs a folder that refuses' }, async (t) => {
+  const raiz = workspace(t, { client: ON, model: true }), folder = modelFolder(raiz), it = build(raiz);
+  chmodSync(folder, 0o500);
+  await assert.rejects(it.turnOff(), { status: 500, message: /desligada, mas não consegui apagar/ });
+  assert.equal(it.status().on, false); assert.equal(existsSync(folder), true);
+  chmodSync(folder, 0o700);
+  build(raiz);
+  for (let i = 0; i < 50 && existsSync(folder); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(existsSync(folder), false);
+  const other = workspace(t, { model: true });
+  writeFileSync(join(modelFolder(other), 'speech.gguf.part'), 'half');
+  build(other);
+  assert.deepEqual(readdirSync(modelFolder(other)).sort(), FILES.map((f) => f.name).sort());
+});
+
 test('the microphone: only with it on, only WAV, and the text comes back clean', async (t) => {
   const raiz = workspace(t, { client: ON, model: true }), heard = [], audio = (n = 2048) => Buffer.alloc(n, 7).toString('base64');
   const say = (answer, { base64 = audio(), tipo = 'audio/wav', where = raiz } = {}) => transcrever({ base64, tipo }, { raiz: where, local: async (r, bytes) => { heard.push([r, bytes.length]); if (answer instanceof Error) throw answer; return answer; } });
@@ -86,7 +119,7 @@ test('the microphone: only with it on, only WAV, and the text comes back clean',
   assert.deepEqual(heard, []);
 });
 
-test('routes: only the owner, and the page shows the microphone', async (t) => {
+test('routes: they ask for an owner\'s session and the page\'s token, and the page shows the microphone', async (t) => {
   const { criarServidor } = await import('./server.mjs');
   const { definirSenha } = await import('../../ops/people/password.mjs');
   const { emMemoria } = await import('../../ops/approval/autonomy-database.mjs');
@@ -110,7 +143,9 @@ test('routes: only the owner, and the page shows the microphone', async (t) => {
   assert.equal((await ana.post('on', 'wrong')).status, 403);
   assert.deepEqual(asked, []);
   assert.equal((await ana.post('on')).status, 200); assert.equal((await ana.post('off')).status, 200);
-  // Who stops being an owner loses the session with it.
+  // Who stops being an owner loses the session with it, and without one nothing answers.
+  const nobody = await fetch(`${url}/api/transcription/on`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.ok([302, 303, 401, 403].includes(nobody.status), String(nobody.status));
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: {}, bia: { dono: true } }));
   for (const r of [await ana.get(), await ana.post('on'), await ana.post('off')]) assert.ok([401, 403].includes(r.status), String(r.status));
   assert.deepEqual(asked, ['on', 'off']);

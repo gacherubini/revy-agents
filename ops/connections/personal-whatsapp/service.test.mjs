@@ -219,7 +219,7 @@ test("failing download 502, stalled download 504, failing transcription 502 and 
     assert.ok(signal instanceof AbortSignal);
     yield pedaco(2000);
   };
-  const transcribe = async () => { if (modo === "mudo") return "  "; throw Object.assign(new Error("Não foi possível transcrever agora."), { status: 502 }); };
+  const transcribe = async () => { if (modo === "mudo") return "  "; if (modo === "formato") throw Object.assign(new Error("Grave de novo ou escreva."), { status: 415, code: "format" }); throw Object.assign(new Error("Não foi possível transcrever agora."), { status: 502 }); };
   const { transcrever, texto, contas, log } = await montarAudio(t, { baixar, transcribe, prazoBaixarMs: 30 });
   const erros = [];
   const falha = async (status) => { await assert.rejects(transcrever("A1"), (e) => { erros.push(e.message); return e.status === status; }); };
@@ -228,8 +228,10 @@ test("failing download 502, stalled download 504, failing transcription 502 and 
   assert.equal(contas.transcribed, 0);
   modo = "erro"; await falha(502);
   modo = "mudo"; await falha(422);
+  modo = "formato"; await falha(415);
+  assert.doesNotMatch(erros.join(), /Grave de novo|Escreva/); // the agent reads it about somebody else's audio
   assert.equal((await texto("A1")).texto, null);
-  assert.deepEqual(log, ["/transcrever: 502", "/transcrever: 504", "/transcrever: 502", "/transcrever: 422"]);
+  assert.deepEqual(log, ["/transcrever: 502", "/transcrever: 504", "/transcrever: 502", "/transcrever: 422", "/transcrever: 415"]);
   const tudo = [...erros, ...log].join("\n");
   for (const s of SEGREDOS) assert.equal(tudo.includes(s), false, `vazou ${s}`);
 });
