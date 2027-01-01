@@ -714,6 +714,24 @@ test("local install: one backup a day in ~/Revy-backups, with own key and whole 
   assert.equal(pedidos[1].BACKUP_CHAVE, chave, "a chave não muda");
 });
 
+test("local install: the next backup replaces an old LEIA-ME.txt with the steps to restore in the app", async () => {
+  const c = cenario(), readMe = join(c.casa, "Revy-backups", "LEIA-ME.txt");
+  for (const folder of [join(c.raiz, "config"), join(c.casa, "Revy-backups")]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(c.raiz, "config", "cliente.json"), JSON.stringify({ local: true, perfil: "revy" }));
+  writeFileSync(readMe, "old text");
+  assert.equal((await backupLocal({ raiz: c.raiz, casa: c.casa, ambiente: {}, agora: Date.parse("2026-10-10T12:00:00-03:00"), rodada: async () => ({ status: "ok" }) })).status, "ok");
+  const text = readFileSync(readMe, "utf8").replace(/\s+/g, " "), [pt, en] = text.split(" -- ");
+  assert.doesNotMatch(text, /old text/);
+  // The names on the app's screens, in the order the person meets them.
+  const inOrder = (part, names) => names.reduce((from, name) => {
+    const at = part.indexOf(name, from);
+    assert.notEqual(at, -1, `missing or out of order: ${name}`);
+    return at + name.length;
+  }, 0);
+  inOrder(pt, ['"Restaurar um backup"', '"Trocar de modo…"', '"Escolher…"', '"Chave do backup"', '"Abrir o backup"', '"Pasta da Revy"', '"Padrão"', '"Acesso completo"', '"Restaurar"', '"Continuar"', '"Substituir e restaurar"', "antes-de-restaurar-", '"Abrir o Revy Agents"']);
+  inOrder(en, ['"Restore a backup"', '"Change mode…"', '"Choose…"', '"Backup key"', '"Open the backup"', '"Revy folder"', '"Standard"', '"Full access"', '"Restore"', '"Continue"', '"Replace and restore"', "antes-de-restaurar-", '"Open Revy Agents"']);
+});
+
 test("local install: after failure retries only in 3 hours, and vanished chosen folder is not created", async () => {
   const c = cenario(), agora = Date.now() - (Date.now() % DIA) + DIA * 2 + 15 * 3600_000;
   mkdirSync(join(c.raiz, "config"), { recursive: true });

@@ -6,12 +6,14 @@
 //                                 version, in data folder
 //   <node> task.mjs migrar      creates `brain` database if missing and runs migrations
 //   <node> task.mjs parar       kills this workspace's services (for app to start anew)
+//   <node> task.mjs open-backup decrypts a backup into a private folder and says what is in it (restore.mjs)
 //
 // Request arrives as JSON on stdin. Each stdout line is a JSON:
 // { passo, texto, fracao?, teto? } for progress, { ok: true, ... } at end, or { erro } (without secret). `fracao` (0 to 1)
 // is how much of the step really walked; `teto`, how far screen may advance alone (progress.js). Text is for
 // who does not know npm or OpenClaw: technical names stay in log.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { extrairComTar, pacoteDaVersao } from "./openclaw-prebuilt.mjs";
@@ -195,7 +197,70 @@ async function parar({ motor, workspace: ws, nomes }) {
   dizer({ ok: true, mortos });
 }
 
-const PASSOS = { workspace, baixar, migrar, parar };
+// The mark ops/operations/crypto.mjs writes first. Asked here because it calls any short file incomplete, backup or not.
+function startsLikeBackup(file) {
+  const fd = openSync(file, "r"), start = Buffer.alloc(4);
+  try { readSync(fd, start, 0, 4, 0); } finally { closeSync(fd); }
+  return start.toString("latin1") === "GBB1";
+}
+
+// Opens a backup inside `folder` and looks at it. Answers { summary } or, for a refusal, { code } (the codes of restore.mjs).
+async function readBackup({ motor, file, key, folder, pgRestore }, aoAndar) {
+  const { NOME_DUMP, restaurarBackup } = await doMotor(motor, "ops/operations/backup.mjs");
+  const { donoDe, lerPessoas, nomeDoDono } = await doMotor(motor, "ops/people/person.mjs");
+  const { MIGRACOES } = await doMotor(motor, "ops/common/database.mjs");
+  const { arquivoPessoas } = await doMotor(motor, "ops/common/paths.mjs");
+  const about = statSync(file);
+  if (!about.isFile() || !startsLikeBackup(file)) return { code: "not-a-backup" };
+
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const opened = join(folder, "files");
+  try { await restaurarBackup({ arquivo: file, pasta: opened, chave: key }); } catch (e) {
+    // The file starts like a backup, so these are the key or a damaged file (crypto.mjs); the rest is this computer's (disk, permission).
+    if (/^(BACKUP_CHAVE|arquivo cifrado incompleto|não foi possível decifrar)/.test(e.message)) return { code: "wrong-key-or-damaged" };
+    throw e;
+  }
+  aoAndar({ fracao: 0.9, teto: 1 });
+
+  const has = (...path) => existsSync(join(opened, ...path));
+  const name = readdirSync(opened).find((n) => has(n, "config", "cliente.json"));
+  if (!name) return { code: has(".env") || has("estado") ? "server-without-docker" : "not-a-backup" };
+  const ws = join(opened, name);
+  if (!has(NOME_DUMP) || !has(name, ".env") || !existsSync(arquivoPessoas(ws))) return { code: "incomplete" };
+  let owner, hadFullAccess;
+  try {
+    owner = nomeDoDono(ws) ?? donoDe(lerPessoas(ws)) ?? null;
+    hadFullAccess = JSON.parse(readFileSync(join(ws, "config", "cliente.json"), "utf8")).terminal === true;
+  } catch { return { code: "incomplete" }; }
+
+  const applied = appliedMigrations({ pgRestore, opened, dump: NOME_DUMP });
+  if (!applied.length) return { code: "incomplete" };
+  const known = readdirSync(MIGRACOES);
+  if (applied.some((m) => !known.includes(m))) return { code: "newer-version" };
+  // tar keeps when the dump was written: an instant, which the date in `pg_restore --list` (no time zone) is not.
+  return { summary: { madeAt: statSync(join(opened, NOME_DUMP)).mtimeMs, bytes: about.size, owner, hadFullAccess } };
+}
+
+// Names in table `migracoes`, read from the dump without a server; none when the dump can't be read or doesn't have it.
+function appliedMigrations({ pgRestore, opened, dump }) {
+  const r = spawnSync(pgRestore, ["--data-only", "--table=migracoes", "-f", "-", dump], { cwd: opened, encoding: "utf8", windowsHide: true, env: { ...process.env, LC_ALL: "C" } });
+  // pg_restore itself leaves with 0 or 1. Anything else is a program that didn't run, not a bad backup.
+  if (r.status !== 0 && r.status !== 1) throw Object.assign(new Error(), { code: `pg_restore: ${r.error?.code ?? r.signal ?? r.status}` });
+  const [, columns, rows] = /^COPY \S+ \((.+)\) FROM stdin;\r?\n([\s\S]*?)^\\\./m.exec(r.stdout) ?? [];
+  if (r.status === 1 || !rows) return [];
+  const at = columns.split(", ").indexOf("nome");
+  return rows.split(/\r?\n/).filter(Boolean).map((row) => row.split("\t")[at]);
+}
+
+async function openBackup(pedido) {
+  const texto = "Abrindo o backup", aoAndar = (f) => progresso("open", texto, f);
+  aoAndar({ fracao: 0, teto: 0.9 });
+  try { dizer({ ok: true, ...(await readBackup(pedido, aoAndar)) }); }
+  // Only a fixed cause or a code: the message of a file error carries the path.
+  catch (e) { throw new Error(e.causaFixa ? e.message : String(e.code ?? "erro inesperado")); }
+}
+
+const PASSOS = { workspace, baixar, migrar, parar, "open-backup": openBackup };
 try {
   const passo = PASSOS[process.argv[2]];
   if (!passo) throw new Error(`passo desconhecido: ${process.argv[2]}`);

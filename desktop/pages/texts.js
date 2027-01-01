@@ -92,6 +92,9 @@
     "Na primeira vez leva uns minutos": "The first time takes a few minutes",
     "Já está aqui": "Already here",
     "Abrindo seus dados": "Opening your data",
+    "Abrindo o backup": "Opening the backup",
+    "Não deu para abrir o backup. Tente de novo.": "Couldn't open the backup. Try again.",
+    "Não deu para apagar o backup aberto. Feche e abra o Revy Agents.": "Couldn't delete the opened backup. Close Revy Agents and open it again.",
     "Arrumando seus dados": "Organizing your data",
     "Abrindo o painel": "Opening the dashboard",
     // menus

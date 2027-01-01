@@ -42,7 +42,8 @@
 // On a local installation (`local` in cliente.json) it runs on its own once a day, through the timer's slow run (backupLocal),
 // into ~/Revy-backups, and takes the whole workspace. The key is born on the first one, in the workspace .env.
 //
-// Restoring: the folder holds the OpenClaw state at the root (credentials/, agents/...), the repository .env and estado/,
+// Restoring: the desktop app puts it back from its first screen ("Restore a backup"), when the backup has the whole workspace.
+// By hand: the folder holds the OpenClaw state at the root (credentials/, agents/...), the repository .env and estado/,
 // and .claude/, .config/gh/, .local/share/... with the path relative to home. With the gateway stopped,
 // copy each part to its place (OpenClaw's goes to ~/.openclaw[-<profile>]). If copying over a folder that already
 // exists, first delete its *.sqlite-wal and *.sqlite-shm: they belong to the old database and spoil the restored one.
@@ -179,6 +180,23 @@ Eles ficam neste computador: se o disco quebrar, vão junto. Em Ajustes › Back
 nuvem ou escolhe outra pasta. Eles são cifrados e só abrem com a chave, que também está ali, em "Ver a chave" (é a
 BACKUP_CHAVE do arquivo .env da pasta da Revy). Guarde essa chave fora deste computador. Sem ela, o backup não abre.
 
+Para restaurar, neste ou em outro computador:
+
+1. Se o backup é de outro computador, desligue o Revy Agents de lá. Com os dois ligados, cada mensagem recebe duas
+   respostas e, se usam a mesma nuvem de backup, um apaga as cópias do outro.
+2. Baixe o app em https://github.com/gacherubini/revy-releases/releases/latest, instale e abra. Na primeira tela, clique em
+   "Restaurar um backup". Se você já usa o app, chega a essa tela pelo ícone dele, perto do relógio: "Trocar de modo…".
+3. Clique em "Escolher…" e pegue o arquivo do dia que você quer, que termina em .gbb. Cole a chave em "Chave do backup" e
+   clique em "Abrir o backup".
+4. Confira a data, o tamanho e de quem é. Nada muda até você confirmar. Escolha a "Pasta da Revy", que precisa estar vazia,
+   e o que os agentes podem fazer no computador: "Padrão" ou "Acesso completo". Clique em "Restaurar".
+5. Se já houver um Revy Agents nesse computador, o botão é "Continuar". Marque o sim e clique em "Substituir e restaurar".
+   Antes, o app guarda uma cópia do que será substituído. Ela fica em Revy-backups, numa pasta "antes-de-restaurar-" com
+   a data e a hora, e abre com a mesma chave que você colou.
+6. No fim, clique em "Abrir o Revy Agents". Talvez seja preciso entrar de novo no GitHub e no Claude.
+
+Se o backup não abrir, a chave não é a desse arquivo, ou o arquivo está danificado ou veio pela metade.
+
 --
 
 Revy Agents backups: one a day, with its database, conversations, files and keys.
@@ -187,6 +205,23 @@ They live on this computer: if the disk fails, they go with it. In Settings › 
 the cloud or choose another folder. They are encrypted and open only with the key, which is also there, under "See the key"
 (it is the BACKUP_CHAVE in the .env file of Revy's folder). Keep that key away from this computer. Without it, the backup
 can't be opened.
+
+To restore, on this computer or another one:
+
+1. If the backup is from another computer, turn off Revy Agents there. With both on, every message gets two answers and, if
+   they use the same backup cloud, each one deletes the other's copies.
+2. Download the app from https://github.com/gacherubini/revy-releases/releases/latest, install it and open it. On the first
+   screen, click "Restore a backup". If you already use the app, its icon near the clock takes you there: "Change mode…".
+3. Click "Choose…" and pick the file from the day you want, which ends in .gbb. Paste the key in "Backup key" and click
+   "Open the backup".
+4. Check the date, the size and whose it is. Nothing changes until you confirm. Choose the "Revy folder", which has to be
+   empty, and what the agents can do on the computer: "Standard" or "Full access". Click "Restore".
+5. If there is already a Revy Agents on that computer, the button is "Continue". Check the yes and click "Replace and
+   restore". First, the app saves a copy of what will be replaced. It goes in Revy-backups, in a folder
+   "antes-de-restaurar-" with the date and time, and opens with the same key you pasted.
+6. At the end, click "Open Revy Agents". You may need to sign in to GitHub and Claude again.
+
+If the backup doesn't open, the key isn't the one for that file, or the file is damaged or only partly downloaded.
 `;
 const MANTER_LOCAL = 7;
 const ESPERA_DA_FALHA_MS = 3 * 60 * 60 * 1000;

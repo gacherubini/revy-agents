@@ -386,7 +386,9 @@ Você não lê, não pede e não mostra essa chave nem as do serviço de nuvem.
 Um agora, sem esperar a hora dele (troca o de hoje, se já existe): `node ops/operations/service.mjs rodar backup --wait --raiz "<workspace>"`.
 Se já houver um em andamento, ele espera a vez. O resultado fica em `<workspace>/.git/brain-servico-backup.log`.
 
-Para abrir um backup numa pasta vazia, a pessoa põe a chave na variável `BACKUP_CHAVE` do terminal dela e roda
+Para pôr um backup de volta, a pessoa usa o app do computador: [Restaurar no app](docs/backup.md#restaurar-no-app).
+
+Para só abrir um backup numa pasta vazia, ela põe a chave na variável `BACKUP_CHAVE` do terminal dela e roda
 `node ops/operations/backup.mjs restaurar <arquivo.gbb> <pasta vazia>` ([como fazer](docs/backup.md#abrir-uma-cópia-baixada)). Saem ali o workspace, o perfil do OpenClaw e
 `brain-banco.dump`. Não copie por cima de uma instalação de pé: o começo de `ops/operations/backup.mjs` diz a ordem.
 
