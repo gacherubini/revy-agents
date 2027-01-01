@@ -21,6 +21,8 @@ export const tamanho = (bytes) => (bytes < 1024 ? `${bytes} B` : bytes < 1048576
 
 const emLista = new Intl.ListFormat(locale);
 export const listaEmTexto = (nomes) => emLista.format(nomes);
+/** A sentence that goes on after another word: only the first letter changes. */
+export const minuscula = (s) => (s ? s[0].toLowerCase() + s.slice(1) : '');
 
 // Sentences for screen readers only: singular when the number is 1.
 export const rotuloDoDiff = (adicionadas, removidas) => (adicionadas === 1

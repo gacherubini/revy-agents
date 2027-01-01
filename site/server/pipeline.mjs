@@ -407,7 +407,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
       x.tipo !== "aprovar" || lista.some((c) => c.numero === x.numero) ? x : { ...x, plano: planoNoChat(await lerCard(banco, x.numero), await eventos(banco, x.numero)) })));
     // `agora`: the screen puts the speech that just came from it in time order, and the device clock may be wrong.
     const agora = new Date().toISOString();
-    // The tasks the owner handed to the agent here, for the strip with Stop (chat-grant-strip.mjs); absent without a grant.
+    // The tasks the owner handed to the agent here, for the button with the list and Stop (chat-grant.mjs); absent without a grant.
     const cuidando = await cuidandoDe(id.toLowerCase(), dono);
     // `deCard`: the conversation is a card's, with its screen.
     if (!lista.length) return { agora, tarefas: [], avisos: [], confirmacoes: esperando, ...(cuidando && { cuidando }), ...((await cardDaConversa(banco, id.toLowerCase())) && { deCard: true }) };

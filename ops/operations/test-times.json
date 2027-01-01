@@ -135,7 +135,7 @@
   "site/server/channels-revy-layout.test.mjs": 124,
   "site/server/chat-confirmations.test.mjs": 67,
   "site/server/chat-drafts-layout.test.mjs": 44,
-  "site/server/chat-grant-layout.test.mjs": 8,
+  "site/server/chat-grant-layout.test.mjs": 13,
   "site/server/chat-grant.test.mjs": 4,
   "site/server/chat-live-layout.test.mjs": 25,
   "site/server/chat-orchestrator.test.mjs": 13,

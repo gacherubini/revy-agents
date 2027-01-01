@@ -10,7 +10,8 @@ import { FECHADAS, nomesDosPapeis, papeisDaTarefa, quemEntregou } from './task-s
 import { classeDoPapel, rostoDoPapel } from './dev-team.mjs';
 import { criarAppsNoChat } from './open-app.mjs';
 import { avisarEspera } from './turn-wait.mjs';
-import { criarFaixaDoCuidado } from './chat-grant-strip.mjs';
+import { createGrantButton } from './chat-grant.mjs';
+import { minuscula } from './numbers.mjs';
 import { numeroDaTarefa } from './task-actions.mjs';
 import { createPendingRequests, HOLD_MS, isClosed, isPending } from './pending-requests.mjs';
 import { esperaDoEnvio, linhaDaRecomendacao, linhasDoEnvio, listaDeAchados, oQueTrava, recomendacao } from './review-findings.mjs';
@@ -81,7 +82,6 @@ export function lugarDoMarco(marco, falas, { cortada = false } = {}) {
 
 // What an action of GRANT_ACTIONS (ops/pipeline/grant.mjs) lets the agent do.
 export const GRANTED = { 'aprovar-plano': tx('aprovar os planos'), responder: tx('responder às perguntas'), 'pedir-mudanca': tx('pedir mudanças'), 'mandar-na-main': tx('mandar na main') };
-const minuscula = (s) => (s ? s[0].toLowerCase() + s.slice(1) : '');
 export const prDe = (url) => { const m = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\/?$/.exec(String(url ?? '')); return m ? { url: m[0], repo: m[1], numero: m[2] } : null; };
 const O_QUE_ESCREVER = { responder: tx('Sua resposta'), retomar: tx('Sua resposta'), aprovar: tx('O que mudar no plano?'), pr: tx('O que ajustar?'), conferir: tx('O que ajustar?') };
 export const dicaDaLigada = (t) => O_QUE_ESCREVER[t?.acao?.tipo] ?? tx('Mensagem sobre esta tarefa');
@@ -122,8 +122,9 @@ export function criarChatDeTarefas(d) {
   const answers = new Map(), ligadas = new Map(), marcos = new Map(), lugares = new Map();
   const tarefa = (n) => dados.tarefas.find((t) => t.numero === n) ?? null;
   const apps = criarAppsNoChat({ pedir: d.pedir, mandar: d.mandar, rosto, reler: () => ler() });
-  // The tasks the owner handed to the agent, under the top bar, with Stop.
-  const cuidado = criarFaixaDoCuidado({ pedir: d.pedir, conversa: d.conversa, aoParar: () => ler() });
+  // The tasks the owner handed to the agent, in a button beside its name.
+  const cuidado = createGrantButton({ pedir: d.pedir, conversa: d.conversa, aoParar: () => ler(), rosto, abrir: (numero, volta) => abrirTarefa(numero, volta) });
+  const nameSpot = el('div', 'cg-nome');
 
   // The request and the running line stay in the conversation, at the time they happened: what is written after comes below. `m.quando` never
   // goes back: answering one request does not pull the other up, and a task changing stage does not move.
@@ -799,13 +800,13 @@ export function criarChatDeTarefas(d) {
     if (sim === ligado) return;
     ligado = sim; $('painel-chat').classList.toggle('com-tarefas', sim);
     clearInterval(relogio); relogio = null;
-    if (!sim) { limpar(); cuidado.no.remove(); for (const id of ['tarefas-rosto', 'tarefas-quadro']) $(id)?.remove(); $('chat-titulo').textContent = tx('Conversa'); return pintarLigada(); }
+    if (!sim) { limpar(); cuidado.no.remove(); if (nameSpot.isConnected) nameSpot.replaceWith($('chat-titulo')); for (const id of ['tarefas-rosto', 'tarefas-quadro']) $(id)?.remove(); $('chat-titulo').textContent = tx('Conversa'); return pintarLigada(); }
     const ficha = d.agente(), h1 = $('chat-titulo');
     // Both may already be on the page, from the stored copy (conversation-early.js).
     const r = deHtml(avatarHtml(ficha, 36, 'deco')), a = el('a', 'ch-quadro', tx('Quadro')); a.id = 'tarefas-quadro'; a.href = `/quadro?agente=${encodeURIComponent(ficha.id)}`;
     r.id = 'tarefas-rosto'; $('tarefas-rosto')?.remove(); h1.before(r); ajustarAvatares(r.parentNode);
     $('tarefas-quadro')?.remove(); $('tamanho').before(a);
-    $('painel-chat').querySelector('.cv-topo').after(cuidado.no);
+    h1.before(nameSpot); nameSpot.append(h1, cuidado.no);
     h1.textContent = ficha.nome; pintarExemplos();
     relogio = setInterval(tique, 1000);
   }
