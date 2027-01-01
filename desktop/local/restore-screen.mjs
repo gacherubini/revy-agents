@@ -8,8 +8,9 @@ import { basename } from "node:path";
 // `changed()`: `busy` may have changed.
 export function createRestoreScreen({ restore, pickFile, quiet, stayed, goOn, openApp, showPage, changed, progress = () => {} }) {
   // `running`: from the person's yes until they open what was restored: { summary, answer }.
-  let file = null, summary = null, running = null, undoing = null;
-  const busy = () => Boolean(running || undoing) || restore.pending();
+  // `left`: what `restore.pending()` said when the undoing or ending now going on started.
+  let file = null, summary = null, running = null, undoing = null, left = false;
+  const busy = () => Boolean(running || undoing || restore.pending());
   // A rejection would reach the page inside a sentence of Electron's.
   const failed = (e) => ({ ok: false, code: "failed", text: e.message });
 
@@ -23,12 +24,16 @@ export function createRestoreScreen({ restore, pickFile, quiet, stayed, goOn, op
     changed();
     return answer;
   }
-  const undo = () => (undoing ??= restore.recover().then((outcome) => {
-    undoing = null;
-    changed();
-    if (outcome !== "stuck") goOn();
-    return outcome;
-  }));
+  const undo = () => {
+    if (undoing) return undoing;
+    left = restore.pending();
+    return (undoing = restore.recover().then((outcome) => {
+      undoing = null;
+      changed();
+      if (outcome !== "stuck") goOn();
+      return outcome;
+    }));
+  };
 
   return {
     // Nothing else may be opened or turned on.
@@ -38,10 +43,10 @@ export function createRestoreScreen({ restore, pickFile, quiet, stayed, goOn, op
       if (restore.pending()) showPage();
       await undo();
     },
-    // What a page that has just opened shows: the restore or the undoing that is going on, or null and a clean start.
+    // What a page that has just opened shows: the restore, the undoing or the ending that is going on, or null and a clean start.
     async resume() {
       if (running) return { doing: "restoring", summary: running.summary };
-      if (busy()) return { doing: "undoing" };
+      if (busy()) return { doing: (undoing ? left : restore.pending()) === "finish" ? "finishing" : "undoing" };
       file = summary = null;
       await restore.discard().catch(() => {});
       return null;

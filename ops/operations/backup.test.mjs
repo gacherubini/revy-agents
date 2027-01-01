@@ -728,8 +728,8 @@ test("local install: the next backup replaces an old LEIA-ME.txt with the steps 
     assert.notEqual(at, -1, `missing or out of order: ${name}`);
     return at + name.length;
   }, 0);
-  inOrder(pt, ['"Restaurar um backup"', '"Trocar de modo…"', '"Escolher…"', '"Chave do backup"', '"Abrir o backup"', '"Pasta da Revy"', '"Padrão"', '"Acesso completo"', '"Restaurar"', '"Continuar"', '"Substituir e restaurar"', "antes-de-restaurar-", '"Abrir o Revy Agents"']);
-  inOrder(en, ['"Restore a backup"', '"Change mode…"', '"Choose…"', '"Backup key"', '"Open the backup"', '"Revy folder"', '"Standard"', '"Full access"', '"Restore"', '"Continue"', '"Replace and restore"', "antes-de-restaurar-", '"Open Revy Agents"']);
+  inOrder(pt, ['"Restaurar um backup"', '"Trocar de modo…"', '"Trocar o servidor…"', '"Escolher…"', '"Chave do backup"', '"Abrir o backup"', '"Pasta da Revy"', '"Padrão"', '"Acesso completo"', '"Restaurar"', '"Continuar"', '"Substituir e restaurar"', "antes-de-restaurar-", '"Pôr de lado e restaurar"', '"Abrir o Revy Agents"']);
+  inOrder(en, ['"Restore a backup"', '"Change mode…"', '"Change server…"', '"Choose…"', '"Backup key"', '"Open the backup"', '"Revy folder"', '"Standard"', '"Full access"', '"Restore"', '"Continue"', '"Replace and restore"', "antes-de-restaurar-", '"Set aside and restore"', '"Open Revy Agents"']);
 });
 
 test("local install: after failure retries only in 3 hours, and vanished chosen folder is not created", async () => {

@@ -2,7 +2,8 @@
 // the middle. With the app's Postgres on both sides and invented data (restore-fixtures.mjs); opening and an empty computer are in restore.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { NOME_DUMP, backupLocal, restaurarBackup, rodadaDoBackup } from "../../ops/operations/backup.mjs";
 import { lerVariaveis } from "../../ops/common/env-file.mjs";
@@ -16,7 +17,10 @@ const LATER = [".env", "config/cliente.json", "estado/backup-result.json"];
 
 test("replace: only with the yes, after a copy of what was here, which the pasted key opens", { skip: NO_RESTORE, timeout: 120_000 }, async () => {
   const { app: source } = await databases(), made = await makeBackup({ dump: source.dump }), a = app({ postgres: BIN });
-  const { folder, state, rows } = await installHere(a), old = { folder: inside(folder), state: inside(state) }, before = mine(a);
+  const { folder, state, rows } = await installHere(a);
+  // Names the daily backup leaves out as caches and locks: here they are the person's own files, and the old folder is deleted.
+  put(folder, { "Projects/oficina/src/Cache/Singleton.java": "class Singleton {}\n", "Projects/oficina/GPUCache/notas.txt": "notas\n", "Projects/oficina/dados.pre-startup-migration-1.bak": "antes\n", "Singleton.md": "# Um só\n" });
+  const old = { folder: inside(folder), state: inside(state) }, before = mine(a);
   const { summary } = await a.open({ file: made.file });
   assert.deepEqual(summary.existing, { kind: "install", owner: "beto-lima", folder });
   assert.deepEqual(await a.restore(), { ok: false, code: "needs-yes", step: "check" });
@@ -183,7 +187,7 @@ test("recover: what can't go back yet stops the app from going on, and the next 
   await killedAt(a, "place 4", { file, folder, replace: true, install: { owner: "beto-lima", folder } });
   chmodSync(dirname(folder), 0o555);
   assert.equal(await a.recover(), "stuck");
-  assert.equal(a.pending(), true);
+  assert.equal(a.pending(), "undo");
   await a.open({ file });
   assert.deepEqual(await a.restore({ replace: true }), { ok: false, code: "place-failed", step: "check", stuck: true }, "a new restore doesn't lose the way back");
   chmodSync(dirname(folder), 0o755);
@@ -191,6 +195,57 @@ test("recover: what can't go back yet stops the app from going on, and the next 
   assert.equal(a.pending(), false);
   assert.deepEqual(mine(a), before);
   assert.deepEqual(await restoredRows(a, folder), rows);
+});
+
+// Whose profile that installation is can't be read: ~/.openclaw may be the person's own OpenClaw.
+test("replace: an installation with a damaged cliente.json never claims OpenClaw's default profile", { skip: NO_RESTORE, timeout: 120_000 }, async () => {
+  const { app: source } = await databases(), { file } = await makeBackup({ dump: source.dump }), a = app({ postgres: BIN }), { folder, state } = await installHere(a);
+  put(folder, { "config/cliente.json": "{ damaged" });
+  const theirs = join(a.home, ".openclaw"), had = inside(state);
+  put(theirs, { "openclaw.json": "de outro programa", "cache/x": "x" });
+  const before = inside(theirs);
+  assert.deepEqual((await a.open({ file })).summary.existing.paths, [state]);
+  const done = await a.restore({ replace: true });
+  assert.equal(done.ok, true, a.lines.join("\n"));
+  assert.deepEqual(inside(theirs), before);
+  assert.deepEqual([done.setAside.length, inside(done.setAside[0])], [1, had], "its agents are set aside, not deleted");
+  assert.deepEqual(await restoredRows(a, folder), source.rows);
+});
+
+test("replace: an installation reached through a link stays a link, and the new files go where it leads", { skip: NO_RESTORE, timeout: 120_000 }, async () => {
+  const { app: source } = await databases(), made = await makeBackup({ dump: source.dump }), a = app({ postgres: BIN }), { folder } = await installHere(a);
+  const disk = join(a.base, "disk", "Revy");
+  mkdirSync(dirname(disk));
+  renameSync(folder, disk);
+  symlinkSync(disk, folder);
+  await a.open({ file: made.file });
+  assert.equal((await a.restore({ replace: true })).ok, true, a.lines.join("\n"));
+  assert.ok(lstatSync(folder).isSymbolicLink());
+  assert.deepEqual(without(inside(disk), ...LATER), without(inside(made.workspace), ...LATER));
+  assert.deepEqual(readdirSync(dirname(disk)), ["Revy"]);
+});
+
+// A file locked in Finder: its folder still changes places, and only deleting it fails, every time.
+test("leftovers that can't be deleted don't leave the restore as if it hadn't ended, and go once they can", { skip: NO_RESTORE || (process.platform !== "darwin" && "only a Mac locks a file this way"), timeout: 180_000 }, async () => {
+  const { app: source } = await databases(), { file } = await makeBackup({ dump: source.dump }), a = app({ postgres: BIN }), { folder } = await installHere(a), place = dirname(folder);
+  put(folder, { "travado.txt": "travado no Finder" });
+  const lock = (flag) => execFileSync("find", [a.base, "-name", "travado.txt", "-exec", "chflags", flag, "{}", "+"]);
+  lock("uchg");
+  try {
+    await a.open({ file });
+    assert.equal((await a.restore({ replace: true })).ok, true, a.lines.join("\n"));
+    assert.equal(readdirSync(place).length, 2, "the old folder is still there");
+    assert.equal(a.pending(), false);
+    assert.equal(await a.recover(), "finished");
+    assert.equal(a.pending(), false);
+    // Another restore meanwhile doesn't forget the first one's leftovers.
+    await a.open({ file });
+    assert.equal((await a.restore({ replace: true })).ok, true, a.lines.join("\n"));
+    assert.equal(a.pending(), false);
+    assert.deepEqual(await restoredRows(a, folder), source.rows);
+  } finally { lock("nouchg"); }
+  await a.recover();
+  assert.deepEqual([readdirSync(place), stages(a)], [["Revy"], []]);
 });
 
 // Quitting the app calls discard.

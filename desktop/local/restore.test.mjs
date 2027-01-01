@@ -8,12 +8,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { join } from "node:path";
 import { NOME_DUMP, ambienteDoLocal, despejarPorUrl, rodadaDoBackup } from "../../ops/operations/backup.mjs";
 import { lerVariaveis } from "../../ops/common/env-file.mjs";
-import { abrir, migrar } from "../../ops/common/database.mjs";
+import { ondeRodar } from "../../ops/agent/where.mjs";
 import { primeiraLivre } from "../../ops/common/ports.mjs";
 import { bancoEmbutido } from "./database.mjs";
 import { voltaAoLocal } from "./local-logic.mjs";
 import { primeiraTela } from "../logic.mjs";
-import { BIN, FAKE_TOOLS, KEY, LOGIN, MADE_AT, MOTOR, NO_FAKE, NO_POSTGRES, NO_RESTORE, ROOT, SERVICE_KEY, app, breakable, clientOf, databases, dumpWith, hash, inside, installHere, killedAt, makeBackup, newFolder, postgresOf, put, restoredRows, snapshot, stages, tool, without } from "../restore-fixtures.mjs";
+import { BIN, FAKE_TOOLS, KEY, LOGIN, MADE_AT, MOTOR, NO_FAKE, NO_POSTGRES, NO_RESTORE, ROOT, SERVICE_KEY, abrir, app, breakable, clientOf, databases, dumpWith, hash, inside, installHere, killedAt, makeBackup, migrar, newFolder, postgresOf, put, restoredRows, snapshot, stages, tool, without } from "../restore-fixtures.mjs";
 
 test("summary: date of the database inside, size and owner, whatever the file is called and dated", { skip: NO_FAKE, timeout: 60_000 }, async () => {
   const { base, file } = await makeBackup(), renamed = join(base, "baixado (1).gbb");
@@ -262,6 +262,20 @@ test("restore: the app's backup on an empty computer brings the same files, chat
   assert.equal(next.status, "ok", next.causa);
   assert.equal(join(next.arquivo, ".."), join(a.home, "Revy-backups"));
   assert.equal((await app({ postgres: BIN }).open({ file: next.arquivo })).ok, true);
+});
+
+// The Docker template sets a profile; a folder the person brought may have none, and then the engine would not start its agents.
+test("restore: a backup without a profile gets the app's, never OpenClaw's default", { skip: NO_RESTORE, timeout: 120_000 }, async () => {
+  const { app: source } = await databases();
+  const made = await makeBackup({ supervisor: "docker", name: "dados", dump: source.dump, change: (ws) => put(ws, { "config/cliente.json": JSON.stringify({ nome: "Revy" }) }) });
+  const a = app({ postgres: BIN }), theirs = join(a.home, ".openclaw");
+  put(theirs, { "openclaw.json": "de outro programa" });
+  await a.open({ file: made.file });
+  const done = await a.restore();
+  assert.equal(done.ok, true, a.lines.join("\n"));
+  assert.equal(ondeRodar({ env: { BRAIN_WORKSPACE: done.workspace }, motor: MOTOR }).perfil, "revy");
+  assert.deepEqual(inside(join(a.home, ".openclaw-revy")), inside(join(made.home, ".openclaw-revy")));
+  assert.deepEqual(Object.keys(inside(theirs)), ["openclaw.json"]);
 });
 
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=Ana", "-c", "user.email=ana@exemplo.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();

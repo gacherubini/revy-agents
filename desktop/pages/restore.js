@@ -112,7 +112,7 @@ function wait(title, sub, steps, { cancel = false } = {}) {
   delete screen.dataset.estado;
   notice("wait");
   meter?.stop();
-  meter = RevyMedidor($("wait"), { steps });
+  meter = RevyMeter($("wait"), { steps });
   go("wait");
   return ++round;
 }
@@ -228,10 +228,13 @@ async function restore(request) {
 }
 const chosen = () => ({ folder: $("folder").value, fullAccess: document.querySelector('input[name="access"]:checked').value === "full", replace: $("yes").checked });
 
-// The app closed in the middle of a restore: when it is undone, the app itself goes on to its first screen.
-async function undoing() {
-  wait("Voltando ao que era antes", "O app fechou no meio da restauração. Ele está pondo de volta o que havia neste computador.", [{ id: "undo", peso: 1, tau: 5 }]);
-  if ((await bridge.undo()) === "stuck") stopped("Ainda não deu para voltar ao que era antes", "Falta pôr de volta uma parte do que havia neste computador. Nada foi apagado.", STUCK, { retry: undoing, back: null });
+// The app closed in the middle of a restore: when it is undone, or ended, the app itself goes on to its first screen.
+async function undoing(finishing = false) {
+  const [title, sub] = finishing
+    ? ["Terminando a restauração", "O app fechou quando já estava tudo no lugar. Falta só terminar."]
+    : ["Voltando ao que era antes", "O app fechou no meio da restauração. Ele está pondo de volta o que havia neste computador."];
+  wait(title, sub, [{ id: "undo", peso: 1, tau: 5 }]);
+  if ((await bridge.undo()) === "stuck") stopped("Ainda não deu para voltar ao que era antes", "Falta pôr de volta uma parte do que havia neste computador. Nada foi apagado.", STUCK, { retry: () => undoing(), back: null });
 }
 
 // ---- what the person does ----
@@ -272,7 +275,7 @@ for (const option of document.querySelectorAll('input[name="idioma"]')) option.a
 for (const name of ["file", "key", "folder"]) fieldError(name);
 window.revy.pastaPadrao().then((folder) => { $("folder").value ||= folder; });
 bridge.resume().then((now) => {
-  if (now?.doing === "undoing") return undoing();
+  if (now?.doing === "undoing" || now?.doing === "finishing") return undoing(now.doing === "finishing");
   if (!now) return go("file");
   opened = now.summary;
   restore(null);

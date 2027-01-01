@@ -18,7 +18,7 @@ function screen({ pick = FILE, pending = false, recover = ["nothing"] } = {}) {
     open: async (r) => { asked.push(["open", r]); return { ok: true, summary: SUMMARY }; },
     restore: (r) => { asked.push(["restore", r]); return new Promise((ok, fail) => Object.assign(waiting, { ok, fail })); },
     discard: async () => { asked.push(["discard"]); },
-    recover: async () => { const outcome = recover.shift(); pending = outcome === "stuck"; asked.push(["recover"]); return outcome; },
+    recover: async () => { const outcome = recover.shift(); pending = outcome === "stuck" && "undo"; asked.push(["recover"]); return outcome; },
   };
   const say = (name) => () => { asked.push([name]); };
   const s = createRestoreScreen({ restore, pickFile: async () => pick, quiet: async () => say("quiet")(), stayed: say("stayed"), goOn: say("goOn"), openApp: say("openApp"), showPage: say("page"), changed: () => {} });
@@ -99,6 +99,15 @@ test("starting: the app goes on once what was left is undone, with the page only
   assert.deepEqual(held.asked(), [["page"], ["recover"], ["recover"]], "nothing opens while a piece is held");
   assert.deepEqual(await Promise.all([held.undo(), held.undo()]), ["undone", "undone"]);
   assert.deepEqual([held.busy(), held.asked()], [false, [["recover"], ["goOn"]]]);
+});
+
+test("starting after the app died with everything in place: the page says it is ending, not going back", async () => {
+  const s = screen({ pending: "finish", recover: ["stuck", "finished"] });
+  await s.start();
+  assert.deepEqual(await s.resume(), { doing: "undoing" }, "a piece that can't move is no longer ending");
+  const ending = screen({ pending: "finish", recover: ["finished"] }), started = ending.start();
+  assert.deepEqual(await ending.resume(), { doing: "finishing" });
+  await started;
 });
 
 test("the installation here, also turned off: its folder and the name of its owner", () => {

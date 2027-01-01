@@ -1,13 +1,13 @@
 // The bar and the steps of a wait (preparing.html, restore.html), painted frame by frame. The calculation is in progress.js.
-(function (raiz) {
+(function (root) {
   "use strict";
-  const { criarProgresso, suavizar, porcento, textoDaFalta } = raiz.RevyProgresso;
+  const { criarProgresso, suavizar, porcento, textoDaFalta } = root.RevyProgresso;
   const clock = () => performance.now() / 1000;
   const still = matchMedia("(prefers-reduced-motion: reduce)");
 
   // `box`: what holds the bar, the steps (li[data-passo], if any) and the role="status" line. `steps`: as in progress.js, the preparing ones
   // without it. `onPaint(snapshot)`: each time it paints. Returns { receive(notice), stop() }.
-  raiz.RevyMedidor = function criarMedidor(box, { steps, onPaint = () => {} } = {}) {
+  root.RevyMeter = function createMeter(box, { steps, onPaint = () => {} } = {}) {
     const count = criarProgresso({ passos: steps, inicio: clock() });
     const [bar, number, left, status] = [".trilho", ".porcento > span", ".resta", '[role="status"]'].map((s) => box.querySelector(s));
     const items = [...box.querySelectorAll("[data-passo]")];

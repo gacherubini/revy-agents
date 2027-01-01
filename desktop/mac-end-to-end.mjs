@@ -215,23 +215,23 @@ try {
   dizer(`depois da queda: ${orfaos.length} órfãos encerrados, tudo de pé em ${((Date.now() - t) / 1000).toFixed(0)} s, dados no lugar`);
 
   // 7. A backup of it, and the same Mac as if it were a new one: the app restores the file on the first screen
-  const copias = join(CASA, "Revy-backups"), feito = () => existsSync(copias) && readdirSync(copias).find((n) => n.endsWith(".gbb"));
+  const copies = join(CASA, "Revy-backups"), made = () => existsSync(copies) && readdirSync(copies).find((n) => n.endsWith(".gbb"));
   assert.equal((await api("/api/backup/run", {})).status, 200);
-  const arquivo = join(copias, await ate("o backup", feito, 180)), chave = env().BACKUP_CHAVE;
+  const file = join(copies, await ate("o backup", made, 180)), key = env().BACKUP_CHAVE;
   await fechar();
-  const antigo = join(CASA, "computador-antigo");
-  mkdirSync(antigo);
-  for (const de of [WS, ...readdirSync(CASA).filter((n) => n.startsWith(".openclaw")).map((n) => join(CASA, n)), join(DADOS, "banco"), join(DADOS, "config.json")]) renameSync(de, join(antigo, de.split("/").pop()));
+  const old = join(CASA, "computador-antigo");
+  mkdirSync(old);
+  for (const from of [WS, ...readdirSync(CASA).filter((n) => n.startsWith(".openclaw")).map((n) => join(CASA, n)), join(DADOS, "banco"), join(DADOS, "config.json")]) renameSync(from, join(old, from.split("/").pop()));
   // Started by Playwright, and not by the Finder: only so can the answer of the system's file window be given.
   t = Date.now();
   const app = await _electron.launch({ executablePath: join(APP, "Contents", "MacOS", "Revy") });
-  await app.evaluate(({ dialog }, escolhido) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [escolhido] }); }, arquivo);
+  await app.evaluate(({ dialog }, chosen) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen] }); }, file);
   navegador = { close: async () => {} };
   pagina = await app.firstWindow();
   await pagina.click("#restore", { timeout: 30_000 });
   await pagina.click("#choose-file");
   await ate("o arquivo escolhido", () => pagina.inputValue("#file"), 10);
-  await pagina.fill("#key", chave);
+  await pagina.fill("#key", key);
   await pagina.click("#file-form [type=submit]");
   await pagina.waitForSelector("#summary-go", { timeout: 120_000 });
   await pagina.screenshot({ path: join(SAIDA, "4-resumo-do-backup.png") });
@@ -244,7 +244,7 @@ try {
   await noPainel();
   await conferirDados(ids);
   await gatewayDePe();
-  assert.equal(env().BACKUP_CHAVE, chave, "os próximos backups abrem com a mesma chave");
+  assert.equal(env().BACKUP_CHAVE, key, "os próximos backups abrem com a mesma chave");
   dizer(`backup restaurado num computador vazio e aberto em ${((Date.now() - t) / 1000).toFixed(0)} s, com o agente e a conversa`);
   await fechar();
   dizer("PASSOU");

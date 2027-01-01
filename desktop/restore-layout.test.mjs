@@ -228,6 +228,7 @@ test("an installation here: no folder to choose, and only the yes replaces it", 
     assert.equal(await s.visible("#folder"), false);
     await s.button(next).click();
     assert.match(await s.text(), both);
+    assert.match(await p.locator("#copy-first").innerText(), /WhatsApp/);
     await s.button(replace).click();
     assert.equal(await p.locator("#yes-error").innerText(), missing);
     assert.equal(await s.focused(), "yes");
@@ -347,6 +348,16 @@ test("a piece that can't go back: only trying again, here and on the next openin
   await next.answer("undo", "undone");
   assert.equal(await next.title(), "Going back to how it was", "the app itself goes on to another page");
   assert.deepEqual([...s.errors, ...next.errors], []);
+});
+
+test("opened again after everything was already in place, the page says it is ending, and not going back", opt, async (t) => {
+  for (const [language, title] of [["pt", "Terminando a restauração"], ["en", "Finishing the restore"]]) {
+    const s = await open(t, { language, resume: { doing: "finishing" } });
+    assert.equal(await s.title(), title);
+    assert.deepEqual(await s.asked(), [["undo"]]);
+    if (language === "en") assert.doesNotMatch(await s.text(), PORTUGUESE);
+    assert.deepEqual(s.errors, []);
+  }
 });
 
 test("a page that opens again in the middle follows the restore, and sees its end", opt, async (t) => {

@@ -9,7 +9,7 @@
 // there it only goes forward: what is missing is to save the app's configuration and delete the stages.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdir, rename, rm, statfs } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -30,8 +30,9 @@ const databaseSize = (dump) => 200 * MB + 5 * dump;
 // A disk that filled up although the numbers said it would fit: free at least this.
 const SOME_ROOM = 200 * MB;
 
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 // A database server that a killed process was turning on takes a moment to show up, and only then can be turned off.
-const serverShowsUp = () => new Promise((r) => setTimeout(r, 500));
+const serverShowsUp = () => pause(500);
 
 const firstExisting = (path) => { while (!existsSync(path) && dirname(path) !== path) path = dirname(path); return path; };
 const sizeOr0 = (file) => { try { return statSync(file).size; } catch { return 0; } };
@@ -54,20 +55,22 @@ async function move(from, to) {
   for (let left = 20; ; left--) {
     try { return await rename(from, to); } catch (e) {
       if (!left || !["EPERM", "EACCES", "EBUSY"].includes(e.code)) throw e;
-      await new Promise((r) => setTimeout(r, 100));
+      await pause(100);
     }
   }
 }
 
+// Tried again as a whole, for a process still letting go of a file. Not with rm's own `maxRetries`, which multiply at every level of
+// folders: with a file locked for good, it would never end.
 async function remove(folder) {
-  // The retries are for a process still letting go of a file.
-  const gone = () => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  await gone().catch((e) => {
-    if (process.platform === "win32") throw e;
-    // A read-only folder that came in the backup doesn't let its files go.
-    spawnSync("/bin/chmod", ["-R", "u+rwX", folder], { stdio: "ignore" });
-    return gone();
-  });
+  for (let left = 10; ; left--) {
+    try { return await rm(folder, { recursive: true, force: true }); } catch (e) {
+      if (!left) throw e;
+      // A read-only folder that came in the backup doesn't let its files go.
+      if (process.platform !== "win32") spawnSync("/bin/chmod", ["-R", "u+rwX", folder], { stdio: "ignore" });
+      await pause(100);
+    }
+  }
 }
 
 // `data`: the app's data folder; `home`: the person's; `exe`: the executable becoming Node; `currentInstall()`: { owner, folder } of the
@@ -116,8 +119,11 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
 
   // ---- putting in place ----
 
+  // The engine's writer of state files, loaded before `restore` or `recover` write the journal.
+  let writeAtomic;
+  const loadWriter = async () => { writeAtomic ??= (await import(pathToFileURL(join(resources.motor, "ops", "common", "util.mjs")).href)).gravarAtomico; };
   // `flush`: the power may go right after the first renaming.
-  const note = (record) => { writeFileSync(`${journal}.tmp`, JSON.stringify(record), { mode: 0o600, flush: true }); renameSync(`${journal}.tmp`, journal); };
+  const note = (record) => writeAtomic(journal, JSON.stringify(record), 0o600, { flush: true });
   const databaseIn = (folder) => bancoEmbutido({ bin: resources.postgres, dados: folder, log });
 
   // Everything as before the restore. What had already gone is renamed back; a piece still at `from` never left it.
@@ -132,14 +138,18 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
     if (record.emptyFolder) await mkdir(record.emptyFolder, { recursive: true });
     await clean(record);
   }
-  // What is left over. It stays for the next start when it can't go now; by then there is nothing to rename back.
-  async function clean({ stages, moves, copy, done }) {
+  // What is left over. What can't go now stays for the next start, and `old` is what an earlier restore already left; by then there is nothing
+  // to rename back, and the journal says so with `leftovers`.
+  async function clean({ stages, copy, done, old = [] }) {
     try {
       // First the journal without the moves: from here on nothing may be renamed back, whatever the person puts there.
-      if (moves) note({ stages, copy, done });
+      note({ stages, copy, done, old, leftovers: true });
       for (const folder of [database, join(stages.data, "pg"), join(stages.data, "no-pg")]) await databaseIn(folder).parar(); // a build or a copy cut in the middle left it on
-      for (const stage of Object.values(stages)) if (basename(stage).startsWith(STAGE)) await remove(stage);
-      if (copy && basename(copy).startsWith(BEFORE)) await remove(copy);
+      let held = null;
+      for (const path of [...Object.values(stages), copy, ...old]) {
+        if (path && [STAGE, BEFORE].some((mark) => basename(path).startsWith(mark))) await remove(path).catch((e) => { held = e; });
+      }
+      if (held) throw held;
       await rm(journal, { force: true });
     } catch (e) { log(`restore: leftovers not deleted, they stay for the next start: ${e.code}`); }
   }
@@ -147,7 +157,7 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
   async function settle(record) {
     if (record.placed) try {
       saveInstall(record.placed);
-      await clean({ stages: record.stages, moves: record.moves, done: true });
+      await clean({ ...record, copy: undefined, done: true }); // the copy stays: it is the person's
       return "finished";
     } catch (e) { log(`restore: configuration not saved: ${e.code}`); }
     else if (record.done) { await clean(record); return "finished"; }
@@ -175,8 +185,9 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
     let here = null;
     if (install) {
       const { lerCliente } = await import(pathToFileURL(join(resources.motor, "ops", "common", "client.mjs")).href);
+      // Without a profile to read (a damaged cliente.json) it has no state here: ~/.openclaw may be the person's own OpenClaw.
       const own = lerCliente(install.folder, { registrar() {} }).perfil ?? "";
-      here = { folder: existsSync(install.folder) ? realpathSync(install.folder) : install.folder, perfil: own, state: stateFolder(own) };
+      here = { folder: existsSync(install.folder) ? realpathSync(install.folder) : install.folder, perfil: own, state: own && stateFolder(own) };
     } else if (existsSync(join(database, "PG_VERSION"))) loose.push(database);
     if (state !== here?.state && hasThings(state)) loose.push(state);
     return { install: here, loose };
@@ -213,8 +224,11 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
     const refuse = (code, { cause, ...more } = {}) => { log(`restore: stopped at ${step}: ${code}${cause ? ` (${cause})` : ""}`); return { ok: false, code, step, ...more }; };
     tell({ passo: "check", texto: "Conferindo este computador", fracao: 0, teto: 0.9 });
     // One that could not be undone comes first: its journal is the only way back.
+    await loadWriter();
     const pending = readJson(journal);
     if (pending) try { await settle(pending); } catch (e) { return refuse("place-failed", { cause: e.code, stuck: true }); }
+    // What still could not be deleted: the new journal takes the place of that one, and must not forget it.
+    const left = readJson(journal), old = left ? [...Object.values(left.stages), left.copy, ...(left.old ?? [])].filter(Boolean) : [];
     const here = await whatIsHere(perfil), { install } = here;
     if ((install || here.loose.length) && replace !== true) return refuse("needs-yes");
     if (install) target = install.folder; // the app has one database: in another folder, the old one would be left without it
@@ -241,7 +255,7 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
 
     const id = STAGE + randomBytes(6).toString("hex"), stamp = timeStamp(), stages = { folder: join(dirname(target), id), home: join(home, `${id}-home`), data: join(data, `${id}-data`) };
     // `copy`: only what gets to the end keeps it. Undone, everything it holds is in its place again.
-    const record = { stages, ...(install && { copy: join(copies, BEFORE + stamp) }) };
+    const record = { stages, old, ...(install && { copy: join(copies, BEFORE + stamp) }) };
     let failure;
     try {
       note(record);
@@ -257,7 +271,7 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
         // The configuration of an installation already prepared: the app opens inside it, without the first setup.
         const setAside = await place({ target, here, built, record, stamp, config: { modo: "local", workspace: target, dono: slug, endereco: null, conectarVisto: true } }, tell);
         // From here on it is restored: what can't be deleted now goes at the next start.
-        await clean({ stages, moves: record.moves, done: true });
+        await clean({ ...record, copy: undefined, done: true });
         await erase().catch(() => {});
         onProgress({ passo: "place", texto: "Pondo tudo no lugar", fracao: 1, teto: 1 });
         return { ok: true, workspace: target, owner, keptCopy: kept?.file ?? null, setAside, backupFolder: built.backupFolder };
@@ -334,14 +348,19 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
       return inTurn(() => { leaving = false; return erase(); });
     },
 
-    // Is there a restore that didn't end, for `recover`?
-    pending: () => existsSync(journal),
+    // Is there a restore that didn't end, for `recover`? false, "finish" (everything is already in its place) or "undo". Leftovers still to be
+    // deleted don't count: the restore ended.
+    pending() {
+      const record = readJson(journal);
+      return !record || record.leftovers ? false : record.placed ? "finish" : "undo";
+    },
 
     // When the app starts, before any service: a restore cut in the middle is undone ("undone"), or ended when everything was already in
     // its place ("finished"), and what was open and unencrypted goes. "stuck": a piece could not go back, because another program holds it.
     // Then nothing may be turned on or set up: calling it again tries again.
     recover() {
       return inTurn(async () => {
+        await loadWriter();
         const record = readJson(journal);
         let outcome = "nothing";
         if (record) try {

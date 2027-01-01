@@ -8,14 +8,17 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import { NOME_DUMP, SEARCH_TABLES, despejarPorUrl, rodadaDoBackup } from "../ops/operations/backup.mjs";
 import { lerVariaveis } from "../ops/common/env-file.mjs";
-import { abrir, migrar } from "../ops/common/database.mjs";
 import { primeiraLivre } from "../ops/common/ports.mjs";
 import { bancoEmbutido, pastaDosBinarios } from "./local/database.mjs";
 import { createRestore } from "./local/restore.mjs";
 
-export const MOTOR = join(import.meta.dirname, "..");
+// On a GitHub Mac only the engine built in recursos/ has dependencies (as in local/database.test.mjs): there the app's jobs run these tests.
+const REPO = join(import.meta.dirname, ".."), BUILT = join(import.meta.dirname, "recursos", "motor");
+export const MOTOR = !existsSync(join(REPO, "node_modules", "pg")) && existsSync(BUILT) ? BUILT : REPO;
+export const { abrir, migrar } = await import(pathToFileURL(join(MOTOR, "ops", "common", "database.mjs")).href);
 export const KEY = randomBytes(32).toString("base64"), SERVICE_KEY = "sk-falsa-da-integracao", LOGIN = "login-falso-do-claude";
 export const MADE_AT = Date.parse("2026-12-28T05:31:00Z");
 

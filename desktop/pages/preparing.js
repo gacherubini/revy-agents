@@ -13,7 +13,7 @@ function mostrarErro(foto) {
   $("voltar").hidden = !foto.voltar;
 }
 
-const medidor = RevyMedidor($("tela"), {
+const medidor = RevyMeter($("tela"), {
   onPaint(foto) {
     if (foto.erro && !erroMostrado) mostrarErro(foto);
     if (foto.fim && !acabou) {

@@ -216,7 +216,7 @@ function startsLikeBackup(file) {
 }
 
 // Opens a backup inside `folder` and looks at it. Answers { summary } or, for a refusal, { code } (the codes of restore.mjs).
-async function readBackup({ motor, file, key, folder, pgRestore }, aoAndar) {
+async function readBackup({ motor, file, key, folder, pgRestore }, onProgress) {
   const { NOME_DUMP, restaurarBackup, runTar } = await doMotor(motor, "ops/operations/backup.mjs");
   const { donoDe, lerPessoas, nomeDoDono } = await doMotor(motor, "ops/people/person.mjs");
   const { MIGRACOES } = await doMotor(motor, "ops/common/database.mjs");
@@ -244,7 +244,7 @@ async function readBackup({ motor, file, key, folder, pgRestore }, aoAndar) {
     if (/^(BACKUP_CHAVE|arquivo cifrado incompleto|não foi possível decifrar)/.test(e.message)) return { code: "wrong-key-or-damaged" };
     throw e;
   }
-  aoAndar({ fracao: 0.9, teto: 1 });
+  onProgress({ fracao: 0.9, teto: 1 });
 
   const has = (...path) => existsSync(join(opened, ...path));
   const name = readdirSync(opened).find((n) => has(n, "config", "cliente.json"));
@@ -256,7 +256,8 @@ async function readBackup({ motor, file, key, folder, pgRestore }, aoAndar) {
     slug = donoDe(lerPessoas(ws)) ?? null;
     owner = nomeDoDono(ws) ?? slug;
     hadFullAccess = JSON.parse(readFileSync(join(ws, "config", "cliente.json"), "utf8")).terminal === true;
-    perfil = lerCliente(ws, { registrar() {} }).perfil ?? "";
+    // The app's own name when the folder has none: the engine doesn't run an installation of the app on OpenClaw's default profile.
+    perfil = lerCliente(ws, { registrar() {} }).perfil ?? "revy";
   } catch { return { code: "incomplete" }; }
 
   const applied = appliedMigrations({ pgRestore, opened, dump: NOME_DUMP });
@@ -295,9 +296,9 @@ function appliedMigrations({ pgRestore, opened, dump }) {
 }
 
 async function openBackup(pedido) {
-  const texto = "Abrindo o backup", aoAndar = (f) => progresso("open", texto, f);
-  aoAndar({ fracao: 0, teto: 0.9 });
-  try { dizer({ ok: true, ...(await readBackup(pedido, aoAndar)) }); }
+  const text = "Abrindo o backup", onProgress = (f) => progresso("open", text, f);
+  onProgress({ fracao: 0, teto: 0.9 });
+  try { dizer({ ok: true, ...(await readBackup(pedido, onProgress)) }); }
   catch (e) { throw new Error(fixedCause(e)); }
 }
 
@@ -340,14 +341,14 @@ async function keepCopy({ motor, workspace: ws, home, perfil, state, key, folder
     progresso("keep", texto, { fracao: 0.3, teto: 0.95 });
 
     reason = "files";
-    const agents = existsSync(state) && readdirSync(state).some((n) => !["cache", "tmp", "npm"].includes(n)), estado = agents ? state : join(stages.home, "no-state");
-    if (!agents) mkdirSync(join(estado, "agents"), { recursive: true });
+    const agents = existsSync(state) && readdirSync(state).some((n) => !["cache", "tmp", "npm"].includes(n)), agentsState = agents ? state : join(stages.home, "no-state");
+    if (!agents) mkdirSync(join(agentsState, "agents"), { recursive: true });
     const executar = (args) => {
       const r = runTar(args);
       if (r.status !== 0 && freeIn(tmp) < ALMOST_FULL) throw Object.assign(new Error(), { code: "ENOSPC" });
       return r;
     };
-    const { arquivo } = await fazerBackup({ raiz: ws, estado, destino: folder, perfil, chave: key.trim(), casa: home, tmp, executar, despejar: () => dump, workspaceInteiro: true });
+    const { arquivo } = await fazerBackup({ raiz: ws, estado: agentsState, destino: folder, perfil, chave: key.trim(), casa: home, tmp, executar, despejar: () => dump, workspaceInteiro: true, everyFile: true });
     // On the disk for good before anything is replaced, even if the power goes.
     const fd = openSync(arquivo, "r+");
     try { fsyncSync(fd); } finally { closeSync(fd); }
@@ -385,14 +386,14 @@ async function buildRestore({ motor, opened, name, perfil, key, folder, home, fu
     setVariables(ws, {
       BACKUP_CHAVE: key.trim(), PAINEL_DOMINIO: null, PAINEL_APPS_DOMINIO: null, ...(env.BRAIN_NAVEGADOR === "servico" && { BRAIN_NAVEGADOR: null }), ...(lost && { BACKUP_DESTINO: null }),
     });
-    await ownClient(motor, ws, fullAccess);
+    await ownClient(motor, ws, { perfil, fullAccess });
     pointWorktrees(ws, folder);
     progresso(step, texto, { fracao: 1, teto: 1 });
 
     step = "chats";
     texto = "Preparando as conversas";
     progresso(step, texto, { fracao: 0, teto: 0.3 });
-    setVariables(ws, await fillDatabase({ motor, postgres, pg, dump: join(opened, NOME_DUMP), andar: (f) => progresso(step, texto, f) }));
+    setVariables(ws, await fillDatabase({ motor, postgres, pg, dump: join(opened, NOME_DUMP), onProgress: (f) => progresso(step, texto, f) }));
     progresso(step, texto, { fracao: 1, teto: 1 });
     return { moves, backupFolder: lost ? { before, now: defaultFolder(home) } : null };
   } catch (e) {
@@ -412,12 +413,12 @@ function missingLogins({ opened, home, ghConfig }) {
   return [...claude, ...github].filter(({ file, to }) => existsSync(file) && !existsSync(to));
 }
 
-// cliente.json for this app: local, without Docker's Screen item, and with the access the person chose on the screen.
-async function ownClient(motor, ws, fullAccess) {
+// cliente.json for this app: local, with a profile, without Docker's Screen item, and with the access the person chose on the screen.
+async function ownClient(motor, ws, { perfil, fullAccess }) {
   const { gravarAtomico } = await doMotor(motor, "ops/common/util.mjs");
   const { gravarAcesso } = await import("./local-mode.mjs");
   const file = join(ws, "config", "cliente.json"), client = JSON.parse(readFileSync(file, "utf8")), hidden = Array.isArray(client.ocultar) ? client.ocultar : [];
-  if (client.local !== true || !hidden.includes("tela")) gravarAtomico(file, JSON.stringify({ ...client, local: true, ocultar: [...new Set(["tela", ...hidden])] }, null, 2) + "\n");
+  if (client.local !== true || client.perfil !== perfil || !hidden.includes("tela")) gravarAtomico(file, JSON.stringify({ ...client, local: true, perfil, ocultar: [...new Set(["tela", ...hidden])] }, null, 2) + "\n");
   gravarAcesso(ws, fullAccess);
 }
 
@@ -451,7 +452,7 @@ async function turnOn({ motor, postgres, pg, password }) {
 
 // A new database with a password of its own, filled from the dump (empty without one), brought up to this engine's version and turned
 // off. Returns its .env variables.
-async function fillDatabase({ motor, postgres, pg, dump, andar = () => {} }) {
+async function fillDatabase({ motor, postgres, pg, dump, onProgress = () => {} }) {
   const { bancoEmbutido } = await import("./database.mjs");
   const { acessoDaUrl } = await doMotor(motor, "ops/operations/backup.mjs");
   const B = await doMotor(motor, "ops/common/database.mjs");
@@ -461,13 +462,13 @@ async function fillDatabase({ motor, postgres, pg, dump, andar = () => {} }) {
   const url = `postgres://brain:${password}@127.0.0.1:${port}/brain`, access = acessoDaUrl(url);
   try {
     await createBase(B, url);
-    andar({ fracao: 0.3, teto: 0.85 });
+    onProgress({ fracao: 0.3, teto: 0.85 });
     const r = dump && spawnSync(join(postgres, process.platform === "win32" ? "pg_restore.exe" : "pg_restore"), [...access.args, "--no-owner", "--single-transaction", "--exit-on-error", basename(dump)], {
       cwd: dirname(dump), stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...access.env, LC_ALL: "C" },
     });
     // What it prints may quote a row of the conversations: only the code goes on.
     if (r && r.status !== 0) throw Object.assign(new Error(), { code: NO_ROOM.test(r.stderr) ? "ENOSPC" : `pg_restore: ${r.error?.code ?? r.signal ?? r.status}` });
-    andar({ fracao: 0.85, teto: 0.95 });
+    onProgress({ fracao: 0.85, teto: 0.95 });
     const banco = B.abrir(url);
     try { await B.migrar(banco); } finally { await banco.fechar().catch(() => {}); }
   } finally { await server.parar(); }

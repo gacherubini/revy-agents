@@ -185,14 +185,16 @@ Para restaurar, neste ou em outro computador:
 1. Se o backup é de outro computador, desligue o Revy Agents de lá. Com os dois ligados, cada mensagem recebe duas
    respostas e, se usam a mesma nuvem de backup, um apaga as cópias do outro.
 2. Baixe o app em https://github.com/gacherubini/revy-releases/releases/latest, instale e abra. Na primeira tela, clique em
-   "Restaurar um backup". Se você já usa o app, chega a essa tela pelo ícone dele, perto do relógio: "Trocar de modo…".
+   "Restaurar um backup". Se você já usa o app, chega a essa tela pelo ícone dele, perto do relógio: "Trocar de modo…"
+   (ou "Trocar o servidor…", se o app está ligado a um servidor).
 3. Clique em "Escolher…" e pegue o arquivo do dia que você quer, que termina em .gbb. Cole a chave em "Chave do backup" e
    clique em "Abrir o backup".
 4. Confira a data, o tamanho e de quem é. Nada muda até você confirmar. Escolha a "Pasta da Revy", que precisa estar vazia,
    e o que os agentes podem fazer no computador: "Padrão" ou "Acesso completo". Clique em "Restaurar".
 5. Se já houver um Revy Agents nesse computador, o botão é "Continuar". Marque o sim e clique em "Substituir e restaurar".
    Antes, o app guarda uma cópia do que será substituído. Ela fica em Revy-backups, numa pasta "antes-de-restaurar-" com
-   a data e a hora, e abre com a mesma chave que você colou.
+   a data e a hora, e abre com a mesma chave que você colou. Se só houver restos de um Revy Agents que o app não conhece,
+   o botão é "Pôr de lado e restaurar": nada deles é apagado.
 6. No fim, clique em "Abrir o Revy Agents". Talvez seja preciso entrar de novo no GitHub e no Claude.
 
 Se o backup não abrir, a chave não é a desse arquivo, ou o arquivo está danificado ou veio pela metade.
@@ -211,14 +213,16 @@ To restore, on this computer or another one:
 1. If the backup is from another computer, turn off Revy Agents there. With both on, every message gets two answers and, if
    they use the same backup cloud, each one deletes the other's copies.
 2. Download the app from https://github.com/gacherubini/revy-releases/releases/latest, install it and open it. On the first
-   screen, click "Restore a backup". If you already use the app, its icon near the clock takes you there: "Change mode…".
+   screen, click "Restore a backup". If you already use the app, its icon near the clock takes you there: "Change mode…"
+   (or "Change server…", if the app is connected to one).
 3. Click "Choose…" and pick the file from the day you want, which ends in .gbb. Paste the key in "Backup key" and click
    "Open the backup".
 4. Check the date, the size and whose it is. Nothing changes until you confirm. Choose the "Revy folder", which has to be
    empty, and what the agents can do on the computer: "Standard" or "Full access". Click "Restore".
 5. If there is already a Revy Agents on that computer, the button is "Continue". Check the yes and click "Replace and
    restore". First, the app saves a copy of what will be replaced. It goes in Revy-backups, in a folder
-   "antes-de-restaurar-" with the date and time, and opens with the same key you pasted.
+   "antes-de-restaurar-" with the date and time, and opens with the same key you pasted. If there is only what is left of a
+   Revy Agents the app doesn't know, the button is "Set aside and restore": nothing of it is deleted.
 6. At the end, click "Open Revy Agents". You may need to sign in to GitHub and Claude again.
 
 If the backup doesn't open, the key isn't the one for that file, or the file is damaged or only partly downloaded.
@@ -339,17 +343,21 @@ function loginsDasContas(casa) {
 
 const tarFalhou = (r) => falha(`tar saiu com código ${r.status ?? "nenhum (tempo esgotado ou não encontrado)"}`);
 const foraDaCopia = (nome) => EXCLUIR_DENTRO.some((p) => new RegExp(`^${p.split("*").map(escapar).join(".*")}$`).test(nome));
+// With `everyFile`, all that stays out of the person's own folder: what those names are in the agents' state, among their files they are not.
+const REINSTALLABLE = "node_modules";
+const isReinstallable = (name) => name === REINSTALLABLE;
 // The `-C <base> <path>` arguments of extrasDoBackup, back into pairs.
 const paresDe = (extras) => Array.from({ length: extras.length / 3 }, (_, i) => [extras[3 * i + 1], extras[3 * i + 2]]);
 
-// What a backup of the whole workspace takes before compression, without the database.
+// What a backup of the whole workspace with `everyFile` takes before compression, without the database.
 export function sizeOfBackup({ raiz, estado, casa }) {
-  const sizeOf = (path) => {
+  const sizeOf = (path, out) => {
     const s = lstatSync(path);
-    return s.isDirectory() ? readdirSync(path).filter((n) => !foraDaCopia(n)).reduce((sum, n) => sum + sizeOf(join(path, n)), 0) : s.size;
+    return s.isDirectory() ? readdirSync(path).filter((n) => !out(n)).reduce((sum, n) => sum + sizeOf(join(path, n), out), 0) : s.size;
   };
   const state = existsSync(estado) ? readdirSync(estado).filter((n) => !FORA.includes(n) && !foraDaCopia(n)).map((n) => [estado, n]) : [];
-  return [...state, ...paresDe(extrasDoBackup({ raiz, casa, workspaceInteiro: true }))].reduce((sum, [base, path]) => sum + sizeOf(join(base, path)), 0);
+  const [own, ...others] = paresDe(extrasDoBackup({ raiz, casa, workspaceInteiro: true }));
+  return [...state, ...others].reduce((sum, [base, path]) => sum + sizeOf(join(base, path), foraDaCopia), sizeOf(join(...own), isReinstallable));
 }
 
 // One backup. Returns { arquivo, bytes, entradas, removidos }; throws with a fixed cause if something fails,
@@ -359,7 +367,7 @@ export function sizeOfBackup({ raiz, estado, casa }) {
 // encrypted to .tgz.gbb and deleted; on the VPS (`plataforma` linux) without a key there is no backup. `casa` and `navegador`
 // (Chromium profile, absolute) come from the caller. On linux GNU tar exits with 1 when a file changes or vanishes during
 // reading (the profile's Chromium is alive): that counts, 2 or more does not. On other platforms any warning is a failure.
-export async function fazerBackup({ raiz, estado, destino, perfil = "", manter = MANTER_PADRAO, agora = Date.now(), executar = runTar, despejar = null, chave = "", casa = homedir(), navegador = null, plataforma = process.platform, tmp = tmpdir(), workspaceInteiro = false }) {
+export async function fazerBackup({ raiz, estado, destino, perfil = "", manter = MANTER_PADRAO, agora = Date.now(), executar = runTar, despejar = null, chave = "", casa = homedir(), navegador = null, plataforma = process.platform, tmp = tmpdir(), workspaceInteiro = false, everyFile = false }) {
   if (!chave && plataforma === "linux") throw falha("BACKUP_CHAVE ausente");
   if (chave) {
     try { validarChave(chave); } catch (err) { throw falha(err.message); }
@@ -390,13 +398,22 @@ export async function fazerBackup({ raiz, estado, destino, perfil = "", manter =
     writeFileSync(parcial, "", { mode: 0o600 });
     // Any tar warning (a file that did not open) counts as failure: a backup without the credential is useless.
     const aoVivo = plataforma === "linux";
-    const empacotar = (modo, saida, exclusao = []) => {
-      const feito = executar([modo, saida, "-C", estado, ...(aoVivo ? ["--warning=no-file-changed", "--warning=no-file-removed"] : []), ...EXCLUIR_DENTRO.map((p) => `--exclude=${p}`), ...exclusao, ...entradas, ...extrasDoBackup({ raiz, casa, navegador, workspaceInteiro }), ...(dump ? ["-C", dump, NOME_DUMP] : [])]);
+    const warnings = aoVivo ? ["--warning=no-file-changed", "--warning=no-file-removed"] : [];
+    const pack = (args) => {
+      const feito = executar(args);
       if (feito.status !== 0 && !(aoVivo && feito.status === 1)) throw tarFalhou(feito);
     };
+    // With `everyFile` (and `workspaceInteiro`) the person's folder, the first of the extras, goes in a pass of its own: tar's excludes are for
+    // the whole command.
+    const own = everyFile ? [dirname(resolve(raiz)), basename(resolve(raiz))] : null;
+    const extras = (options) => extrasDoBackup({ raiz, casa, workspaceInteiro, ...options }).slice(own ? 3 : 0);
+    const empacotar = (modo, saida, exclusao = []) => pack([modo, saida, "-C", estado, ...warnings, ...EXCLUIR_DENTRO.map((p) => `--exclude=${p}`), ...exclusao, ...entradas, ...extras({ navegador }), ...(dump ? ["-C", dump, NOME_DUMP] : [])]);
     // The browser profile is left out of the copy: the open Chromium locks its databases, and the backup would fail every night.
-    const bancos = [...entradas.map((e) => [estado, e]), ...paresDe(extrasDoBackup({ raiz, casa, workspaceInteiro }))].flatMap(([base, caminho]) => bancosEm(base, caminho, foraDaCopia));
-    if (!bancos.length) empacotar("-czf", parcial);
+    const bancos = [
+      ...[...entradas.map((e) => [estado, e]), ...paresDe(extras())].flatMap(([base, caminho]) => bancosEm(base, caminho, foraDaCopia)),
+      ...(own ? bancosEm(...own, isReinstallable) : []),
+    ];
+    if (!bancos.length && !own) empacotar("-czf", parcial);
     else {
       copias = mkdtempSync(join(tmp, PREFIXO_CLARO));
       let copiados;
@@ -406,7 +423,10 @@ export async function fazerBackup({ raiz, estado, destino, perfil = "", manter =
       const gnu = /GNU tar/.test(executar(["--version"]).stdout);
       writeFileSync(exclusao, exclusoes(copiados, gnu), { mode: 0o600 });
       writeFileSync(cru, "", { mode: 0o600 });
-      empacotar("-cf", cru, [...(gnu ? ["--anchored"] : []), "-X", exclusao]);
+      const originals = [...(gnu ? ["--anchored"] : []), "-X", exclusao];
+      empacotar("-cf", cru, originals);
+      // Its own exclude comes before --anchored: it holds at any depth.
+      if (own) pack(["-rf", cru, ...warnings, `--exclude=${REINSTALLABLE}`, ...originals, "-C", ...own]);
       if (copiados.length) {
         const junto = executar(["-rf", cru, "-C", join(copias, "bancos"), ...copiados.map((b) => b.nome)]);
         if (junto.status !== 0) throw tarFalhou(junto);
