@@ -319,6 +319,8 @@ $('aj-painel').addEventListener('click', async (e) => {
 });
 
 addEventListener('hashchange', pintar);
+// The skip link focuses the content without changing the hash, which would switch the settings tab.
+document.querySelector('a.skip').addEventListener('click', (e) => { e.preventDefault(); $('conteudo').focus(); });
 foiParaOMonitor();
 try {
   [S.dados, S.perfil] = await Promise.all([ler('/api/ajustes'), ler('/api/perfil')]);
