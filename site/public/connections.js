@@ -32,7 +32,7 @@ const daRede = (url) => fetch(url, { cache: 'no-store' });
 // `leitura`: null when read; 'so-dono' on 403 (a collaborator does not read office accounts); 'falhou' on error or network down.
 async function lerConexoes(r) {
   try {
-    if (r.ok) { const e = await r.json(); return { todas: e.conexoes ?? [], leitura: null, composio: e.composioLigada !== false, enderecoNaInternet: e.enderecoNaInternet, guia: e.teamLoginGuide }; }
+    if (r.ok) { const e = await r.json(); return { todas: e.conexoes ?? [], leitura: null, composio: e.composioLigada !== false, enderecoNaInternet: e.enderecoNaInternet }; }
     return { todas: [], leitura: r.status === 403 ? 'so-dono' : 'falhou', composio: true };
   } catch { return { todas: [], leitura: 'falhou', composio: true }; }
 }
@@ -50,7 +50,7 @@ const caixa = document.getElementById('catalogo'), pilulas = document.getElement
 filtro.value = termo; // /conexoes?app=github (the Monitor's "Reconnect") opens with the app already in search
 const dialogo = document.getElementById('ligar');
 const dialogTitle = document.getElementById('t-ligar');
-let teamContext = {}; // what the team's login needs: an address on the internet, and the guide
+let teamContext = {}; // what the team's login needs: an address on the internet
 const ligar = criarLigarApp({ api, aoLigar: () => atualizar(), embutido: true, aoFechar: () => dialogo.close(), onTitle: (t) => { dialogTitle.textContent = t; }, context: () => teamContext });
 dialogo.append(ligar);
 document.getElementById('fechar-ligar').addEventListener('click', () => dialogo.close());

@@ -61,7 +61,7 @@ import { caminhoDaTarefa } from '../../ops/pipeline/path.mjs';
 import { criarLeitorDoDeploy } from '../../ops/operations/deploy-state.mjs';
 import { criarLeitorGitHub } from '../../ops/pipeline/watchdog.mjs';
 import { enviosDoMotor } from '../../ops/approval/engine-sends.mjs';
-import { ligarApps, teamLoginGuide } from './pipeline-apps.mjs';
+import { ligarApps } from './pipeline-apps.mjs';
 import { criarRotasEsteira, ligarEsteira, podeDespachar, ROTAS_POST_ESTEIRA } from './pipeline.mjs';
 import { CSP_DA_TELA } from '../../ops/pipeline/view-screen.mjs';
 import { criarTarefasDoChat } from './chat-tasks-api.mjs';
@@ -2398,7 +2398,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
         // Name only of our sources: the others' is what the person connected.
         const daCasa = new Set(['brain', 'modelo', 'navegador']);
         if (Array.isArray(estado.conexoes)) estado.conexoes = estado.conexoes.map((c) => ({ ...c, ...(daCasa.has(c.id) && { nome: traduzirFrase(idioma(), c.nome) }), ...(c.nota && { nota: traduzirFrase(idioma(), c.nota) }) }));
-        return json(200, { ...estado, teamLoginGuide: teamLoginGuide(idioma()) });
+        return json(200, estado);
       }
       const marca = /^\/marcas\/composio\/([a-z0-9_]+)\.svg$/.exec(caminho);
       if (marca) {

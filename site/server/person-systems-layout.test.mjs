@@ -217,6 +217,7 @@ test('connect by address from a person\'s sheet without an address on the intern
   await page.locator('#ligar-app').getByRole('button', { name: 'Ligar pelo endereço' }).click();
   await page.locator('#ligar-app').getByRole('switch').click();
   await page.locator('#ligar-app').getByText('O painel não tem endereço na internet, então o link de entrada não sai.').waitFor();
-  assert.equal(await page.locator('#ligar-app .ligar-guia-equipe').getAttribute('href').then((h) => /login-da-equipe\.md$/.test(h)), true);
+  await page.locator('#ligar-app').getByRole('button', { name: 'Ver o que fazer' }).click();
+  await page.getByRole('dialog', { name: 'Como funciona o login da equipe' }).getByText('Dar um endereço ao painel.').waitFor();
   assert.deepEqual(page.problems, []);
 });

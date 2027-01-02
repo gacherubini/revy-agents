@@ -266,11 +266,11 @@ const tg = montarTelegram({
 });
 
 // ---------- Composio apps ----------
-let teamContext = {}; // what the team's login needs, for the connect dialog: an address on the internet, and the guide
+let teamContext = {}; // what the team's login needs, for the connect dialog: an address on the internet
 async function lerApps() {
   try {
     const e = await ler('/api/estado');
-    teamContext = { enderecoNaInternet: e.enderecoNaInternet, guia: e.teamLoginGuide };
+    teamContext = { enderecoNaInternet: e.enderecoNaInternet };
     const { itens, soApps } = separarConexoes(e.conexoes ?? []);
     st.apps = new Set([...itens.map((f) => f.toolkit), ...soApps.map((f) => f.toolkit ?? f.id)].filter((id) => SUGESTOES.some((s) => s.id === id)));
   } catch { /* without the list: the buttons stay as Connect */ }

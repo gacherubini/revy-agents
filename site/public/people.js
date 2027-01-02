@@ -13,7 +13,7 @@ import { esperarTela } from '/waiting.mjs';
 import { FUSO } from './timezone.mjs';
 import { createPersonSystems } from '/person-systems.mjs';
 const $ = id => document.getElementById(id);
-let internet = {}; // { address, guide }: does the dashboard have an address on the internet, and the page that explains it
+let internet = {}; // { address }: does the dashboard have an address on the internet
 let conexoes = { itens: [], soApps: [] }; // the office connections (GET /api/estado, owner only), the same as the Connections screen
 let csrf = null, dados = null, sel = null, rascunho = null, original = '', salvando = false;
 
@@ -654,7 +654,7 @@ $('remove-open').addEventListener('click', () => {
 });
 
 async function lerConexoes() {
-  try { const e = await buscar('/api/estado'); conexoes = separarConexoes(e.conexoes ?? []); internet = { address: e.enderecoNaInternet, guide: e.teamLoginGuide }; } catch { /* without read: the list stays empty */ }
+  try { const e = await buscar('/api/estado'); conexoes = separarConexoes(e.conexoes ?? []); internet = { address: e.enderecoNaInternet }; } catch { /* without read: the list stays empty */ }
 }
 
 // ---- start ----
@@ -670,7 +670,7 @@ for (const b of document.querySelectorAll('[data-papel]')) b.addEventListener('c
 $('filtro-apps').addEventListener('input', apps);
 $('filtro-apps').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = ''; apps(); } });
 // An app connected here enters the list at once, without losing what changed on the sheet.
-$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { await lerConexoes(); dados.apps = (await refreshSystems()).apps; apps(); }, context: () => ({ enderecoNaInternet: internet.address, guia: internet.guide }) }), { id: 'ligar-app' }));
+$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { await lerConexoes(); dados.apps = (await refreshSystems()).apps; apps(); }, context: () => ({ enderecoNaInternet: internet.address }) }), { id: 'ligar-app' }));
 $('desenvolvedor').addEventListener('change', e => { rascunho.desenvolvedor = e.target.checked; ficha(); });
 $('agir-sem-aprovacao').addEventListener('change', e => { rascunho.agirSemAprovacao = e.target.checked; barra(); });
 $('salvar').addEventListener('click', salvar);

@@ -86,7 +86,7 @@
 .ligar-atencao{display:flex;align-items:baseline;gap:8px;font-size:14px}
 .ligar-atencao[hidden]{display:none}
 .ligar-atencao::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--warn);transform:translateY(-1px)}
-.ligar .ligar-guia-equipe{justify-self:start;font-size:14px;color:var(--muted);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-forte)}
+.ligar .ligar-guia-equipe{justify-self:start;font-size:14px;color:var(--muted)}
 .ligar .ligar-guia-equipe:hover{color:var(--ink)}
 .ligar-pe>*{white-space:nowrap}
 .ligar-pe{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
@@ -99,8 +99,59 @@
 .ligar-ferramentas ul{list-style:none;margin:0;padding:0}
 .ligar-ferramentas li{padding:4px 0;font-size:14px;color:var(--muted);overflow-wrap:anywhere}
 .ligar-quieto{color:var(--muted)}
+/* The guide to the team's sign-in (team-login-guide.mjs) and the links that open it. */
+/* min-height and the hover undo the shell button (:where(.editor-page) button). */
+.tl-link{min-height:0;padding:0;border:0;background:none;color:var(--ink);font:inherit;text-align:left;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-forte);cursor:pointer}
+.tl-link:hover{background:none;text-decoration-color:currentColor}
+.tl-guide{box-sizing:border-box;width:min(640px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);margin:auto;padding:0;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);font:450 15px/1.5 Manrope,system-ui,sans-serif;overflow:hidden}
+.tl-guide[open]{display:flex;flex-direction:column}
+.tl-guide::backdrop{background:rgb(0 0 0/.6)}
+:root[data-theme=light] .tl-guide::backdrop{background:rgb(0 0 0/.4)}
+.tl-guide *{box-sizing:border-box;min-width:0}
+.tl-guide :is(h2,h3,p,ol,ul){margin:0;padding:0}
+.tl-guide p{text-wrap:pretty}
+.tl-guide strong{font-weight:650}
+.tl-guide svg{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tl-guide :is(button,summary):focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.tl-top{flex:none;display:flex;align-items:center;gap:12px;padding:16px 12px 8px 24px}
+.tl-top h2{flex:1;font:600 20px/1.3 Sora,Manrope,sans-serif;letter-spacing:-.025em;text-wrap:balance}
+.tl-close{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer}
+.tl-close:hover{background:var(--hover);color:var(--ink)}
+.tl-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:24px;padding:4px 24px 28px;overflow:auto;overscroll-behavior:contain;outline:0}
+.tl-body h3{font:600 16px/1.35 Sora,Manrope,sans-serif;letter-spacing:-.02em}
+.tl-guide .tl-steps{display:grid;gap:16px;margin-top:16px;list-style:none;counter-reset:step}
+.tl-steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:0 14px;counter-increment:step}
+.tl-steps li::before{content:counter(step);grid-row:1/3;display:grid;place-items:center;width:28px;height:28px;border:1px solid var(--line-forte);border-radius:50%;font-size:13px;font-weight:650}
+.tl-steps strong{padding-top:2px}
+.tl-steps span{font-size:14px;color:var(--muted)}
+.tl-time{display:flex;gap:14px;padding:16px;border-radius:12px;background:var(--raised)}
+.tl-guide .tl-time svg{width:22px;height:22px;margin:1px 3px 0}
+.tl-time p{font-size:14px;color:var(--muted)}
+.tl-time strong{display:block;font-size:15px;color:var(--ink)}
+.tl-more{border-block:1px solid var(--line)}
+.tl-more details+details{border-top:1px solid var(--line)}
+.tl-more summary{display:flex;align-items:center;gap:12px;min-height:52px;font-weight:650;list-style:none;cursor:pointer}
+.tl-more summary::-webkit-details-marker{display:none}
+.tl-more summary span{flex:1}
+.tl-more summary svg{color:var(--muted);transition:transform .2s}
+.tl-more [open] summary svg{transform:rotate(180deg)}
+.tl-more details>div{display:grid;gap:12px;padding-bottom:20px;color:var(--muted)}
+.tl-more details strong{color:var(--ink)}
+.tl-guide .tl-more :is(ol,ul){display:grid;gap:8px;padding-left:20px}
+.tl-path{display:flex;align-items:center;gap:8px;padding:4px 4px 4px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.tl-path code{flex:1;color:var(--ink);font:500 14px 'JetBrains Mono',monospace}
+.tl-copy{flex:none;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--raised);color:var(--ink);font:650 14px Manrope,system-ui,sans-serif;cursor:pointer}
+.tl-copy:hover{background:var(--hover)}
+/* On a phone, a sheet rising from below. */
+@media(max-width:760px){
+  .tl-guide{width:100%;max-height:calc(100dvh - 24px);margin:auto 0 0;border-width:1px 0 0;border-radius:22px 22px 0 0}
+  .tl-top{padding:12px 8px 8px 16px}
+  .tl-body{padding:4px 16px calc(28px + env(safe-area-inset-bottom))}
+  .tl-copy{min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){.tl-more summary svg{transition:none}}
 /* The "the team uses it" switch, also in the list of the Connections screen. The touch area is taller than the drawing. */
-button.chave-equipe{position:relative;flex:none;width:44px;height:26px;padding:0;border:0;border-radius:13px;background:var(--line-forte);cursor:pointer;transition:background .2s}
+button.chave-equipe{position:relative;flex:none;width:44px;height:26px;min-height:0;padding:0;border:0;border-radius:13px;background:var(--line-forte);cursor:pointer;transition:background .2s}
 .chave-equipe::before{content:"";position:absolute;inset:-9px 0}
 .chave-equipe::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.3);transition:transform .2s var(--mola)}
 button.chave-equipe[aria-checked=true]{background:#16a34a}

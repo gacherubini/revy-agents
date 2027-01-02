@@ -4,9 +4,10 @@
 //   createLinkedSystems({ api, open, refresh })
 //     open()      opens "connect by address"
 //     refresh()   rereads the state and calls `show` with it
-//   .show({ todas, leitura, enderecoNaInternet, guia })   `leitura`: null | 'so-dono' | 'falhou'
+//   .show({ todas, leitura, enderecoNaInternet })   `leitura`: null | 'so-dono' | 'falhou'
 import { listNames, tx } from './language.mjs';
 import { accessLost, teamSwitch } from './connect-app.mjs';
+import { guideButton } from './team-login-guide.mjs';
 import { anelHtml, ocupar } from './waiting.mjs';
 
 const PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
@@ -22,10 +23,9 @@ export function toolSummary({ leem, mudam }) {
 export function createLinkedSystems({ api, open, refresh }) {
   const root = el('section', 'sistemas'), title = el('h2', null, tx('Sistemas ligados')), top = el('div', 'sis-topo', title), body = el('div');
   title.id = 't-sistemas'; root.setAttribute('aria-labelledby', title.id);
-  const guide = el('a', 'sis-guia', tx('Como funciona o login da equipe')); guide.target = '_blank'; guide.rel = 'noopener noreferrer'; guide.hidden = true;
   const connect = button('acao sis-ligar'); connect.id = 'ligar-endereco'; connect.innerHTML = PLUS; connect.append(el('span', null, tx('Ligar pelo endereço')));
   connect.addEventListener('click', open);
-  top.append(guide, connect); root.append(top, body);
+  top.append(guideButton('sis-guia', tx('Como funciona o login da equipe')), connect); root.append(top, body);
   const stop = el('dialog', 'ligar-dialogo sis-parar'); root.append(stop);
   stop.addEventListener('click', (e) => { if (e.target === stop) stop.close(); });
 
@@ -33,11 +33,11 @@ export function createLinkedSystems({ api, open, refresh }) {
   const busy = new Set(), notes = new Map(); // by id: { error, text }
 
   const note = (className, ...parts) => el('p', `sis-nota ${className}`, el('span', null, ...parts));
-  const anchor = (text, href, outside) => { const a = el('a', null, text); a.href = href; if (outside) { a.target = '_blank'; a.rel = 'noopener noreferrer'; } return a; };
+  const anchor = (text, href) => { const a = el('a', null, text); a.href = href; return a; };
 
   function noAddress() {
     const [before, between, after = ''] = tx('O painel não tem endereço na internet, então o link de entrada não sai. Em {0} você cola o token de cada pessoa, ou veja {1}.').split(/\{\d\}/);
-    return note('atencao caixa', before, anchor(tx('Pessoas'), '/pessoas'), ...(data.guia ? [between, anchor(tx('como dar um endereço ao painel'), data.guia, true), after] : [tx(' você cola o token de cada pessoa.')]));
+    return note('atencao caixa', before, anchor(tx('Pessoas'), '/pessoas'), between, guideButton('', tx('como dar um endereço ao painel'), 'address'), after);
   }
 
   function logo(f) {
@@ -68,8 +68,7 @@ export function createLinkedSystems({ api, open, refresh }) {
   function draw() {
     if (!data) return;
     root.hidden = data.leitura === 'so-dono';
-    guide.hidden = !data.guia; if (data.guia) guide.href = data.guia;
-    const systems = data.todas.filter((f) => f.sistema), view = JSON.stringify([systems, data.leitura, data.enderecoNaInternet, data.guia, [...busy], [...notes]]);
+    const systems = data.todas.filter((f) => f.sistema), view = JSON.stringify([systems, data.leitura, data.enderecoNaInternet, [...busy], [...notes]]);
     if (view === drawn) return; // a reread that changed nothing does not swap the switch under the finger
     drawn = view;
     const focus = body.contains(document.activeElement) ? document.activeElement.dataset.sistema : null;

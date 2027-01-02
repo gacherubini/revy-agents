@@ -362,7 +362,7 @@ function botaoComposio() {
 }
 // Search and connect a new app (site/public/connect-app.mjs). Created once: the 5 s read redraws the section, but what was typed stays.
 let adicionar;
-const criarAdicionar=()=>criarLigarApp({api,aoLigar:()=>atualizar(),context:()=>({enderecoNaInternet:estado.enderecoNaInternet,guia:estado.teamLoginGuide})});
+const criarAdicionar=()=>criarLigarApp({api,aoLigar:()=>atualizar(),context:()=>({enderecoNaInternet:estado.enderecoNaInternet})});
 // Accounts of a Composio app on the source card (site/public/app-accounts.mjs). Created once, like the add source one.
 const contasDoApp=criarContasDoApp({elemento,api,aoMudar:()=>atualizar()});
 const SECOES={

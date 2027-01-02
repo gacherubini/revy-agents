@@ -88,9 +88,9 @@
 .loja-conta:empty{display:none}
 
 /* ---- Linked systems (linked-systems.mjs) ---- */
-.sistemas[hidden],.casa .sis-guia[hidden]{display:none}
+.sistemas[hidden]{display:none}
 .sis-topo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;min-height:44px}
-.casa .sis-guia{font-size:14px;color:var(--muted);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-forte)}
+.casa .sis-guia{font-size:14px;color:var(--muted)}
 .casa .sis-guia:hover{color:var(--ink)}
 .casa .sis-ligar{display:inline-flex;align-items:center;gap:8px;min-height:36px;margin-left:auto;padding:0 14px;border-radius:10px;color:var(--ink)}
 .sis-ligar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
@@ -127,7 +127,7 @@
 .casa .sis-tirar:hover{background:var(--perigo-fundo)}
 @media(max-width:760px){
   .casa .sis-ligar{min-height:44px;margin-left:0}
-  .sis-guia{flex-basis:100%}
+  .sis-guia{flex-basis:100%;min-height:44px;text-align:left}
   .sis-topo{gap:8px}
   .sis-topo h2{flex-basis:100%}
   .sis-cabeca{display:none}

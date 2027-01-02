@@ -13,7 +13,7 @@ import { criarCard, evento, lerCard } from '../../ops/pipeline/cards.mjs';
 import { guardarPedido, guardarReceita, pastaDoApp, pedidoDoRepo, receitaDoRepo } from '../../ops/pipeline/app-recipe.mjs';
 import { definirSenha } from '../../ops/people/password.mjs';
 import { bancoDeTeste, semBanco } from '../../ops/tests/database-fixture.mjs';
-import { criarAppsDaEsteira, enderecoDosApps, guiaDosApps, teamLoginGuide } from './pipeline-apps.mjs';
+import { criarAppsDaEsteira, enderecoDosApps, guiaDosApps } from './pipeline-apps.mjs';
 import { criarServidor } from './server.mjs';
 import { ROTAS_POST_ESTEIRA } from './pipeline.mjs';
 
@@ -145,10 +145,4 @@ test('"Como configurar" leads to existing title in guide, both languages', () =>
     const titulos = [...readFileSync(join(raizDoMotor(), arquivo), 'utf8').matchAll(/^#+ (.+)$/gm)].map(([, t]) => t.toLowerCase().replace(/[^\p{L}\p{N} -]/gu, '').replaceAll(' ', '-'));
     assert.ok(titulos.includes(ancora), ancora);
   }
-});
-
-test('the team sign-in link leads to a guide that exists, in both languages', () => {
-  const pages = ['pt', 'en'].map((language) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/main\/(docs\/\S+\.md)$/.exec(teamLoginGuide(language))[1]);
-  assert.deepEqual(pages, ['docs/login-da-equipe.md', 'docs/en/team-login.md']);
-  for (const page of pages) assert.match(readFileSync(join(raizDoMotor(), page), 'utf8'), /^# /);
 });

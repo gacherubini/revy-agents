@@ -9,9 +9,10 @@
 //
 // `embutido`: without own search field (the using screen already has search and catalog, and shows the component in a dialog).
 // "Search another" and "Connect another" become "Back to apps" and "Done" and call `aoFechar`. `onTitle(text)`: the dialog's title at each step.
-// `context()`: { enderecoNaInternet, guia } from /api/estado, for what the team's login needs.
+// `context()`: { enderecoNaInternet } from /api/estado, for what the team's login needs.
 import { anelHtml, ocupar } from './waiting.mjs';
 import { listNames, tx } from './language.mjs';
+import { guideButton } from './team-login-guide.mjs';
 const SUGESTOES = [tx('Notion'), tx('Slack'), tx('Trello'), 'HubSpot'];
 
 function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
@@ -63,15 +64,11 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   const footer = (...botoes) => { const d = el('div', 'ligar-pe'); d.append(...botoes.filter(Boolean)); return d; };
   // `id`: the system whose login is given up half way. Its logo was already saved; one that is connected stays as it is (409).
   const cancelButton = (id) => { const b = botao('text-button', tx('Cancelar')); b.addEventListener('click', () => { if (id) api('/api/fontes/descartar', { id }).catch(() => {}); limpar(); }); return b; };
-  function guideLink() {
-    const { guia } = context(); if (!guia) return null;
-    const a = el('a', 'ligar-guia-equipe', tx('Como funciona o login da equipe')); a.href = guia; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    return a;
-  }
   // "The team uses it", with what is missing when the dashboard has no address on the internet. `.isOn()`: the choice.
   function teamChoice(initial, locked) {
     let on = initial === true;
-    const box = el('div', 'ligar-equipe'), text = el('div'), note = el('p', 'ligar-atencao', tx('O painel não tem endereço na internet, então o link de entrada não sai. Você ainda pode colar o token de cada pessoa na ficha dela.'));
+    const box = el('div', 'ligar-equipe'), text = el('div'), note = el('p', 'ligar-atencao'), why = el('span', null, tx('O painel não tem endereço na internet, então o link de entrada não sai. Você ainda pode colar o token de cada pessoa na ficha dela.'));
+    why.append(' ', guideButton('', tx('Ver o que fazer'), 'address')); note.append(why);
     text.append(el('strong', null, tx('A equipe usa')), el('small', null, locked ? tx('Desligado: o sistema não pede login.') : tx('Cada pessoa entra com a própria conta. Ninguém usa a sua.')));
     const update = () => { note.hidden = !on || context().enderecoNaInternet !== false; };
     const toggle = teamSwitch(on, tx('A equipe usa'), (next) => { on = next; update(); });
@@ -155,7 +152,7 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     url.type = 'url'; url.placeholder = 'https://…/mcp'; url.autocomplete = 'off'; url.spellcheck = false; url.id = 'ligar-url'; rotulo.htmlFor = url.id; url.value = typed.url ?? '';
     erro.id = 'ligar-url-erro'; erro.setAttribute('role', 'alert'); erro.hidden = true;
     const ir = el('button', 'primary-button', tx('Entrar no sistema')); ir.type = 'submit';
-    f.append(rotulo, url, erro, equipe, ...[guideLink()].filter(Boolean), footer(cancelButton(), ir));
+    f.append(rotulo, url, erro, equipe, guideButton('ligar-guia-equipe', tx('Como funciona o login da equipe')), footer(cancelButton(), ir));
     f.addEventListener('submit', (e) => { e.preventDefault(); const endereco = url.value.trim(), id = idFromAddress(endereco);
       erro.hidden = Boolean(id); erro.textContent = id ? '' : tx('O endereço começa com https://. Confira com quem cuida do sistema.');
       if (id) url.removeAttribute('aria-invalid'); else { url.setAttribute('aria-invalid', 'true'); url.setAttribute('aria-describedby', erro.id); url.focus(); return; }
