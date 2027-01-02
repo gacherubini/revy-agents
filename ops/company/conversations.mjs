@@ -2,6 +2,7 @@
 // The dashboard sends the messages it has on every change, and they join those in the database (join-messages.mjs): saving from the screen
 // never deletes what it did not know. A Telegram conversation comes in through the timer ('telegram' channel) and is read only on the dashboard.
 // "Delete" only hides.
+import { createHash } from "node:crypto";
 import { erro as falha } from "../common/util.mjs";
 import { juntarDados, planejar } from "./join-messages.mjs";
 
@@ -187,7 +188,7 @@ export async function agentes(banco) {
 // Checks what came from the browser: the database only keeps what the dashboard knows how to draw.
 export function validar(entrada) {
   if (!entrada || typeof entrada !== "object") throw falha(400, "Conversa inválida.");
-  const { id, titulo = "", projeto = null, modelo = null, esforco = null, contaClaude = null, agente = null, mensagens, tirar = [], desde = null } = entrada;
+  const { id, titulo = "", projeto = null, modelo = null, esforco = null, contaClaude = null, agente = null, mensagens, tirar = [], desde = null, imported = null } = entrada;
   if (typeof id !== "string" || !UUID.test(id)) throw falha(400, "Conversa inválida.");
   if (typeof titulo !== "string") throw falha(400, "Título inválido.");
   if (projeto !== null && projeto !== undefined && (typeof projeto !== "string" || !SLUG.test(projeto))) throw falha(400, "Projeto inválido.");
@@ -195,6 +196,7 @@ export function validar(entrada) {
   for (const v of [modelo, esforco]) if (v !== null && (typeof v !== "string" || !/^[a-z0-9.:/-]{1,80}$/i.test(v))) throw falha(400, "Modelo inválido.");
   if (contaClaude !== null && (typeof contaClaude !== "string" || !CONTA.test(contaClaude))) throw falha(400, "Conta do Claude inválida.");
   if (agente !== null && (typeof agente !== "string" || !SLUG.test(agente))) throw falha(400, "Agente inválido.");
+  if (imported !== null && (typeof imported.from !== "string" || !imported.from || imported.from.length > 200 || !(imported.when === null || (Number.isFinite(imported.when) && imported.when > 0)))) throw falha(400, "Conversa inválida.");
   // MAX_MSGS is what one save sends, not the conversation: with `desde`, the screen sends only its tail.
   if (!Array.isArray(mensagens) || mensagens.length > MAX_MSGS) throw falha(400, "Mensagens inválidas.");
   if (!Array.isArray(tirar) || tirar.length > MAX_MSGS || tirar.some((t) => typeof t !== "string" || t.length > MAX_TEXTO)) throw falha(400, "Mensagens inválidas.");
@@ -204,7 +206,7 @@ export function validar(entrada) {
     if (JSON.stringify(dados).length > MAX_DADOS) throw falha(400, "Mensagem grande demais.");
     return { ordem, papel: role, texto, dados };
   });
-  return { id: id.toLowerCase(), titulo: titulo.replace(/\s+/g, " ").trim().slice(0, MAX_TITULO), projeto: projeto || null, modelo, esforco, contaClaude, agente: agente === "revy" ? null : agente, linhas, tirar, desde: lerMid(desde, "Mensagens inválidas.") };
+  return { id: id.toLowerCase(), titulo: titulo.replace(/\s+/g, " ").trim().slice(0, MAX_TITULO), projeto: projeto || null, modelo, esforco, contaClaude, agente: agente === "revy" ? null : agente, linhas, tirar, desde: lerMid(desde, "Mensagens inválidas."), importedAt: imported && new Date(Math.min(imported.when ?? Infinity, Date.now())) };
 }
 
 // `daTela` (time): the message came from the screen before the server recorded the same exchange, as on Stop, where it does not wait for the
@@ -258,23 +260,26 @@ const LEVES = "mid, ordem, papel, texto, dados - '{passos,trace,prints,pensament
 // `inteira`: replaces everything with what came. Only for whoever owns the whole conversation (the demo), never for the screen.
 // `desde` (a message's `mid`): the screen sends only what comes after it, and the join only reads the database after it, so a long
 // conversation costs the same as a short one. Without it, the whole conversation is read. Returns the `mid` of each message sent.
+// `imported` ({ from, when }): a chat of another assistant (site/public/chat-import.mjs). It keeps its date and its name, and the same chat
+// for the same agent is always the same row, so importing a newer file adds to it.
+const importedId = (...key) => createHash("sha256").update(JSON.stringify(key)).digest("hex").replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, "$1-$2-8$3-8$4-$5");
 export async function salvar(banco, pessoa, entrada, { inteira = false } = {}) {
-  const c = validar(entrada);
+  const c = validar(entrada?.imported ? { ...entrada, id: importedId(pessoa, entrada.agente === "revy" ? null : entrada.agente ?? null, entrada.imported.from) } : entrada);
   return banco.transacao(async (q) => {
     // Another person's or a Telegram conversation does not change: the update does not match and nothing comes back.
     const { rows } = await q(
-      `insert into conversas (id, pessoa, titulo, projeto, modelo, esforco, conta_claude, agente) values ($1, $2, $3, $4, $5, $6, $7, $8)
-       on conflict (id) do update set titulo = case when conversas.titulo_proprio then conversas.titulo else excluded.titulo end, projeto = excluded.projeto, modelo = excluded.modelo, esforco = excluded.esforco, conta_claude = coalesce(excluded.conta_claude, conversas.conta_claude), atualizada = now(), oculta = false
+      `insert into conversas (id, pessoa, titulo, projeto, modelo, esforco, conta_claude, agente, atualizada, titulo_proprio) values ($1, $2, $3, $4, $5, $6, $7, $8, coalesce($9::timestamptz, now()), $9::timestamptz is not null)
+       on conflict (id) do update set titulo = case when conversas.titulo_proprio then conversas.titulo else excluded.titulo end, conta_claude = coalesce(excluded.conta_claude, conversas.conta_claude), oculta = false, ${c.importedAt ? "atualizada = greatest(conversas.atualizada, excluded.atualizada)" : "projeto = excluded.projeto, modelo = excluded.modelo, esforco = excluded.esforco, atualizada = now()"}
        where conversas.pessoa = excluded.pessoa and conversas.canal = 'painel'
        returning atualizada`,
-      [c.id, pessoa, c.titulo, c.projeto, c.modelo, c.esforco, c.contaClaude, c.agente],
+      [c.id, pessoa, c.titulo, c.projeto, c.modelo, c.esforco, c.contaClaude, c.agente, c.importedAt],
     );
     if (!rows.length) throw falha(404, "Conversa não encontrada.");
     if (inteira) await q("delete from mensagens where conversa = $1", [c.id]);
     const base = c.desde !== null && !inteira ? await ordemDe(q, c.id, c.desde) : null;
     const { rows: gravadas } = base === null ? await q(`select ${LEVES} from mensagens where conversa = $1 order by ordem`, [c.id])
       : await q(`select ${LEVES} from mensagens where conversa = $1 and ordem > $2 order by ordem`, [c.id, base]);
-    const mids = await gravarPlano(q, c.id, gravadas, c.linhas, planejar(gravadas, c.linhas, { tirar: c.tirar }), { base });
+    const mids = await gravarPlano(q, c.id, gravadas, c.linhas, planejar(gravadas, c.linhas, { tirar: c.tirar }), { base, servidor: c.importedAt !== null });
     return { id: c.id, quando: rows[0].atualizada.toISOString(), mids };
   });
 }

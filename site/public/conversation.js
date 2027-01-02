@@ -65,7 +65,7 @@ import { chatFileName, chatToMarkdown } from './export-chat.mjs';
 const $ = id => document.getElementById(id);
 // The conversation list box lives in the sidebar, and rail.js moves it. Kept here, Conversation
 // finds it even when it leaves the page for a moment (getElementById would give null and break opening and sending).
-const caixaHist = $('cv-hist'), listaHist = $('historico'), maisHist = $('hist-mais'), olderHist = $('hist-older'), contaHist = $('hist-conta');
+const caixaHist = $('cv-hist'), listaHist = $('historico'), maisHist = $('hist-mais'), olderHist = $('hist-older'), importHist = $('hist-import'), contaHist = $('hist-conta');
 // The single model and effort selector and the field's "+" (model-picker.mjs, more-menu.mjs; spec of 19 Dec 2026).
 const seletor = ligarSeletor({ caixa: $('modelo-escolha'), botao: $('seletor'), menu: $('menu-modelo'), selModelo: $('escolher-modelo'), selVersao: $('escolher-versao'), selEsforco: $('escolher-esforco'), selConta: $('escolher-conta'), listaModelos: $('lista-modelos'), listaVersoes: $('lista-versoes'), blocoVersoes: $('bloco-versoes'), listaEsforcos: $('lista-esforcos'), blocoEsforco: $('bloco-esforco'), listaContas: $('lista-contas'), blocoConta: $('cc-conta'), idadeConta: $('idade-contas'), nota: $('nota-modelo'),
   computador: { block: $('computer-account'), title: $('computer-account-title'), where: $('computer-account-where'), line: $('computer-account-line'), warning: $('computer-account-warning') }, aoAbrir: () => { relerUso(); readComputer(true); } });
@@ -474,7 +474,7 @@ function enfileirar(url, dados) {
 }
 // New dashboard version up (refresh.mjs): the page only reloads by itself without a turn running here or a write queued.
 // Nor in the middle of an upload: the draft only keeps a file already on the server.
-window.painelOcupado = () => emCurso.size > 0 || naFila > 0 || pend.some(a => a.estado === 'enviando');
+window.painelOcupado = () => emCurso.size > 0 || naFila > 0 || pend.some(a => a.estado === 'enviando') || Boolean(document.querySelector('dialog.imp'));
 function tituloDe(msgs) {
   const primeira = msgs.find(m => m.role === 'user');
   // Conversation opened by a routine: its name stays as title, also when the owner continues the conversation.
@@ -588,6 +588,7 @@ function pintarHist() {
   mais.hidden = ordem.length <= VISIVEIS;
   mais.textContent = histTudo ? tx('Ver menos') : tx`Ver mais (${escondidas})`;
   mais.setAttribute('aria-expanded', String(histTudo));
+  importHist.hidden = comEsteira(); // there a chat is a request to the pipeline
   olderHist.hidden = !hist.end || (!histTudo && !mais.hidden);
   for (const { dia, itens: todos } of grupos) {
     const itens = todos.filter(x => fica.has(x.conversa.id));
@@ -5492,6 +5493,18 @@ maisHist.addEventListener('click', () => {
   renderHist();
 });
 olderHist.addEventListener('click', loadOlder);
+importHist.addEventListener('click', () => {
+  const agent = daConversa();
+  import('/import-chats.mjs').then(({ openImport }) => openImport({ save: part => pedir('/api/conversas/salvar', { ...part, ...agent }), done: async ids => {
+    if (!ids.length) return;
+    mostrarAviso(ids.length === 1 ? tx('Conversa importada') : tx`${ids.length} conversas importadas. Cada uma fica na data em que aconteceu.`, { ms: 6000 });
+    // Each goes to its own date, which may be below the page the list has: it starts again from the first one.
+    const page = await lerHist();
+    if (page.falhou) return;
+    Object.assign(hist, page); renderHist();
+    if (ids.length === 1) openFound(ids[0]);
+  } })).catch(() => mostrarAviso(tx('Não foi possível concluir. Tente novamente.'), { ms: 6000 }));
+});
 $('gravar').addEventListener('click', gravar);
 // Releases from the end only when the person scrolls up. The scroll event arrives a frame later: if meanwhile a card grew at the end,
 // the position looks far from the end with nobody scrolling; and animated scroll passes through positions far from the end on its way.

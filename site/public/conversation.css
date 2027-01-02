@@ -48,7 +48,7 @@
 .sb .hist-search{display:block;width:100%;min-height:2.15em;margin:.2em 0 .3em;padding:.25em .6em;border:1px solid var(--line);border-radius:.55em;background:var(--bg);color:var(--ink);font:inherit}
 .sb .hist-search:is(:focus,:focus-visible){outline:0;border-color:var(--claro);box-shadow:0 0 0 3px color-mix(in srgb,var(--claro) 14%,transparent)}
 #cv-hist:not(:has(#historico .hist-item)) .hist-search{display:none}
-#cv-hist.searching :is(#historico,#hist-older,#hist-mais){display:none}
+#cv-hist.searching :is(#historico,#hist-older,#hist-mais,#hist-import){display:none}
 .sb-convs-caixa .sb-nada{margin:.35em .45em .2em;color:var(--muted);font-size:.92em;line-height:1.45}
 .sb-convs-caixa .sb-nada:empty{margin:0}
 #hist-found .hist-abrir{flex-wrap:wrap;row-gap:0}
@@ -61,10 +61,47 @@
 .hist-bola[data-bola=trabalhando]::before{content:'';position:absolute;inset:0;border-radius:50%;background:var(--bola);animation:hist-onda 1.8s ease-out infinite}
 @keyframes hist-onda{from{transform:scale(1);opacity:.6}70%,to{transform:scale(2.8);opacity:0}}
 @media (prefers-reduced-motion:reduce){.hist-bola::before{animation:none}}
-.sb #hist-older{display:block}
-.sb #hist-older[hidden]{display:none}
+.sb :is(#hist-older,#hist-import){display:block}
+.sb :is(#hist-older,#hist-import)[hidden]{display:none}
 .sb .sb-mais{margin:.3em .45em 0;padding:.15em 0;font-size:.84em;color:var(--muted)}
 .sb .sb-mais:hover{color:var(--ink);text-decoration:underline}
+/* Import chats (import-chats.mjs): the list scrolls inside, so the button never leaves the window. */
+.imp{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:22px 24px 24px;border:1px solid var(--line-forte);border-radius:24px;background:var(--surface);color:var(--ink);font:500 14px/1.45 var(--font-body);overflow:hidden}
+.imp[open]{display:flex;flex-direction:column;gap:12px}
+.imp::backdrop{background:rgb(0 0 0/.6)}
+.imp *{box-sizing:border-box;min-width:0}
+.imp :is(button,input){font:inherit;color:inherit}
+.imp button{border:0;background:none;cursor:pointer}
+.imp :is(p,ul){margin:0;padding:0}
+.imp-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.imp h2{margin:0;font:650 22px/1.3 var(--font-display);letter-spacing:-.03em}
+.imp-close{display:grid;place-items:center;flex:none;width:44px;height:44px;margin:-8px -10px -8px 0;border-radius:12px}
+.imp-close:hover{background:var(--hover)}
+.imp-close svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6}
+.imp-body{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-y:auto}
+.imp-drop{display:grid;justify-items:center;gap:4px;padding:28px 16px;border:1.5px dashed var(--line-forte)!important;border-radius:18px;text-align:center}
+.imp-drop:hover{background:var(--raised)!important}
+.imp-drop strong{font-weight:650}
+.imp :is(.imp-drop span,.imp-note,small){color:var(--muted);font-size:13px}
+.imp-tools{display:flex;align-items:center;gap:14px}
+.imp-search{flex:1;min-height:44px;padding:0 14px;border:1px solid var(--line-forte);border-radius:12px;background:var(--bg)}
+.imp-all{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.imp input[type=checkbox]{flex:none;width:18px;height:18px;margin:0;accent-color:var(--ink);cursor:pointer}
+.imp-list{min-height:80px;list-style:none;overflow-y:auto;overscroll-behavior:contain;border-block:1px solid var(--line)}
+.imp-list li{content-visibility:auto;contain-intrinsic-size:auto 56px}
+.imp-list li[hidden]{display:none}
+.imp-list li+li{border-top:1px solid var(--line)}
+.imp-list label{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:12px;padding:8px 4px;cursor:pointer}
+.imp-list label:hover{background:var(--hover)}
+.imp-list :is(.imp-name,small){grid-column:2}
+.imp-list input{grid-row:1/3}
+.imp-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imp-foot{display:flex;justify-content:flex-end}
+.imp-go{min-height:44px;padding:0 20px!important;border-radius:999px;background:var(--ink)!important;color:var(--bg)!important;font-weight:650!important}
+.imp-go:disabled{opacity:.45;cursor:default}
+.imp-status{display:flex;align-items:center;gap:8px}
+.imp-status:empty{display:none}
+.imp-status.error{color:var(--red)}
 .icone-zap,.cv-canal{display:inline-grid;place-items:center;flex:none;color:var(--green)}
 .icone-zap svg{width:calc(13*var(--u));height:calc(13*var(--u))}
 .cv-canal{width:calc(28*var(--u));height:calc(28*var(--u));border-radius:calc(8*var(--u));background:var(--raised)}

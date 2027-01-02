@@ -103,6 +103,41 @@ test("screen with fewer messages does not erase database ones and another's conv
   assert.equal((await listar(banco, "gustavo"))[0].titulo, "x");
 });
 
+test("imported: keeps its date and name, a long chat goes in parts, and a newer file adds only what is new", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const DAY = 86_400_000, start = Date.parse("2026-03-01T10:00:00Z");
+  // "ok" comes again and again: only its time tells one from the other.
+  const said = (n) => Array.from({ length: n }, (_, i) => ({ role: i % 2 ? "assistant" : "user", texto: i % 2 ? `answer ${i}` : "ok", quando: start + i * 1000 }));
+  const load = async (pessoa, messages, { from = "chatgpt:c1", when = start + DAY, ...rest } = {}) => {
+    let desde = null, id;
+    for (let i = 0; i < messages.length; i += MAX_MSGS) { const r = await salvar(banco, pessoa, { titulo: "Garden", mensagens: messages.slice(i, i + MAX_MSGS), desde, imported: { from, when }, ...rest }); desde = r.mids.at(-1); id = r.id; }
+    return id;
+  };
+  const all = async (id) => (await banco.consultar("select papel as role, texto, dados from mensagens where conversa = $1 order by ordem", [id])).rows.map(({ dados, ...m }) => ({ ...m, ...dados }));
+  const id = await load("gustavo", said(250));
+  assert.deepEqual(await all(id), said(250));
+  const [chat] = await listar(banco, "gustavo", { semMensagens: true });
+  assert.deepEqual([chat.id, chat.titulo, chat.tituloProprio, chat.quando], [id, "Garden", true, new Date(start + DAY).toISOString()]);
+
+  // A newer file, after the chat went on here: nothing twice, and the project and the date of here stay.
+  await salvar(banco, "gustavo", { id, titulo: "ok", projeto: "obra-x", mensagens: [{ role: "user", texto: "one more" }], desde: (await banco.consultar("select mid from mensagens where conversa = $1 order by ordem desc limit 1", [id])).rows[0].mid });
+  assert.equal(await load("gustavo", said(260), { when: start + 2 * DAY }), id);
+  const after = await all(id);
+  assert.equal(after.length, 261);
+  assert.deepEqual(after.filter((m) => m.texto !== "one more"), said(260));
+  const [again] = await listar(banco, "gustavo", { semMensagens: true });
+  assert.deepEqual([again.titulo, again.projeto], ["Garden", "obra-x"]);
+  assert.ok(Date.parse(again.quando) > Date.now() - DAY);
+
+  // Another person, another agent and another chat each have their own.
+  const others = [await load("vanusa", said(2)), await load("gustavo", said(2), { agente: "financas" }), await load("gustavo", said(2), { from: "claude:c1" })];
+  assert.equal(new Set([id, ...others]).size, 4);
+  assert.equal(await load("gustavo", said(2), { agente: "revy" }), id);
+  // Without a date, or with one that has not come, it is of now.
+  for (const [from, when] of [["claude:a", null], ["claude:b", Date.now() + DAY]]) { const x = await load("bia", said(2), { from, when }); assert.ok(Date.parse((await listar(banco, "bia")).find((c) => c.id === x).quando) <= Date.now() + 1000); }
+  for (const imported of [{}, { from: "", when: null }, { from: "x", when: "yesterday" }, { from: "x" }]) await assert.rejects(salvar(banco, "gustavo", { mensagens: [], imported }), (e) => e.status === 400);
+});
+
 test("ocultar removes from list only for owner; saving again brings back", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const id = randomUUID();
