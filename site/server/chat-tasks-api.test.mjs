@@ -643,7 +643,11 @@ comBanco("repo: a name that is a common word, after \"repo:\", counts also with 
   const m = picking(t, banco, { github: [LOJA, "acme/tasks", "acme/tarefas"] }); await m.task(LOJA, { origem: S(5) });
   for (const own of [null, LOJA]) for (const said of ["arruma no repo: tasks por favor", "arruma no repo: tasks e o topo também", "repo: tasks, arruma o topo", "fix it in the repo: tasks please", "**Repo:** tasks por favor", "arruma no **repo** tasks",
     "fix the tasks **repo**", "arruma no repo _tasks_", "no projeto: tasks, por favor"]) await m.goes("acme/tasks", said, LOJA, { own });
-  for (const own of [null, LOJA]) for (const [said, repo] of [["no projeto: tarefas pra ontem", "acme/tarefas"], ["no projeto: tasks, filtros e busca precisam de ajuste", "acme/tasks"]]) await m.asks([LOJA, repo], said, LOJA, { own });
+  for (const own of [null, LOJA]) for (const [said, repo] of [["no projeto: tarefas pra ontem", "acme/tarefas"], ["no projeto: tasks, filtros e busca precisam de ajuste", "acme/tasks"],
+    ...["no projeto: tasks - filtros e busca precisam de ajuste", "no projeto: tasks – filtros e busca", "no projeto: tasks; filtros e busca", "no projeto: tasks (filtros e busca)", "no projeto: tasks. Filtros e busca precisam de ajuste", "no projeto: tasks: filtros e busca",
+      "no projeto: tasks / filtros", "**no projeto: tasks** - filtros e busca", 'no projeto: "tasks - filtros e busca"', "no projeto:\ntasks - filtros e busca"].map((said) => [said, "acme/tasks"])]) await m.asks([LOJA, repo], said, LOJA, { own });
+  // Nothing else on its line, or the name alone between marks: no doubt.
+  for (const said of ["arruma o topo no projeto: tasks.", "arruma o topo (projeto: tasks)", "no projeto: tasks - por favor", "no projeto: tasks\narruma o topo", 'no projeto: "tasks" - arruma o topo', "no repo: tasks - arruma o topo", "no repo: tasks (o topo)"]) await m.goes("acme/tasks", said, LOJA);
   await m.goes("acme/tarefas", "no projeto: tarefas pra ontem", "acme/tarefas");
   // The word opens what is said about the tasks, or a list on the next line.
   for (const said of ["melhora o meu repo: tasks que somem da lista", "arruma no meu repo:\ntasks atrasadas somem", 'vê no repo: "tasks atrasadas"']) await m.goes(LOJA, said, LOJA);

@@ -18,18 +18,20 @@ const words = (slug) => normalizar(slug.split("/")[1]).split(/[^\p{L}\p{N}]+/u).
 const LINKING = new Set([...SOLTAS, ...("minha minhas meus nossa nossas nossos sua suas seus aos pelo pela pelos pelas num numa se sem nao sim ja so la ai eu voce ele ela isso isto aqui "
   + "repo repositorio projeto repository project tarefa tarefas repos projetos task tasks repositories projects it its is be by as not no yes me we us you he she they i do does if so then here there").split(" ")]);
 const loose = (w) => w.length < 2 || LINKING.has(w);
-const REPO_WORD = "(?:repo|repositorio|repository|projeto|project)";
+const REPO = "(?:repo|repositorio|repository)", PROJECT = "(?:projeto|project)", REPO_WORD = `(?:${REPO}|${PROJECT})`;
 const escaped = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Whole words only. What is glued by "-", "/" or "." is another name, a path or an address.
 const standing = (pattern) => new RegExp(`(?<![\\p{L}\\p{N}_/#@]|[\\p{L}\\p{N}][.-])${pattern}(?![\\p{L}\\p{N}_/]|[.-][\\p{L}\\p{N}])`, "gu");
 // A common word as a name, next to "repo" or "project": bare ("repo tasks", "the tasks repo"), marked ('repo "tasks"', "the `tasks` repo") or after a colon ("repo: tasks please").
-// Marked, it has to be all there is between the marks: 'projeto "tasks atrasadas"' is about the tasks. After "projeto:" with more words behind it ("projeto: tasks, filtros e busca")
-// it may be the name or the subject: that is `doubtful`, and the task asks. "repo: tasks que somem" is about the tasks.
+// Marked, it has to be all there is between the marks: 'projeto "tasks atrasadas"' is about the tasks. After "projeto:" with more words behind it on the line, whatever
+// the punctuation between them ("projeto: tasks, filtros e busca", "projeto: tasks - filtros"), it may be the name or the subject: that is `doubtful`, and the task asks. "repo: tasks que somem" is about the tasks.
 const MARK = "[\"'`*“”‘’«»()<>\\[\\]]", ALONE = "(?=[^\\S\\n]*(?:$|[^\\p{L}\\p{N}\\s,]|\\n|,?\\s*(?:por favor|please)\\b))", THAT = "(?!\\s+(?:que|that|which)\\b)";
+const LAST = "(?=[^\\p{L}\\p{N}\\n]*(?:$|\\n|(?:por favor|please)\\b))";
 const colon = (word) => `(?<=\\b${word}${MARK}*\\s?:\\**[^\\S\\n]*)`;
-const called = (name) => `(?:(?<=\\b${REPO_WORD}\\**\\s)${name}|${name}(?=\\s\\**${REPO_WORD}\\b)|(?<=\\b${REPO_WORD}${MARK}*\\s*${MARK}+)${name}(?=${MARK})|(?<=${MARK})${name}(?=${MARK}+\\s\\**${REPO_WORD}\\b)`
-  + `|(?<=\\b${REPO_WORD}${MARK}*\\s?:${MARK}*\\s*${MARK}*)${name}${ALONE}|${colon("(?:repo|repositorio|repository)")}${name}${THAT})`;
-const doubtful = (name) => `${colon("(?:projeto|project)")}${name}${THAT}`;
+const marked = (word) => `(?<=\\b${word}${MARK}*\\s?:${MARK}*\\s*${MARK}*)`;
+const called = (name) => `(?:(?<=\\b${REPO_WORD}\\**\\s)${name}|${name}(?=\\s\\**${REPO_WORD}\\b)|(?<=\\b${REPO_WORD}${MARK}*(?:\\s?:${MARK}*)?\\s*${MARK}+)${name}(?=${MARK})|(?<=${MARK})${name}(?=${MARK}+\\s\\**${REPO_WORD}\\b)`
+  + `|${marked(REPO)}${name}${ALONE}|${colon(REPO)}${name}${THAT}|${marked(PROJECT)}${name}${LAST})`;
+const doubtful = (name) => `(?:${colon(PROJECT)}${name}${THAT}|${marked(PROJECT)}${name}${ALONE})`;
 const GLUED = "[._-]+", GAP = `(?:${GLUED}|\\s+)`;
 
 /**
