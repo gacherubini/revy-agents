@@ -403,7 +403,9 @@ Don't read, ask for or show that key or the cloud service's keys.
 One right now (it replaces today's, if there is one): `node ops/operations/service.mjs rodar backup --wait --raiz "<workspace>"`.
 If one is already running, it waits for its turn. The result is in `<workspace>/.git/brain-servico-backup.log`.
 
-To open a backup in an empty folder, the person puts the key in the `BACKUP_CHAVE` variable of their own terminal and runs
+To put a backup back, the person uses the desktop app: [Restore in the app](backup.md#restore-in-the-app).
+
+To just open a backup in an empty folder, they put the key in the `BACKUP_CHAVE` variable of their own terminal and run
 `node ops/operations/backup.mjs restaurar <file.gbb> <empty folder>` ([how to](backup.md#open-a-downloaded-backup)). Out come the workspace, the OpenClaw profile and
 `brain-banco.dump`. Don't copy them over a running installation: the top of `ops/operations/backup.mjs` has the order.
 

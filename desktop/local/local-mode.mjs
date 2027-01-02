@@ -48,6 +48,17 @@ export function garantirNode(exe, plataforma = process.platform) {
   return node;
 }
 
+// Downloaded by browser, the app carries quarantine mark on each file, and macOS may refuse Postgres and git inside
+// it even after the person's "Open Anyway", which holds for the app. Already opened by them, the mark leaves.
+export function tirarQuarentena({ exe, node, postgres, log }) {
+  const pasta = resolve(dirname(exe), "..");
+  if (!MAC || basename(pasta) !== "Contents") return;
+  const marcado = (f) => spawnSync("/usr/bin/xattr", ["-p", "com.apple.quarantine", f], { stdio: "ignore" }).status === 0;
+  if (!marcado(join(postgres, "postgres")) && !marcado(node)) return;
+  const r = spawnSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", dirname(pasta)], { encoding: "utf8" });
+  log(r.status === 0 ? "quarentena: marca retirada" : `quarentena: não saiu: ${String(r.stderr).trim().split("\n").pop()}`);
+}
+
 // A task.mjs step. Resolves with the last line { ok, ... }; rejects with the { erro } sentence.
 export function rodarTarefa(passo, pedido, { node, env, aoProgresso = () => {}, onStart = () => {} }) {
   return new Promise((ok, falha) => {
@@ -117,6 +128,13 @@ function listarProcessos(filtro = "") {
       try { const d = JSON.parse(saida || "[]"); ok(Array.isArray(d) ? d : [d]); } catch { ok([]); }
     });
   });
+}
+
+// A task.mjs step that went on after the app that started it died, with what it opened. The number alone may be another program's by now.
+export async function killLooseTask(pid) {
+  if (!(await listarProcessos()).some((p) => p.ProcessId === pid && String(p.CommandLine).includes(basename(TAREFA)))) return false;
+  await taskkill(pid);
+  return true;
 }
 
 // Kills all of the app (processosDoApp: its node.exe, MinGit, data folder, engine scripts with its root),
@@ -232,23 +250,12 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     if (b) await b.parar();
   }
 
-  // Downloaded by browser, the app carries quarantine mark on each file, and macOS may refuse Postgres and git inside
-  // it even after the person's "Open Anyway", which holds for the app. Already opened by them, the mark leaves.
-  function tirarQuarentena() {
-    const pasta = resolve(dirname(exe), "..");
-    if (!MAC || basename(pasta) !== "Contents") return;
-    const marcado = (f) => spawnSync("/usr/bin/xattr", ["-p", "com.apple.quarantine", f], { stdio: "ignore" }).status === 0;
-    if (!marcado(join(recursos.postgres, "postgres")) && !marcado(node)) return;
-    const r = spawnSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", dirname(pasta)], { encoding: "utf8" });
-    log(r.status === 0 ? "quarentena: marca retirada" : `quarentena: não saiu: ${String(r.stderr).trim().split("\n").pop()}`);
-  }
-
   // node.exe beside app and npm shortcuts in data folder; on each opening (app may have moved).
   function prepararNode() {
     node = garantirNode(exe);
     mkdirSync(pastas.bin, { recursive: true });
     for (const [nome, texto] of Object.entries(atalhosDoNpm({ node, npm }))) writeFileSync(join(pastas.bin, nome), texto, { mode: 0o755 });
-    tirarQuarentena();
+    tirarQuarentena({ exe, node, postgres: recursos.postgres, log });
   }
 
   function ambiente() {

@@ -137,12 +137,55 @@ With the disk unplugged, Revy Agents doesn't start. That is on purpose: without 
 on the usual disk, and you would think you were protected. The screen keeps warning that the backup exists only on this computer, because from
 inside the container there is no way to know which disk the folder is on.
 
+## Restore in the app
+
+The desktop app puts the backup back: files, chats and keys. A backup from Windows works on a Mac, and the other way around.
+
+| Where the backup is from | Can the app restore it? |
+| --- | --- |
+| Desktop app, on Windows or Mac | yes |
+| Docker | yes |
+| Without Docker, on your computer (`"local": true` in `config/cliente.json`) | yes |
+| Server without Docker | no: it doesn't include the whole folder. Use the [terminal](#open-a-downloaded-backup) |
+
+You need the file, which ends in `.gbb`, and the key. The file is in the backups folder (`Revy-backups`, if you didn't change it) or on the
+cloud service's website. In Docker, [copy it from the volume](docker.md#backup).
+
+1. Turn off Revy Agents on the old computer. With both on, every message gets two answers and, in the same bucket, each one deletes the
+   other's backups.
+2. [Download the app](https://github.com/gacherubini/revy-releases/releases/latest), install it and open it. On the first screen, click
+   **Restore a backup**. If you already use the app, you get there from the menu of the icon near the clock, under **Change mode…** (or
+   **Change server…**, if the app is connected to one).
+3. Click **Choose…** and pick the file. Paste the key in **Backup key** and click **Open the backup**.
+4. Check the date, the size and whose it is. Nothing changes on the computer until you confirm.
+5. In **Revy folder**, keep the one shown or choose another, empty one. Also choose what the agents can do on this computer: **Standard** or
+   **Full access**. What counts is what you choose here, not what was in the backup.
+6. Click **Restore**. At the end, click **Open Revy Agents**. The dashboard password goes back to the backup's. You may need to sign in to
+   GitHub and Claude again.
+
+**If there is already a Revy Agents on the computer,** the backup goes into its folder and takes its place: the two aren't merged. Instead of
+**Restore**, the button is **Continue**. On the next screen, check the yes and click **Replace and restore**. First, the app saves a copy of
+what will be replaced. It stays in `Revy-backups`, in a folder `antes-de-restaurar-<date and time>`, opens with the same key you pasted,
+doesn't go to the cloud and isn't deleted on its own. If any file changes after that copy starts, the old folder also stays,
+beside the new one, with `antes-de-restaurar-<date and time>` at the end of its name: the last screen says where.
+
+**If there is only what is left of a Revy Agents the app doesn't know,** such as the agents' data without the rest, the button is **Set aside
+and restore**. Nothing is deleted: it stays beside it, with `antes-de-restaurar-<date and time>` at the end of its name, and the last screen
+says where.
+
+**If the backup doesn't open,** the key isn't the one for that file, or the file is damaged or only partly downloaded: the message is the
+same. Check the key and, if it is right, download the file again. If the app says the backup is from a newer version, update the app and try
+again.
+
 ## Open a downloaded backup
+
+To just look at what is in a backup, or to restore on Docker. To go back to using Revy Agents on this computer, see
+[Restore in the app](#restore-in-the-app).
 
 Download the file from the service's website. Its name has the date and time: `openclaw-...-YYYY-MM-DD-HHMMSS.tgz.gbb`. You also need the key.
 
-**The backup is from an installation with Docker:** put the file in the engine's `backups` folder and follow
-[Restore, or move to another computer](docker.md#restore-or-move-to-another-computer). The command puts everything in place.
+**The backup is from an installation with Docker, and you want to restore on Docker:** put the file in the engine's `backups` folder and
+follow [Restore, or move to another computer](docker.md#restore-or-move-to-another-computer). The command puts everything in place.
 
 **The backup is from the app or an installation without Docker:** the commands below open it in an empty folder, on any computer with Git and
 [Node 24](https://nodejs.org/). They come in two parts, because the first one ends by asking for the key. On Mac and Linux, run the first:
@@ -178,5 +221,5 @@ These messages come out in Portuguese. `restaurado` means it opened. `chave erra
 backup, or the file didn't download completely. The folder has your files and memory, the database (`brain-banco.dump`) and the sign-ins, now
 **unencrypted**: delete it when you finish, and close the terminal.
 
-This opens the backup but doesn't put it back into an installation. Don't copy anything over a Revy Agents in use: the right order is at the top
-of [`ops/operations/backup.mjs`](../../ops/operations/backup.mjs).
+This only opens the backup; what puts it back is the [app](#restore-in-the-app). One from a server without Docker goes back by hand, in the
+order at the top of [`ops/operations/backup.mjs`](../../ops/operations/backup.mjs). Don't copy anything over a Revy Agents in use.

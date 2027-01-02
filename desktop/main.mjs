@@ -10,10 +10,12 @@ import { hostname } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, guardarNavegacao, permissaoDaPagina, agenteSemElectron, idiomaDoApp, trocarIdioma, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao, chooseFolder } from "./logic.mjs";
-import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/local-logic.mjs";
+import { conferirPrimeiraAbertura, currentInstall, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/local-logic.mjs";
 import { criarModoLocal, limparSobrasDoLocal, matarArvore } from "./local/local-mode.mjs";
 import { recursos, usarMotor } from "./local/paths.mjs";
 import { createHomeDeveloper, doorCookies, trayLine } from "./computer.mjs";
+import { createRestore } from "./local/restore.mjs";
+import { createRestoreScreen } from "./local/restore-screen.mjs";
 import { entrarComBilhete } from "./local/session.mjs";
 import { criarGoogleDoApp } from "./google.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./update.mjs";
@@ -103,12 +105,13 @@ async function iniciar() {
   criarBandeja();
   if (!globalShortcut.register(ATALHO, alternar)) console.warn(`atalho ${ATALHO} já está em uso`);
   await oferecerAplicativos();
-  abrirPainelOuPrimeiraTela();
+  if (temModoLocal(process.platform)) await restoring().start(); // it opens the dashboard or the first screen when nothing is left to undo
+  else abrirPainelOuPrimeiraTela();
   buscarAvisos();
   setInterval(buscarAvisos, AVISOS_A_CADA_MS);
   powerMonitor.on("resume", buscarAvisos);
   // Mac shutting down or logging out: system waits services and database. (On Windows, window session-end.)
-  if (MAC) powerMonitor.on("shutdown", (e) => { if ((local || homeDeveloper) && !desligado) { e.preventDefault(); app.quit(); } });
+  if (MAC) powerMonitor.on("shutdown", (e) => { if ((local || homeDeveloper || restorer) && !desligado) { e.preventDefault(); app.quit(); } });
   ligarAtualizacao();
   openHomeDeveloper();
   // A version on trial that nothing here runs (no local mode, no Developer): nothing to wait for.
@@ -311,6 +314,7 @@ function avisarAtualizacao() {
 // back to it ({ ok: false, emAndamento }) and the page asks; from the tray, a system dialog asks. `mesmoAssim`: already asked.
 async function reiniciarParaAtualizar({ mesmoAssim = false, daPagina = false } = {}) {
   if (prontaAgora()?.acao === "baixar") { shell.openExternal(PAGINA_DO_RELEASE); return false; }
+  if (restorer?.screen.busy()) return false;
   if (!mesmoAssim) {
     const itens = await emAndamento();
     if (itens.length && daPagina) return { ok: false, emAndamento: itens.map(emPalavras) };
@@ -443,6 +447,7 @@ function guardarMedidas() {
 }
 
 function abrirPagina(nome) {
+  if (nome !== "restore") restorer?.discard().catch(() => {}); // left by another way than its Back button
   janela.loadFile(join(aqui, "pages", `${nome}.html`), { query: { idioma: process.env.REVY_IDIOMA } });
   if (!janela.isVisible() && !ESCONDIDO) janela.once("ready-to-show", () => janela.show());
 }
@@ -480,6 +485,33 @@ function registrar(linha) {
 function modoLocal() {
   local ??= criarModoLocal({ dados: app.getPath("userData"), claudeCode: versaoDoClaudeCode(), casa: process.env.REVY_CASA, log: registrar });
   return local;
+}
+
+// Restoring a backup (pages/restore.html). Created when the app opens, where there is a local mode.
+let restorer = null;
+function restoring() {
+  if (restorer) return restorer.screen;
+  const restore = createRestore({
+    data: app.getPath("userData"), home: process.env.REVY_CASA || app.getPath("home"), resources: recursos(), log: registrar,
+    currentInstall: () => currentInstall(lerConfig()), saveInstall: gravarConfig,
+  });
+  const screen = createRestoreScreen({
+    restore,
+    progress: (p) => avisarProgresso(p),
+    pickFile: async () => {
+      const r = await dialog.showOpenDialog(janela, { title: tx("Restaurar um backup"), properties: ["openFile"], filters: [{ name: tx("Backup do Revy Agents"), extensions: ["gbb"] }] });
+      return r.canceled ? null : r.filePaths[0] ?? null;
+    },
+    // A restore sweeps every program of the app, as the local mode does when it starts.
+    quiet: async () => { await homeDeveloper?.close(); await homeDeveloper?.settled(); await limpando; },
+    stayed: () => openHomeDeveloper(),
+    goOn: () => { abrirPainelOuPrimeiraTela(); openHomeDeveloper(); },
+    openApp: () => { montarMenu(); ligarLocal(); },
+    showPage: () => abrirPagina("restore"),
+    changed: () => { if (bandeja && !saindo) montarMenu(); },
+  });
+  restorer = { screen, discard: () => restore.discard() };
+  return screen;
 }
 
 const avisarProgresso = (p) => { if (janela && !janela.isDestroyed()) janela.webContents.send("revy:progresso", p); };
@@ -565,6 +597,7 @@ function developerHere() {
   });
 }
 function openHomeDeveloper() {
+  if (saindo || restorer?.screen.busy()) return;
   if (lerConfig().modo === "local" || !lerConfig().developer?.key) return;
   developerHere().open();
   session.defaultSession.cookies.removeListener("changed", renewDoor);
@@ -615,6 +648,7 @@ function developerMenu() {
 // Quit: services and database stop before app closes.
 async function desligarTudo() {
   if (desligado) return;
+  await restorer?.discard().catch((e) => registrar(`desligar: ${e.message}`)); // one that is running stops and is undone
   await homeDeveloper?.close(); homeTools?.pararPreparo();
   if (local) try { await local.desligar(); } catch (e) { registrar(`desligar: ${e.message}`); }
   desligado = true;
@@ -642,7 +676,7 @@ ipcMain.handle("revy:voltar", () => {
   gravarConfig({ modo: null });
   abrirPagina("mode");
 });
-ipcMain.handle("revy:pasta-padrao", () => pastaPadrao(app.getPath(MAC ? "home" : "documents")));
+ipcMain.handle("revy:pasta-padrao", () => pastaPadrao(process.env.REVY_CASA || app.getPath(MAC ? "home" : "documents")));
 ipcMain.handle("revy:escolher-pasta", async () => {
   const r = await dialog.showOpenDialog(janela, { title: tx("Pasta da Revy"), properties: ["openDirectory", "createDirectory"] });
   return r.canceled ? null : r.filePaths[0];
@@ -664,6 +698,14 @@ ipcMain.handle("revy:comecar-local", async (_e, dados) => {
   }
   return { ok: true };
 });
+ipcMain.handle("revy:restore-start", () => { if (temModoLocal(process.platform)) abrirPagina("restore"); });
+ipcMain.handle("revy:restore-resume", () => restoring().resume());
+ipcMain.handle("revy:restore-choose-file", () => restoring().chooseFile());
+ipcMain.handle("revy:restore-open", async (_e, key) => { await limpando; return restoring().open(String(key)); }); // the cleanup would end it too
+ipcMain.handle("revy:restore-confirm", (_e, request) => restoring().confirm(request));
+ipcMain.handle("revy:restore-cancel", () => restoring().cancel());
+ipcMain.handle("revy:restore-undo", () => restoring().undo());
+ipcMain.handle("revy:restore-open-app", () => restoring().openApp());
 // "Open Revy Agents" on Developer screen: returns to GitHub step when it came from Setup.
 let voltarAoPasso = null;
 ipcMain.handle("revy:abrir-painel", () => {
@@ -849,10 +891,12 @@ function criarBandeja() {
 }
 
 function montarMenu() {
+  const busy = Boolean(restorer?.screen.busy());
   bandeja.setContextMenu(Menu.buildFromTemplate(menuEm([
     { label: "Abrir o Revy Agents", accelerator: ATALHO, click: mostrar },
     { label: "Recarregar", click: () => { mostrar(); janela.webContents.reloadIgnoringCache(); } },
-    ...(lerConfig().modo === "local" && temModoLocal(process.platform)
+    // In the middle of a restore, nothing that opens another screen or turns something on.
+    ...(busy ? [] : lerConfig().modo === "local" && temModoLocal(process.platform)
       ? [
           { label: "Configuração…", click: () => { mostrar(); if (lerConfig().endereco) janela.loadURL(enderecoDasConfiguracoes(lerConfig().endereco)); } },
           { label: "Abrir no navegador", click: () => abrirNoNavegador() },
@@ -862,7 +906,7 @@ function montarMenu() {
           { label: "Trocar de modo…", click: () => trocarModo() },
         ]
       : [{ label: "Trocar o servidor…", click: () => { gravarConfig({ endereco: null, modo: null }); mostrar(); abrirPainelOuPrimeiraTela(); } }]),
-    ...developerMenu(),
+    ...(busy ? [] : developerMenu()),
     { type: "separator" },
     {
       label: "Abrir quando o computador ligar",
@@ -874,7 +918,7 @@ function montarMenu() {
       },
     },
     { type: "separator" },
-    ...(prontaAgora()
+    ...(busy ? [] : prontaAgora()
       ? [{ label: prontaAgora().acao === "baixar" ? `Baixar a versão ${prontaAgora().pronta}…` : `Reiniciar para atualizar (${prontaAgora().pronta})`, click: () => reiniciarParaAtualizar() }]
       : atualizacao
         ? [atualizacao.baixando ? { label: `Baixando a versão ${atualizacao.baixando}…`, enabled: false }
@@ -896,7 +940,7 @@ app.on("before-quit", (e) => {
   }
   guardarMedidas();
   // Mode B: quit waits for services and database to stop.
-  if ((local || homeDeveloper) && !desligado) {
+  if ((local || homeDeveloper || restorer) && !desligado) {
     e.preventDefault();
     desligarTudo().finally(() => app.quit());
   }

@@ -156,3 +156,9 @@ export function voltaAoLocal({ workspace, dono } = {}, existe) {
   if (typeof workspace !== "string" || !workspace || typeof dono !== "string" || !dono) return "preparar";
   return existe(join(workspace, "config", "cliente.json")) && existe(join(workspace, ".env")) ? "religar" : "preparar";
 }
+
+// The installation this app has on this computer, also turned off, for a restore (restore.mjs): { owner: the id, folder }, or null.
+export function currentInstall(config, { exists = existsSync } = {}) {
+  if (voltaAoLocal(config, exists) !== "religar") return null;
+  return { owner: config.dono, folder: config.workspace };
+}

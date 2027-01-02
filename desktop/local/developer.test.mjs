@@ -113,6 +113,12 @@ test("git learns to ask gh only when it does not know how to reach GitHub", () =
 
 test("the Developer of a server uses the GitHub sign-in of the computer, until there is one made in the app; a local Revy never does", { skip: process.platform !== "darwin" && "a fake gh that runs, found the way the app does on a Mac" }, (t) => {
   const c = computer(t), data = join(c.home, "data"), folders = pastasDeDados(data), before = process.env.PATH;
+  // Tests started by the app itself (its Developer agent) inherit the app's own gh folder, which would win over the invented home.
+  for (const name of ["GH_CONFIG_DIR", "XDG_CONFIG_HOME"]) {
+    const value = process.env[name];
+    delete process.env[name];
+    t.after(() => { if (value !== undefined) process.env[name] = value; });
+  }
   // Says who is signed in from the folder it was told to look at.
   writeFileSync(c.gh, '#!/bin/sh\nif [ -f "$GH_CONFIG_DIR/hosts.yml" ]; then echo "Logged in to github.com account $(sed -n "s/.*user: //p" "$GH_CONFIG_DIR/hosts.yml")"; else exit 1; fi\n', { mode: 0o755 });
   process.env.PATH = `${c.bin}${delimiter}${before}`; t.after(() => { process.env.PATH = before; });

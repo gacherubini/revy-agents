@@ -136,11 +136,53 @@ Com o disco desligado, o Revy Agents não sobe. É de propósito: sem o `create_
 de sempre, e você acharia que está protegido. A tela continua avisando que o backup existe só neste computador, porque de dentro do
 container não dá para saber de que disco é a pasta.
 
+## Restaurar no app
+
+O app do computador põe o backup de volta: arquivos, conversas e chaves. O backup do Windows serve no Mac, e o contrário.
+
+| De onde é o backup | Dá para restaurar no app? |
+| --- | --- |
+| App do computador, no Windows ou no Mac | sim |
+| Docker | sim |
+| Sem Docker, no seu computador (`"local": true` no `config/cliente.json`) | sim |
+| Servidor sem Docker | não: ele não leva a pasta inteira. Use o [terminal](#abrir-uma-cópia-baixada) |
+
+Você precisa do arquivo, que termina em `.gbb`, e da chave. Ele está na pasta dos backups (`Revy-backups`, se você não trocou) ou no site
+do serviço de nuvem. No Docker, [copie-o do volume](docker.md#backup).
+
+1. Desligue o Revy Agents do computador antigo. Com os dois ligados, cada mensagem recebe duas respostas e, no mesmo bucket, um apaga as
+   cópias do outro.
+2. [Baixe o app](https://github.com/gacherubini/revy-releases/releases/latest), instale e abra. Na primeira tela, clique em **Restaurar um
+   backup**. Quem já usa o app chega lá pelo menu do ícone perto do relógio, em **Trocar de modo…** (ou **Trocar o
+   servidor…**, se o app está ligado a um).
+3. Clique em **Escolher…** e pegue o arquivo. Cole a chave em **Chave do backup** e clique em **Abrir o backup**.
+4. Confira a data, o tamanho e de quem é. Nada muda no computador até você confirmar.
+5. Em **Pasta da Revy**, fique com a que aparece ou escolha outra, vazia. Escolha também o que os agentes podem fazer neste computador:
+   **Padrão** ou **Acesso completo**. Vale o que você marcar aqui, e não o que estava no backup.
+6. Clique em **Restaurar**. No fim, clique em **Abrir o Revy Agents**. A senha do painel volta a ser a do backup. Talvez seja preciso
+   entrar de novo no GitHub e no Claude.
+
+**Se já houver um Revy Agents no computador,** o backup entra na pasta dele e toma o seu lugar: os dois não se juntam. Em vez de
+**Restaurar**, o botão é **Continuar**. Na tela seguinte, marque o sim e clique em **Substituir e restaurar**. Antes da troca, o app guarda
+uma cópia do que será substituído. Ela fica em `Revy-backups`, numa pasta `antes-de-restaurar-<data e hora>`, abre com a mesma chave que
+você colou, não vai para a nuvem e não sai sozinha. Se algum arquivo mudar depois que essa cópia começar, a pasta antiga também fica, ao
+lado, com `antes-de-restaurar-<data e hora>` no fim do nome: a última tela diz onde.
+
+**Se só houver restos de um Revy Agents que o app não conhece,** como os dados dos agentes sem o resto, o botão é **Pôr de lado e
+restaurar**. Nada é apagado: eles ficam ao lado, com `antes-de-restaurar-<data e hora>` no fim do nome, e a última tela diz onde.
+
+**Se o backup não abrir,** a chave não é a desse arquivo, ou o arquivo está danificado ou veio pela metade: a mensagem é a mesma. Confira a
+chave e, se ela estiver certa, baixe o arquivo de novo. Se o app disser que o backup é de uma versão mais nova, atualize o app e tente
+outra vez.
+
 ## Abrir uma cópia baixada
+
+Para só olhar o que há numa cópia, ou para restaurar no Docker. Para voltar a usar o Revy Agents neste computador, veja
+[Restaurar no app](#restaurar-no-app).
 
 Baixe o arquivo pelo site do serviço. O nome tem a data e a hora: `openclaw-...-AAAA-MM-DD-HHMMSS.tgz.gbb`. Você precisa também da chave.
 
-**A cópia é de uma instalação com Docker:** ponha o arquivo na pasta `backups` do motor e siga
+**A cópia é de uma instalação com Docker, e você quer restaurar no Docker:** ponha o arquivo na pasta `backups` do motor e siga
 [Restaurar, ou mudar de computador](docker.md#restaurar-ou-mudar-de-computador). O comando põe tudo no lugar.
 
 **A cópia é do app ou de uma instalação sem Docker:** os comandos abaixo a abrem numa pasta vazia, em qualquer computador com Git e
@@ -177,5 +219,5 @@ node ops/operations/backup.mjs restaurar "$HOME\Downloads\<arquivo>.tgz.gbb" "$H
 baixou inteiro. Na pasta ficam os seus arquivos e a memória, o banco (`brain-banco.dump`) e os logins, agora **sem cifra**: apague-a
 quando terminar, e feche o terminal.
 
-Isso abre a cópia, mas não a põe de volta numa instalação. Não copie nada por cima de um Revy Agents em uso: a ordem certa está no começo
-de [`ops/operations/backup.mjs`](../ops/operations/backup.mjs).
+Isso só abre a cópia; quem a põe de volta é o [app](#restaurar-no-app). A de um servidor sem Docker volta à mão, na ordem que está no começo
+de [`ops/operations/backup.mjs`](../ops/operations/backup.mjs). Não copie nada por cima de um Revy Agents em uso.

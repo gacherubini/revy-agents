@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Revy Agents</title>
+<link rel="stylesheet" href="pages.css">
+</head>
+<body class="restore">
+<fieldset class="idioma" id="languages">
+  <legend class="so-leitor">Idioma</legend>
+  <label lang="en"><input type="radio" name="idioma" value="en"><span>English</span></label>
+  <label lang="pt-BR"><input type="radio" name="idioma" value="pt"><span>Português</span></label>
+</fieldset>
+<main class="largo" id="screen">
+  <img src="../icon.png" alt="" width="56" height="56">
+
+  <section data-step="file" hidden>
+    <h1 tabindex="-1">Restaurar um backup</h1>
+    <p>Antes de mudar qualquer coisa, o app mostra de quando é o backup e o que volta.</p>
+    <form id="file-form" novalidate>
+      <div class="campo"><label class="label" for="file">Arquivo do backup</label>
+        <div class="linha"><input type="text" id="file" readonly placeholder="Nenhum arquivo escolhido"><button type="button" class="secundario" id="choose-file">Escolher…</button></div>
+        <small id="file-hint">Termina em .gbb. Fica na pasta Revy-backups ou na nuvem que você ligou.</small>
+        <p class="erro-campo" id="file-error" role="alert" hidden></p></div>
+      <div class="campo"><label class="label" for="key">Chave do backup</label>
+        <div class="linha"><input type="password" id="key" autocomplete="off" spellcheck="false" autocapitalize="off"><button type="button" class="secundario" id="show-key">Mostrar</button></div>
+        <small id="key-hint">Tem 44 caracteres. No computador antigo ela está em Ajustes › Backup, em “Ver a chave”.</small>
+        <p class="erro-campo" id="key-error" role="alert" hidden></p></div>
+      <div class="notice error" role="alert" hidden><strong></strong><p></p></div>
+      <div class="acoes"><button type="button" class="link" id="leave">Voltar</button><button type="submit">Abrir o backup</button></div>
+    </form>
+  </section>
+
+  <section data-step="summary" hidden>
+    <h1 tabindex="-1">É este o backup?</h1>
+    <p>Nada muda neste computador até você confirmar.</p>
+    <form id="summary-form" novalidate>
+      <dl class="facts">
+        <div class="when"><dt>Feito em</dt><dd id="made-at"></dd></div>
+        <div><dt>De quem é</dt><dd id="owner"></dd></div>
+        <div class="size"><dt>Tamanho</dt><dd id="size"></dd></div>
+        <div class="back"><dt>O que volta</dt><dd>Voltam os arquivos, as conversas e as chaves.</dd></div>
+      </dl>
+      <div class="campo" id="folder-field"><label class="label" for="folder">Pasta da Revy</label>
+        <div class="linha"><input type="text" id="folder" readonly><button type="button" class="secundario" id="choose-folder">Escolher…</button></div>
+        <small id="folder-hint">Os arquivos do backup vão para cá. Use uma pasta vazia.</small>
+        <p class="erro-campo" id="folder-error" role="alert" hidden></p></div>
+      <fieldset class="escolha-acesso">
+        <legend>O que o Revy Agents pode fazer neste computador</legend>
+        <label class="opcao"><input type="radio" name="access" value="standard" checked>
+          <span><strong>Padrão</strong> Conversa, arquivos da pasta da Revy, internet e as contas que você conectar. Nada de comandos no computador.</span></label>
+        <label class="opcao"><input type="radio" name="access" value="full">
+          <span><strong>Acesso completo</strong> Para quem programa: liga o terminal e o agente Desenvolvedor. O agente pode ler, mudar e rodar qualquer coisa neste computador.</span></label>
+        <small id="had-full-access" hidden>No backup estava ligado o Acesso completo. Aqui ele só liga se você escolher.</small>
+      </fieldset>
+      <div class="notice"><strong>Desligue o Revy Agents do computador antigo</strong><p>Com os dois ligados, cada mensagem recebe duas respostas. Se eles usam a mesma nuvem de backup, um apaga as cópias do outro.</p></div>
+      <div class="notice error" role="alert" hidden><strong></strong><p></p></div>
+      <div class="acoes"><button type="button" class="link" id="back-to-file">Voltar</button><button type="submit" id="summary-go"></button></div>
+    </form>
+  </section>
+
+  <section data-step="replace" hidden>
+    <h1 tabindex="-1" id="replace-title"></h1>
+    <p id="replace-sub"></p>
+    <form id="replace-form" novalidate>
+      <dl class="swap">
+        <div><dt>Entra</dt><dd><strong id="comes-in"></strong><span id="comes-in-date"></span></dd></div>
+        <div id="goes-out-row"><dt>Sai</dt><dd><strong id="goes-out"></strong><span id="goes-out-folder"></span></dd></div>
+        <div id="aside-row"><dt>Fica ao lado</dt><dd><strong id="aside"></strong><span id="aside-paths"></span></dd></div>
+      </dl>
+      <div class="notice calm" id="copy-first"><strong>Antes, o app guarda uma cópia do que sai</strong><p>Ela abre com a mesma chave que você colou agora. Se a cópia falhar, nada é trocado. Como no backup diário, as conversas do WhatsApp pessoal não vão nela: continuam no celular.</p></div>
+      <div class="campo"><label class="opcao yes"><input type="checkbox" id="yes"><span id="yes-text"></span></label>
+        <p class="erro-campo" id="yes-error" role="alert" hidden></p></div>
+      <div class="notice error" role="alert" hidden><strong></strong><p></p></div>
+      <div class="acoes"><button type="button" class="link" id="back-to-summary">Voltar</button><button type="submit" id="replace-go"></button></div>
+    </form>
+  </section>
+
+  <section data-step="wait" id="wait" hidden>
+    <h1 tabindex="-1" id="wait-title"></h1>
+    <p id="wait-sub"></p>
+    <div class="medidor">
+      <div class="medidor-topo">
+        <span class="porcento" aria-hidden="true"><span>0</span><span class="sinal">%</span></span>
+        <span class="resta"></span>
+      </div>
+      <div class="trilho" role="progressbar" aria-labelledby="wait-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="enche"></div>
+        <div class="cabeca"><span></span></div>
+      </div>
+    </div>
+    <ol class="etapas" id="steps">
+      <li data-passo="check" class="falta"><span class="marca" aria-hidden="true"></span><span class="nome">Conferindo este computador</span></li>
+      <li data-passo="keep" class="falta"><span class="marca" aria-hidden="true"></span><span class="nome">Guardando uma cópia do que está aqui</span></li>
+      <li data-passo="files" class="falta"><span class="marca" aria-hidden="true"></span><span class="nome">Preparando os arquivos</span></li>
+      <li data-passo="chats" class="falta"><span class="marca" aria-hidden="true"></span><span class="nome">Preparando as conversas</span></li>
+      <li data-passo="place" class="falta"><span class="marca" aria-hidden="true"></span><span class="nome">Pondo tudo no lugar</span></li>
+    </ol>
+    <p class="so-leitor" role="status"></p>
+    <div class="after">
+      <div class="notice error" role="alert" hidden><strong></strong><p></p></div>
+      <div class="acoes" id="cancel-row"><button type="button" class="link" id="cancel">Cancelar</button></div>
+      <div class="acoes" id="retry-row"><button type="button" class="link" id="back-from-error">Voltar</button><button type="button" id="retry">Tentar de novo</button></div>
+    </div>
+  </section>
+
+  <section data-step="done" hidden>
+    <h1 tabindex="-1">Backup restaurado</h1>
+    <p id="done-sub"></p>
+    <ul class="know">
+      <li id="kept-row"><strong>O que estava aqui ficou guardado</strong><span class="path" id="kept"></span>Essa cópia abre com a mesma chave que você colou.</li>
+      <li id="set-aside-row"><strong>Os dados antigos estão numa pasta ao lado</strong><span id="set-aside"></span>Nada deles foi apagado.</li>
+      <li id="backups-row"><strong>Os próximos backups ficam em outra pasta</strong><span class="path" id="backups-now"></span><span id="backups-before"></span></li>
+      <li><strong>Talvez seja preciso entrar de novo no Claude e no GitHub</strong>Esses dois logins nem sempre vêm no backup.</li>
+    </ul>
+    <div class="acoes end"><button type="button" id="open-app">Abrir o Revy Agents</button></div>
+  </section>
+</main>
+<script src="texts.js"></script>
+<script src="language.js"></script>
+<script src="progress.js"></script>
+<script src="meter.js"></script>
+<script src="restore.js"></script>
+</body>
+</html>

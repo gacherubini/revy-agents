@@ -10,11 +10,12 @@ const MARCA = randomBytes(6).toString("hex");
 export const temporarioDe = (arquivo) => `${arquivo}.${MARCA}.tmp`;
 
 // Writes to a temporary file beside it and renames: a reader never sees half a file. `modo`: 0o600 for the ones holding secrets.
-export function gravarAtomico(arquivo, conteudo, modo) {
+// `flush`: on the disk before it takes the name, even if the power goes.
+export function gravarAtomico(arquivo, conteudo, modo, { flush = false } = {}) {
   const temporario = temporarioDe(arquivo);
   mkdirSync(dirname(arquivo), { recursive: true });
   try {
-    writeFileSync(temporario, conteudo, { mode: modo });
+    writeFileSync(temporario, conteudo, { mode: modo, flush });
     renameSync(temporario, arquivo);
   } catch (e) {
     try { rmSync(temporario, { force: true }); } catch { /* the first error counts */ }

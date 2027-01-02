@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Real Mac local mode, as person uses: copies Revy.app from dmg to a folder with space, opens by Finder
 // (`open`), creates account on screen, creates an agent and conversation, closes, swaps app as updater does, reopens,
-// kills abruptly and opens again. Checks data stays and nothing keeps running.
+// kills abruptly and opens again, and restores its backup as on a new computer. Checks data stays and nothing keeps running.
 // Only for a disposable Mac (.github/workflows/mac-local-test.yml): uses data folder and home of the account running.
 //   node mac-end-to-end.mjs <Revy.dmg>
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -22,7 +22,7 @@ const PASTA = join(CASA, "Minhas Coisas"), APP = join(PASTA, "Revy.app"), DADOS 
 const SAIDA = join(import.meta.dirname, "dist", "teste-mac");
 const RES = join(APP, "Contents", "Resources"), DEPURACAO = 9333;
 const pedir = createRequire(join(import.meta.dirname, "recursos", "motor", "package.json"));
-const { chromium } = pedir("playwright-core"), pg = pedir("pg");
+const { chromium, _electron } = pedir("playwright-core"), pg = pedir("pg");
 mkdirSync(SAIDA, { recursive: true });
 
 const inicio = Date.now();
@@ -213,6 +213,39 @@ try {
   assert.deepEqual(velhos, [], `sobrou da queda:\n${mostrar(velhos)}`);
   for (const nome of ["painel", "gateway"]) assert.equal(servicos(nome).length, 1, `${nome} em dobro`);
   dizer(`depois da queda: ${orfaos.length} órfãos encerrados, tudo de pé em ${((Date.now() - t) / 1000).toFixed(0)} s, dados no lugar`);
+
+  // 7. A backup of it, and the same Mac as if it were a new one: the app restores the file on the first screen
+  const copies = join(CASA, "Revy-backups"), made = () => existsSync(copies) && readdirSync(copies).find((n) => n.endsWith(".gbb"));
+  assert.equal((await api("/api/backup/run", {})).status, 200);
+  const file = join(copies, await ate("o backup", made, 180)), key = env().BACKUP_CHAVE;
+  await fechar();
+  const old = join(CASA, "computador-antigo");
+  mkdirSync(old);
+  for (const from of [WS, ...readdirSync(CASA).filter((n) => n.startsWith(".openclaw")).map((n) => join(CASA, n)), join(DADOS, "banco"), join(DADOS, "config.json")]) renameSync(from, join(old, from.split("/").pop()));
+  // Started by Playwright, and not by the Finder: only so can the answer of the system's file window be given.
+  t = Date.now();
+  const app = await _electron.launch({ executablePath: join(APP, "Contents", "MacOS", "Revy") });
+  await app.evaluate(({ dialog }, chosen) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen] }); }, file);
+  navegador = { close: async () => {} };
+  pagina = await app.firstWindow();
+  await pagina.click("#restore", { timeout: 30_000 });
+  await pagina.click("#choose-file");
+  await ate("o arquivo escolhido", () => pagina.inputValue("#file"), 10);
+  await pagina.fill("#key", key);
+  await pagina.click("#file-form [type=submit]");
+  await pagina.waitForSelector("#summary-go", { timeout: 120_000 });
+  await pagina.screenshot({ path: join(SAIDA, "4-resumo-do-backup.png") });
+  assert.match(await pagina.textContent("#owner"), /Pessoa de Teste/);
+  assert.equal(await pagina.inputValue("#folder"), WS);
+  await pagina.click("#summary-go");
+  await pagina.waitForSelector("#open-app", { timeout: 300_000 });
+  await pagina.screenshot({ path: join(SAIDA, "5-restaurado.png") });
+  await pagina.click("#open-app");
+  await noPainel();
+  await conferirDados(ids);
+  await gatewayDePe();
+  assert.equal(env().BACKUP_CHAVE, key, "os próximos backups abrem com a mesma chave");
+  dizer(`backup restaurado num computador vazio e aberto em ${((Date.now() - t) / 1000).toFixed(0)} s, com o agente e a conversa`);
   await fechar();
   dizer("PASSOU");
 } catch (e) {
