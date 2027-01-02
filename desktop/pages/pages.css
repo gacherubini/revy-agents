@@ -61,7 +61,8 @@ button:disabled { opacity: .55; cursor: default; }
 .resta { font-size: 13px; color: var(--fraco); font-variant-numeric: tabular-nums; text-align: right; }
 .trilho { --v: 0; position: relative; height: 4px; border-radius: 2px; background: #262626; }
 .trilho .enche { position: absolute; inset: 0; border-radius: inherit; clip-path: inset(0 calc(100% - var(--v) * 100%) 0 0 round 2px); background: linear-gradient(90deg, #5790ff, #b277ff, #ff6fae, #ff8426, #4be38c, #2fdcd8, #fff5e8); }
-.trilho .cabeca { position: absolute; inset: 0; transform: translateX(calc(var(--v) * 100%)); pointer-events: none; }
+/* No width of its own: moving a full-width box would make the page scroll sideways. */
+.trilho .cabeca { position: absolute; inset: 0 auto 0 calc(var(--v) * 100%); pointer-events: none; }
 .trilho .cabeca span { position: absolute; left: -6px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--texto); box-shadow: 0 0 0 5px rgba(242, 242, 242, .07), 0 0 18px 2px rgba(242, 242, 242, .22); animation: respira 2.6s ease-in-out infinite; }
 @keyframes respira { 50% { box-shadow: 0 0 0 7px rgba(242, 242, 242, .12), 0 0 24px 4px rgba(242, 242, 242, .3); } }
 main[data-estado="erro"] .trilho .enche { background: linear-gradient(90deg, rgba(255, 138, 122, .15), rgba(255, 138, 122, .6)); }

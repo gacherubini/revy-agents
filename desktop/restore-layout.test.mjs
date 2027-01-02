@@ -382,6 +382,10 @@ test("every step fits the smallest window and a phone's; on a 1280x800 one the s
     await check("replace");
     await p.locator("#yes").check();
     await p.locator("#replace-go").click();
+    // The dot of the bar goes along with it: near the end it must not push the page sideways.
+    await p.evaluate(() => window.progress({ passo: "place", texto: "", fracao: 0.9 }));
+    await p.waitForFunction(() => Number(document.querySelector(".trilho").style.getPropertyValue("--v")) > 0.85);
+    assert.ok(await p.evaluate(() => { const [dot, bar] = [".cabeca span", ".trilho"].map((s) => document.querySelector(s).getBoundingClientRect()); return dot.left > bar.left + bar.width * 0.8 && dot.right < bar.right + 8; }));
     await check("wait");
     await s.answer("confirm", { ...DONE, keptCopy: `/Users/${"x".repeat(80)}/a.gbb`, setAside: [DATABASE], backupFolder: { before: "/a", now: "/b" } });
     await s.on("done");
