@@ -15,31 +15,42 @@ const EVERY_MS = 86_400_000;
 export function createLinkedSystems({ root, fetch, now }) {
   const isConnected = (id, url) => { const all = lerIntegracoes(root); return Object.hasOwn(all, id) && all[id].login === 'oauth' && all[id].url === url && temConexao(root, id); };
 
-  // What the system says of itself to who is signed in. Only with a login that is still good: renewing it here while an agent does the same
-  // could leave both with a login the system no longer takes.
-  async function serverInfoOf({ url, doCatalogo, bearer, access, expira }) {
-    if (access && expira && expira - now() < 60_000) return undefined;
+  // Only with a login that is still good can the system be asked: renewing it here while an agent does the same could leave both with a
+  // login the system no longer takes.
+  const canAsk = ({ access, expira }) => !(access && expira && expira - now() < 60_000);
+
+  // What the system says of itself to who is signed in.
+  async function serverInfoOf({ url, doCatalogo, bearer, access }) {
     const token = bearer ?? access, rpc = clienteMcp({ url, buscar: buscaDoApp({ url, doCatalogo, buscar: fetch }), cabecalho: async () => (token ? { authorization: `Bearer ${token}` } : {}) });
-    return (await rpc('initialize', INITIALIZE))?.serverInfo;
+    return (await rpc('initialize', INITIALIZE))?.serverInfo ?? {};
   }
 
-  async function lookUp(id, connection) {
+  async function lookUp(id, connection, asks) {
     const { url } = connection;
+    // No `serverInfo`: the system did not answer, or could not be asked.
     const [serverInfo, loginPage] = await Promise.all([
-      serverInfoOf(connection).catch(() => undefined),
+      asks ? serverInfoOf(connection).catch(() => undefined) : undefined,
       connection.loginPage ?? descobrir({ url, buscar: fetch }).then((d) => d.loginPage, () => undefined),
     ]);
     const found = await findIdentity({ raiz: root, id, url, loginPage, serverInfo, siteName: keptName(root, id, url), buscar: fetch, prazoMs: 10_000, isWanted: () => isConnected(id, url) });
     if (!found.nome) return;
-    await naFila(root, () => isConnected(id, url) && saveName({ raiz: root, id, nome: found.nome }));
-    const tried = lerJson(systemLookupsFile(root), {});
-    if (tried[id]?.url === url) gravarAtomico(systemLookupsFile(root), JSON.stringify({ ...tried, [id]: { ...tried[id], named: true } }));
+    await naFila(root, () => {
+      if (!isConnected(id, url)) return;
+      const tried = lerJson(systemLookupsFile(root), {}), last = tried[id], before = keptName(root, id, url);
+      const name = saveName({ raiz: root, id, nome: found.nome, replaces: last?.provisional });
+      if (last?.url !== url) return;
+      // Saved without hearing the system, the name is not settled: the system's own may still take its place.
+      const provisional = serverInfo ? undefined : name !== before ? name : last.provisional;
+      gravarAtomico(systemLookupsFile(root), JSON.stringify({ ...tried, [id]: { ...last, named: true, provisional } }));
+    });
   }
 
   return {
     /**
      * Looks for the name and the logo that are missing, each system once a day at most, and returns without waiting. An app from the catalog keeps its own.
-     * estado/system-lookups.json: { [id]: { url, at, named } }, `named` when the system said its name, even if it is the one of the address.
+     * A system that could not be asked because the login had expired is asked as soon as the login is good again.
+     * estado/system-lookups.json: { [id]: { url, at, asked, named, provisional } }. `asked`: false when the login had expired. `named`: the system
+     * or its site said a name, even if it is the one of the address. `provisional`: that name, saved without hearing the system.
      */
     identify() {
       const all = lerIntegracoes(root), before = lerJson(systemLookupsFile(root), {}), tried = {}, missing = [];
@@ -47,15 +58,17 @@ export function createLinkedSystems({ root, fetch, now }) {
         if (login !== 'oauth' || !temConexao(root, id)) continue;
         const last = before[id]?.url === url ? before[id] : null, connection = lerConexao(root, id);
         if (last) tried[id] = last;
-        // A logo that did not come from here came with the connection, and the name was looked for together with it.
-        const complete = marcaDaFonte(root, id) && (keptName(root, id, url) || !last || last.named);
-        if (connection.doCatalogo || connection.url !== url || complete || (last && now() - last.at < EVERY_MS)) continue;
-        tried[id] = { ...last, url, at: now() };
-        missing.push([id, connection]);
+        if (connection.doCatalogo || connection.url !== url) continue;
+        const asks = canAsk(connection), owed = last?.asked === false && asks;
+        // With both, only a system that was asked and did not answer is tried again.
+        const complete = marcaDaFonte(root, id) && (keptName(root, id, url) || last?.named) && !(last?.provisional && last.asked);
+        if (!owed && (complete || (last && now() - last.at < EVERY_MS))) continue;
+        tried[id] = { ...last, url, at: now(), asked: asks };
+        missing.push([id, connection, asks]);
       }
       if (!missing.length) return;
       gravarAtomico(systemLookupsFile(root), JSON.stringify(tried));
-      for (const [id, connection] of missing) lookUp(id, connection).catch((e) => console.error(`Painel: o nome e a logo de ${id} não foram procurados: ${e.message}`));
+      for (const [id, connection, asks] of missing) lookUp(id, connection, asks).catch((e) => console.error(`Painel: o nome e a logo de ${id} não foram procurados: ${e.message}`));
     },
 
     /** The name the owner writes. `changed`: the files to save in git. */

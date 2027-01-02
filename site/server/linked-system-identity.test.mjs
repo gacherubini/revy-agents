@@ -206,6 +206,54 @@ test('the name the owner wrote stays, even when it is the one of the address: in
   }
 });
 
+// An agent used the system and renewed the owner's login.
+const renewed = async (root, id, expira) => writeFile(arquivoConexao(root, id), JSON.stringify({ ...JSON.parse(await readFile(arquivoConexao(root, id), 'utf8')), expira }));
+
+test('with the login expired nothing is settled: the system is asked as soon as the login is good again, and its own name wins', async (t) => {
+  const system = almoxa({ serverInfo: { title: 'Almoxa Estoque' } }), { root, get, clock, saved } = await start(t, system);
+  await seed(root, { fly: ['Fly', system] }, { expira: clock.now - 1 });
+  await get('/api/estado');
+  await until(async () => (await saved()).fly.nome === 'Almoxa'); // what the site says, meanwhile
+  const asked = system.asked.length;
+  await get('/api/estado'); await settle();
+  assert.equal(system.asked.length, asked, 'while it is expired, nothing more today');
+  await renewed(root, 'fly', clock.now + 3_600_000);
+  await get('/api/estado'); // the same day
+  await until(async () => (await saved()).fly.nome === 'Almoxa Estoque');
+});
+
+test('a name and a logo that only the MCP gives arrive once the login is good, without waiting a day', async (t) => {
+  const icons = [{ src: `data:image/svg+xml;base64,${Buffer.from(fakeSvg('#abcdef')).toString('base64')}` }];
+  const system = almoxa({ serverInfo: { title: 'Almoxa', icons }, pages: {} }), { root, get, clock, saved, logos } = await start(t, system);
+  await seed(root, { fly: ['Fly', system] }, { expira: clock.now - 1 });
+  await get('/api/estado'); await settle();
+  assert.deepEqual([(await saved()).fly.nome, logos()], ['Fly', []]);
+  await renewed(root, 'fly', clock.now + 3_600_000);
+  await get('/api/estado');
+  await until(async () => (await saved()).fly.nome === 'Almoxa' && logos().length === 1);
+});
+
+test('a system that did not answer is asked again the next day, and its own name takes the place of the site\'s', async (t) => {
+  const system = almoxa({ serverInfo: { title: 'Almoxa Estoque' } }), { root, get, later, saved } = await start(t, system);
+  await seed(root, { fly: ['Fly', system] }, { loginPage: `${SITE}/entrar` });
+  const answering = system.fetch; system.fetch = (url, o) => (String(url).startsWith(API) ? Promise.reject(new Error('down')) : answering(url, o));
+  await get('/api/estado');
+  await until(async () => (await saved()).fly.nome === 'Almoxa'); await settle();
+  system.fetch = answering;
+  await get('/api/estado'); await settle();
+  assert.equal((await saved()).fly.nome, 'Almoxa', 'once a day');
+  await later(86_400_001); await get('/api/estado');
+  await until(async () => (await saved()).fly.nome === 'Almoxa Estoque');
+});
+
+test('a logo with the name still taken from the address is not complete: the name is looked for', async (t) => {
+  const system = almoxa({ serverInfo: { title: 'Almoxa' } }), { root, get, saved } = await start(t, system);
+  await seed(root, { fly: ['Fly', system] });
+  await mkdir(pastaFontes(root), { recursive: true }); await writeFile(join(pastaFontes(root), 'fly.svg'), fakeSvg()); // the login found it, and no name
+  await get('/api/estado');
+  await until(async () => (await saved()).fly.nome === 'Almoxa');
+});
+
 test('a system disconnected while it was being looked for leaves no logo behind', async (t) => {
   let go; const wait = new Promise((ok) => { go = ok; });
   const system = almoxa(); system.pages[`${SITE}/logo.svg`] = async () => { await wait; return PAGES[`${SITE}/logo.svg`]; };
@@ -215,6 +263,19 @@ test('a system disconnected while it was being looked for leaves no logo behind'
   assert.equal((await post('remover', { id: 'fly' })).status, 200);
   go(); await settle();
   assert.deepEqual([await saved(), logos()], [{}, []]);
+});
+
+test('a name saved while another system is being disconnected stays', async (t) => {
+  const first = almoxa(), second = almoxa({ origin: 'https://filial.example' }), { root, post, saved } = await start(t, first, second);
+  await seed(root, { fly: ['Fly', first], filial: ['Filial', second] }, { revogacao: `${API}/revoke` });
+  let go; const wait = new Promise((ok) => { go = ok; }), answering = first.fetch;
+  let revoking = false; first.fetch = async (url, o) => { if (String(url).endsWith('/revoke')) { revoking = true; await wait; } return answering(url, o); };
+  const removing = post('remover', { id: 'fly' });
+  await until(() => revoking);
+  assert.equal((await post('renomear', { id: 'filial', nome: 'Estoque da Filial' })).status, 200);
+  go();
+  assert.equal((await removing).status, 200);
+  assert.deepEqual(Object.entries(await saved()).map(([id, i]) => [id, i.nome]), [['filial', 'Estoque da Filial']]);
 });
 
 test('only the owner renames, and the new name is on the list, on the map, in People and on the team login page', async (t) => {

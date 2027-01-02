@@ -329,12 +329,12 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
   const nomeDe = id => pessoas.find(p => p.id === id)?.nome ?? id;
   const daConta = c => ({ id: c.id, apelido: c.apelido || c.conta || c.id, conta: c.conta ?? '', dona: c.dona ?? null, donaNome: c.dona === 'empresa' ? 'Da equipe' : c.dona ? nomeDe(c.dona) : 'Sem dona', meu: c.meu === true });
   // The account goes under the name on the card; with several, the card lists them.
-  const daComposio = cs => ({ via: 'composio', ...(!(porConta && cs.length > 1) && cs[0]?.conta && { nota: cs[0].conta }) });
+  const composioFields = cs => ({ via: 'composio', ...(!(porConta && cs.length > 1) && cs[0]?.conta && { nota: cs[0].conta }) });
   const contasDe = id => ativas.filter(c => FONTE_DO_TOOLKIT[c.toolkit] === id);
   const extras = [...new Set(ativas.filter(c => !FONTE_DO_TOOLKIT[c.toolkit]).map(c => c.toolkit))].map(toolkit => {
     const cs = ativas.filter(c => c.toolkit === toolkit);
     return {
-      id: idDoToolkit(toolkit), nome: nomeToolkit(toolkit), estado: 'configurado', ...daComposio(cs),
+      id: idDoToolkit(toolkit), nome: nomeToolkit(toolkit), estado: 'configurado', ...composioFields(cs),
       ...(porConta ? { toolkit, contas: cs.map(daConta), remocao: { tipo: 'composio', id: toolkit } } : { removivel: true, remocao: { tipo: 'composio', id: toolkit } }),
       ...(caminhoDaMarca(raiz, toolkit) && { marca: caminhoDaMarca(raiz, toolkit) }),
     };
@@ -376,7 +376,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
       ...(remocao && { remocao }),
       ...(conta && porConta && { toolkit: conta.toolkit, contas: cs.map(daConta) }),
       ...(id === 'email' && coleta && { coleta }),
-      ...((conta || viaComposio) && daComposio(cs)),
+      ...((conta || viaComposio) && composioFields(cs)),
       ...(id === 'modelo' ? { modelo } : {}),
     };
   }), ...projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }), ...projetarWhatsappPessoal(raiz, registro), ...timesheet, ...doWorkspace, ...extras, ...proprias];

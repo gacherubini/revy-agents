@@ -7,12 +7,11 @@
 //     refresh()   rereads the state and calls `show` with it
 //   .show({ todas, leitura, enderecoNaInternet })   `leitura`: null | 'so-dono' | 'falhou'
 import { listNames, tx } from './language.mjs';
-import { accessLost, marca, teamSwitch } from './connect-app.mjs';
+import { PENCIL, accessLost, marca, teamSwitch } from './connect-app.mjs';
 import { guideButton } from './team-login-guide.mjs';
 import { anelHtml, ocupar } from './waiting.mjs';
 
 const PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16Z"/><path d="m13 7 4 4"/></svg>';
 const CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 function el(tag, className, ...children) { const e = document.createElement(tag); if (className) e.className = className; e.append(...children.filter((c) => c != null)); return e; }
 function button(className, text) { const b = el('button', className, text); b.type = 'button'; return b; }

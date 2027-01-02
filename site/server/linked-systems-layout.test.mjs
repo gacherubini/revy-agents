@@ -290,6 +290,30 @@ test('the login does not end: the address and the choice stay for another try; t
   assert.equal((await saved()).system.equipe, true);
 });
 
+test('the tab that comes back alone, with the first one closed, still says which system it was and keeps what was chosen', OPTIONS, async (t) => {
+  const { page, context, refuse, hold } = await open(t, { fake: almoxa() }), box = page.locator('#ligar'), letIn = hold();
+  refuse(true);
+  await page.getByRole('button', { name: 'Ligar pelo endereço' }).click();
+  await box.getByLabel('Endereço MCP do sistema').fill(ALMOXA); await box.getByRole('switch').click();
+  const other = context.waitForEvent('page');
+  await box.getByRole('button', { name: 'Entrar no sistema' }).click();
+  await box.getByRole('heading', { name: 'Entre no Almoxa' }).waitFor();
+  const alone = await other; await page.close(); letIn();
+  const back = alone.locator('#ligar');
+  await back.getByRole('heading', { name: 'O login não terminou' }).waitFor();
+  assert.deepEqual([await back.locator('.ligar-par b').allInnerTexts(), await back.locator('dd').allInnerTexts()], [['Revy', 'Almoxa'], [ALMOXA, 'Você e a equipe']]);
+  assert.match(await logoIn(back), LOGO);
+  assert.equal(await alone.evaluate(() => localStorage.getItem('revy-ligando')), null, 'nothing is left behind in the browser');
+});
+
+test('connected from the Map with the switch off, the last step says where the switch is', OPTIONS, async (t) => {
+  const { url, page } = await open(t, { systems: FIVE });
+  await page.goto(`${url}/mapa?fonte=contas`);
+  const step = page.locator('.ligar-janela');
+  await step.getByRole('button', { name: 'Liberar ferramentas' }).click();
+  await step.getByText('ligue a chave “A equipe usa” em Conexões, em Sistemas ligados.').waitFor();
+});
+
 test('without an address on the internet: the list and the window say why the link is not sent, and point to the token', OPTIONS, async (t) => {
   const { page } = await open(t, { systems: FIVE, domain: '' });
   assert.equal(await page.locator('.sis-nota').innerText(), 'O painel não tem endereço na internet, então o link de entrada não sai. Em Pessoas você cola o token de cada pessoa, ou veja como dar um endereço ao painel.');

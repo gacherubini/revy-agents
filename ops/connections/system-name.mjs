@@ -36,13 +36,14 @@ export function keptName(raiz, id, url) {
 
 /**
  * Changes the name of a connected system and returns the one it has now; null when it is not connected. Reads and writes at once, inside the
- * queue of the connections' file. An automatic name only takes the place of the one of the address; `byOwner` always counts, and stays.
+ * queue of the connections' file. An automatic name only takes the place of the one of the address, or of `replaces`, a name saved before the
+ * system could say its own; `byOwner` always counts, and stays.
  */
-export function saveName({ raiz, id, nome, byOwner = false }) {
+export function saveName({ raiz, id, nome, byOwner = false, replaces }) {
   const all = lerIntegracoes(raiz), now = Object.hasOwn(all, id) && all[id].login === 'oauth' ? all[id] : null;
   if (!now) return null;
   const kept = byOwner ? null : keptName(raiz, id, now.url);
-  if (kept) return kept;
+  if (kept && (kept !== replaces || now.namedByOwner)) return kept;
   const name = byOwner ? cleanName(nome) : freeName(raiz, id, nome);
   if (name !== now.nome || byOwner) gravarAtomico(arquivoIntegracoes(raiz), JSON.stringify({ ...all, [id]: { ...now, nome: name, ...(byOwner && { namedByOwner: true }) } }, null, 2) + '\n');
   return name;

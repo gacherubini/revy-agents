@@ -1,6 +1,6 @@
 // Looks for an app to become a source: first the official MCP registry (only the server of the domain owner),
 // then Composio. Also keeps the app logo in the workspace estado/marcas/fontes/ (outside git).
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { erro, gravarAtomico } from '../common/util.mjs';
 import { nomeToolkit } from './composio.mjs';
@@ -83,21 +83,23 @@ export async function conectarNaComposio({ toolkit, chamar, apelido, semLogin = 
 
 // Logos: the registry one, otherwise the icon of the domain itself. Size limit as in composio.mjs.
 export const MAX_BRAND = 200_000;
-const TIPOS = [[/^image\/svg\+xml/, 'svg'], [/^image\/png/, 'png'], [/^image\/(x-icon|vnd\.microsoft\.icon)/, 'ico']], EXTENSOES = TIPOS.map(([, e]) => e);
+const TIPOS = [[/^image\/svg\+xml/, 'svg'], [/^image\/png/, 'png'], [/^image\/(x-icon|vnd\.microsoft\.icon)/, 'ico']], EXTENSIONS = TIPOS.map(([, e]) => e);
 export const pastaFontes = raiz => join(raiz, 'estado', 'marcas', 'fontes');
-const arquivoMarca = (raiz, id, e) => join(pastaFontes(raiz), `${id}.${e}`);
+const brandFile = (raiz, id, e) => join(pastaFontes(raiz), `${id}.${e}`);
 /** The address of the logo. It changes with the image (`v`), because the browser keeps it for a day. */
 export function marcaDaFonte(raiz, id) {
   if (!/^[a-z][a-z0-9_]{0,40}$/.test(id)) return undefined;
-  for (const e of EXTENSOES) {
-    const s = statSync(arquivoMarca(raiz, id, e), { throwIfNoEntry: false });
+  for (const e of EXTENSIONS) {
+    const s = statSync(brandFile(raiz, id, e), { throwIfNoEntry: false });
     if (s) return `/marcas/fontes/${id}.${e}?v=${Math.trunc(s.mtimeMs).toString(36)}`;
   }
 }
-export const deleteBrand = (raiz, id) => { for (const e of EXTENSOES) rmSync(arquivoMarca(raiz, id, e), { force: true }); };
+export const deleteBrand = (raiz, id) => { for (const e of EXTENSIONS) rmSync(brandFile(raiz, id, e), { force: true }); };
 export function saveBrand(raiz, id, { dados, tipo }) {
-  gravarAtomico(arquivoMarca(raiz, id, tipo), dados);
-  for (const e of EXTENSOES) if (e !== tipo) rmSync(arquivoMarca(raiz, id, e), { force: true });
+  const file = brandFile(raiz, id, tipo);
+  // The same image keeps its address: writing it again would make every browser fetch it again.
+  if (!(existsSync(file) && readFileSync(file).equals(dados))) gravarAtomico(file, dados);
+  for (const e of EXTENSIONS) if (e !== tipo) rmSync(brandFile(raiz, id, e), { force: true });
   return marcaDaFonte(raiz, id);
 }
 /** A body of up to `max` bytes. Past that the download stops, and `whole` is false. */

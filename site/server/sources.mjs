@@ -233,7 +233,8 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
     if (atual[nome]?.login !== 'oauth') throw erro(400, 'Esta fonte não foi conectada pelo painel.');
     let revogado = false;
     try { revogado = await revogar({ conexao: lerConexao(raiz, nome), buscar }); } catch {}
-    const { [nome]: _, ...resto } = atual;
+    // Read again: another system may have been renamed during the wait above.
+    const { [nome]: _, ...resto } = lerIntegracoes(raiz);
     const arq = arquivoIntegracoes(raiz);
     gravarAtomico(arq, JSON.stringify(resto, null, 2) + '\n');
     rmSync(arquivoConexao(raiz, nome), { force: true });

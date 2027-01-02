@@ -20,7 +20,8 @@ function el(tag, classe, texto) { const e = document.createElement(tag); if (cla
 function botao(classe, texto) { const b = el('button', classe, texto); b.type = 'button'; return b; }
 const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 const CHECK = icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'), CROSS = icon('<path d="M6 6l12 12M18 6 6 18"/>'), KEY = icon('<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-3 3 2.5 2.5"/>'), ARROW = icon('<path d="m9 6 6 6-6 6"/>');
-const EYE = icon('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>'), PENCIL = icon('<path d="M4 20h4L19 9l-4-4L4 16Z"/><path d="m13 7 4 4"/>');
+export const PENCIL = icon('<path d="M4 20h4L19 9l-4-4L4 16Z"/><path d="m13 7 4 4"/>');
+const EYE = icon('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>');
 const PEOPLE = icon('<circle cx="9" cy="8" r="3.2"/><path d="M3 20v-1.5a6 6 0 0 1 12 0V20m1-15a3.2 3.2 0 0 1 0 6.2M21 20v-1.5a6 6 0 0 0-3.4-5.4"/>');
 const HELP = icon('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.7M12 16.6v.1"/>');
 const GLOBE = icon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z"/>');
@@ -62,6 +63,12 @@ export function teamSwitch(on, label, onToggle) {
 export const accessLost = (names) => (!names.length ? [tx('Ninguém entrou ainda, então ninguém perde acesso.')]
   : [names.length === 1 ? tx('1 pessoa perde o acesso:') : tx`${names.length} pessoas perdem o acesso:`, ` ${listNames(names)}.`]);
 const TAB_CHANNEL = 'revy-login-do-sistema', MAX_TOOLS = 5;
+// What the tab that began the login knows of the system, for the one that comes back with nobody waiting.
+const KEPT_LOGIN = 'revy-ligando';
+const forgetLogin = () => localStorage.removeItem(KEPT_LOGIN);
+function keptLogin(id) {
+  try { const kept = JSON.parse(localStorage.getItem(KEPT_LOGIN)); return kept?.r.id === id ? kept : null; } catch { return null; }
+}
 const LUPA = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>';
 
 export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFechar = () => {}, onTitle = () => {}, context = () => ({}) }) {
@@ -82,7 +89,7 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   let esperando = null; // Composio app whose login is open in another tab
   let loginTab = null; // { r, corpo, channel }: the system whose login is open in another tab
   const dizer = (texto, erro = false) => { msg.textContent = texto ?? ''; msg.classList.toggle('erro', erro); };
-  const closeLoginTab = () => { loginTab?.channel.close(); loginTab = null; };
+  const closeLoginTab = () => { if (!loginTab) return; loginTab.channel.close(); loginTab = null; forgetLogin(); };
   // The message goes along with the step's buttons, where it is always in sight; without a step, below everything.
   const mostrar = (...filhos) => { closeLoginTab(); onTitle(tx('Conectar app'), ''); palco.replaceChildren(...filhos); raiz.append(msg); atalhos.hidden = filhos.length > 0; };
   // A step of connecting a system: `step` 1 to 3 (address, sign-in, tools) or 0, its title, what it shows and the buttons at the foot. The title is
@@ -206,6 +213,7 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     const status = el('p', null, tx('Entre com a sua conta na aba que abriu. Esta janela segue sozinha quando você terminar.')); status.setAttribute('role', 'status');
     stepView(2, r.nome ? tx`Entre no ${r.nome}` : tx('Entre no sistema'), [pair('waiting', r), status], [cancelButton(r.id)]);
     const channel = new BroadcastChannel(TAB_CHANNEL); loginTab = { r, corpo, channel };
+    localStorage.setItem(KEPT_LOGIN, JSON.stringify({ r, corpo }));
     channel.onmessage = ({ data }) => {
       if (data?.tipo !== 'voltou' || data.id !== r.id || !raiz.getClientRects().length) return; // a closed dialog does not go on
       channel.postMessage({ tipo: 'assumi', id: r.id, system: { nome: r.nome, host: r.host, marca: r.marca } });
@@ -328,7 +336,7 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     const line = (tone, mark, subject, said) => { const li = el('li', tone), text = el('div'); li.innerHTML = mark; text.append(el('strong', null, subject), el('p', null, said)); li.append(text); list.append(li); };
     line('pode', CHECK, tx('Você'), openSystem ? tx('Já pode pedir aos agentes.') : tx('Já pode pedir aos agentes. Eles usam a sua conta.'));
     if (openSystem) line('', PEOPLE, tx('A equipe'), tx('Não usa, porque o sistema não pede login.'));
-    else if (!equipe) line('', PEOPLE, tx('A equipe'), tx('Ainda não usa. Para a equipe usar, ligue a chave “A equipe usa” na lista.'));
+    else if (!equipe) line('', PEOPLE, tx('A equipe'), tx('Ainda não usa. Para a equipe usar, ligue a chave “A equipe usa” em Conexões, em Sistemas ligados.'));
     else if (missing) line('falta', KEY, tx('A equipe'), tx('Falta colar o token de cada pessoa, na ficha dela em Pessoas.'));
     else line('pode', CHECK, tx('A equipe'), tx`Já pode pedir. Na primeira vez, cada pessoa recebe na conversa um link só dela para entrar no ${r.nome}.`);
     const doneButton = botao(missing ? 'secondary-button' : 'primary-button', tx('Concluir')), peopleLink = el('a', missing ? 'primary-button ligar-pessoas' : 'secondary-button', tx('Abrir Pessoas')); peopleLink.href = '/pessoas';
@@ -359,8 +367,9 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
       stepView(0, tx('Continue na outra aba'), [pair(erro ? 'failed' : 'connected', other), el('p', null, tx('O login voltou para a aba em que você começou. Esta aqui pode ser fechada.'))]);
       window.close(); return;
     }
-    const r = { id, tipo: 'mcp' };
-    if (erro) loginFailed(r); else await readTools(r);
+    const { r = { id, tipo: 'mcp' }, corpo } = keptLogin(id) ?? {};
+    forgetLogin();
+    if (erro) loginFailed(r, corpo); else await readTools(r);
   };
   return raiz;
 }
