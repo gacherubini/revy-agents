@@ -2,7 +2,8 @@
 // cards: the conversation, the notices, the live steps, the published plan and the context. Everything checks that the card runs on the computer that asks.
 import { atPlace, cardDaConversa, evento, eventosDosCards, lerCard, listarCards } from "../cards.mjs";
 import { recordTurn } from "../../observability/turns.mjs";
-import { apagarPastas, publicar } from "../folder.mjs";
+import { apagarPastas, publicar, removePlan } from "../folder.mjs";
+import { SWAPPED } from "../stages.mjs";
 import { createComputers } from "./computers.mjs";
 import { contextFor } from "./context.mjs";
 import { serverFiles } from "./files.mjs";
@@ -105,9 +106,16 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
       return null;
     },
   };
-  // Seven days after the end home cleans its folder and says so: the copy here goes too.
+  // What home removed from a card's folder, the copy here loses too: seven days after the end, when it says it cleaned, and the old plan when the card changed repository.
+  // This runs after every write, also one that changed nothing, so the card is read again.
   async function written(c, name, args) {
-    if (!["mudar", "mudarComAntes"].includes(name) || !args[1]?.limpoEm) return;
+    if (!["mudar", "mudarComAntes"].includes(name)) return;
+    const [told, change] = args[2]?.event ?? [];
+    if (told === SWAPPED && (await lerCard(banco, args[0]))?.repo === change.to) {
+      const gone = removePlan(raiz, args[0]);
+      if (gone.length) await sincronizar({ raiz, mensagem: `Remove the old plan of card ${args[0]}`, apenas: gone });
+    }
+    if (!args[1]?.limpoEm) return;
     const card = await lerCard(banco, args[0]), { removidos } = apagarPastas(raiz, card);
     if (removidos.length) await sincronizar({ raiz, mensagem: "Remove old card folders", apenas: removidos });
   }

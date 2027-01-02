@@ -7,12 +7,13 @@ import { basename } from "node:path";
 
 export const REMOVED = "O computador desta tarefa foi removido. Conecte de novo o mesmo computador, ou cancele a tarefa.";
 export const NOT_CONNECTED = "O Desenvolvedor está configurado para trabalhar só no seu computador, e nenhum está conectado. Conecte um nas configurações, ou escolha No servidor.";
+const APP_TOO_OLD = "Atualize o aplicativo do Revy no seu computador para trocar o repo desta tarefa.";
 
 // By the first argument: the number, or an object with it. What the computer may be asked to do on a card, and nothing else.
 const BY_NUMBER = ["passarNaFrente", "parar", "aprovar", "pedirMudanca", "cancelar"];
 const BY_OBJECT = ["responder", "mensagem", "decidirAchado", "retomar", "trocarNivel", "trocarEsforco", "atenderComentario", "ignorarComentario", "reordenar"];
 // These need a fresh look at the code and at GitHub: with the computer away they are refused, not kept for later.
-const NOW = ["mandarNaMain", "arrumarSobras"];
+const NOW = ["mandarNaMain", "arrumarSobras", "swapRepo"];
 // Only read what the card changed: with the computer away the answer is null.
 const READS = new Set(["arquivosMudados", "fileChange"]);
 export const ACTIONS = Object.freeze([...BY_NUMBER, ...BY_OBJECT, ...NOW, ...READS, "adotar"]);
@@ -36,7 +37,9 @@ export function pipelineByPlace({ raiz, banco, local, link, computers, placeOf }
     const [first, ...rest] = args;
     // The attachment goes to the card's folder here, and from there down with the other files (files.mjs); only its name crosses.
     const given = Array.isArray(first?.anexos) && first.anexos.length ? [{ ...first, anexos: guardarAnexos(raiz, card.numero, first.anexos).map((p) => basename(p)) }, ...rest] : args;
-    const r = await link.ask(card.computer, name, given, { card: card.numero, later: !NOW.includes(name), once: NOW.includes(name) });
+    const r = await link.ask(card.computer, name, given, { card: card.numero, later: !NOW.includes(name), once: NOW.includes(name) })
+      // An app from before this does not know the action (computer.mjs). Any other refusal goes on as it came.
+      .catch((e) => { throw name === "swapRepo" && e?.message === "not on the list" ? erro(409, APP_TOO_OLD) : e; });
     if (!r?.waiting) return r;
     return DELIVERY.has(name) ? { entregue: false, guardada: true, waiting: true } : { ...(await lerCard(banco, card.numero)), waiting: true };
   }

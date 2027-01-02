@@ -264,7 +264,11 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Toda escrita no fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (ver o cabeçalho de `pipeline.mjs`).
 - In a chat request, only the owner's words choose the repo (`falaDoDono`), or else the conversation's. One that only the model wrote, in the call
   (`repoSugerido`) or in the text, is an option of the repo question, and the reply of `tarefa_criar` says in which repo the task is.
-- A conta e o modelo do card são gravados na criação; o repo e o projeto, quando o card ganha o repo (no pedido ou na pergunta do repo). Nenhum muda depois.
+- A conta e o modelo do card são gravados na criação; o repo e o projeto, quando o card ganha o repo (no pedido ou na pergunta do repo). O repo só muda por `swapRepo`.
+- `swapRepo` changes the repo of a card whose code never started (no Dev `etapa` event): same number, request, conversation and attachments. It cuts the running stage and waits for
+  its end, releases the worktree (`ciclo.releaseRepo`), and changes the card in one write with the `repo-swapped` event. Then `removePlan` deletes the old plan and its published copy, and
+  the Grill starts over, told of the change (`swapNotice`). What came before that event no longer counts: approval, answers, brakes of the stage. Refused for a card of an issue. On the
+  person's computer it happens there, and only now (`NOW`, `link/router.mjs`); the server deletes its copy of the plan when that write arrives (`written`, `link/developer.mjs`).
 - Push da branch do card: o `gh` do servidor tem `ADMIN`, `MAINTAIN` ou `WRITE` no repo e ele não está arquivado (`repoRecebePush`).
   `donosMain` e `orgsBarradas` (`config/cliente.json`) valem só para "Mandar na main".
 - Todo repo de card roda os próprios scripts e o `.claude/` dele (hooks, permissões, skills), de qualquer conta (decisão do dono, 24 dez 2026): só entra em card

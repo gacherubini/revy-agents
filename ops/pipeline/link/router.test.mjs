@@ -1,13 +1,18 @@
 // The dashboard talks to one Developer; each card goes to where it runs.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import * as cards from "../cards.mjs";
 import { definirBrain } from "../config.mjs";
-import { anexosDoCard, pastaDeTrabalho } from "../folder.mjs";
-import { ate, comBanco, montar } from "../../tests/pipeline-fixture.mjs";
+import { anexosDoCard, pastaDeTrabalho, publicar } from "../folder.mjs";
+import { SPEC, ate, comBanco, montar, nunca } from "../../tests/pipeline-fixture.mjs";
+import { developerAtHome } from "./developer.mjs";
+import { homeFiles } from "./files.mjs";
+import { connectHome } from "./home.mjs";
+import { LINK_VERSION, overText } from "./operations.mjs";
 import { ACTIONS, LOOKS, pipelineByPlace } from "./router.mjs";
 
 // A computer that is `on` and answers `answers[name]`, without the network.
@@ -108,4 +113,52 @@ comBanco("home takes in the card the server created, once there is a slot, and n
   await ate(() => m.chamadas.length > 0); stop(); await m.esteira.ocioso();
   assert.equal(m.chamadas.filter((x) => x.etapa === "grill").length, 1);
   assert.deepEqual(m.esteira.retrato(), {});
+});
+
+comBanco("changing the repository of a task of the computer: done there when it is on, refused when it is off or its app is old, and never kept for later", async (t, banco) => {
+  t.after(() => definirBrain()); definirBrain("ana/my-notes");
+  let home;
+  const m = await mount(t, banco, { answers: { swapRepo: (o) => home.esteira.swapRepo(o) } });
+  home = montar(t, { call: overText(cards.atPlace(banco, m.id)) }, { atHome: true, rodar: { grill: nunca }, ciclo: { alcancaRepo: async (slug) => (slug === "acme/secret" ? { ok: false, dica: "sem acesso" } : { ok: true, slug, permissao: "WRITE" }) } });
+  const c = await born(banco, m.id, { estado: "spec-para-aprovar", etapa: "aprovacao" }), now = () => cards.lerCard(banco, c.numero), swap = (repo, one = m.one) => one.swapRepo({ numero: c.numero, repo });
+  const before = await now();
+  m.state.on = false;
+  await assert.rejects(swap("acme/y"), (e) => e.status === 409);
+  m.state.on = true;
+  await assert.rejects(swap("ana/my-notes"), (e) => e.status === 400 && /ficam no servidor/.test(e.message));
+  await assert.rejects(swap("acme/secret"), (e) => e.status === 400 && /sem acesso/.test(e.message), "a refusal of that computer arrives as it is");
+  const old = await mount(t, banco, { answers: { swapRepo: () => { throw Object.assign(new Error("not on the list"), { status: 400 }); } } }); old.state.id = m.id;
+  await assert.rejects(swap("acme/y", old.one), (e) => e.status === 409 && /Atualize o aplicativo/.test(e.message));
+  assert.deepEqual([await now(), (await cards.eventos(banco, c.numero)).length], [before, 0], "the task stays as it was");
+  assert.deepEqual([(await swap("acme/y")).repo, (await now()).repo], ["acme/y", "acme/y"]);
+  await ate(() => home.chamadas.length === 1);
+  assert.deepEqual([home.chamadas[0].etapa, home.chamadas[0].card.repo, m.chamadas], ["grill", "acme/y", []]);
+});
+
+comBanco("changed on the computer, the old plan leaves both sides and the published copy, and the attachments stay", async (t, banco) => {
+  const raiz = mkdtempSync(join(tmpdir(), "swap-server-")), synced = [], sincronizar = async (o) => { synced.push(...o.apenas); return { status: "feito" }; };
+  for (const p of ["x", "y"]) { mkdirSync(join(raiz, "Projects", p), { recursive: true }); writeFileSync(join(raiz, "Projects", p, "INSTRUCOES.md"), `# ${p}\n\nRepo: acme/${p}\n`); }
+  const local = montar(t, cards.atPlace(banco, null)).esteira, there = developerAtHome({ raiz, banco, local, conversas: { registrar: async () => null }, placeOf: () => true, sincronizar });
+  const { id, key } = await there.computers.connect({ ticket: there.computers.newTicket(), name: "Mac", platform: "darwin", version: LINK_VERSION });
+  const server = createServer((q, r) => there.link.handle(q, r)); await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  let m, files;
+  const link = connectHome({ url: `http://127.0.0.1:${server.address().port}`, key, retryMs: () => 5, before: (name, [one]) => files.down(one.numero), onAction: (name, args) => m.esteira[name](...args) });
+  t.after(async () => { link.close(); there.close(); server.closeAllConnections(); await new Promise((ok) => server.close(ok)); });
+  // As computer.mjs does: the files go up before what the card says.
+  m = montar(t, { call: async (name, args) => { if (["mudar", "mudarComAntes", "evento"].includes(name)) await files.up(args[0]); return link.banco.call(name, args); } }, { atHome: true, rodar: { grill: nunca }, ciclo: { alcancaRepo: async (slug) => ({ ok: true, slug, permissao: "WRITE" }) } });
+  files = homeFiles({ raiz: m.raiz, link });
+  const c = await born(banco, id, { estado: "spec-para-aprovar", etapa: "aprovacao", projeto: "x" }), here = pastaDeTrabalho(m.raiz, c.numero), up = pastaDeTrabalho(raiz, c.numero);
+  writeFileSync(join(here, "spec.md"), SPEC); mkdirSync(join(here, "prints")); writeFileSync(join(here, "prints", "a.png"), "x"); await files.up(c.numero);
+  mkdirSync(join(up, "anexos")); writeFileSync(join(up, "anexos", "tela.png"), "png"); writeFileSync(join(up, "only-here.md"), "x");
+  await publicar(raiz, c, { sincronizar });
+  const published = () => readdirSync(join(raiz, "Projects", "x", "esteira")).filter((n) => n.startsWith(`${c.numero}-`));
+  assert.equal(published().length, 1);
+  await ate(() => there.link.online(id));
+
+  assert.equal((await there.esteira.swapRepo({ numero: c.numero, repo: "acme/y" })).repo, "acme/y");
+  await ate(() => published().length === 0 && !existsSync(join(up, "only-here.md")));
+  await ate(() => m.chamadas.length === 1);
+  await files.up(c.numero); await files.down(c.numero);
+  for (const d of [here, up]) assert.deepEqual([existsSync(join(d, "spec.md")), existsSync(join(d, "prints", "a.png")), existsSync(join(d, "only-here.md")), readFileSync(join(d, "anexos", "tela.png"), "utf8")], [false, false, false, "png"], d);
+  assert.ok(synced.some((p) => p.startsWith(`Projects/x/esteira/${c.numero}-`) && p.endsWith("/")), "the removal is committed");
 });

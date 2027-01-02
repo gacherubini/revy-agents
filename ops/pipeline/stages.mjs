@@ -540,11 +540,11 @@ export const notaDeQuemNaoMuda = (etapa) => (CONFERENCIAS.includes(etapa)
 export const blocoDeMensagens = (etapa, msgs, estado = "", idioma = "pt") => `Mensagens do dono:\n${msgs.map((m) => `- ${m}`).join("\n")}\n\n${RESPONDER_ANTES(linguaDe(idioma))}${notaDeQuemNaoMuda(etapa)} Depois siga a etapa já contando com isso.${estado ? `\n${estado}` : ""}`;
 // What the owner said after the plan closed (the last `concluida` of Grill, Product or Design, which write the spec):
 // the messages, the answers they gave (not the automatic ones or the repo one) and the card loop with their text. Without a closed
-// plan, nothing: the spec is still what they agreed. Each speech comes with the date, `[YYYY-MM-DD HH:MM UTC] text`, without repeats.
+// plan, nothing: the spec is still what they agreed. `all`: since the task was born, with or without a plan. Each speech comes with the date, `[YYYY-MM-DD HH:MM UTC] text`, without repeats.
 const MAX_FALAS = 12;
-export function falasDoDono(lidos = []) {
-  const desde = lidos.findLastIndex((e) => e.tipo === "concluida" && COM_O_DONO.includes(e.dados?.etapa));
-  if (desde < 0) return [];
+export function falasDoDono(lidos = [], { all = false } = {}) {
+  const desde = all ? -1 : lidos.findLastIndex((e) => e.tipo === "concluida" && COM_O_DONO.includes(e.dados?.etapa));
+  if (desde < 0 && !all) return [];
   const falas = [], ditas = new Set(), ids = new Set();
   const quando = (e) => { const d = new Date(e.quando); return Number.isNaN(d.getTime()) ? "" : `[${d.toISOString().slice(0, 16).replace("T", " ")} UTC] `; };
   const juntar = (e, t) => {
@@ -594,6 +594,17 @@ export function blocoDasFalas(etapa, falas, pasta) {
   }
   return `${lista}\n\n${regra} Se o spec ainda não conta com elas, atualize ${spec} antes de implementar, como diz acima.`;
 }
+// The task changed repository before the code started (swapRepo, pipeline.mjs). `swapOf`: { from, to } while no plan closed in the new one, otherwise null.
+export const SWAPPED = "repo-swapped";
+export function swapOf(lidos = []) {
+  const i = lidos.findLastIndex((e) => e.tipo === SWAPPED);
+  return i < 0 || lidos.slice(i).some((e) => e.tipo === "concluida" && e.dados?.etapa === "grill") ? null : lidos[i].dados;
+}
+// What the first stage in the new repository hears: the change, and what the owner already wrote (`falas`), which the old plan took along.
+export const swapNotice = ({ from, to }, falas = []) => [
+  `[Painel: o dono trocou o repo desta tarefa. Era ${from}, agora é ${to}. O plano feito no repo antigo foi descartado: comece do zero neste repo, sem contar com nada do outro.]`,
+  ...(falas.length ? [`O que o dono já escreveu nesta tarefa, da fala mais antiga para a mais nova. Continua valendo, menos o que só fazia sentido no repo antigo; não pergunte de novo o que ele já respondeu:\n${falas.map((f) => `- ${f}`).join("\n")}`] : []),
+].join("\n\n");
 const RESPONDER_AO_DONO = (L) => `${RESPONDER_ANTES(L)} ` +
   "Se for só uma pergunta, responda e não mexa em arquivo nenhum. Se for um pedido, faça e termine dizendo o que mudou. " +
   "Você não manda na main: se ele pedir, arrume o que falta e diga que, quando os testes passarem, é só tocar em Mandar na main.";
