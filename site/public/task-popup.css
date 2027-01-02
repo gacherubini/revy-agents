@@ -145,6 +145,8 @@ span.ta-pick .ta-dot{visibility:hidden}.ta-dot.on,.ta-seen input:checked{border-
 .ts-track{display:flex;gap:3px;height:36px;border-radius:8px;cursor:pointer;touch-action:pan-y}.ts-track.many{gap:1px}.tarefa .ts-track:focus-visible{outline-offset:6px}
 .ts-track>span{flex:var(--g,1) 1 0px;min-width:4px;border-radius:6px;background:var(--td,var(--line-forte))}.ts-track.many>span{min-width:1px}
 .ts-track>.ts-idle{background:var(--line)}
+/* A ready PR until the task came back: days or minutes, the same short mark. */
+.ts-track>.ts-ready{flex:0 0 12px}
 .ts-track>.ts-you{background:repeating-linear-gradient(135deg,var(--you) 0 5px,transparent 5px 10px);box-shadow:inset 0 0 0 2px var(--you)}
 .ts-track>.chosen{position:relative;z-index:1;box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--ink)}.ts-track>.ts-you.chosen{box-shadow:inset 0 0 0 2px var(--you),0 0 0 2px var(--surface),0 0 0 4px var(--ink)}
 .ts-track>.ahead{opacity:.18}

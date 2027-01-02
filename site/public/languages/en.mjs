@@ -3275,6 +3275,7 @@ export default {
   "Esperou a sua resposta": "Waited for your answer",
   "Parado, esperando você retomar": "Stopped, waiting for you to resume",
   "Interrompido": "Interrupted",
+  "A PR ficou pronta, esperando": "The PR was ready, waiting",
   "Parte {0} de {1}": "Part {0} of {1}",
   "Partes {0} e {1} de {2}": "Parts {0} and {1} of {2}",
   "Partes {0} a {1} de {2}": "Parts {0} to {1} of {2}",
