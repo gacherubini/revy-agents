@@ -131,3 +131,9 @@ test("direct login cannot be named composio_x", async () => {
   const { validarIntegracoes } = await import("./integrations.mjs");
   assert.throws(() => validarIntegracoes({ composio_x: { login: "oauth", url: "https://x.test/mcp", tools: ["a"] } }));
 });
+
+test("the mark of a name written by the owner is accepted, and only next to a name of a system with login", () => {
+  const system = (more) => ({ almoxa: { login: "oauth", url: "https://almoxa-api.example/mcp", tools: ["list"], ...more } });
+  assert.equal(validarIntegracoes(system({ nome: "Almoxa", namedByOwner: true })).almoxa.nome, "Almoxa");
+  for (const wrong of [system({ namedByOwner: true }), system({ nome: "Almoxa", namedByOwner: "yes" }), { composio: { ...composio(), namedByOwner: true } }]) assert.throws(() => validarIntegracoes(wrong));
+});

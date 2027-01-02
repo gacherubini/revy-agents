@@ -54,6 +54,12 @@ button,input{font:inherit;color:inherit}a{color:inherit}
 .linha strong{display:block;font-size:13px;font-weight:650;transition:color .2s}
 .linha small,.nota{display:block;color:var(--muted);font-size:12px;line-height:1.5}
 .linha .txt{flex:1;min-width:0}
+/* A source in the side list and on its card: the logo on white (connect-app.css), a dot only when something asks for attention. */
+.linhas>.fonte .linha{min-height:56px;padding:8px 0}
+.fonte .ligar-marca{--t:36px}
+.linhas>.fonte strong{font-size:15px;line-height:1.35}.linhas>.fonte small{font-size:13px;line-height:1.35}
+[data-tone]{--c:var(--line-forte)}[data-tone=warn]{--c:var(--amber)}[data-tone=error]{--c:var(--red)}
+.linhas>.fonte[data-tone] small::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--c);transform:translateY(-1px)}
 .linha.fixa{cursor:default}.linha.fixa:hover strong{color:inherit}
 .abre{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--muted)}
 .abre:hover{background:var(--raised);color:var(--ink)}
@@ -79,6 +85,27 @@ button,input{font:inherit;color:inherit}a{color:inherit}
 .ficha.on{opacity:1;visibility:visible;transform:none;transition:opacity .28s,transform .4s var(--mola)}
 .ficha h3{margin:4px 0 0;font-size:17px;font-weight:650;letter-spacing:-.025em;display:flex;gap:10px;align-items:center}
 .ficha p{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.7}
+#detalhe.fonte>.navegador{margin-top:16px}
+#detalhe.fonte>.acoes:is([hidden],:empty){display:none}
+#detalhe.fonte .remover.aberta .remover-in{padding:12px 0 0;border-left:0;border-top:1px solid var(--line);border-radius:0;background:none}
+#detalhe.fonte .remover-txt{font-size:14px;color:var(--ink)}
+.ficha:has(>.fonte){width:min(340px,calc(100vw - 24px))}
+.fonte-topo{display:flex;align-items:center;gap:12px;padding-right:36px}
+.fonte-topo>div{min-width:0}
+.fonte-topo .ligar-marca{--t:48px}
+.fonte-topo h3{display:block;margin:0;font:600 17px/1.3 Sora,Manrope,sans-serif;overflow-wrap:anywhere}
+.fonte-topo small{display:block;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.ficha .dito{margin-top:16px;color:var(--ink);font-size:15px;line-height:1.5;text-wrap:pretty}
+.ficha .dito[data-tone]{display:flex;align-items:baseline;gap:8px}
+.ficha .dito[data-tone]::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--c);transform:translateY(-1px)}
+.ficha .quieto{margin-top:4px;font-size:14px;line-height:1.5;text-wrap:pretty}
+.ficha .dito[data-tone]+.quieto{padding-left:16px}
+#detalhe.fonte>dl{grid-template-columns:auto minmax(0,1fr);gap:0;font-size:14px}
+#detalhe.fonte>dl>*{padding:8px 0;border-top:1px solid var(--line)}
+#detalhe.fonte>dl>dd{padding-left:16px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#detalhe.fonte>.acoes{align-items:center}
+#detalhe.fonte>.acoes>*{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;font-size:14px}
+#detalhe.fonte>.acoes>.remover-texto{padding:0 8px}
 dl{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:12px 0 0;font-size:12px}
 dt{color:var(--muted)}dd{margin:0;text-align:right}
 .acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -95,6 +122,7 @@ dt{color:var(--muted)}dd{margin:0;text-align:right}
   .barra{left:58px;right:58px;top:8px}.abas{flex:1;min-width:0;padding:3px}.abas a{padding:8px 11px}.busca,#atualizar,.vao,.lido,.so-desktop,.canto{display:none}
   .painel{top:auto;left:8px;right:8px;bottom:12px;width:auto;height:58vh;transform:translateY(18px)}
   .ficha{left:8px;bottom:12px;max-height:60vh}
+  .ficha:has(>.fonte){right:8px;width:auto}
 }
 .nova{margin:12px 0 6px}
 .fonte-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}

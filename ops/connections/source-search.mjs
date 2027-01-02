@@ -1,9 +1,8 @@
 // Looks for an app to become a source: first the official MCP registry (only the server of the domain owner),
 // then Composio. Also keeps the app logo in the workspace estado/marcas/fontes/ (outside git).
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { erro } from '../common/util.mjs';
+import { erro, gravarAtomico } from '../common/util.mjs';
 import { nomeToolkit } from './composio.mjs';
 import { arquivoConexao, NOMES_DO_PAINEL, pastaConexoes } from "../common/paths.mjs";
 import { buscaPublica } from "../common/public-address.mjs";
@@ -83,29 +82,54 @@ export async function conectarNaComposio({ toolkit, chamar, apelido, semLogin = 
 }
 
 // Logos: the registry one, otherwise the icon of the domain itself. Size limit as in composio.mjs.
-const MAX = 200_000, TIPOS = [[/^image\/svg\+xml/, 'svg'], [/^image\/png/, 'png'], [/^image\/(x-icon|vnd\.microsoft\.icon)/, 'ico']];
+export const MAX_BRAND = 200_000;
+const TIPOS = [[/^image\/svg\+xml/, 'svg'], [/^image\/png/, 'png'], [/^image\/(x-icon|vnd\.microsoft\.icon)/, 'ico']], EXTENSIONS = TIPOS.map(([, e]) => e);
 export const pastaFontes = raiz => join(raiz, 'estado', 'marcas', 'fontes');
-export const marcaDaFonte = (raiz, id) => /^[a-z][a-z0-9_]{0,40}$/.test(id) ? ['svg', 'png', 'ico'].filter(e => existsSync(join(pastaFontes(raiz), `${id}.${e}`))).map(e => `/marcas/fontes/${id}.${e}`)[0] : undefined;
+const brandFile = (raiz, id, e) => join(pastaFontes(raiz), `${id}.${e}`);
+/** The address of the logo. It changes with the image (`v`), because the browser keeps it for a day. */
+export function marcaDaFonte(raiz, id) {
+  if (!/^[a-z][a-z0-9_]{0,40}$/.test(id)) return undefined;
+  for (const e of EXTENSIONS) {
+    const s = statSync(brandFile(raiz, id, e), { throwIfNoEntry: false });
+    if (s) return `/marcas/fontes/${id}.${e}?v=${Math.trunc(s.mtimeMs).toString(36)}`;
+  }
+}
+export const deleteBrand = (raiz, id) => { for (const e of EXTENSIONS) rmSync(brandFile(raiz, id, e), { force: true }); };
+export function saveBrand(raiz, id, { dados, tipo }) {
+  const file = brandFile(raiz, id, tipo);
+  // The same image keeps its address: writing it again would make every browser fetch it again.
+  if (!(existsSync(file) && readFileSync(file).equals(dados))) gravarAtomico(file, dados);
+  for (const e of EXTENSIONS) if (e !== tipo) rmSync(brandFile(raiz, id, e), { force: true });
+  return marcaDaFonte(raiz, id);
+}
+/** A body of up to `max` bytes. Past that the download stops, and `whole` is false. */
+export async function readUpTo(r, max) {
+  if (!r.body) { const data = Buffer.from(await r.arrayBuffer()); return { data, whole: data.length <= max }; }
+  const pieces = []; let size = 0;
+  for await (const piece of r.body) { pieces.push(piece); size += piece.length; if (size > max) break; }
+  return { data: Buffer.concat(pieces).subarray(0, max), whole: size <= max };
+}
+/** An image of an accepted type and weight: { dados, tipo }, or null. */
+export async function fetchBrand(buscar, url, opcoes) {
+  const r = await buscar(url, opcoes), tipo = TIPOS.find(([re]) => re.test(r.headers.get('content-type') ?? ''))?.[1];
+  if (!r.ok || !tipo) { r.body?.cancel().catch(() => {}); return null; }
+  const { data: dados, whole } = await readUpTo(r, MAX_BRAND);
+  return whole && dados.length ? { dados, tipo } : null;
+}
 export async function baixarMarcaFonte({ raiz, id, icone, dominio, buscar: pedir }) {
   if (marcaDaFonte(raiz, id)) return marcaDaFonte(raiz, id);
   const buscar = buscaPublica({ buscar: pedir });
   const candidatos = [icone];
   try {
-    const html = await (await buscar(`https://${dominio}/`, { signal: AbortSignal.timeout(5000) })).text();
-    const href = /<link[^>]+rel=["'](?:shortcut )?icon["'][^>]*>/i.exec(html)?.[0].match(/href=["']([^"']+)["']/i)?.[1];
+    const html = (await readUpTo(await buscar(`https://${dominio}/`, { signal: AbortSignal.timeout(5000) }), 500_000)).data.toString();
+    const href = /<link[^<>]+rel=["'](?:shortcut )?icon["'][^<>]*>/i.exec(html)?.[0].match(/href=["']([^"']+)["']/i)?.[1];
     if (href) candidatos.push(new URL(href, `https://${dominio}/`).href);
   } catch {}
   candidatos.push(`https://${dominio}/favicon.ico`);
   for (const url of candidatos.filter(u => typeof u === 'string' && /^https:\/\//.test(u))) {
     try {
-      const r = await buscar(url, { signal: AbortSignal.timeout(5000) });
-      const tipo = TIPOS.find(([re]) => re.test(r.headers.get('content-type') ?? ''))?.[1];
-      if (!r.ok || !tipo) continue;
-      const dados = Buffer.from(await r.arrayBuffer());
-      if (!dados.length || dados.length > MAX) continue;
-      await mkdir(pastaFontes(raiz), { recursive: true });
-      await writeFile(join(pastaFontes(raiz), `${id}.${tipo}`), dados);
-      return `/marcas/fontes/${id}.${tipo}`;
+      const marca = await fetchBrand(buscar, url, { signal: AbortSignal.timeout(5000) });
+      if (marca) return saveBrand(raiz, id, marca);
     } catch {}
   }
 }

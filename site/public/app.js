@@ -2,11 +2,13 @@ import { listNames, locale, tx, txDado } from './language.mjs';
 import { tecnicoLigado } from './preferences.mjs';
 import { lerJson } from './reply.mjs';
 import { atividadePara, errosPara, rotinasDoAgente } from './view.mjs';
-import { iconeFonte, marcaFonte } from './galaxy.mjs';
+import { iconeFonte, marcaFonte, ownIcon } from './galaxy.mjs';
+import { sourceSituation } from './source-situation.mjs';
+import { toolSummary } from './linked-systems.mjs';
 import { criarMapa, VISTAS } from './map.mjs';
 import { chipDoModelo, dolar, nomeDoModelo } from './models-ui.js';
 import { paraEditar } from './numbers.mjs';
-import { accessLost, criarLigarApp } from './connect-app.mjs';
+import { accessLost, criarLigarApp, marca } from './connect-app.mjs';
 import { criarContasDoApp } from './app-accounts.mjs';
 import { avatarHtml, ajustarAvatares } from './characters.mjs';
 import { mostrarAviso } from './toast.mjs';
@@ -27,12 +29,19 @@ function icone(id) {
   const n=document.createElementNS('http://www.w3.org/2000/svg','svg');
   n.setAttribute('viewBox','0 0 24 24');n.setAttribute('aria-hidden','true');n.classList.add('inline-icon');n.innerHTML=iconeFonte(id);return n;
 }
-// Tablet of a source or provider: the filled mark when it exists, otherwise the system's line icon.
-function pastilha(id,modelo,classe,imagem) {
-  const marca=marcaFonte(id,modelo,imagem),chip=elemento('span',undefined,'brand-chip'+(marca?.clara?' light':'')+(classe?' '+classe:''));
+// Tablet of a provider: the filled mark when it exists, otherwise the system's line icon.
+function pastilha(id,modelo,classe) {
+  const marca=marcaFonte(id,modelo),chip=elemento('span',undefined,'brand-chip'+(marca?.clara?' light':'')+(classe?' '+classe:''));
   if(!marca){chip.append(icone(id));return chip;}
   const n=document.createElementNS('http://www.w3.org/2000/svg','svg');
   n.setAttribute('viewBox',marca.vb);n.setAttribute('aria-hidden','true');n.innerHTML=marca.miolo;chip.append(n);return chip;
+}
+// Tablet of a source: its logo or its mark on white, as in the connect window; then our own icon or the first letter, on the theme's grey.
+function sourceLogo(item) {
+  const mark=item.marca?null:marcaFonte(item.id,item.modelo),icon=mark?null:ownIcon(item);
+  if(item.marca||!mark&&!icon)return marca(item.nome,item.marca);
+  const chip=elemento('span',undefined,'ligar-marca '+(mark?'desenho':'sem-logo'));chip.setAttribute('aria-hidden','true');
+  chip.innerHTML=`<svg viewBox="${mark?.vb??'0 0 24 24'}">${mark?.miolo??icon}</svg>`;return chip;
 }
 function hora(v) {
   return v?new Intl.DateTimeFormat(locale,{timeZone:FUSO,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(v)):tx('Sem registro');
@@ -55,8 +64,7 @@ function itemSelecionado() {
   return {fonte:estado.conexoes,cron:estado.crons,skill:estado.skills,pessoa:selecionado.agente?estado.agentes:estado.pessoas}[selecionado.tipo]?.find(i=>i.id===selecionado.id)||null;
 }
 const falhou=(item)=>item.estado==='falha recente'||item.resultado==='falha';
-// The server value stays as is; on screen, "no token" (browser without the extension code) becomes "not connected".
-const rotuloEstado=(e)=>e==='sem token'?tx('não conectado'):tx(String(e??''));
+const rotuloEstado=(e)=>tx(String(e??''));
 const relogio=v=>new Intl.DateTimeFormat(locale,{timeZone:FUSO,hour:'2-digit',minute:'2-digit'}).format(new Date(v));
 const quantos=(n,um,varios)=>`${new Intl.NumberFormat(locale).format(n)} ${n===1?um:varios}`;
 const frase=t=>t?t[0].toUpperCase()+t.slice(1):'';
@@ -71,12 +79,13 @@ const PAPEIS={principal:tx('Principal'),reserva:tx('Reserva'),outro:tx('Fora da 
 
 // Card of the chosen node, in the map corner.
 function desenharDetalhe(item,tipo) {
-  const d=$('detalhe');d.replaceChildren();
-  $('tipo-selecao').textContent={fonte:tx('Fonte do escritório'),cron:tx('Tarefa agendada'),skill:tx('Repertório do agente'),pessoa:item.personagem?tx('Agente'):tx('Perfil da pessoa')}[tipo];
+  const d=$('detalhe');d.replaceChildren();d.className=tipo==='fonte'?'fonte':'';
+  $('tipo-selecao').hidden=tipo==='fonte';
+  if(tipo==='fonte')return drawSource(d,item);
+  $('tipo-selecao').textContent={cron:tx('Tarefa agendada'),skill:tx('Repertório do agente'),pessoa:item.personagem?tx('Agente'):tx('Perfil da pessoa')}[tipo];
   const titulo=elemento('h3');
   if(tipo==='pessoa'&&item.personagem){const av=elemento('span');av.innerHTML=avatarHtml(item,96,'deco');ajustarAvatares(av);titulo.append(av.firstElementChild);}   // avatarHtml escapes the name
   else if(tipo==='pessoa')titulo.append(elemento('span',item.nome[0],'avatar'));
-  else if(tipo==='fonte')titulo.append(pastilha(item.id,item.modelo,item.estado==='não configurado'?'off':'',item.marca));
   else {const p=elemento('i',undefined,'ponto');p.style.setProperty('--c',falhou(item)?'var(--red)':COR_TIPO[tipo]);titulo.append(p);}
   titulo.append(elemento('span',item.nome||item.id));d.append(titulo);
   if(tipo==='pessoa'&&item.personagem)d.append(elemento('p',item.faz||tx('Sem descrição.')));
@@ -87,14 +96,6 @@ function desenharDetalhe(item,tipo) {
       [tx('Telegram'),item.telegram?tx('Configurado; sem medição'):tx('Não configurado')],
     ]),elemento('p',tx('Contagens dos registros disponíveis. Sem medição de presença online.')));
   }
-  if(tipo==='fonte'&&item.navegador)d.append((formNavegador??=criarNavegador()).atualizar(item));
-  else if(tipo==='fonte') {
-    if(item.nota)d.append(elemento('p',item.nota));
-    d.append(elemento('p',item.estado==='falha recente'?tx('Há falha registrada nas últimas 24 horas. Confira a configuração e o serviço.'):tx('A configuração local não comprova acesso ao serviço.')));
-    d.append(campos([[tx('Estado'),rotuloEstado(item.estado)],[tx('Verificação'),tx(String(item.medicao??''))],...(item.modelo?[[tx('Modelo'),item.modelo]]:[])]));
-    if(item.toolkit&&item.contas)d.append(contasDoApp(item));
-    if(item.coleta)d.append(coletaDoApp(item));
-  }
   if(tipo==='cron')d.append(campos([[tx('Pessoa'),nomePessoa(item.pessoa)],[tx('Quando'),item.quando||item.horario||tx('Inválido'),item.personalizado?item.horario:''],[tx('Próxima'),item.status==='desligada'?tx('Desligada, não roda'):item.proxima?hora(item.proxima):tx('Fora dos próximos 7 dias')],[tx('Última'),hora(item.ultima)],[tx('Resultado'),item.resultado],[tx('Estado'),item.status]]));
   if(tipo==='cron')d.append(oQueFaz(item));
   if(tipo==='cron'&&item.liberar?.length)d.append(liberarNaRotina(item));
@@ -102,9 +103,6 @@ function desenharDetalhe(item,tipo) {
   const acoes=elemento('div',undefined,'acoes');
   if(tipo==='skill') {
     const abrir=elemento('a',tx('Abrir Markdown e chat'),'acao pri');abrir.href=`/skill?skill=${encodeURIComponent(item.id)}`;acoes.append(abrir);
-  }
-  if(tipo==='fonte'&&item.id==='modelo') {
-    const abrir=elemento('a',tx('Escolher modelo na conversa'),'acao pri');abrir.href='/conversa';acoes.append(abrir);
   }
   if(tipo==='pessoa'&&item.personagem){
     const conversar=elemento('a',tx('Conversar'),'acao pri'),configurar=elemento('a',tx('Configurar'),'acao');
@@ -114,7 +112,32 @@ function desenharDetalhe(item,tipo) {
     const b=elemento('button',cron.id,'acao');b.type='button';b.addEventListener('click',()=>selecionar(cron,'cron'));acoes.append(b);
   }
     if(tipo==='skill'||tipo==='cron'){const b=elemento('button',tipo==='skill'?tx('Apagar skill'):tx('Apagar rotina'),'acao perigo');b.type='button';b.addEventListener('click',()=>pedirApagar(item,tipo));acoes.append(b);}
-  if(tipo==='fonte'&&item.removivel){const r=removerConexao(item,true);acoes.append(r.gatilho);d.append(acoes,r.area);}else d.append(acoes);
+  d.append(acoes);
+}
+// The card of a source: its logo and name, how it is connected and what can be done about it.
+const SETTINGS_STEP={modelo:'deepseek',composio:'composio',email:'composio',telegram:'telegram'};
+function drawSource(d,item) {
+  const s=sourceSituation(item),system=item.sistema,top=elemento('div',undefined,'fonte-topo'),names=elemento('div'),acoes=elemento('div',undefined,'acoes');
+  const link=(text,href,main)=>{const a=elemento('a',text,main?'acao pri':'acao');a.href=href;acoes.append(a);};
+  names.append(elemento('h3',item.nome||item.id));if(s.under)names.append(elemento('small',s.under));
+  top.append(sourceLogo(item),names);d.append(top);
+  if(item.navegador)d.append((formNavegador??=criarNavegador()).atualizar(item));
+  else {
+    const said=elemento('p',s.text,'dito');if(s.tone==='warn'||s.tone==='error')said.dataset.tone=s.tone;d.append(said);
+    if(s.more)d.append(elemento('p',s.more,'quieto'));
+    const rows=[];
+    if(s.tone==='error'&&item.via)rows.push([tx('Como está ligado'),item.via==='composio'?tx('Pela Composio'):tx('Na instalação do Revy')]);
+    if(system&&!s.tone)rows.push([tx('Quem usa'),!system.equipe?tx('Só você'):system.entraram.length?tx`Você e ${system.entraram.length} de ${system.pessoas} da equipe`:tx('Você. A equipe ainda não entrou')],[tx('Ferramentas'),toolSummary(system)]);
+    if(item.modelo)rows.push([tx('Modelo'),item.modelo]);
+    if(rows.length)d.append(campos(rows));
+    if(item.toolkit&&item.contas)d.append(contasDoApp(item));
+    if(item.coleta)d.append(coletaDoApp(item));
+    if(system||item.estado==='sem conta')link(tx('Abrir Conexões'),'/conexoes');
+    // A source of the installation (config/mcps.json) is not in Settings: whoever installed Revy connects it.
+    if(s.tone==='off'&&SETTINGS_STEP[item.id])link(tx('Ligar em Configurações'),'/configuracoes#'+SETTINGS_STEP[item.id]);
+    else if(item.id==='modelo')link(tx('Escolher modelo na conversa'),'/conversa',true);
+  }
+  d.append(acoes);if(item.removivel){const r=removerConexao(item,true);acoes.append(r.gatilho);d.append(r.area);}
 }
 // Delete asks confirmation in a popup: says what disappears and that there is no way back.
 function pedirApagar(item,tipo) {
@@ -251,8 +274,8 @@ function removerConexao(item,detalhe=false) {
     svg.innerHTML='<path d="m18.8 13.2 1.7-1.7a4 4 0 0 0-5.7-5.7l-1.7 1.7"/><path d="m5.2 10.8-1.7 1.7a4 4 0 0 0 5.7 5.7l1.7-1.7"/><path d="m8.5 8.5-2-2M15.5 15.5l2 2M9 3.5V5.5M3.5 9H5.5M15 18.5v2M18.5 15h2"/>';gatilho.append(svg);}
   else gatilho.setAttribute('aria-label',tx('Desconectar ')+nome);
   const area=elemento('div',undefined,'remover'),dentro=elemento('div',undefined,'remover-in'),msg=elemento('p',undefined,'remover-erro');msg.setAttribute('role','alert');
-  const texto=elemento('p',t==='navegador'?tx('Apagar o código do navegador? O agente deixa de usar o Chrome quando reiniciar.'):ehComposio?tx('O agente deixa de ler ')+nome+tx('. Para voltar, será preciso entrar de novo.'):item.id==='composio'?tx('Remover a Composio? O agente perde Email, Drive e as outras fontes que vêm dela.'):tx('Remover ')+nome+tx('? O agente deixa de ler esta fonte.'),'remover-txt');
-  const ok=elemento('button',ehComposio?tx('Desconectar'):t==='navegador'?tx('Apagar'):tx('Remover'),'acao perigo cheio'),nao=elemento('button',tx('Cancelar'),'acao fantasma'),bts=elemento('div',undefined,'remover-bts');
+  const texto=elemento('p',t==='navegador'?tx('Apagar o código do navegador? O agente deixa de usar o Chrome quando reiniciar.'):ehComposio?tx('O agente deixa de ler ')+nome+tx('. Para voltar, será preciso entrar de novo.'):item.id==='composio'?tx('Desconectar a Composio? Os agentes perdem Email, Drive e as outras fontes que vêm dela.'):tx('Desconectar? Os agentes deixam de usar esta fonte.'),'remover-txt');
+  const ok=elemento('button',t==='navegador'?tx('Apagar'):tx('Desconectar'),'acao perigo cheio'),nao=elemento('button',tx('Cancelar'),'acao fantasma'),bts=elemento('div',undefined,'remover-bts');
   ok.type=nao.type='button';bts.append(ok,nao);dentro.append(texto,msg,bts);area.append(dentro);area.inert=true;
   const linhaLi=()=>area.parentElement;
   // A system the team uses: who loses the access, by the state of now.
@@ -264,7 +287,7 @@ function removerConexao(item,detalhe=false) {
   area.addEventListener('keydown',e=>{if(e.key==='Escape'&&!ok.disabled){e.stopPropagation();fechar();}});
   ok.onclick=async()=>{ok.disabled=nao.disabled=true;ok.textContent=tx('Desconectando…');msg.textContent='';
     try{const r=await api('/api/fontes/remover',{id:item.remocao?.id??item.id.replaceAll('-','_'),tipo:item.remocao?.tipo});fecharConfirmacao=null;await atualizar();if(r.unconfirmed?.length)mostrarAviso(tx`Removida. O ${nome} não confirmou o corte de ${listNames(r.unconfirmed)}. Confira lá se o acesso saiu.`,{ms:15000});else mostrarAviso(r.tipo==='navegador'?(r.reiniciar?tx('Código apagado. Vale quando o agente reiniciar.'):tx('Código apagado. O agente já reiniciou sem o navegador.')):r.tipo||r.revogado?tx('Removida.'):tx('Removida. Para cortar o acesso de vez, remova também nas configurações do app.'),{ms:5000});}
-    catch(e){msg.textContent=e.message||tx('Não foi possível remover.');ok.disabled=nao.disabled=false;ok.textContent=ehComposio?tx('Desconectar'):tx('Remover');}};
+    catch(e){msg.textContent=e.message||tx('Não foi possível remover.');ok.disabled=nao.disabled=false;ok.textContent=t==='navegador'?tx('Apagar'):tx('Desconectar');}};
   return {gatilho,area};
 }
 function linha(item,tipo,texto,status,antes) {
@@ -362,7 +385,7 @@ function botaoComposio() {
 }
 // Search and connect a new app (site/public/connect-app.mjs). Created once: the 5 s read redraws the section, but what was typed stays.
 let adicionar;
-const criarAdicionar=()=>criarLigarApp({api,aoLigar:()=>atualizar(),context:()=>({enderecoNaInternet:estado.enderecoNaInternet,guia:estado.teamLoginGuide})});
+const criarAdicionar=()=>criarLigarApp({api,aoLigar:()=>atualizar(),context:()=>({enderecoNaInternet:estado.enderecoNaInternet})});
 // Accounts of a Composio app on the source card (site/public/app-accounts.mjs). Created once, like the add source one.
 const contasDoApp=criarContasDoApp({elemento,api,aoMudar:()=>atualizar()});
 const SECOES={
@@ -412,8 +435,8 @@ const SECOES={
   conexoes:{titulo:tx('Conexões'),tipo:'fonte',render(c) {
     c.append(adicionar??=criarAdicionar());
     if(estado.conexoes.some(f=>f.id==='composio'&&f.estado==='configurado'))c.append(botaoComposio());
-    c.append(lista(estado.conexoes.map(f=>linha(f,'fonte',f.nota||tx('Sem medição de acesso'),f.estado,pastilha(f.id,f.modelo,f.estado==='não configurado'?'off':'',f.marca)))));
-    return {resumo:tx('Configurado não significa conectado.')};
+    c.append(lista(estado.conexoes.map(f=>{const s=sourceSituation(f),li=linha(f,'fonte',s.short,null,sourceLogo(f));li.className='fonte';if(s.tone)li.dataset.tone=s.tone;return li;})));
+    return {resumo:tx('O que os agentes usam')};
   }},
   erros:{titulo:tx('Erros da semana'),render(c) {
     const pessoa=pessoaSelecionada(),grupos=errosPara(estado,pessoa);
@@ -456,13 +479,14 @@ function abrirSecao(id,manter) {
 
 // Each map node has a button inside the <canvas>: it is how keyboard and screen reader reach the node.
 let nosNaTela='';
+const stateOf=(item,tipo)=>tipo==='fonte'?sourceSituation(item).short:item.estado?rotuloEstado(item.estado):'';
 const NOME_TIPO={pessoa:tx('pessoa'),agente:tx('agente'),cron:tx('rotina'),skill:tx('skill'),fonte:tx('fonte')};
 function renderNosDoMapa() {
   const grupos=[['pessoa',estado.agentes??estado.pessoas],['cron',estado.crons],['skill',estado.skills],['fonte',estado.conexoes]];
-  const marca=JSON.stringify(grupos.map(([tipo,itens])=>itens.map(i=>[tipo,i.id,i.nome,i.estado,i.resultado,i.personagem])));if(marca===nosNaTela)return;nosNaTela=marca;
+  const marca=JSON.stringify(grupos.map(([tipo,itens])=>itens.map(i=>[tipo,i.id,i.nome,i.estado,i.resultado,i.personagem,stateOf(i,tipo)])));if(marca===nosNaTela)return;nosNaTela=marca;
   const foco=document.activeElement?.closest?.('#nos-do-mapa')?document.activeElement.dataset.k:null;
   $('nos-do-mapa').replaceChildren(...grupos.flatMap(([tipo,itens])=>itens.map(item=>{
-    const li=elemento('li'),b=elemento('button',`${item.nome||item.id}, ${NOME_TIPO[item.personagem?'agente':tipo]}${item.estado?', '+rotuloEstado(item.estado):falhou(item)?tx(', falha'):''}`);b.type='button';b.dataset.k=tipo+':'+item.id;li.dataset.id=tipo+':'+item.id;
+    const li=elemento('li'),b=elemento('button',`${item.nome||item.id}, ${NOME_TIPO[item.personagem?'agente':tipo]}${stateOf(item,tipo)?', '+stateOf(item,tipo):falhou(item)?tx(', falha'):''}`);b.type='button';b.dataset.k=tipo+':'+item.id;li.dataset.id=tipo+':'+item.id;
     b.addEventListener('focus',()=>mapa.focar(tipo,item.id));b.addEventListener('blur',()=>mapa.focar(null));b.addEventListener('click',()=>selecionar(item,tipo));
     li.append(b);return li;
   })));

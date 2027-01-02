@@ -49,6 +49,12 @@ test('all marked text in dashboard code has English', () => {
       const chave = m[2].replace(/\\(.)/g, (_, c) => (c === 'n' ? '\n' : c));
       if (!Object.hasOwn(en, chave)) falta.push(`${f}: ${chave}`);
     }
+    // With values, tx`…${n}…` looks up "…{0}…".
+    for (const m of readFileSync(join(PUBLICA, f), 'utf8').matchAll(/\btx`((?:\$\{(?:[^{}]|\{[^{}]*\})*\}|[^`$\\]|\\.|\$(?!\{))*)`/g)) {
+      let i = 0;
+      const chave = m[1].replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, () => `{${i++}}`).replace(/\\(.)/g, (_, c) => (c === 'n' ? '\n' : c));
+      if (!Object.hasOwn(en, chave)) falta.push(`${f}: ${chave}`);
+    }
   }
   assert.deepEqual(falta, []);
 });

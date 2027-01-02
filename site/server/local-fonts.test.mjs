@@ -32,8 +32,7 @@ test('workspace MCP becomes source: configured only with variables; no secret in
   const p = await fonte(raiz, 'pluggy', { PLUGGY_CLIENT_ID: 'SEGREDO_ID' });
   assert.equal(p.nome, 'Pluggy');
   assert.equal(p.estado, 'configurado');
-  assert.equal(p.medicao, 'sem medição');
-  assert.match(p.nota, /sem medição/);
+  assert.equal(p.via, 'workspace');
   assert.ok(!JSON.stringify(p).includes('SEGREDO'));
   assert.equal(p.marca, undefined);
   assert.equal(p.removivel, undefined);

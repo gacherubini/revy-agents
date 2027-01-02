@@ -194,7 +194,7 @@ test('removing the connection from the Mapa says who loses the access, and takes
   await sheet.getByRole('button', { name: 'Desconectar Almoxa' }).click();
   assert.match(await sheet.locator('.remover-in').innerText(), /2 pessoas perdem o acesso: Ana Lima e Davi\./);
   await photo(page, 'map-remove');
-  await sheet.getByRole('button', { name: 'Remover', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Desconectar', exact: true }).click();
   await page.locator('.toast', { hasText: 'Removida.' }).waitFor();
   assert.deepEqual([access.list({ connection: 'almoxa' }), system.revoked.includes('davi@co')], [[], true]);
   assert.deepEqual(page.problems, []);
@@ -217,6 +217,7 @@ test('connect by address from a person\'s sheet without an address on the intern
   await page.locator('#ligar-app').getByRole('button', { name: 'Ligar pelo endereço' }).click();
   await page.locator('#ligar-app').getByRole('switch').click();
   await page.locator('#ligar-app').getByText('O painel não tem endereço na internet, então o link de entrada não sai.').waitFor();
-  assert.equal(await page.locator('#ligar-app .ligar-guia-equipe').getAttribute('href').then((h) => /login-da-equipe\.md$/.test(h)), true);
+  await page.locator('#ligar-app').getByRole('button', { name: 'Ver o que fazer' }).click();
+  await page.getByRole('dialog', { name: 'Como funciona o login da equipe' }).getByText('Dar um endereço ao painel.').waitFor();
   assert.deepEqual(page.problems, []);
 });

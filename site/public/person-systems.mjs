@@ -4,9 +4,10 @@
 //
 //   createPersonSystems({ api, refresh })
 //     refresh()   rereads the people and calls `show` with them
-//   .show({ person, address, guide })   `address`: does the dashboard have one on the internet?; `guide`: the page that explains it
+//   .show({ person, address })   `address`: does the dashboard have one on the internet?
 import { locale, tx } from './language.mjs';
 import { FUSO } from './timezone.mjs';
+import { guideButton } from './team-login-guide.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { ocupar } from './waiting.mjs';
 
@@ -47,11 +48,9 @@ export function createPersonSystems({ api, refresh }) {
   function reason(noAddress) {
     const text = el('span'), p = el('p', 'sys-note', text); p.id = 'team-systems-reason';
     if (!noAddress) text.append(tx`O link não tem para onde ir: ${nameOf()} ainda não fala com a Revy pelo WhatsApp nem pelo Telegram. Ligue um dos dois em Permissões.`);
-    else if (!data.guide) text.append(tx('O painel não tem endereço na internet, então o link não sai. Cole aqui o token de cada sistema.'));
     else {
       const [before, after = ''] = tx('O painel não tem endereço na internet, então o link não sai. Cole aqui o token de cada sistema, ou veja {0}.').split('{0}');
-      const a = el('a', null, tx('como dar um endereço ao painel')); a.href = data.guide; a.target = '_blank'; a.rel = 'noopener noreferrer';
-      text.append(before, a, after);
+      text.append(before, guideButton('', tx('como dar um endereço ao painel'), 'address'), after);
     }
     return p;
   }
@@ -91,9 +90,9 @@ export function createPersonSystems({ api, refresh }) {
   }
 
   function draw() {
-    const { person, address, guide } = data, systems = person.sistemas ?? [];
+    const { person, address } = data, systems = person.sistemas ?? [];
     root.hidden = !systems.length;
-    const view = JSON.stringify([person.id, person.nome, person.papel, person.recebeLink, systems, address, guide, pasting, [...busy], [...notes]]);
+    const view = JSON.stringify([person.id, person.nome, person.papel, person.recebeLink, systems, address, pasting, [...busy], [...notes]]);
     if (view === drawn) return; // what is being typed, and the focus, stay
     drawn = view;
     const focus = body.contains(document.activeElement) ? document.activeElement.dataset.key : null, typed = body.querySelector('.sys-token input');

@@ -1,14 +1,15 @@
 // Add source through the dashboard: searches the app, takes to the app's own login and then releases the tools (the writing ones come out as acao_ and ask for the "yes").
-import { rmSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { erro } from './skills.mjs';
 import { gravarAtomico } from '../../ops/common/util.mjs';
 import { lerIntegracoes, validarIntegracoes } from '../../ops/connections/integrations.mjs';
 import { chamarComposio, removerToolkit, removerConta, nomeToolkit, baixarMarcas, registrarApp } from '../../ops/connections/composio.mjs';
 import { appDoCatalogo, semLoginPronto } from '../../ops/connections/composio-apps.mjs';
-import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFonte, marcaDaFonte, pastaFontes } from '../../ops/connections/source-search.mjs';
+import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFonte, deleteBrand, marcaDaFonte } from '../../ops/connections/source-search.mjs';
 import { returnAddresses, deleteRegistrations, iniciarLogin, trocarCodigo, revogar, lerConexao, gravarConexao, temConexao, hasLogin, arquivoConexao } from '../../ops/connections/mcp-login.mjs';
 import { clienteMcp, cabecalhoDaConexao, definitionsOf, listarTools, nomeExposto } from '../../ops/connections/mcp-connection.mjs';
+import { findIdentity } from '../../ops/connections/system-identity.mjs';
+import { addressName, cleanName, freeName, keptName } from '../../ops/connections/system-name.mjs';
 import { gravarTokenNavegador, apagarTokenNavegador, limparTokenNavegador, TOKEN_NAVEGADOR } from '../../ops/connections/browser-mcp.mjs';
 import { arquivoIntegracoes, NOMES_DO_PAINEL } from "../../ops/common/paths.mjs";
 import { moduloLigado } from '../../ops/common/client.mjs';
@@ -27,8 +28,16 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
   const achados = new Map(), pendentes = new Map();
   const composio = () => chamarComposio({ raiz, env, buscar });
   const id = v => { if (typeof v !== 'string' || !ID.test(v) || NOMES_DO_PAINEL.has(v)) throw erro(400, 'Fonte inválida.'); return v; };
-  const rpcDe = nome => { const c = lerConexao(raiz, nome); return { c, rpc: clienteMcp({ url: c.url, ...cabecalhoDaConexao({ raiz, nome, buscar, agora }) }) }; };
-  const lerTools = async nome => { try { return await listarTools(rpcDe(nome).rpc); } catch (e) { throw erro(502, e.message || 'Não foi possível ler as ferramentas do app.'); } };
+  // { tools, serverInfo }: what the app offers, and what it says about itself.
+  async function readApp(nome) {
+    let serverInfo;
+    try {
+      const rpc = clienteMcp({ url: lerConexao(raiz, nome).url, ...cabecalhoDaConexao({ raiz, nome, buscar, agora }), onInitialize: r => { serverInfo = r?.serverInfo; } });
+      return { tools: await listarTools(rpc), serverInfo };
+    } catch (e) { throw erro(502, e.message || 'Não foi possível ler as ferramentas do app.'); }
+  }
+  const lerTools = async nome => (await readApp(nome)).tools;
+
 
   async function procurar({ nome }) {
     if (typeof nome !== 'string' || nome.trim().length < 2 || nome.length > 40) throw erro(400, 'Digite o nome do app.');
@@ -54,18 +63,18 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
   // The id of a system connected by its address comes from the address, and two systems of the same company would give the same one.
   function freeId(ident, url) {
     const all = lerIntegracoes(raiz), taken = i => Object.hasOwn(all, i) && all[i].url !== url;
-    if (!taken(ident)) return { id: ident, n: 1 };
-    for (let n = 2; ; n++) { const next = `${ident.slice(0, 27)}_${n}`; if (!taken(next)) return { id: next, n }; }
+    if (!taken(ident)) return ident;
+    for (let n = 2; ; n++) { const next = `${ident.slice(0, 27)}_${n}`; if (!taken(next)) return next; }
   }
 
+  // `url`: a system by its address. The answer's `nome` is null while nobody knows it: the one taken from the address is only saved, as the last resort.
   // `equipe`: the owner chose "the team uses it". It waits with the login and then with the connection, until the tools are released.
-  async function entrar({ id: ident, url, nome, catalogo, equipe }, redirect, idioma) {
+  async function entrar({ id: ident, url, catalogo, equipe }, redirect, idioma) {
     if (equipe !== undefined && typeof equipe !== 'boolean') throw erro(400, 'Pedido inválido.');
     let a;
     if (typeof url === 'string') {
-      if (!/^https:\/\/[^\s]+$/.test(url) || typeof nome !== 'string' || !ID.test(ident) || NOMES_DO_PAINEL.has(ident)) throw erro(400, 'Endereço ou nome inválido.');
-      const free = freeId(ident, url);
-      a = { tipo: 'mcp', id: free.id, nome: free.n > 1 ? `${nome} ${free.n}` : nome, url, equipe: equipe === true, pagina: '/conexoes' };
+      if (!/^https:\/\/[^\s]+$/.test(url) || typeof ident !== 'string' || !ID.test(ident) || NOMES_DO_PAINEL.has(ident)) throw erro(400, 'Endereço inválido.');
+      a = { tipo: 'mcp', id: freeId(ident, url), byAddress: true, url, equipe: equipe === true, pagina: '/conexoes' };
       achados.set(a.id, a);
     } else if (catalogo === true) {
       // "Connect" of the screen catalog: the app comes from the Composio list the screen showed, without the search by name.
@@ -95,16 +104,25 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
       // The team signs in with the same registration: the addresses on the domain go in it from the start.
       const dominio = String(env.PAINEL_DOMINIO ?? '').trim().toLowerCase();
       const l = await iniciarLogin({ raiz, nome: a.id, url: a.url, doCatalogo: a.doCatalogo, redirect, redirects: returnAddresses(dominio), buscar });
-      if (l.oauth) { for (const [s, p] of pendentes) if (p.expira < agora()) pendentes.delete(s); pendentes.set(l.pendente.state, { ...l.pendente, id: a.id, nome: a.nome, equipe: a.equipe, pagina: a.pagina, expira: agora() + 600_000 }); return { url: l.url, id: a.id, nome: a.nome }; }
-      if (l.aberto) { gravarConexao(raiz, a.id, { url: a.url, doCatalogo: a.doCatalogo, nome: a.nome }); return { conectado: true, id: a.id, nome: a.nome }; }
-      return { pedeToken: true, id: a.id, nome: a.nome };
+      let nome = a.nome;
+      if (a.byAddress) {
+        // A logo left by another system that had this id, or by a login that did not end.
+        if (!Object.hasOwn(lerIntegracoes(raiz), a.id)) deleteBrand(raiz, a.id);
+        const kept = keptName(raiz, a.id, a.url), found = await findIdentity({ raiz, id: a.id, url: a.url, loginPage: l.loginPage, siteName: kept, buscar });
+        nome = kept ?? (found.nome && freeName(raiz, a.id, found.nome));
+        Object.assign(a, { nome: nome ?? freeName(raiz, a.id, addressName(a.id)), site: { siteName: found.nome ?? undefined, loginPage: l.loginPage } });
+      }
+      const shown = { id: a.id, nome, marca: marcaDaFonte(raiz, a.id) ?? null };
+      if (l.oauth) { for (const [s, p] of pendentes) if (p.expira < agora()) pendentes.delete(s); pendentes.set(l.pendente.state, { ...l.pendente, id: a.id, nome: a.nome, site: a.site, equipe: a.equipe, pagina: a.pagina, expira: agora() + 600_000 }); return { url: l.url, ...shown }; }
+      if (l.aberto) { gravarConexao(raiz, a.id, { url: a.url, doCatalogo: a.doCatalogo, nome: a.nome, ...a.site }); return { conectado: true, ...shown }; }
+      return { pedeToken: true, ...shown };
     } catch (e) { throw e.status ? e : erro(400, e.message); }
   }
 
   async function guardarToken({ id: ident, token }) {
     const a = achados.get(id(ident));
     if (a?.tipo !== 'mcp' || typeof token !== 'string' || !/^[^\s]{8,4096}$/.test(token)) throw erro(400, 'Token inválido.');
-    gravarConexao(raiz, a.id, { url: a.url, doCatalogo: a.doCatalogo, nome: a.nome, equipe: a.equipe, bearer: token });
+    gravarConexao(raiz, a.id, { url: a.url, doCatalogo: a.doCatalogo, nome: a.nome, ...a.site, equipe: a.equipe, bearer: token });
     return { id: a.id };
   }
 
@@ -124,8 +142,19 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
     const p = pendentes.get(state);
     pendentes.delete(state);
     if (!p || p.expira < agora() || typeof code !== 'string' || !code) throw erro(400, 'Login expirado. Comece de novo pelo painel.');
-    try { gravarConexao(raiz, p.id, { nome: p.nome, equipe: p.equipe, ...await trocarCodigo({ raiz, nome: p.id, pendente: p, code, buscar, agora }) }); } catch (e) { throw erro(502, e.message); }
+    try { gravarConexao(raiz, p.id, { nome: p.nome, ...p.site, equipe: p.equipe, ...await trocarCodigo({ raiz, nome: p.id, pendente: p, code, buscar, agora }) }); } catch (e) { throw erro(502, e.message); }
     return p.id;
+  }
+
+  // After the login the system can say who it is: completes the name and the logo found before it. An app from the catalog keeps its own.
+  async function identify(ident, serverInfo) {
+    const { url, doCatalogo, loginPage, siteName } = lerConexao(raiz, ident);
+    if (doCatalogo) return;
+    const kept = keptName(raiz, ident, url), found = await findIdentity({ raiz, id: ident, url, loginPage, siteName: kept ?? siteName, serverInfo, buscar, prazoMs: 5000, isWanted: () => temConexao(raiz, ident) });
+    // Cancelled while it was being looked for.
+    if (!temConexao(raiz, ident)) throw erro(404, 'Entre no app primeiro.');
+    const nome = kept ?? freeName(raiz, ident, found.nome ?? addressName(ident)), saved = lerConexao(raiz, ident);
+    if (saved.nome !== nome) gravarConexao(raiz, ident, { ...saved, nome });
   }
 
   // `muda`: the tool changes something, and each use asks for the "yes". `equipe`: the owner's choice so far. `jaEquipe`: marked already; taking the
@@ -133,32 +162,39 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
   async function ferramentas({ id: ident }) {
     const nome = id(ident);
     if (!temConexao(raiz, nome)) throw erro(404, 'Entre no app primeiro.');
-    const tools = await lerTools(nome), atual = lerIntegracoes(raiz)[nome], ligadas = new Set(atual?.tools ?? []), podeEquipe = hasLogin(raiz, nome), jaEquipe = atual?.equipe === true;
-    return { id: nome, nome: String(lerConexao(raiz, nome).nome ?? nome), marca: marcaDaFonte(raiz, nome) ?? null, resumo: resumirTools(tools), podeEquipe, jaEquipe, jaLigado: Boolean(atual), equipe: podeEquipe && (jaEquipe || lerConexao(raiz, nome).equipe === true), ferramentas: tools.map(t => ({ nome: nomeExposto(t), titulo: humanizarTool(t), muda: nomeExposto(t) !== t.name, ligada: atual ? ligadas.has(nomeExposto(t)) : true })) };
+    const { tools, serverInfo } = await readApp(nome);
+    await identify(nome, serverInfo);
+    const atual = lerIntegracoes(raiz)[nome], ligadas = new Set(atual?.tools ?? []), podeEquipe = hasLogin(raiz, nome), jaEquipe = atual?.equipe === true;
+    return { id: nome, nome: keptName(raiz, nome, lerConexao(raiz, nome).url) ?? String(lerConexao(raiz, nome).nome ?? nome), marca: marcaDaFonte(raiz, nome) ?? null, resumo: resumirTools(tools), podeEquipe, jaEquipe, jaLigado: Boolean(atual), equipe: podeEquipe && (jaEquipe || lerConexao(raiz, nome).equipe === true), ferramentas: tools.map(t => ({ nome: nomeExposto(t), titulo: humanizarTool(t), muda: nomeExposto(t) !== t.name, ligada: atual ? ligadas.has(nomeExposto(t)) : true })) };
   }
 
-  // Releases every tool to the owner. `equipe: true` in the answer: the owner chose that the team uses it, here or with the address, and
-  // team-connections.mjs puts the mark.
-  async function confirmar({ id: ident, equipe }) {
+  // Releases every tool to the owner. `nome`: sent only when the owner changed it; from then on nothing automatic touches it.
+  // `equipe: true` in the answer: the owner chose that the team uses it, here or with the address, and team-connections.mjs puts the mark.
+  async function confirmar({ id: ident, equipe, nome: typed }) {
     if (equipe !== undefined && typeof equipe !== 'boolean') throw erro(400, 'Pedido inválido.');
+    const chosen = cleanName(typed);
+    if (typed !== undefined && !chosen) throw erro(400, 'Escreva um nome para o sistema.');
     const nome = id(ident), podeEquipe = hasLogin(raiz, nome);
     if (equipe && !podeEquipe) throw erro(400, 'Este sistema não pede login, então a equipe não pode usar.');
     const tools = await lerTools(nome);
     if (!tools.length) throw erro(400, 'Este app não tem ferramentas para liberar.');
     const atual = lerIntegracoes(raiz);
     if (atual[nome] && atual[nome].login !== 'oauth') throw erro(409, 'Já existe uma integração com esse nome.');
-    const novo = { ...atual, [nome]: { ativa: true, login: 'oauth', nome: String(lerConexao(raiz, nome).nome ?? nome).replace(/[\n<>]/g, '').slice(0, 40) || nome, url: lerConexao(raiz, nome).url, tools: tools.map(nomeExposto).sort(), ...(atual[nome]?.equipe && { equipe: true, definitions: definitionsOf(tools) }) } };
+    const { url, nome: found, doCatalogo } = lerConexao(raiz, nome), kept = keptName(raiz, nome, url), automatic = cleanName(found) || nome;
+    const shownName = chosen || kept || (doCatalogo ? automatic : freeName(raiz, nome, automatic));
+    const novo = { ...atual, [nome]: { ativa: true, login: 'oauth', nome: shownName, ...((chosen || (kept && atual[nome].namedByOwner)) && { namedByOwner: true }), url, tools: tools.map(nomeExposto).sort(), ...(atual[nome]?.equipe && { equipe: true, definitions: definitionsOf(tools) }) } };
     try { validarIntegracoes(novo); } catch { throw erro(400, 'Não foi possível liberar essas ferramentas.'); }
     const arq = arquivoIntegracoes(raiz);
     gravarAtomico(arq, JSON.stringify(novo, null, 2) + '\n');
     return { id: nome, liberadas: novo[nome].tools.length, ...((equipe ?? (podeEquipe && lerConexao(raiz, nome).equipe === true)) && { equipe: true }) };
   }
 
-  // Cancel: throws away only the pending token; a source already released in integracoes.json is not discarded here.
+  // Cancel: throws away only the pending token and the logo; a source already released in integracoes.json is not discarded here.
   async function descartar({ id: ident }) {
     const nome = id(ident);
     if (lerIntegracoes(raiz)[nome]) throw erro(409, 'Esta fonte já está conectada.');
     rmSync(arquivoConexao(raiz, nome), { force: true });
+    deleteBrand(raiz, nome);
     return { id: nome };
   }
 
@@ -197,13 +233,13 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
     if (atual[nome]?.login !== 'oauth') throw erro(400, 'Esta fonte não foi conectada pelo painel.');
     let revogado = false;
     try { revogado = await revogar({ conexao: lerConexao(raiz, nome), buscar }); } catch {}
-    const { [nome]: _, ...resto } = atual;
+    // Read again: another system may have been renamed during the wait above.
+    const { [nome]: _, ...resto } = lerIntegracoes(raiz);
     const arq = arquivoIntegracoes(raiz);
     gravarAtomico(arq, JSON.stringify(resto, null, 2) + '\n');
     rmSync(arquivoConexao(raiz, nome), { force: true });
     deleteRegistrations(raiz, nome);
-    const marcas = pastaFontes(raiz);
-    try { for (const f of readdirSync(marcas)) if (/^[a-z0-9_]+\.(svg|png|ico)$/.test(f) && f.slice(0, f.lastIndexOf('.')) === nome) rmSync(join(marcas, f), { force: true }); } catch {}
+    deleteBrand(raiz, nome);
     return { id: nome, revogado };
   }
 

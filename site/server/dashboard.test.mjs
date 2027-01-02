@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { linkAsyncOuPular } from '../../ops/tests/fs-fixture.mjs';
 import { arquivoAgentes, arquivoConexao, arquivoCrons, relativo, relErros } from '../../ops/common/paths.mjs';
 import { registrarAviso } from '../../ops/operations/notices.mjs';
+// The desktop app opens without a password: run from inside it, the tests would inherit that.
+delete process.env.BRAIN_SUPERVISOR;
 const agora = Date.parse('2026-10-09T10:00:00Z');
 // Health block queries local agent; here answer fixed so test does not touch network.
 const buscar = async () => ({ json: async () => ({ ready: true, failing: [] }) });
@@ -142,7 +144,7 @@ test('outside integrations only say configured with active valid manifest and ow
  await gravar(relativo.integracoes,{composio:{...manifesto.composio,ativa:false}});assert.equal((await snapshot({raiz,agora,buscar})).conexoes.find(c=>c.id==='composio').estado,'não configurado');
 });
 test('configured Composio does not claim email and Drive linked',async t=>{
- const {snapshot}=await import('./state.mjs');const {raiz,gravar}=await fixture(t);await gravar(relativo.pessoas,{ana:{dono:true}});await gravar(relativo.integracoes,{composio:{url:'${COMPOSIO_URL}',tools:['NOME_EXATO']}});const e=await snapshot({raiz,agora,buscar});assert.equal(e.conexoes.find(c=>c.id==='composio')?.estado,'configurado');{const c=e.conexoes.find(c=>c.id==='email');assert.equal(c.estado,'sem medição');assert.equal(c.nota,'Composio configurada; serviço sem medição');}assert.equal(e.conexoes.find(c=>c.id==='drive'),undefined);
+ const {snapshot}=await import('./state.mjs');const {raiz,gravar}=await fixture(t);await gravar(relativo.pessoas,{ana:{dono:true}});await gravar(relativo.integracoes,{composio:{url:'${COMPOSIO_URL}',tools:['NOME_EXATO']}});const e=await snapshot({raiz,agora,buscar});assert.equal(e.conexoes.find(c=>c.id==='composio')?.estado,'configurado');{const c=e.conexoes.find(c=>c.id==='email');assert.deepEqual([c.estado,c.via,c.nota],['sem conta','composio',undefined]);}assert.equal(e.conexoes.find(c=>c.id==='drive'),undefined);
 });
 test('cron has own last run and result; system and brain events stay',async t=>{
  const {snapshot}=await import('./state.mjs');const {raiz,gravar}=await fixture(t);
@@ -330,10 +332,10 @@ test('connections sum active Composio accounts, without touching network', async
  await gravar(relativo.pessoas,{ana:{dono:true}}); await gravar(relativo.integracoes,{composio:{ativa:true,modo:'leitura',url:'${COMPOSIO_MCP_URL}',headers:{Authorization:'Bearer ${COMPOSIO_MCP_TOKEN}'},tools:['GMAIL_FETCH_EMAILS']}});
  const contas=[{toolkit:'gmail',conta:'a@x.com'},{toolkit:'googlesheets',conta:'a@x.com'},{toolkit:'one_drive',conta:''}];
  const c=(await snapshot({raiz,agora,buscar,contasComposio:contas})).conexoes;
- assert.equal(c.find(f=>f.id==='email').estado,'configurado'); assert.equal(c.find(f=>f.id==='email').nota,'via Composio · a@x.com');
+ assert.equal(c.find(f=>f.id==='email').estado,'configurado'); assert.equal(c.find(f=>f.id==='email').nota,'a@x.com');
  assert.equal(c.find(f=>f.id==='drive'),undefined);
  assert.equal(c.find(f=>f.id==='googlesheets').nome,'Google Sheets');
- assert.equal(c.find(f=>f.id==='one-drive').nome,'OneDrive'); assert.equal(c.find(f=>f.id==='one-drive').nota,'via Composio');
+ assert.equal(c.find(f=>f.id==='one-drive').nome,'OneDrive'); assert.deepEqual([c.find(f=>f.id==='one-drive').via,c.find(f=>f.id==='one-drive').nota],['composio',undefined]);
  await gravar(relativo.pessoas,{ana:{}}); assert.equal((await snapshot({raiz,agora,buscar,contasComposio:contas})).conexoes.length,5);
  const corpo={successful:true,data:{results:{gmail:{status:'active',accounts:[{status:'active',user_info:{email:'a@x.com'}}]},excel:{status:'initiated',accounts:[]},notion:{status:'active',accounts:[]},slack:{status:'active',accounts:[{status:'active'}]}}}};
  const chamar=async()=>({content:[{type:'text',text:JSON.stringify(corpo)}]});
@@ -355,18 +357,18 @@ test('Composio only queried by button: state does not fetch, POST asks csrf and 
  const login=await fetch(url+'/entrar',{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({usuario:'dono',senha:'segredo'})});
  const h={cookie:login.headers.get('set-cookie').split(';')[0]}; const post=(cab={})=>fetch(url+'/api/composio/atualizar',{method:'POST',headers:{...h,'content-type':'application/json',...cab},body:'{}'});
  const nota=async()=>(await (await fetch(url+'/api/estado',{headers:h})).json()).conexoes.find(c=>c.id==='email').nota;
- assert.equal(await nota(),'Composio configurada; serviço sem medição'); assert.equal(chamadas,0);
+ assert.equal(await nota(),undefined); assert.equal(chamadas,0);
  assert.equal((await post()).status,403); assert.equal(chamadas,0);
  const {csrf}=await (await fetch(url+'/api/agente',{headers:h})).json();
  const ok=await post({'x-painel-csrf':csrf}); assert.equal(ok.status,200); assert.equal((await ok.json()).contas.length,3);
- assert.equal(await nota(),'via Composio · a@x.com'); const antes=chamadas; await nota(); assert.equal(chamadas,antes);
+ assert.equal(await nota(),'a@x.com'); const antes=chamadas; await nota(); assert.equal(chamadas,antes);
  const fontes=async()=>(await (await fetch(url+'/api/estado',{headers:h})).json()).conexoes; const f=await fontes();
  assert.equal(f.find(c=>c.id==='googlesheets').marca,'/marcas/composio/googlesheets.svg'); assert.equal(f.find(c=>c.id==='linkedin').marca,undefined); assert.equal(f.find(c=>c.id==='email').marca,undefined);
  const svg=await fetch(url+'/marcas/composio/googlesheets.svg',{headers:h}); assert.equal(svg.status,200); assert.equal(svg.headers.get('content-type'),'image/svg+xml'); assert.match(svg.headers.get('cache-control'),/max-age=86400/); assert.match(svg.headers.get('content-security-policy'),/default-src 'none'/);
  assert.equal((await fetch(url+'/marcas/composio/linkedin.svg',{headers:h})).status,404); assert.notEqual((await fetch(url+'/marcas/composio/googlesheets.svg',{redirect:'manual'})).status,200);
  const n=baixados.length; await post({'x-painel-csrf':csrf}); assert.equal(baixados.length-n,2);
  const {marcaFonte}=await import('../public/galaxy.mjs'); assert.match(marcaFonte('googlesheets',null,'/marcas/composio/googlesheets.svg').miolo,/<image href="\/marcas\/composio\/googlesheets.svg"/); assert.equal(marcaFonte('googlesheets',null,'http://x/a.svg'),null);
- falhar=true; const ruim=await post({'x-painel-csrf':csrf}); assert.equal(ruim.status,502); assert.match((await ruim.json()).erro,/Composio/); assert.equal(await nota(),'via Composio · a@x.com');
+ falhar=true; const ruim=await post({'x-painel-csrf':csrf}); assert.equal(ruim.status,502); assert.match((await ruim.json()).erro,/Composio/); assert.equal(await nota(),'a@x.com');
 });
 
 test('Composio accounts survive dashboard restart', async t => {
