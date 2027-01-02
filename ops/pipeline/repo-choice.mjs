@@ -22,24 +22,27 @@ const REPO_WORD = "(?:repo|repositorio|repository|projeto|project)";
 const escaped = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Whole words only. What is glued by "-", "/" or "." is another name, a path or an address.
 const standing = (pattern) => new RegExp(`(?<![\\p{L}\\p{N}_/#@]|[\\p{L}\\p{N}][.-])${pattern}(?![\\p{L}\\p{N}_/]|[.-][\\p{L}\\p{N}])`, "gu");
-// A common word as a name, next to "repo" or "project": bare ("repo tasks", "the tasks repo"), marked ('repo "tasks"', "the `tasks` repo") or after a colon ("repo: tasks").
-// Marked or after a colon it has to be all there is: "projeto: tasks que somem" and 'projeto "tasks atrasadas"' are about the tasks.
-const MARK = "[\"'`*“”‘’«»()<>\\[\\]]", ALONE = "(?=[^\\S\\n]*(?:$|[^\\p{L}\\p{N}\\s]|\\n))";
-const called = (name) => `(?:(?<=\\b${REPO_WORD}\\s)${name}|${name}(?=\\s${REPO_WORD}\\b)|(?<=\\b${REPO_WORD}${MARK}*\\s*${MARK}+)${name}(?=${MARK})|(?<=${MARK})${name}(?=${MARK}+\\s${REPO_WORD}\\b)`
-  + `|(?<=\\b${REPO_WORD}${MARK}*\\s?:${MARK}*\\s*${MARK}*)${name}${ALONE})`;
+// A common word as a name, next to "repo" or "project": bare ("repo tasks", "the tasks repo"), marked ('repo "tasks"', "the `tasks` repo") or after a colon ("repo: tasks please").
+// Marked, it has to be all there is between the marks: 'projeto "tasks atrasadas"' is about the tasks. After "projeto:" with more words behind it ("projeto: tasks, filtros e busca")
+// it may be the name or the subject: that is `doubtful`, and the task asks. "repo: tasks que somem" is about the tasks.
+const MARK = "[\"'`*“”‘’«»()<>\\[\\]]", ALONE = "(?=[^\\S\\n]*(?:$|[^\\p{L}\\p{N}\\s,]|\\n|,?\\s*(?:por favor|please)\\b))", THAT = "(?!\\s+(?:que|that|which)\\b)";
+const colon = (word) => `(?<=\\b${word}${MARK}*\\s?:\\**[^\\S\\n]*)`;
+const called = (name) => `(?:(?<=\\b${REPO_WORD}\\**\\s)${name}|${name}(?=\\s\\**${REPO_WORD}\\b)|(?<=\\b${REPO_WORD}${MARK}*\\s*${MARK}+)${name}(?=${MARK})|(?<=${MARK})${name}(?=${MARK}+\\s\\**${REPO_WORD}\\b)`
+  + `|(?<=\\b${REPO_WORD}${MARK}*\\s?:${MARK}*\\s*${MARK}*)${name}${ALONE}|${colon("(?:repo|repositorio|repository)")}${name}${THAT})`;
+const doubtful = (name) => `${colon("(?:projeto|project)")}${name}${THAT}`;
 const GLUED = "[._-]+", GAP = `(?:${GLUED}|\\s+)`;
 
 /**
- * The repositories one owner text speaks of. `written`: as owner/name; `named`: by the whole name, also with spaces; `pieces`: by a word only that name has;
- * `shared`: word -> the repositories that have it, when several do. The longest name takes its words: "minha loja web" is not about minha-loja.
+ * The repositories one owner text speaks of. `written`: as owner/name; `named`: by the whole name, also with spaces; `pieces`: by a word only that name has,
+ * or by a common word that may be its name; `shared`: word -> the repositories that have it, when several do. The longest name takes its words: "minha loja web" is not about minha-loja.
  */
 export function spokenOf(text, repos) {
   // "aí" (there) would read as "ai" without its accent.
   text = String(text ?? "").replace(/\.git\b/gi, "").replace(/(?<!\p{L})a\u00ed(?!\p{L})/giu, "|");
   const all = new Map(repos.map((r) => [key(r), r])), written = new Set(), named = new Set(), pieces = new Set(), shared = new Map();
   for (const slug of reposDoPedido(text, { conhecidos: [...all.values()].map((r) => r.split("/")[0]) })) { if (!all.has(key(slug))) all.set(key(slug), slug); written.add(key(slug)); }
-  // Line by line: the end of a line ends what was said after a colon.
-  let left = text.replace(/\S*github\.com\/\S*/gi, " | ").split("\n").map(normalizar).join("\n");
+  // Line by line: the end of a line ends what was said after a colon. "_name_" is a mark like "*name*", not part of the word.
+  let left = text.replace(/\S*github\.com\/\S*/gi, " | ").replace(/(?<![\p{L}\p{N}_/.-])__?([^_\n]+)__?(?![\p{L}\p{N}_/.-])/gu, "*$1*").split("\n").map(normalizar).join("\n");
   const take = (pattern, start) => { let found = false; if (left.includes(start)) left = left.replace(standing(pattern), () => { found = true; return "|"; }); return found; };
   for (const k of all.keys()) take(escaped(k), k);
   const names = new Map();
@@ -47,8 +50,9 @@ export function spokenOf(text, repos) {
   for (const [name, which] of [...names].sort(([a], [b]) => b.length - a.length)) {
     const w = name.split(" ");
     // "to-do" and "de-para" are names only with their dash: with a space they are in any sentence.
-    const pattern = w.length === 1 && loose(name) ? called(name) : w.join(w.every(loose) ? GLUED : GAP);
-    if (take(pattern, w[0])) for (const k of which) named.add(k);
+    const common = w.length === 1 && loose(name);
+    if (take(common ? called(name) : w.join(w.every(loose) ? GLUED : GAP), w[0])) for (const k of which) named.add(k);
+    else if (common && take(doubtful(name), name)) { if (which.length === 1) pieces.add(which[0]); else shared.set(name, which); }
   }
   const having = new Map();
   for (const k of all.keys()) for (const w of new Set(words(k))) if (!loose(w) && !/^\p{N}+$/u.test(w)) having.set(w, [...(having.get(w) ?? []), k]);

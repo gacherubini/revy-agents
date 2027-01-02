@@ -639,6 +639,19 @@ comBanco("repo: a name that is a common word counts also when the owner marks it
   for (const said of ["melhora o projeto: tasks que somem da lista", 'vê no projeto "tasks atrasadas"', "ajusta o projeto (tasks somem)", 'cria duas "tasks"', "tira a lista de tasks: o projeto pede"]) await m.goes(LOJA, said, LOJA);
 });
 
+comBanco("repo: a name that is a common word, after \"repo:\", counts also with more words behind it; after \"project:\" those words leave a doubt, and it asks", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, "acme/tasks", "acme/tarefas"] }); await m.task(LOJA, { origem: S(5) });
+  for (const own of [null, LOJA]) for (const said of ["arruma no repo: tasks por favor", "arruma no repo: tasks e o topo também", "repo: tasks, arruma o topo", "fix it in the repo: tasks please", "**Repo:** tasks por favor", "arruma no **repo** tasks",
+    "fix the tasks **repo**", "arruma no repo _tasks_", "no projeto: tasks, por favor"]) await m.goes("acme/tasks", said, LOJA, { own });
+  for (const own of [null, LOJA]) for (const [said, repo] of [["no projeto: tarefas pra ontem", "acme/tarefas"], ["no projeto: tasks, filtros e busca precisam de ajuste", "acme/tasks"]]) await m.asks([LOJA, repo], said, LOJA, { own });
+  await m.goes("acme/tarefas", "no projeto: tarefas pra ontem", "acme/tarefas");
+  // The word opens what is said about the tasks, or a list on the next line.
+  for (const said of ["melhora o meu repo: tasks que somem da lista", "arruma no meu repo:\ntasks atrasadas somem", 'vê no repo: "tasks atrasadas"']) await m.goes(LOJA, said, LOJA);
+  const use = m.disse("muda a cor no repo: tasks e o rodapé na minha loja", { conversa: S(6), repo: () => null });
+  await use("criar", { pedido: "Mudar a cor", repo: "acme/tasks" }); await use("criar", { pedido: "Mudar o rodapé", repo: LOJA });
+  assert.deepEqual((await cardsDaOrigem(banco, S(6))).map((c) => c.repo), ["acme/tasks", LOJA]);
+});
+
 comBanco("repo: one GitHub refuses becomes the question; without its list a piece of a name asks; the agent's own text is never the owner's", async (t, banco) => {
   const m = picking(t, banco, { github: [LOJA, PAINEL, "acme/x"], denied: [LOJA] }); await m.task(LOJA, { origem: S(5) });
   for (const said of ["arruma o rodapé", "arruma o rodapé da loja"]) assert.match((await m.asks([LOJA], said, LOJA)).texto, /em qual repo.*O GitHub não deixou usar acme\/minha-loja/);
@@ -736,7 +749,7 @@ comBanco("change of repo: at once only if the message of now speaks of the new o
   await assert.rejects(m.clicar(en.id), recusa(409));
   // A repo named by a common word, marked or after a colon.
   m.seen.github = [LOJA, PAINEL, "acme/tasks"];
-  for (const said of ['põe no repo "tasks"', "põe no repo `tasks`", "põe no repo: tasks"]) { const x = await m.comPlano(); await swapTo(m, said, x, "acme/tasks"); assert.equal((await m.ler(x)).repo, "acme/tasks", said); }
+  for (const said of ['põe no repo "tasks"', "põe no repo `tasks`", "põe no repo: tasks", "põe no repo: tasks por favor"]) { const x = await m.comPlano(); await swapTo(m, said, x, "acme/tasks"); assert.equal((await m.ler(x)).repo, "acme/tasks", said); }
   // The old one may be in the sentence too, and the message may be tied to this task.
   await swapTo(m, "tira do acme/x e põe na loja", other, LOJA, { sobre: other.numero });
   assert.equal((await m.ler(other)).repo, LOJA);
