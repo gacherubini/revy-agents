@@ -19,3 +19,11 @@ export const EVENTS = [
   ...dev("15:46:10", "15:48:22", "15:51:58", 5), ...review("15:51:58", "15:52:23"), ...stage("qa", "15:52:23", "15:54:35"),
   ev("15:54:41", "pr"),
 ];
+// The same task back from its ready PR, 21 min later: the review finds something, then QA does, and the last tests start at 16:47:41.
+export const BACK = [
+  ev("16:15:41", "volta", { origem: "review" }), ...dev("16:15:41", "16:20:41", "16:24:41"), ...review("16:24:41", "16:28:41"),
+  ev("16:28:41", "last-check-start"), ev("16:34:41", "last-check", { ok: true }), ...stage("qa", "16:34:41", "16:39:41", [ev("16:39:41", "volta", { origem: "qa" })]),
+  ...dev("16:39:41", "16:42:41", "16:44:41"), ...review("16:44:41", "16:47:41"), ev("16:47:41", "last-check-start"),
+];
+// And its second ready PR.
+export const READY_AGAIN = [ev("16:57:41", "last-check", { ok: true }), ...stage("qa", "16:57:41", "17:04:41"), ev("17:04:41", "pr")];

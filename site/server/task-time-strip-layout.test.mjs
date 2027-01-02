@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { findChrome } from '../../ops/files/files.mjs';
 import { timeStrip } from '../../ops/pipeline/time-strip.mjs';
-import { CARD, EVENTS, at } from '../../ops/pipeline/time-strip.sample.mjs';
+import { BACK, CARD, EVENTS, READY_AGAIN, at } from '../../ops/pipeline/time-strip.sample.mjs';
 import { abrirQuadro, navegar, tarefa } from './fixtures/agents-board.mjs';
 
 const CHROME = findChrome(), sem = { skip: !CHROME, timeout: 180_000 };
@@ -35,9 +35,10 @@ async function measure(p, width, where) {
   pieces.slice(1).forEach((b, i) => assert.ok(Math.abs(b.x - pieces[i].r - 3) < 0.6, `${where}: gap ${b.x - pieces[i].r} after ${i}`));
   assert.ok(Math.abs(pieces.at(-1).r - track.r) < 1 && Math.abs(pieces[0].x - track.x) < 1, `${where}: the pieces fill the track`);
   const who = await box(p, '.ts-who'), say = await boxes(p, '.ts-say > *'), sum = await box(p, '.ts-sum'), replay = await boxes(p, '.ts-replay:not([hidden])');
+  const alone = await p.locator('.ts-who > *').count() === 0; // a gray piece has no character: the text takes its place
   for (const line of say) {
     assert.ok(line.x >= popup.x && line.r <= popup.r, `${where}: text out ${JSON.stringify(line)}`);
-    assert.ok(!crosses(line, who), `${where}: text over the character`);
+    assert.ok(alone || !crosses(line, who), `${where}: text over the character`);
     for (const other of [track, sum, ...replay]) assert.ok(!crosses(line, other), `${where}: text over ${JSON.stringify(other)}`);
   }
   assert.ok(who.x >= popup.x && who.r <= popup.r, `${where}: character out`);
@@ -198,4 +199,24 @@ test('the owner has their photo in the strip; the plan gets the whole popup, scr
   await p.getByRole('button', { name: 'Ver maior' }).click(); assert.ok(Math.abs((await room()).top) < 2, `short plan: ${JSON.stringify(await room())}`);
   const phone = await open(t, { largura: 390, altura: 844 });
   assert.equal(await phone.p.locator('.ta-maior').isVisible(), false); assert.deepEqual(phone.estado.erros, []);
+});
+
+test('back from a ready PR: a short mark however long it waited, and playing it again only when it ends again', sem, async (t) => {
+  // Three more days until it comes back.
+  const DAYS = 3 * 86_400_000, later = (list) => list.map((e) => ({ ...e, quando: new Date(Date.parse(e.quando) + DAYS).toISOString() }));
+  const again = { timeStrip: timeStrip({ ...CARD, estado: 'fazendo' }, [...EVENTS, ...later(BACK)], at('16:54:41') + DAYS), etapas: stages('review') };
+  const ready = { timeStrip: timeStrip(CARD, [...EVENTS, ...later([...BACK, ...READY_AGAIN])], at('20:00:00') + DAYS), etapas: stages(null) };
+  for (const [width, height, idioma, theme] of [[1440, 900, 'pt', 'dark'], [360, 780, 'en', 'light']]) {
+    const where = `${width} ${idioma}`, first = await open(t, { card: live(), detail: again, largura: width, altura: height, idioma, tema: theme });
+    assert.equal(await first.p.locator('.ts-sum').innerText(), '2 h 59 min'); assert.equal(await first.p.locator('.ts-replay').isVisible(), false, `${where}: still running`);
+    assert.match((await said(first.p))[0], /^Reviewer, 7 min$/);
+    const { p, estado } = await open(t, { detail: ready, largura: width, altura: height, idioma, tema: theme });
+    assert.equal(await p.locator('.ts-sum').innerText(), '3 h 9 min'); assert.equal(await p.locator('.ts-replay').isVisible(), true, `${where}: it ended again`);
+    const mark = await box(p, '.ts-track > .ts-ready');
+    assert.ok(mark.w >= 4 && mark.w <= 16, `${where}: mark ${mark.w}`);
+    await p.mouse.click(mark.x + mark.w / 2, mark.y + mark.h / 2); await p.waitForTimeout(450);
+    assert.deepEqual(await said(p), ['72 h 21 min', idioma === 'en' ? 'The PR was ready, waiting' : 'A PR ficou pronta, esperando']);
+    await measure(p, width, where); await foto(p, `faixa-volta-${width}-${idioma}`);
+    assert.deepEqual([...first.estado.erros, ...estado.erros], []);
+  }
 });

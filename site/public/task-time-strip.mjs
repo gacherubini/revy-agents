@@ -13,7 +13,7 @@ const STEP = 600; // ms on each piece while playing it again, at 1×
 const SPEEDS = [1, 2, 0.5];
 const roleOf = (papel) => (papel === 'seguranca' ? 'reviewer' : papel);
 const roleName = (role) => (role === 'you' ? tx('Você') : nomeDoPapel(role));
-const colour = (role) => (role === 'you' || role === 'idle' ? `ts-${role}` : classeDoPapel(role));
+const colour = ({ role, what }) => (role === 'you' || role === 'idle' ? `ts-${role}${what === 'ready' ? ' ts-ready' : ''}` : classeDoPapel(role));
 // The owner in the strip: the photo they chose on My profile, which the sidebar already shows, or `none` without one.
 const photo = () => document.querySelector('.eu-av img')?.getAttribute('src') ?? '';
 const me = (none) => { const src = photo(); if (!src) return none(); const img = el('img', { class: 'ts-me', alt: '', src }); img.addEventListener('error', () => img.replaceWith(none())); return img; };
@@ -22,7 +22,7 @@ const WHAT = {
   'fix-review': tx('Corrigiu o que a revisão achou'), 'fix-qa': tx('Corrigiu o que o teste achou'), 'fix-tests': tx('Corrigiu os testes'), fix: tx('Fez o que você pediu'),
   review: tx('Revisou o código'), 'review-ok': tx('Aprovou'), 'review-back': tx('Achou algo e devolveu'), qa: tx('Testou como um usuário'), 'qa-ok': tx('Aprovou'), 'qa-back': tx('Achou um problema e devolveu'),
   approval: tx('O plano esperou o seu sim'), answer: tx('Esperou a sua resposta'),
-  queue: tx('Na fila'), paused: tx('Parado por você'), limit: tx('Esperando o limite de uso voltar'), stuck: tx('Parado, esperando você retomar'), crash: tx('Interrompido'), turn: tx('Esperou a vez de testar'),
+  queue: tx('Na fila'), paused: tx('Parado por você'), limit: tx('Esperando o limite de uso voltar'), stuck: tx('Parado, esperando você retomar'), crash: tx('Interrompido'), turn: tx('Esperou a vez de testar'), ready: tx('A PR ficou pronta, esperando'),
   tests: tx('Rodou os testes'), 'tests-back': tx('Um teste falhou e voltou'),
 };
 const WAITING = { approval: tx('O plano espera o seu sim'), answer: tx('Esperando a sua resposta') };
@@ -170,7 +170,7 @@ export function createTimeStrip() {
       while (track.children.length < data.pieces.length) track.append(el('span', { 'aria-hidden': 'true' }));
       data.pieces.forEach((p, i) => {
         const b = track.children[i], kept = ['chosen', 'ahead'].filter((k) => b.classList.contains(k));
-        b.className = [colour(p.role), ...kept].join(' ');
+        b.className = [colour(p), ...kept].join(' ');
         b.style.setProperty('--g', String(p.to - p.from));
       });
       track.classList.toggle('many', data.pieces.length > 40);

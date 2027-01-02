@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { timeStrip } from "./time-strip.mjs";
 import { ESPEROU, SAIU } from "./heavy-turn.mjs";
-import { CARD, EVENTS, ev, at } from "./time-strip.sample.mjs";
+import { BACK, CARD, EVENTS, READY_AGAIN, ev, at } from "./time-strip.sample.mjs";
 
 const MIN = 60_000;
 const sum = (s, role) => s.pieces.filter((p) => p.role === role).reduce((a, p) => a + p.to - p.from, 0);
@@ -124,4 +124,48 @@ test("tests that ran out of time are the Dev's; a plan cancelled while it waited
   assert.deepEqual(s.pieces.map((p) => [p.role, p.what, Math.round((p.to - p.from) / MIN), p.writing == null ? null : p.writing / MIN]), [["dev", "code", 25, 5], ["idle", "stuck", 5, null], ["dev", "code", 2, null]]);
   const no = timeStrip({ ...C, estado: "cancelado" }, [ev("13:00:00", "etapa", { etapa: "produto" }), ev("13:02:00", "concluida", { etapa: "produto" }), ev("13:21:00", "cancelado")], at("15:00:00"));
   assert.deepEqual(says(no), ["pm:plan:2", "you:approval:19"]);
+});
+
+const short = (s) => s.pieces.map((p) => `${p.role}:${p.what}:${(p.to - p.from) / MIN}`);
+const worked = (s) => s.pieces.filter((p) => p.what !== "ready").reduce((a, p) => a + p.to - p.from, 0);
+const FIRST = timeStrip(CARD, EVENTS, at("20:00:00"));
+
+test("back from a ready PR, the strip goes on to now; the wait is one piece of no role, out of the total", () => {
+  const s = timeStrip({ ...CARD, estado: "fazendo" }, [...EVENTS, ...BACK], at("16:54:41"));
+  assert.equal(s.running, true);
+  assert.deepEqual(s.pieces.slice(0, 17), FIRST.pieces, "what came before the PR stays as it was");
+  assert.deepEqual(short(s).slice(17), ["idle:ready:21", "dev:fix-review:9", "reviewer:review-ok:4", "reviewer:tests:6", "qa:qa-back:5", "dev:fix-qa:5", "reviewer:review-ok:3", "reviewer:tests:7"]);
+  assert.equal(s.pieces.at(-1).to, at("16:54:41"));
+  assert.equal(s.total, FIRST.total + 39 * MIN); assert.equal(s.total, worked(s));
+  assert.deepEqual(["dev", "reviewer", "qa"].map((r) => (sum(s, r) - sum(FIRST, r)) / MIN), [14, 20, 5]);
+});
+
+test("ready or done after coming back, it ends at the second PR, with both rounds and the wait", () => {
+  const events = [...EVENTS, ...BACK, ...READY_AGAIN], ready = timeStrip(CARD, events, at("20:00:00"));
+  assert.equal(ready.running, false);
+  assert.equal(ready.pieces.at(-1).to, at("17:04:41"));
+  assert.deepEqual(short(ready).slice(-2), ["reviewer:tests:10", "qa:qa-ok:7"]);
+  assert.equal(ready.pieces.filter((p) => p.what === "ready").length, 1); assert.equal(ready.total, FIRST.total + 49 * MIN);
+  assert.deepEqual(timeStrip({ ...CARD, estado: "feito" }, [...events, ev("19:00:00", "feito")], at("20:00:00")), ready);
+});
+
+test("a ready PR that never came back ends there, whatever happens until the merge", () => {
+  const later = [ev("16:00:00", "gasto", { etapa: "resposta" }), wait("16:10:00"), ev("16:20:00", "pergunta", { id: "q" }), ev("19:00:00", "feito")];
+  assert.deepEqual(timeStrip({ ...CARD, estado: "feito" }, [...EVENTS, ...later], at("20:00:00")), FIRST);
+});
+
+test("a wait under 30 s stays and does not grow with the queue after it; just back, the queue is the running piece", () => {
+  const ready = [...DEV, ev("13:10:00", "pr"), ev("13:10:10", "volta", { origem: "conflito" })];
+  const s = timeStrip(C, [...ready, ev("13:10:15", "etapa", { etapa: "dev" })], at("13:15:10"));
+  assert.deepEqual(short(s), ["dev:code:10", `idle:ready:${10 / 60}`, "dev:fix:5"]); assert.equal(s.total, 15 * MIN);
+  const queued = timeStrip({ ...C, estado: "na-fila" }, ready, at("13:10:15"));
+  assert.equal(queued.running, true); assert.deepEqual(queued.pieces.slice(1).map((p) => [p.what, p.to - p.from]), [["ready", 10_000], ["queue", 5_000]]);
+  const stuck = timeStrip({ ...C, estado: "travou" }, [...ready, ev("13:10:11", "freio", { motivo: "x" })], at("19:00:00"));
+  assert.equal(stuck.running, false); assert.deepEqual(stuck.pieces.map((p) => p.what), ["code", "ready"], "stopped as it came back: no queue");
+});
+
+test("a question of the owner that changed nothing ends at its answer: the card is ready again with no new PR", () => {
+  const asked = [...DEV, ev("13:10:00", "pr"), ev("13:30:00", "volta", { origem: "dono" }), ev("13:30:00", "etapa", { etapa: "dev" }), ev("13:34:00", "gasto", { etapa: "dev" }), ev("13:34:00", "respondeu")];
+  const s = timeStrip({ ...C, estado: "feito" }, [...asked, ev("19:00:00", "feito")], at("20:00:00"));
+  assert.deepEqual(short(s), ["dev:code:10", "idle:ready:20", "dev:fix:4"]); assert.equal(s.total, 14 * MIN); assert.equal(s.running, false);
 });
