@@ -10,12 +10,15 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { mkdir, rename, rm, statfs } from "node:fs/promises";
+import { lstat, mkdir, readdir, rename, rm, statfs } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { bancoEmbutido } from "./database.mjs";
 import { garantirNode, killLooseTask, limparSobrasDoLocal, matarArvore, rodarTarefa, tirarQuarentena } from "./local-mode.mjs";
 import { pastasDeDados } from "./paths.mjs";
+
+// Electron's `fs` takes a .asar file for a folder: it could neither copy nor delete a project that has one. The app itself isn't packed in one.
+process.noAsar = true;
 
 // What the screen shows when the problem is this computer, and not the file or the key. The cause goes to the log.
 const NOT_OPENED = "Não deu para abrir o backup. Tente de novo.";
@@ -36,7 +39,6 @@ const serverShowsUp = () => pause(500);
 
 const firstExisting = (path) => { while (!existsSync(path) && dirname(path) !== path) path = dirname(path); return path; };
 const sizeOr0 = (file) => { try { return statSync(file).size; } catch { return 0; } };
-const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
 
 // Free space where the folder is, and the disk's name as the person knows it.
 async function spaceOf(folder) {
@@ -71,6 +73,21 @@ async function remove(folder) {
       await pause(100);
     }
   }
+}
+
+// Did any file of the folder change from `since` on? One that can't be looked at may have. The Mac writes .DS_Store when the folder is looked at.
+async function changedSince(folder, since) {
+  try {
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) { if (await changedSince(path, since)) return true; }
+      else if (entry.name !== ".DS_Store") {
+        const { mtimeMs, ctimeMs } = await lstat(path);
+        if (Math.max(mtimeMs, ctimeMs) >= since) return true;
+      }
+    }
+    return false;
+  } catch { return true; }
 }
 
 // `data`: the app's data folder; `home`: the person's; `exe`: the executable becoming Node; `currentInstall()`: { owner, folder } of the
@@ -125,13 +142,19 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
   const loadWriter = async () => { writeAtomic ??= (await fromEngine("ops/common/util.mjs")).gravarAtomico; };
   // `flush`: the power may go right after the first renaming.
   const note = (record) => writeAtomic(journal, JSON.stringify(record), 0o600, { flush: true });
+  // null when there is none. One that is there and can't be read rejects: taken for none, the app would go on over pieces half exchanged.
+  const readJournal = () => { try { return JSON.parse(readFileSync(journal, "utf8")); } catch (e) { if (e.code === "ENOENT") return null; throw e; } };
   const databaseIn = (folder) => bancoEmbutido({ bin: resources.postgres, dados: folder, log });
 
   // Everything as before the restore. What had already gone is renamed back; a piece still at `from` never left it.
   async function undo({ placed, ...record }) {
     if (placed) note(record);
     for (const { from, to, old } of [...(record.moves ?? [])].reverse()) {
-      if (!existsSync(to)) continue;
+      if (!existsSync(to)) {
+        // In neither place: its disk isn't here. Ending now would forget the way back and delete the copy.
+        if (old && !existsSync(from)) throw Object.assign(new Error("piece missing"), { code: "ENOENT" });
+        continue;
+      }
       // Another program made this one again meanwhile (an OpenClaw the person has on does): it gives way, and isn't deleted either.
       if (old && existsSync(from)) await move(from, `${from}-${BEFORE}${timeStamp()}-2`);
       if (!existsSync(from)) await move(to, from);
@@ -141,14 +164,17 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
   }
   // What is left over. What can't go now stays for the next start, and `old` is what an earlier restore already left; by then there is nothing
   // to rename back, and the journal says so with `leftovers`.
-  async function clean({ stages, copy, done, old = [] }) {
+  async function clean({ stages, copy, done, moves, old = [] }) {
     try {
       // First the journal without the moves: from here on nothing may be renamed back, whatever the person puts there.
-      note({ stages, copy, done, old, leftovers: true });
+      // With none, a full disk that refuses the journal is only freed by deleting.
+      try { note({ stages, copy, done, old, leftovers: true }); } catch (e) { if (moves?.length) throw e; }
       for (const folder of [database, join(stages.data, "pg"), join(stages.data, "no-pg")]) await databaseIn(folder).parar(); // a build or a copy cut in the middle left it on
       let held = null;
       for (const path of [...Object.values(stages), copy, ...old]) {
-        if (path && [STAGE, BEFORE].some((mark) => basename(path).startsWith(mark))) await remove(path).catch((e) => { held = e; });
+        if (!path || ![STAGE, BEFORE].some((mark) => basename(path).startsWith(mark))) continue;
+        if (existsSync(dirname(path))) await remove(path).catch((e) => { held = e; });
+        else held = { code: "ENOENT" }; // its disk isn't here
       }
       if (held) throw held;
       await rm(journal, { force: true });
@@ -194,16 +220,26 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
     return { install: here, loose };
   }
 
-  async function place({ target, here, built, record, stamp, config }, tell) {
+  // `copiedAt`: when the copy of the installation here started.
+  async function place({ target, here, built, record, stamp, copiedAt, config }, tell) {
     const { stages } = record, { install, loose } = here, { perfil } = opened;
     const tellMoved = (part) => tell({ passo: "place", texto: "Pondo tudo no lugar", fracao: part * 0.95, teto: 0.95 });
     tellMoved(0);
     // Checked again: building took minutes.
     const problem = (!install && (await folderProblem(target))) || (JSON.stringify(await whatIsHere(perfil)) === JSON.stringify(here) ? null : "needs-yes");
     if (problem) throw Object.assign(new Error(problem), { refusal: problem });
-    const old = install ? [[target, stages.folder], [install.state, stages.home], [database, stages.data]].map(([from, stage]) => ({ from, to: join(stage, "before"), old: true })) : [];
-    const aside = loose.map((from) => ({ from, to: `${from}-${BEFORE}${stamp}`, old: true }));
-    const moves = [...[...old, ...aside].filter(({ from }) => existsSync(from)), ...built.moves];
+    const setAside = (from) => ({ from, to: `${from}-${BEFORE}${stamp}`, old: true }), replaced = (from, stage) => ({ from, to: join(stage, "before"), old: true });
+    const old = [], aside = loose.map(setAside);
+    // What the person wrote after the copy started may not be in it: then the old folder isn't deleted either.
+    if (install) for (const [from, stage] of [[target, stages.folder], [install.state, stages.home]]) {
+      if (!existsSync(from)) continue;
+      if (await changedSince(from, copiedAt)) aside.push(setAside(from));
+      else old.push(replaced(from, stage));
+    }
+    if (install) old.push(replaced(database, stages.data));
+    // A login made while it was being built stays.
+    const entering = built.moves.filter(({ to, login }) => !(login && existsSync(to)));
+    const moves = [...[...old, ...aside].filter(({ from }) => existsSync(from)), ...entering];
     Object.assign(record, { moves, emptyFolder: !install && existsSync(target) ? target : null });
     note(record);
     // Empty, or with only what the system puts in a folder; of the other two, what a start cut in the middle left.
@@ -226,10 +262,14 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
     tell({ passo: "check", texto: "Conferindo este computador", fracao: 0, teto: 0.9 });
     // One that could not be undone comes first: its journal is the only way back.
     await loadWriter();
-    const pending = readJson(journal);
-    if (pending) try { await settle(pending); } catch (e) { return refuse("place-failed", { cause: e.code, stuck: true }); }
+    let left;
+    try {
+      const pending = readJournal();
+      if (pending) await settle(pending);
+      left = readJournal();
+    } catch (e) { return refuse("place-failed", { cause: e.code ?? e.name, stuck: true }); }
     // What still could not be deleted: the new journal takes the place of that one, and must not forget it.
-    const left = readJson(journal), old = left ? [...Object.values(left.stages), left.copy, ...(left.old ?? [])].filter(Boolean) : [];
+    const old = left ? [...Object.values(left.stages), left.copy, ...(left.old ?? [])].filter(Boolean) : [];
     const here = await whatIsHere(perfil), { install } = here;
     if ((install || here.loose.length) && replace !== true) return refuse("needs-yes");
     if (install) target = install.folder; // the app has one database: in another folder, the old one would be left without it
@@ -265,12 +305,13 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
       const common = { key, home, database, stages, postgres: resources.postgres };
       // The process that builds outlives an app that dies: the next start needs its number.
       const inJournal = { aoProgresso: tell, onStart: (child) => { building = child; note({ ...record, pid: child.pid }); if (leaving) matarArvore(child); } };
+      const copiedAt = Date.now();
       const kept = install && await task("keep-copy", { ...common, workspace: target, perfil: install.perfil, state: install.state, folder: record.copy }, inJournal);
       const built = kept?.code ? kept : await task("build-restore", { ...common, opened: join(folder, "files"), name, perfil, folder: target, fullAccess: fullAccess === true, ghConfig: places.ghConfig }, inJournal);
       if (leaving) throw new Error("discarded");
       if (built.moves) {
         // The configuration of an installation already prepared: the app opens inside it, without the first setup.
-        const setAside = await place({ target, here, built, record, stamp, config: { modo: "local", workspace: target, dono: slug, endereco: null, conectarVisto: true } }, tell);
+        const setAside = await place({ target, here, built, record, stamp, copiedAt, config: { modo: "local", workspace: target, dono: slug, endereco: null, conectarVisto: true } }, tell);
         // From here on it is restored: what can't be deleted now goes at the next start.
         await clean({ ...record, copy: undefined, done: true });
         await erase().catch(() => {});
@@ -354,23 +395,26 @@ export function createRestore({ data, home, exe = process.execPath, resources, c
     // Is there a restore that didn't end, for `recover`? false, "finish" (everything is already in its place) or "undo". Leftovers still to be
     // deleted don't count: the restore ended.
     pending() {
-      const record = readJson(journal);
+      let record;
+      try { record = readJournal(); } catch { return "undo"; }
       return !record || record.leftovers ? false : record.placed ? "finish" : "undo";
     },
 
     // When the app starts, before any service: a restore cut in the middle is undone ("undone"), or ended when everything was already in
-    // its place ("finished"), and what was open and unencrypted goes. "stuck": a piece could not go back, because another program holds it.
+    // its place ("finished"), and what was open and unencrypted goes. "stuck": a piece could not go back, because another program holds it or its disk isn't here.
     // Then nothing may be turned on or set up: calling it again tries again.
     recover() {
       return inTurn(async () => {
         await loadWriter();
-        const record = readJson(journal);
         let outcome = "nothing";
-        if (record) try {
-          if (record.pid && await killLooseTask(record.pid)) await serverShowsUp();
-          await turnOff(currentInstall()?.folder);
-          outcome = await settle(record);
-        } catch (e) { log(`restore: not undone: ${e.code}`); outcome = "stuck"; }
+        try {
+          const record = readJournal();
+          if (record) {
+            if (record.pid && await killLooseTask(record.pid)) await serverShowsUp();
+            await turnOff(currentInstall()?.folder);
+            outcome = await settle(record);
+          }
+        } catch (e) { log(`restore: not undone: ${e.code ?? e.name}`); outcome = "stuck"; }
         await erase().catch(() => {});
         return outcome;
       });

@@ -197,6 +197,55 @@ test("recover: what can't go back yet stops the app from going on, and the next 
   assert.deepEqual(await restoredRows(a, folder), rows);
 });
 
+test("recover: with the disk of the folder disconnected nothing is given up, and everything goes back once it is here", { skip: NO_RESTORE, timeout: 180_000 }, async () => {
+  const { app: source } = await databases(), { file } = await makeBackup({ dump: source.dump });
+  for (const at of ["place 1", "place 4", "place 7"]) {
+    const a = app({ postgres: BIN }), { folder, rows } = await installHere(a), before = mine(a), disk = dirname(folder);
+    await killedAt(a, at, { file, folder, replace: true, install: { owner: "beto-lima", folder } });
+    renameSync(disk, `${disk}-away`);
+    for (const _again of [1, 2]) assert.deepEqual([await a.recover(), a.pending(), copiesOf(a).length], ["stuck", "undo", 1], at);
+    renameSync(`${disk}-away`, disk);
+    assert.equal(await a.recover(), "undone", at);
+    assert.deepEqual([mine(a), stages(a), copiesOf(a)], [before, [], []], at);
+    assert.deepEqual(await restoredRows(a, folder), rows, at);
+  }
+});
+
+test("recover: a journal that can't be read stops the app, and isn't taken for none", { skip: NO_RESTORE, timeout: 120_000 }, async () => {
+  const { app: source } = await databases(), { file } = await makeBackup({ dump: source.dump }), a = app({ postgres: BIN }), { folder, rows } = await installHere(a), before = mine(a), journal = join(a.data, "restore.json");
+  await killedAt(a, "place 4", { file, folder, replace: true, install: { owner: "beto-lima", folder } });
+  chmodSync(journal, 0);
+  await a.open({ file });
+  assert.deepEqual([a.pending(), await a.restore({ replace: true }), await a.recover()], ["undo", { ok: false, code: "place-failed", step: "check", stuck: true }, "stuck"]);
+  chmodSync(journal, 0o600);
+  assert.equal(await a.recover(), "undone");
+  assert.deepEqual(mine(a), before);
+  assert.deepEqual(await restoredRows(a, folder), rows);
+});
+
+test("replace: what the person wrote after the copy started is set aside and not deleted, and a login made meanwhile stays", { skip: NO_RESTORE, timeout: 180_000 }, async () => {
+  for (const where of ["folder", "state"]) {
+    let here, wrote = false;
+    const { a, here: installed, source } = await exchange({ onProgress: (p) => {
+      if (p.passo !== "chats" || wrote || !here) return;
+      wrote = true;
+      put(here[where], { "novo.md": "trabalho de agora\n" });
+      put(a.home, { ".claude/.credentials.json": "login de agora" });
+    } });
+    here = installed;
+    const had = { ...inside(here[where]) }, done = await a.restore({ replace: true });
+    assert.equal(done.ok, true, a.lines.join("\n"));
+    assert.ok(wrote);
+    assert.equal(done.setAside.length, 1, where);
+    assert.ok(done.setAside[0].startsWith(`${here[where]}-antes-de-restaurar-`), done.setAside[0]);
+    assert.equal(readFileSync(join(done.setAside[0], "novo.md"), "utf8"), "trabalho de agora\n");
+    assert.deepEqual(without(inside(done.setAside[0]), "novo.md"), had);
+    assert.ok(!existsSync(join(here[where], "novo.md")), "the two are not mixed");
+    assert.equal(readFileSync(join(a.home, ".claude", ".credentials.json"), "utf8"), "login de agora");
+    assert.deepEqual([stages(a), await restoredRows(a, here.folder)], [[], source.rows]);
+  }
+});
+
 // Whose profile that installation is can't be read: ~/.openclaw may be the person's own OpenClaw.
 test("replace: an installation with a damaged cliente.json never claims OpenClaw's default profile", { skip: NO_RESTORE, timeout: 120_000 }, async () => {
   const { app: source } = await databases(), { file } = await makeBackup({ dump: source.dump }), a = app({ postgres: BIN }), { folder, state } = await installHere(a);

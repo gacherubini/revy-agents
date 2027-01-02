@@ -25,6 +25,9 @@ import { extrairComTar, pacoteDaVersao } from "./openclaw-prebuilt.mjs";
 import { trocarPortaDaUrl } from "./local-logic.mjs";
 import { fracaoDoArquivo, leitorDoNpm, npmQueConta } from "./progress-npm.mjs";
 
+// Electron's `fs` takes a .asar file for a folder, and a backup may bring a project that has one.
+process.noAsar = true;
+
 const dizer = (objeto) => process.stdout.write(`${JSON.stringify(objeto)}\n`);
 const progresso = (passo, texto, extra = {}) => dizer({ passo, texto, ...extra });
 
@@ -248,10 +251,12 @@ async function readBackup({ motor, file, key, folder, pgRestore }, onProgress) {
   onProgress({ fracao: 0.9, teto: 1 });
 
   const has = (...path) => existsSync(join(opened, ...path));
-  const name = readdirSync(opened).find((n) => has(n, "config", "cliente.json"));
+  const name = readdirSync(opened).find((n) => lstatSync(join(opened, n)).isDirectory() && has(n, "config", "cliente.json"));
   if (!name) return { code: has(".env") || has("estado") ? "server-without-docker" : "not-a-backup" };
   const ws = join(opened, name);
   if (!has(NOME_DUMP) || !has(name, ".env") || !existsSync(arquivoPessoas(ws))) return { code: "incomplete" };
+  // A Revy folder with the same name (a Mac and Windows don't tell Agents from agents): the agents' chats were unpacked inside it.
+  if (name.toLowerCase() === "agents") return { code: "incomplete" };
   let owner, slug, hadFullAccess, perfil;
   try {
     slug = donoDe(lerPessoas(ws)) ?? null;
@@ -305,7 +310,9 @@ async function openBackup(pedido) {
 
 // What a backup has at its root besides the workspace, the dump and the agents' state: paths relative to home.
 const FROM_HOME = [".claude", ".claude-contas", ".config", ".local"];
-const copyTree = (from, to) => cp(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE });
+// A pipe or a socket some program left has nothing to copy, and `cp` stops at one.
+const hasContent = (path) => { const s = lstatSync(path); return s.isFile() || s.isDirectory() || s.isSymbolicLink(); };
+const copyTree = (from, to) => cp(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE, filter: hasContent });
 const isFolder = (path) => { try { return statSync(path).isDirectory(); } catch { return false; } };
 
 // `files` and `database`: what a copy of this installation takes before compression. `backups`: the folder where it goes.
@@ -381,7 +388,7 @@ async function buildRestore({ motor, opened, name, perfil, key, folder, home, fu
     for (const { file, to } of missingLogins({ opened, home, ghConfig: docker ? ghConfig : join(home, ".config", "gh") })) {
       const from = join(stages.home, `login-${moves.length}`);
       await copyTree(file, from);
-      moves.push({ from, to });
+      moves.push({ from, to, login: true });
     }
     const before = env.BACKUP_DESTINO?.trim(), lost = Boolean(before) && (docker || !isAbsolute(before) || !isFolder(before));
     setVariables(ws, {

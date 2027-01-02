@@ -166,6 +166,7 @@ export async function installHere(a, { perfil = "revy", started = true } = {}) {
   })();
   const { made, rows } = await theirs;
   cpSync(made, pg, { recursive: true });
+  chmodSync(pg, 0o700); // some versions of Node copy a folder without its mode, and Postgres refuses it
   return { folder, state, rows };
 }
 // Runs a restore in another process, which dies without warning at the moment `at`: a step of the progress ("chats", or "chats+" when it has

@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { NOME_DUMP, ambienteDoLocal, despejarPorUrl, rodadaDoBackup } from "../../ops/operations/backup.mjs";
 import { lerVariaveis } from "../../ops/common/env-file.mjs";
@@ -90,7 +91,8 @@ test("server without Docker: the backup has only part of the folder", { timeout:
 test("incomplete: without the database, the .env or the people, or with one that can't be read", { skip: NO_FAKE, timeout: 120_000 }, async () => {
   const without = (path) => ({ change: (ws) => rmSync(join(ws, path)) });
   const cases = [{ dump: null }, without(".env"), without("config/pessoas.json"), { change: (ws) => put(ws, { "config/pessoas.json": "{" }) }, { dump: (file) => writeFileSync(file, "SET row_security = off;\n") }];
-  for (const spoiled of cases) await refused("incomplete", (await makeBackup(spoiled)).file);
+  // A Revy folder whose name a Mac and Windows take for the agents' own: their chats would end up inside it.
+  for (const spoiled of [...cases, { name: "Agents" }]) await refused("incomplete", (await makeBackup(spoiled)).file);
 });
 
 test("newer version: a migration this app doesn't know", { skip: NO_FAKE, timeout: 60_000 }, async () => {
@@ -476,4 +478,50 @@ test("a real disk that fills up: opening, copying what is here, preparing the fi
   assert.deepEqual([snapshot(here), inside(join(a.home, ".openclaw-revy"))], before);
   assert.deepEqual([stages(a), readdirSync(join(a.home, "Revy-backups"))], [["restore-open"], ["LEIA-ME.txt"]]);
   assert.deepEqual(await restoredRows(a, here), rows);
+});
+
+test("home and the app's data on the same full disk: with no byte left, what was being built is still deleted", { skip: NO_RESTORE || (process.platform !== "darwin" && "only the Mac makes a small disk without asking"), timeout: 120_000 }, async (t) => {
+  const { app: source } = await databases(), many = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`Projects/many/${i}.txt`, randomBytes(4000)]));
+  const made = await makeBackup({ dump: source.dump, change: (ws) => put(ws, many) }), folder = newFolder(), disk = join(folder, "disk");
+  execFileSync("hdiutil", ["create", "-quiet", "-size", "60m", "-fs", "HFS+", "-volname", "Cheio", join(folder, "full.dmg")]);
+  execFileSync("hdiutil", ["attach", "-quiet", "-nobrowse", "-mountpoint", disk, join(folder, "full.dmg")]);
+  t.after(() => execFileSync("hdiutil", ["detach", "-quiet", "-force", disk]));
+  const a = app({ postgres: BIN, data: join(disk, "data"), home: join(disk, "home"), freeSpace: async () => ({ bytes: 1e12, disk: "Cheio" }) });
+  assert.equal((await a.open({ file: made.file })).ok, true);
+  const { bavail, bsize } = statfsSync(disk);
+  writeFileSync(join(disk, "outras-coisas.bin"), randomBytes(bavail * bsize - 6e6));
+  const { missing, ...answer } = await a.restore();
+  assert.deepEqual(answer, { ok: false, code: "no-space", step: "files", disk: "Cheio" }, a.lines.join("\n"));
+  assert.ok(missing > 0);
+  assert.deepEqual([stages(a), readdirSync(a.home), a.pending()], [["restore-open"], [], false]);
+});
+
+test("a pipe a program left in a project doesn't stop the restore", { skip: NO_RESTORE, timeout: 120_000 }, async () => {
+  const { app: source } = await databases(), made = await makeBackup({ dump: source.dump, change: (ws) => execFileSync("mkfifo", [join(ws, "Projects", "padaria", "cano")]) }), a = app({ postgres: BIN });
+  assert.equal((await a.open({ file: made.file })).ok, true);
+  const done = await a.restore();
+  assert.equal(done.ok, true, a.lines.join("\n"));
+  assert.deepEqual(readdirSync(join(done.workspace, "Projects", "padaria")).map((n) => n.normalize()), ["orçamento 🥐.md"]);
+});
+
+// The app's own Node is Electron, whose `fs` takes a .asar file for a folder. REVY_TEST_ELECTRON: an Electron that is not in node_modules.
+const ELECTRON = process.env.REVY_TEST_ELECTRON ?? (() => { try { return createRequire(import.meta.url)("electron"); } catch { return null; } })();
+test("in the app's Electron, a project with a .asar file is opened, given up, restored and replaced like any other", { skip: NO_RESTORE || (!ELECTRON && "without Electron here"), timeout: 180_000 }, async () => {
+  const withOne = (ws) => put(ws, { "Projects/app/dist/app.asar": "only the name matters" }), { app: source } = await databases();
+  const { file } = await makeBackup({ dump: source.dump, change: withOne }), a = app({ postgres: BIN }), { folder } = await installHere(a);
+  withOne(folder);
+  const request = { file, key: KEY, folder, options: { data: a.data, home: a.home, resources: { motor: MOTOR, postgres: BIN } } };
+  const script = `import { createRestore } from ${JSON.stringify(new URL("./restore.mjs", import.meta.url).href)};
+    import { existsSync } from "node:fs";
+    const { file, key, folder, options } = JSON.parse(process.env.REQUEST), r = createRestore({ ...options, currentInstall: () => ({ owner: "beto-lima", folder }), saveInstall() {}, log: console.error });
+    await r.open({ file, key });
+    await r.discard();
+    const gone = !existsSync(options.data + "/restore-open");
+    await r.open({ file, key });
+    const { ok, setAside } = await r.restore({ replace: true });
+    console.log(JSON.stringify({ electron: Boolean(process.versions.electron), gone, ok, setAside }));`;
+  const said = execFileSync(ELECTRON, ["--input-type=module", "-e", script], { encoding: "utf8", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", REQUEST: JSON.stringify(request) } });
+  assert.deepEqual(JSON.parse(said.trim().split("\n").pop()), { electron: true, gone: true, ok: true, setAside: [] });
+  assert.equal(readFileSync(join(folder, "Projects", "app", "dist", "app.asar"), "utf8"), "only the name matters");
+  assert.deepEqual([stages(a), readdirSync(join(folder, ".."))], [[], ["Revy"]]);
 });

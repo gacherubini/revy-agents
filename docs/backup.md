@@ -165,7 +165,8 @@ do serviço de nuvem. No Docker, [copie-o do volume](docker.md#backup).
 **Se já houver um Revy Agents no computador,** o backup entra na pasta dele e toma o seu lugar: os dois não se juntam. Em vez de
 **Restaurar**, o botão é **Continuar**. Na tela seguinte, marque o sim e clique em **Substituir e restaurar**. Antes da troca, o app guarda
 uma cópia do que será substituído. Ela fica em `Revy-backups`, numa pasta `antes-de-restaurar-<data e hora>`, abre com a mesma chave que
-você colou, não vai para a nuvem e não sai sozinha.
+você colou, não vai para a nuvem e não sai sozinha. Se algum arquivo mudar depois que essa cópia começar, a pasta antiga também fica, ao
+lado, com `antes-de-restaurar-<data e hora>` no fim do nome: a última tela diz onde.
 
 **Se só houver restos de um Revy Agents que o app não conhece,** como os dados dos agentes sem o resto, o botão é **Pôr de lado e
 restaurar**. Nada é apagado: eles ficam ao lado, com `antes-de-restaurar-<data e hora>` no fim do nome, e a última tela diz onde.

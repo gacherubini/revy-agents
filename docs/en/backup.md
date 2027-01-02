@@ -166,7 +166,8 @@ cloud service's website. In Docker, [copy it from the volume](docker.md#backup).
 **If there is already a Revy Agents on the computer,** the backup goes into its folder and takes its place: the two aren't merged. Instead of
 **Restore**, the button is **Continue**. On the next screen, check the yes and click **Replace and restore**. First, the app saves a copy of
 what will be replaced. It stays in `Revy-backups`, in a folder `antes-de-restaurar-<date and time>`, opens with the same key you pasted,
-doesn't go to the cloud and isn't deleted on its own.
+doesn't go to the cloud and isn't deleted on its own. If any file changes after that copy starts, the old folder also stays,
+beside the new one, with `antes-de-restaurar-<date and time>` at the end of its name: the last screen says where.
 
 **If there is only what is left of a Revy Agents the app doesn't know,** such as the agents' data without the rest, the button is **Set aside
 and restore**. Nothing is deleted: it stays beside it, with `antes-de-restaurar-<date and time>` at the end of its name, and the last screen

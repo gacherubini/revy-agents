@@ -182,7 +182,7 @@ async function giveUp(why) {
 }
 
 // ---- restoring ----
-const STUCK = ["Um programa não deixou terminar", "Outro programa está usando uma pasta do Revy Agents. Feche o que estiver aberto nela e tente de novo."];
+const STUCK = ["Falta uma pasta do Revy Agents", "Outro programa está usando uma pasta do Revy Agents, ou o disco onde ela fica está desligado. Feche o que estiver aberto nela, ligue o disco e tente de novo."];
 const COPY_FAILED = {
   folder: ({ folder }) => `O app não conseguiu gravar em ${folder}. Libere a escrita nessa pasta e tente de novo.`,
   database: () => "O banco de dados que está aqui não ligou, ou não deu para copiá-lo. Tente de novo; se repetir, reinicie o computador.",
