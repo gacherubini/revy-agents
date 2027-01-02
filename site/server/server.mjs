@@ -27,7 +27,7 @@ import { snapshot } from './state.mjs';
 import { readBackup } from '../../ops/operations/backup-control.mjs';
 import { BACKUP_POST_ROUTES, backupGuides, writeBackup } from './backup.mjs';
 import { ROW_PREFIX, blockForScreen, openSourceBlock, ownersGithub, removeAgentKey, routineRows, saveAgentKey, stateOfSwitch, openSourceOn } from './open-source-screen.mjs';
-import { acaoRotina, canalDaRotina, estadoEventos, estadoRotinas, nomeDaRotina, rotinasLigado } from './routines-screen.mjs';
+import { acaoRotina, canalDaRotina, estadoEventos, estadoRotinas, nomeDaRotina, rotinasEExecucoes, rotinasLigado } from './routines-screen.mjs';
 import { monitor } from './monitor.mjs';
 import { isEventRoutine } from '../../ops/routines/event.mjs';
 import { pastaMarcas, salvarContas, baixarMarcas } from '../../ops/connections/composio.mjs';
@@ -111,13 +111,14 @@ import { avisarNoTelegram } from '../../ops/prospecting/telegram-notice.mjs';
 import { recuperarExecucoes } from '../../ops/prospecting/runs.mjs';
 import { criarExecutor as criarExecutorDeRespostas } from '../../ops/prospecting/executor.mjs';
 import { rodar as rodarDoClaude } from '../../ops/claude-code/execution.mjs';
+import { ACTIVITY_DAYS, personActivity } from '../../ops/observability/activity.mjs';
 import { importSteps } from '../../ops/observability/import-steps.mjs';
 import { BINARIO } from '../../ops/claude-code/login.mjs';
 import { criarConversas } from '../../ops/company/conversations.mjs';
 import { criarPush } from '../../ops/operations/push.mjs';
 import { lerAvisos, marcarLidos } from '../../ops/operations/notices.mjs';
 import { dispensadosNoBanco, lerChaves as lerChavesDoSino, lerItens as lerItensDoSino } from '../../ops/operations/bell-dismissed.mjs';
-import { criarGastos, usoNoBanco } from '../../ops/operations/usage-log.mjs';
+import { criarGastos } from '../../ops/operations/usage-log.mjs';
 import { detectorDeReformulacao, sinaisNoBanco } from '../../ops/company/signals.mjs';
 import { colherTudo, formatar } from '../../ops/company/harvest.mjs';
 import { criarClaudeCode, DO_CARD } from './claude-code.mjs';
@@ -414,7 +415,7 @@ export function origemDoPainel({ host, dominio, doTunel, portas = null }) {
 }
 
 // `doRoot`: where the owner's terminal leaves the ticket and code in the container, and whose the file must be (ticket.mjs).
-export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid: 0 }, transcription = null, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, version = createVersionCheck({ root: raiz, env: env ?? process.env }), prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => localTranscriptionOn(raiz), transcrever: (dados) => transcrever(dados, { raiz }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, buscarGithub = fetch, ownersLogin = ownersGithub, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = databaseQueue(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
+export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid: 0 }, transcription = null, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, version = createVersionCheck({ root: raiz, env: env ?? process.env }), prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => localTranscriptionOn(raiz), transcrever: (dados) => transcrever(dados, { raiz }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, buscarGithub = fetch, ownersLogin = ownersGithub, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = databaseQueue(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), activity = async (o) => { const names = new Map(rotinasEExecucoes(raiz,o.now).rotinas.map((r) => [r.id,r.nome])); return personActivity(await (typeof banco === 'function' ? banco() : banco),{...o,routineName:(id) => names.get(id) ?? null}); }, sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
   conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), backup = {}, deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, preferenciasDeAviso: preferenciasInjetadas = null, recomecarSessoes = null, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, abortarNoGateway = (t) => abortarTurnoNoGateway({ raiz, entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), env: env ?? process.env }), matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {}, vez = null, guardadasDoChat = esperasNoBanco(banco) }) {
   // Telegram state for the Health block. Asking the bot costs a network trip, so it stays
   // kept for one minute and is renewed in the background: the dashboard read never waits for it.
@@ -1288,11 +1289,12 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
           if (caminho === '/api/whatsapp-pessoal') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...await whatsappPessoal.estado(eu()),csrf}); }
           // People screen: role, mark and exceptions (config/pessoas.json) and the database use record. Only the owner.
           if (caminho === '/api/pessoas') { dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoPessoas(raiz,agora(),env ?? process.env),csrf}); }
-          if (caminho === '/api/pessoas/uso') {
+          if (caminho === '/api/pessoas/activity') {
             dono();
-            const pessoa = pessoaValida(raiz,new URL(pedido.url,'http://localhost').searchParams.get('pessoa'));
+            const q = new URL(pedido.url,'http://localhost').searchParams, pessoa = pessoaValida(raiz,q.get('pessoa')), dias = Number(q.get('dias') ?? 7);
+            if (!ACTIVITY_DAYS.includes(dias)) throw erro(400,'Período inválido.');
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,{uso:await uso.listar({pessoa,limite:50})});
+            return json(200,{items:await activity({person:pessoa,days:dias,now:agora()})});
           }
           // What a collaborator with "act without approval" confirmed alone: the owner only reads (deciding refuses the owner on these requests).
           if (caminho === '/api/pessoas/pedidos') {

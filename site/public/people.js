@@ -1,7 +1,7 @@
 // People screen: who uses it on top, with "Add person" beside; below, the tabs Agents (who the person sees), Access (role, permissions,
-// apps and systems) and Activity (what they did last and what they confirmed alone).
+// apps and systems) and Activity (what they did and what they confirmed alone).
 // The draft stays in the tab until Save; switching person with a pending change asks to save or discard.
-import { listNames, locale, tx } from './language.mjs';
+import { listNames, tx } from './language.mjs';
 import { lerJson } from './reply.mjs';
 import { marcaFonte } from '/galaxy.mjs';
 import { porEmail, miolo, linhaDoApp, separarConexoes, pastilha, nomeDoApp } from '/accounts-list.mjs';
@@ -9,8 +9,8 @@ import { chaveDaConta } from '/app-accounts.mjs';
 import { PERSONAGENS } from '/characters.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { esperarTela } from '/waiting.mjs';
-import { FUSO } from './timezone.mjs';
 import { createPersonSystems } from '/person-systems.mjs';
+import { createActivity, dayLabel, dayOf, hourOf } from './person-activity.mjs';
 const $ = id => document.getElementById(id);
 let internet = {}; // { address }: does the dashboard have an address on the internet
 let conexoes = { itens: [], soApps: [] }; // the office connections (GET /api/estado, owner only), the same as the Connections screen
@@ -107,7 +107,7 @@ function escolher(id, foco) {
   sel = id;
   rascunho = doRascunho(pessoa(id)); original = JSON.stringify(rascunho);
   endereco();
-  elenco(); ficha(); carregarUso(); carregarSozinha();
+  elenco(); ficha(); activity.open(sel); carregarSozinha();
   if (foco) $('ficha').focus();
 }
 function ficha() {
@@ -385,11 +385,7 @@ async function salvar() {
   } catch (e) { salvando = false; barra(); $('salvar-nota').textContent = e.message; }
 }
 
-// ---- what they did last ----
-const DIA = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' });
-const HORA = new Intl.DateTimeFormat(locale, { timeZone: FUSO, hour: '2-digit', minute: '2-digit' });
-const DATA = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', day: 'numeric', month: 'long' });
-const DATA_ANO = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+// ---- what they did ----
 function deOnde(u) {
   if (u.tipo === 'script') return { nome: tx('um script de skill'), slug: 'skill' };
   if (/^brain(_[a-z0-9-]+)?__/.test(u.alvo)) return { nome: tx('a pasta da Revy'), slug: 'brain' };
@@ -401,96 +397,13 @@ function deOnde(u) {
   const app = dados.apps.find(a => a.tools.includes(u.alvo));
   return app ? { nome: app.nome, slug: app.slug, marca: app.marca } : { nome: u.alvo.split('__')[0], slug: u.alvo.split('__')[0] };
 }
-const RESULTADO = { ok: [tx('Deu certo'), 'ok'], erro: [tx('Falhou'), 'erro'], barrado: [tx('Bloqueado'), 'barrado'] };
-// How the action with effect passed (PASSOU, ops/operations/usage-log.mjs): without asking, released before, or with that time's yes.
-const PASSOU = { sozinho: tx('agiu sozinho'), sempre: tx('sempre deixar'), aprovado: tx('aprovado') };
-
-// Day label: Today, Yesterday, or the date in words (with the year only when not today's).
-function rotuloDoDia(dia, hoje) {
-  const d = new Date(`${dia}T12:00:00Z`), ontem = new Date(Date.parse(`${hoje}T12:00:00Z`) - 864e5).toISOString().slice(0, 10);
-  if (dia === hoje) return tx('Hoje');
-  if (dia === ontem) return tx('Ontem');
-  return (dia.slice(0, 4) === hoje.slice(0, 4) ? DATA : DATA_ANO).format(d);
-}
-const quantas = n => (n === 1 ? tx('1 vez') : tx`${n} vezes`);
-// Newest to oldest, joins into one line consecutive entries of the same day, app and action type
-// with the same result (five Gmail queries in a row become "Read Gmail · 5 times").
-function agruparUso(uso) {
-  const linhas = [];
-  for (const u of uso) {
-    const onde = deOnde(u), dia = DIA.format(new Date(u.quando)), chave = `${dia}|${u.agente ?? ''}|${onde.slug}|${u.modo}|${u.resultado}|${u.passou ?? ''}`, ultima = linhas.at(-1);
-    if (ultima?.chave === chave) ultima.itens.push(u);
-    else linhas.push({ chave, dia, onde, agente: u.agente, script: u.tipo === 'script', modo: u.modo, resultado: u.resultado, passou: u.passou, itens: [u] });
-  }
-  return linhas;
-}
-const VISIVEIS = 5, POR_VEZ = 10;
-let usoLinhas = [], usoVisiveis = VISIVEIS;
-
-// What kind of thing it was: read, do or run a script. Color comes from it; failure and block have their own.
-const TIPOS = {
-  leitura: '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.5"/>',
-  escrita: '<path d="m4 20 1-4.5L16 4.5l3.5 3.5L8.5 19Z"/>',
-  script: '<path d="m6 8 4 4-4 4m7 0h5"/>',
-  erro: '<path d="m7 7 10 10M17 7 7 17"/>',
-  barrado: '<circle cx="12" cy="12" r="8"/><path d="m6.5 6.5 11 11"/>',
-};
-// The line start: the agent face, with the type stamp. An old line without noted agent: the application mark.
-function quemFez(l) {
-  const tipo = l.resultado === 'erro' || l.resultado === 'barrado' ? l.resultado : l.script ? 'script' : l.modo;
-  const q = el('span', 'quem-fez'), selo = el('span', `tipo tipo-${tipo}`);
-  selo.append(icone(TIPOS[tipo] ?? TIPOS.leitura));
-  q.append(rosto(l.agente) ?? chip(l.onde.marca, l.onde.slug, l.onde.nome), selo);
-  return q;
-}
-function linhaDeUso(l) {
-  const li = el('li'), det = el('details', 'uso-linha'), sum = el('summary'), [res, classe] = RESULTADO[l.resultado] ?? [l.resultado, ''];
-  const novo = l.itens[0], t = el('time', null, HORA.format(new Date(novo.quando))); t.dateTime = novo.quando;
-  const texto = el('span', 'oque', `${l.modo === 'escrita' ? tx('Fez algo em') : tx('Consultou')} ${l.onde.nome}`);
-  if (PASSOU[l.passou]) texto.append(el('span', 'vezes', ` · ${PASSOU[l.passou]}`));
-  if (l.itens.length > 1) texto.append(el('span', 'vezes', ` · ${quantas(l.itens.length)}`));
-  sum.append(quemFez(l), texto, t, el('span', `res ${classe}`, res));
-  const lista = el('ul', 'uso-detalhe');
-  for (const u of l.itens) {
-    const d = el('li'), h = el('time', null, HORA.format(new Date(u.quando))); h.dateTime = u.quando;
-    d.append(h, el('code', null, u.alvo));
-    if (u.destino || u.conta) d.append(el('span', 'uso-destino', [u.destino, u.conta].filter(Boolean).join(' · ')));
-    lista.append(d);
-  }
-  det.append(sum, lista); li.append(det);
-  return li;
-}
-function desenharUso() {
-  const visiveis = usoLinhas.slice(0, usoVisiveis), restam = usoLinhas.length - visiveis.length;
-  const porDia = [];
-  for (const l of visiveis) { if (porDia.at(-1)?.dia !== l.dia) porDia.push({ dia: l.dia, linhas: [] }); porDia.at(-1).linhas.push(l); }
-  $('uso').replaceChildren(...porDia.map(g => {
-    const sec = el('section', 'uso-dia'), h = el('h4', null, rotuloDoDia(g.dia, dados.hoje)), ul = el('ul');
-    ul.append(...g.linhas.map(linhaDeUso)); sec.append(h, ul);
-    return sec;
-  }));
-  const botao = $('uso-mais');
-  botao.hidden = usoLinhas.length <= VISIVEIS;
-  if (restam > 0) { botao.textContent = tx`Ver mais (${restam})`; botao.dataset.acao = 'mais'; }
-  else { botao.textContent = tx('Ver menos'); botao.dataset.acao = 'menos'; }
-  botao.setAttribute('aria-expanded', String(restam <= 0));
-}
-async function carregarUso() {
-  const pedido = sel;
-  aviso('uso-aviso', null);
-  usoLinhas = []; usoVisiveis = VISIVEIS; $('uso-mais').hidden = true;
-  $('uso').replaceChildren(el('p', 'vazio', tx('Lendo…')));
-  try {
-    const { uso } = await buscar('/api/pessoas/uso?pessoa=' + encodeURIComponent(pedido));
-    if (pedido !== sel) return;
-    if (!uso.length) { $('uso').replaceChildren(el('p', 'vazio', tx`${pessoa(pedido).nome} ainda não usou nenhuma conexão.`)); return; }
-    usoLinhas = agruparUso(uso); desenharUso();
-  } catch (e) {
-    if (pedido !== sel) return;
-    $('uso').replaceChildren();
-    aviso('uso-aviso', e.status === 503 ? tx('O registro não está disponível agora.') : e.message);
-  }
-}
+const activity = createActivity({
+  host: $('activity'), face: id => rosto(id), today: () => dados.hoje,
+  load: async (person, days) => (await buscar(`/api/pessoas/activity?pessoa=${encodeURIComponent(person)}&dias=${days}`)).items,
+  agent: id => (dados.todos ?? []).find(a => a.id === id)?.nome ?? id,
+  app: tool => deOnde(tool === 'script' ? { tipo: 'script' } : { alvo: tool }).nome,
+  mark: tool => { const o = deOnde({ alvo: tool }); return chip(o.marca, o.slug, o.nome); },
+});
 
 // ---- what they confirmed without the owner (act without approval): read only ----
 const ESTADO_PEDIDO = { aceito: [tx('Confirmou'), 'ok'], usado: [tx('Confirmou e fez'), 'ok'], recusado: [tx('Recusou'), 'barrado'], pendente: [tx('Esperando a pessoa'), ''], expirado: [tx('Sem resposta'), 'barrado'] };
@@ -506,7 +419,7 @@ async function carregarSozinha() {
     const peloAgente = id => id === 'revy' ? tx('pela Revy') : tx`pelo ${(dados.agentes ?? []).find(a => a.id === id)?.nome ?? id}`;
     $('sozinha-lista').replaceChildren(...pedidos.map(r => {
       const li = el('li', 'pedido'), [rotulo, classe] = ESTADO_PEDIDO[r.estado] ?? [r.estado, ''];
-      const quando = el('time', null, `${rotuloDoDia(DIA.format(new Date(r.criado)), dados.hoje)}, ${HORA.format(new Date(r.criado))}`); quando.dateTime = new Date(r.criado).toISOString();
+      const quando = el('time', null, `${dayLabel(dayOf(r.criado), dados.hoje)}, ${hourOf(r.criado)}`); quando.dateTime = new Date(r.criado).toISOString();
       const texto = el('span', 'oque'); texto.append(el('b', null, r.titulo), el('small', null, [r.onde, peloAgente(r.agente)].filter(Boolean).join(' · ')));
       li.append(rosto(r.agente) ?? el('span', 'rosto'), texto, quando, el('span', `res ${classe}`, rotulo));
       return li;
@@ -656,9 +569,7 @@ $('desenvolvedor').addEventListener('change', e => { rascunho.desenvolvedor = e.
 $('agir-sem-aprovacao').addEventListener('change', e => { rascunho.agirSemAprovacao = e.target.checked; barra(); });
 $('salvar').addEventListener('click', salvar);
 $('descartar').addEventListener('click', () => { rascunho = JSON.parse(original); ficha(); });
-$('uso-atualizar').addEventListener('click', carregarUso);
 $('sozinha-atualizar').addEventListener('click', carregarSozinha);
-$('uso-mais').addEventListener('click', e => { usoVisiveis = e.currentTarget.dataset.acao === 'mais' ? usoVisiveis + POR_VEZ : VISIVEIS; desenharUso(); });
 addEventListener('beforeunload', e => { if (sujo()) e.preventDefault(); });
 
 await esperarTela(async () => { try {
