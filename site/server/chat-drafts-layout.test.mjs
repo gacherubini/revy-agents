@@ -181,8 +181,11 @@ test('a file still uploading when the chat is left: the page says it was not kep
 
 test('a recording transcribed after the chat was left goes to that chat, not to the one now open', onScreen, async (t) => {
   const r = await setUp(t, { init: () => {
+    // The page opens the recording to send it as WAV, so this one is a real sound: 100 samples of silence.
+    const wav = new DataView(new ArrayBuffer(244)), word = (at, x) => [...x].forEach((c, k) => wav.setUint8(at + k, c.charCodeAt(0)));
+    word(0, 'RIFF'); wav.setUint32(4, 236, true); word(8, 'WAVEfmt '); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true); wav.setUint32(24, 16000, true); wav.setUint32(28, 32000, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); word(36, 'data'); wav.setUint32(40, 200, true);
     navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [] });
-    window.MediaRecorder = class extends EventTarget { mimeType = 'audio/webm'; state = 'inactive'; start() { this.state = 'recording'; } stop() { this.state = 'inactive'; this.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob(['x']) })); this.dispatchEvent(new Event('stop')); } };
+    window.MediaRecorder = class extends EventTarget { mimeType = 'audio/webm'; state = 'inactive'; start() { this.state = 'recording'; } stop() { this.state = 'inactive'; this.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob([wav]) })); this.dispatchEvent(new Event('stop')); } };
   } }), { p } = r;
   let answer; const held = new Promise((ok) => { answer = ok; });
   await p.route((u) => u.pathname === '/api/agente', async (x) => { const got = await x.fetch(); await x.fulfill({ response: got, json: { ...(await got.json()), audio: true } }); });

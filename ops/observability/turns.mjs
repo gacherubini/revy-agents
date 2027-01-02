@@ -63,6 +63,9 @@ export function closedLabel(label, tool) {
 // file, and importing from the screen would make it restart on every screen change.
 const SKIPPED_FOR_MIDTURN = "Skipped to process an incoming message.";
 
+// Counts kept beside `erros`, only when there is some.
+const OF_FAILURE = ["answered", "login"];
+
 const noTokens = () => ({ entrada: 0, saida: 0, cacheLido: 0, cacheEscrito: 0 });
 const addUp = (sum, u) => { for (const k of Object.keys(sum)) sum[k] += Number.isFinite(u?.[k]) && u[k] > 0 ? u[k] : 0; return sum; };
 const hasTokens = (u) => Object.keys(noTokens()).some((k) => u?.[k] > 0);
@@ -71,6 +74,7 @@ export const usageTokens = (usage) => { const u = usoDe(usage); return hasTokens
 /**
  * Follows a reply through its step events. `evento(e, t)`: each one, with the time. `inicio`: the start time.
  * `naoEErro(e)`: the end with error that is not a tool failure (the refused "yes" in Claude Code). Keeps no text at all.
+ * `failure` in the event (tool-failure.mjs): `answered` is counted apart and is not an error; `login` is an error that connecting again solves.
  */
 export function createCollector({ inicio, naoEErro = () => false }) {
   const byLabel = new Map(), names = new Map(), finished = new Set(), blocked = new Set(), calls = new Map();
@@ -86,7 +90,10 @@ export function createCollector({ inicio, naoEErro = () => false }) {
     const nome = closedLabel(e.rotulo, tool), f = byLabel.get(nome) ?? { nome, n: 0, erros: 0, ms: 0 };
     f.n++;
     // Waiting for or not receiving the person's "yes" is not the tool failing.
-    if (e.ok === false && !e.sim && !blocked.has(id) && !naoEErro(e)) f.erros++;
+    if (e.ok === false && !e.sim && !blocked.has(id) && !naoEErro(e)) {
+      if (e.failure !== "answered") f.erros++;
+      if (OF_FAILURE.includes(e.failure)) f[e.failure] = (f[e.failure] ?? 0) + 1;
+    }
     if (Number.isFinite(e.ms) && e.ms > 0) f.ms += e.ms;
     byLabel.set(nome, f);
   }
@@ -122,7 +129,7 @@ function toolsOf(list) {
     const n = toInteger(f?.n), nome = closedLabel(f?.nome);
     if (!n) continue;
     const j = merged.get(nome) ?? { nome, n: 0, erros: 0, ms: 0 };
-    merged.set(nome, { nome, n: j.n + n, erros: j.erros + Math.min(n, toInteger(f.erros) ?? 0), ms: j.ms + (toInteger(f.ms) ?? 0) });
+    merged.set(nome, { nome, n: j.n + n, erros: j.erros + Math.min(n, toInteger(f.erros) ?? 0), ms: j.ms + (toInteger(f.ms) ?? 0), ...Object.fromEntries(OF_FAILURE.map((k) => [k, (j[k] ?? 0) + Math.min(n, toInteger(f[k]) ?? 0)]).filter(([, v]) => v > 0)) });
   }
   return [...merged.values()];
 }

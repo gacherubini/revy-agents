@@ -23,6 +23,7 @@ import { itemDaFila, dicaRodarAgora } from './queue-list.mjs';
 import { acharModelo, bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, nomeDoLogin, podeEnviar, rotaDaMensagem, rotaDeCancelar, usaConta, usoDaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './context.mjs';
 import { tamanho } from './numbers.mjs';
+import { toWav } from './audio-wav.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './characters.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { chavesDasFalas, reconciliar, textoVisto } from './conversation-place.mjs';
@@ -2651,7 +2652,7 @@ async function abrir() {
     const microfone = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
     audioLigado = Boolean(dados.audio && microfone);
     // Without a button, the screen says why: otherwise it looks like the audio was not built.
-    audioMotivo = audioLigado ? '' : !dados.audio ? tx('Áudio desligado: a transcrição ainda não foi configurada. Avise quem instalou o Revy Agents.') : tx('Áudio indisponível: este navegador não libera o microfone nesta página.');
+    audioMotivo = audioLigado ? '' : !dados.audio ? tx('Áudio desligado. O dono liga em Ajustes, na aba Áudio.') : tx('Áudio indisponível: este navegador não libera o microfone nesta página.');
     $('nome-agente').textContent = !agente.disponivel ? tx('Agente indisponível') : agente.donoNome ? tx`Agente de ${agente.donoNome}` : tx('Agente');
     // Model notice: that of this agent's selector; without it (test agent), the notice the agent gave.
     const msg = agente.disponivel ? (doTipo && 'aviso' in doTipo ? doTipo.aviso : agente.aviso) : (agente.motivo || tx('O agente não está disponível.'));
@@ -4689,7 +4690,8 @@ async function transcreverGravacao(pedacos, tipo) {
   const chat = conversa, key = draftKey;
   transcrevendo = true; controles();
   try {
-    const r = await pedir('/api/agente/audio', { audio: await emBase64(new Blob(pedacos, { type: tipo })), tipo });
+    const wav = await toWav(new Blob(pedacos, { type: tipo })).catch(() => { throw new Error(tx('Não foi possível ler a gravação. Grave de novo ou escreva.')); });
+    const r = await pedir('/api/agente/audio', { audio: await emBase64(wav), tipo: wav.type });
     // The text goes to the field, not the agent: the person checks and sends.
     if (conversa !== chat) { toDraft(chat, { text: r.texto }, { after: true, key }); return; }
     const campo = $('pedido');

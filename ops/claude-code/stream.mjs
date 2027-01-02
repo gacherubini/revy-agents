@@ -11,6 +11,7 @@ import { DO_WHATSAPP } from "../connections/personal-whatsapp/common.mjs";
 import { ehClaudeCodeOpencode, janelaAteCompactar } from "../agent/model.mjs";
 import { BUSCAR, USAR } from "../connections/composio-search.mjs";
 import { fuso as fusoDaCasa } from "../common/timezone.mjs";
+import { toolFailureKind } from "../observability/tool-failure.mjs";
 
 const ROTULOS = [
   [/^(Read|NotebookRead|ReadMcpResourceTool)$/, "Lendo arquivos"],
@@ -80,7 +81,8 @@ function detalheDe(nome, input, cwd, modeloDoAjudante) {
   else d = alvoDaAcao(n.replace(/^mcp__/, ""), i) || primeiraString(i);
   return String(d ?? "").slice(0, MAX_DETALHE);
 }
-const saidaDe = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text" && typeof x.text === "string").map((x) => x.text).join("\n") : "").slice(-MAX_SAIDA);
+const textoInteiro = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text" && typeof x.text === "string").map((x) => x.text).join("\n") : "");
+const saidaDe = (c) => textoInteiro(c).slice(-MAX_SAIDA);
 
 // Subscription limit (Claude account, not API): the CLI sends `rate_limit_event` with status "rejected" and closes with
 // `result` is_error and api_error "usage_limit_reached" (seen on the VPS on 03/12/2026: "You've hit your weekly limit · resets ...").
@@ -256,11 +258,13 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
         abertos.delete(b.tool_use_id);
         const conteudo = DO_WHATSAPP.test(a.nome) ? "" : EH_PERGUNTAR.test(a.nome) ? semNotaDaResposta(saidaDe(b.content)) : saidaDe(b.content);
         const anotei = b.is_error !== true ? anoteiDaSaida(a.nome, conteudo) : null;
+        // Before the cut: the exit code is at the start of the output.
+        const failure = b.is_error === true ? toolFailureKind(a.nome, textoInteiro(b.content)) : null;
         const fim = agora();
         if (!e.parent_tool_use_id) { ferramentas++; if (b.is_error === true) erros++; marco = fim; }
         // The called agent asked others: the path goes in the detail, after the request (as in ops/agent/steps.mjs).
         const trilha = EH_PERGUNTAR.test(a.nome) && b.is_error !== true ? trilhaDaSaida(conteudo) : "";
-        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ...(trilha ? { detalhe: [a.detalhe, trilha].filter(Boolean).join(" · ") } : {}), desde: a.desde, ms: Math.max(0, fim - a.desde), ok: b.is_error !== true, saida: conteudo, ...(anotei ? { anotei } : {}) });
+        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ...(trilha ? { detalhe: [a.detalhe, trilha].filter(Boolean).join(" · ") } : {}), desde: a.desde, ms: Math.max(0, fim - a.desde), ok: b.is_error !== true, ...(failure ? { failure } : {}), saida: conteudo, ...(anotei ? { anotei } : {}) });
       }
     } else if (e.type === "rate_limit_event") {
       const i = e.rate_limit_info;

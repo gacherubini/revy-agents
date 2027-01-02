@@ -13,7 +13,9 @@ const BY_NUMBER = ["passarNaFrente", "parar", "aprovar", "pedirMudanca", "cancel
 const BY_OBJECT = ["responder", "mensagem", "decidirAchado", "retomar", "trocarNivel", "trocarEsforco", "atenderComentario", "ignorarComentario", "reordenar"];
 // These need a fresh look at the code and at GitHub: with the computer away they are refused, not kept for later.
 const NOW = ["mandarNaMain", "arrumarSobras"];
-export const ACTIONS = Object.freeze([...BY_NUMBER, ...BY_OBJECT, ...NOW, "arquivosMudados", "adotar"]);
+// Only read what the card changed: with the computer away the answer is null.
+const READS = new Set(["arquivosMudados", "fileChange"]);
+export const ACTIONS = Object.freeze([...BY_NUMBER, ...BY_OBJECT, ...NOW, ...READS, "adotar"]);
 export const LOOKS = Object.freeze(["alcancaRepo", "reposRecentes", "criarRepo"]);
 // What these return is the answer to who wrote; the others return the card.
 const DELIVERY = new Set(["responder", "mensagem", "passarNaFrente"]);
@@ -27,10 +29,10 @@ export function pipelineByPlace({ raiz, banco, local, link, computers, placeOf }
     const now = await computers.current();
     if (now?.id !== card.computer) {
       if (name === "cancelar") return local.cancelar(...args); // nothing of it runs anywhere: only the card closes
-      if (name === "arquivosMudados") return null;
+      if (READS.has(name)) return null;
       throw erro(409, REMOVED);
     }
-    if (name === "arquivosMudados") return link.online(card.computer) ? link.ask(card.computer, name, args, { card: card.numero, later: false, ms: 8000 }).catch(() => null) : null;
+    if (READS.has(name)) return link.online(card.computer) ? link.ask(card.computer, name, args, { card: card.numero, later: false, ms: 8000 }).catch(() => null) : null;
     const [first, ...rest] = args;
     // The attachment goes to the card's folder here, and from there down with the other files (files.mjs); only its name crosses.
     const given = Array.isArray(first?.anexos) && first.anexos.length ? [{ ...first, anexos: guardarAnexos(raiz, card.numero, first.anexos).map((p) => basename(p)) }, ...rest] : args;
@@ -46,7 +48,7 @@ export function pipelineByPlace({ raiz, banco, local, link, computers, placeOf }
   const liveOf = (numero) => alive.get(Number(numero)) ?? null;
   const one = {
     ...Object.fromEntries([...BY_NUMBER, "arquivosMudados"].map((n) => [n, placed(n, ([numero]) => numero)])),
-    ...Object.fromEntries([...BY_OBJECT, ...NOW].map((n) => [n, placed(n, ([o]) => o?.numero)])),
+    ...Object.fromEntries([...BY_OBJECT, ...NOW, "fileChange"].map((n) => [n, placed(n, ([o]) => o?.numero)])),
     async trocarConta(o = {}) {
       if ((await cardOf(o.numero))?.computer) throw erro(409, "Esta tarefa usa o Claude do seu computador.");
       return local.trocarConta(o);

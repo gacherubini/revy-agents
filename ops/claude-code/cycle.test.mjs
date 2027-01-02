@@ -871,6 +871,25 @@ test('arquivosMudados: all card changed since main, also old commits; rename or 
   assert.equal(await cl.arquivosMudados({ conversa: CONVERSA }), null);
 });
 
+test('fileChange: lines of one changed file; big and binary say so; a name outside the list gets nothing; the version follows the contents', async (t) => {
+  const { cl } = entrega(t);
+  assert.equal(await cl.fileChange({ conversa: CONVERSA, name: 'a.txt' }), null);
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card' });
+  const write = async (name, text) => { mkdirSync(dirname(join(p.cwd, name)), { recursive: true }); writeFileSync(join(p.cwd, name), text); await cl.commitarCard({ conversa: CONVERSA, resumo: 'Change it' }); };
+  const read = (name) => cl.fileChange({ conversa: CONVERSA, name }), listed = async (name) => (await cl.linhasMudadas({ conversa: CONVERSA })).find((l) => l.nome === name);
+  await write('src/*.js', '--- one\n+two\r\nadmin\u202e;\nlast');
+  await write('src/b.js', 'b\n');
+  const first = await read('src/*.js');
+  assert.deepEqual(first.lines, [['@', 1], ['+', '--- one'], ['+', '+two'], ['+', 'admin[U+202E];'], ['+', 'last'], ['\\', ' No newline at end of file']]);
+  assert.equal(first.version, (await listed('src/*.js')).version);
+  for (const name of ['', '.', 'src', '../a.txt', '/etc/passwd', ':/', 'README', '--output=x', join(p.cwd, 'src/b.js'), undefined]) assert.equal(await read(name), null, String(name));
+  const other = (await read('src/b.js')).version;
+  await write('src/*.js', '--- one\n');
+  assert.notEqual((await read('src/*.js')).version, first.version); assert.equal((await read('src/b.js')).version, other);
+  await write('big.txt', 'x\n'.repeat(3001)); await write('wide.txt', 'x'.repeat(300_001)); await write('photo.bin', Buffer.from([0, 1, 2, 0]));
+  for (const [name, why] of [['big.txt', 'big'], ['wide.txt', 'big'], ['photo.bin', 'binary']]) { const { version, ...rest } = await read(name); assert.deepEqual(rest, { name, [why]: true }); assert.match(version, /^[0-9a-f]{16}$/); }
+});
+
 test('naBranch: commit is in card worktree history', async (t) => {
   const { cl } = entrega(t);
   assert.equal(await cl.naBranch({ conversa: CONVERSA, commit: 'c0ffee0' }), false);

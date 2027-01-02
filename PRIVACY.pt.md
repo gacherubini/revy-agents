@@ -1,6 +1,6 @@
 # Política de privacidade
 
-Atualizada em 31 de dezembro de 2026. [In English](PRIVACY.md).
+Atualizada em 1º de janeiro de 2027. [In English](PRIVACY.md).
 
 O Revy Agents é um programa livre que roda no seu computador ou no seu servidor. Não existe conta com a gente, nem
 telemetria, nem análise de uso, nem anúncio. Não conseguimos ver suas conversas, arquivos ou chaves. O único endereço nosso que ele
@@ -9,7 +9,7 @@ usa é o que completa o "Continuar com Google", explicado abaixo, e só se você
 ## O que fica com você
 
 As conversas, a memória, os arquivos, as rotinas, as tarefas, o banco de dados, os backups e as chaves do `.env` ficam na máquina
-onde você instalou o Revy Agents. O backup do dia é cifrado e só sai dessa máquina se você escolher a nuvem, ou uma pasta sincronizada, em
+onde você instalou o Revy Agents. Gravações e mensagens de voz também viram texto nessa máquina. O backup do dia é cifrado e só sai dessa máquina se você escolher a nuvem, ou uma pasta sincronizada, em
 Ajustes › Backup. Se você escolher guardar o workspace num repositório Git, ele vai para o repositório que você indicou.
 
 ## O que sai da sua máquina, e quando
@@ -23,7 +23,7 @@ conecta ou quando a função que precisa deles é usada:
 | Os apps que você conecta (como Gmail, Agenda, Drive, GitHub, Telegram, WhatsApp ou um servidor MCP) | O que o agente lê, envia ou muda naquele app | Quando você conecta o app e um agente o usa |
 | Composio, se você conectar apps por ela | Os pedidos a esses apps e as respostas | Quando um agente usa um app conectado por ela |
 | Pesquisa na internet (Parallel por padrão, ou Brave com a sua chave) e as páginas abertas | O que foi pesquisado e o endereço da página | Quando um agente pesquisa ou abre uma página |
-| Groq, com a sua chave | O áudio que você grava ou recebe | Quando o áudio vira texto |
+| Hugging Face | Seu endereço IP | Quando o dono clica em “Baixar e ligar”, em Ajustes › Áudio |
 | Google Gemini, com a sua chave | O áudio e o texto da chamada | Quando você usa a conversa por voz |
 | Google e `entrar.revyapp.com.br`, o nosso endereço | O email e o número da sua conta Google, e o endereço do seu painel | Quando você usa o "Continuar com Google" |
 | O serviço de armazenamento que você escolher para o backup (compatível com S3, como o Cloudflare R2) | O backup do dia, cifrado na sua máquina antes de sair. O serviço não recebe a chave que o abre | Só se você ligar a nuvem em Ajustes › Backup: ao salvar, uma vez por dia e quando você clica em "Testar agora" |

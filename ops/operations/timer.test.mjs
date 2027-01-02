@@ -352,6 +352,14 @@ test("CLI: failing cron exits 2 and alert goes to stderr", () => {
   assert.match(r.stderr, /^ALERTA erro: cron c1: pessoa removida$/m);
 });
 
+test("CLI: a file held for looking like it has a password warns, and the run did not fail", () => {
+  const { pc } = montar();
+  escrever(pc, "Projects/tela.html", "const CHAVE = 'Abcdefgh12345678';\n");
+  const r = spawnSync("node", [SCRIPT, "--raiz", pc, "--parte", "lenta"], { encoding: "utf8" });
+  assert.match(r.stderr, /^ALERTA segredo: Projects\/tela\.html: linha 1/m);
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test("channel-less, nothing-to-send or empty-answer cron generates no alert", async () => {
   const { pc } = montar();
   escrever(pc, relativo.pessoas, JSON.stringify({ ana: {} }));

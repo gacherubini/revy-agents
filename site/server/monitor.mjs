@@ -8,7 +8,7 @@ import { estadoDoBanco } from '../../ops/common/database.mjs';
 import { lerErros } from '../../ops/common/errors.mjs';
 import { diaLocal, instanteLocal } from '../../ops/common/timezone.mjs';
 import { erro } from '../../ops/common/util.mjs';
-import { coveredErrors, toolErrors, replyErrors, routineFailures, periodWindow, MAX_GROUPS, PERIODS, periodSummary, addDays, turnById } from '../../ops/observability/reading.mjs';
+import { answeredCommands, coveredErrors, toolErrors, replyErrors, routineFailures, periodWindow, MAX_GROUPS, PERIODS, periodSummary, addDays, turnById } from '../../ops/observability/reading.mjs';
 import { turnSteps } from '../../ops/observability/turn-steps.mjs';
 import { rotinasEExecucoes } from './routines-screen.mjs';
 
@@ -144,12 +144,13 @@ async function listaDeErros({ raiz, q, abrirBanco, eu, agora }) {
   const rotinas = rotinasEExecucoes(raiz, j.de - 7 * DIA_MS);
   const conversas = [...rotinas.execucoes.values()].flat().filter((x) => x.resultado === 'falha' && x.instante >= j.de).map((x) => x.conversa).filter(Boolean);
   const doBanco = (banco) => Promise.all([replyErrors(banco, { janela: j, agente, eu }), toolErrors(banco, { janela: j, agente, eu }), routineFailures(banco, { janela: j, eu, conversas }),
-    agente ? [] : errosDoSistema({ raiz, banco, execucoes: rotinas.execucoes, ...j, agora })]);
+    agente ? [] : errosDoSistema({ raiz, banco, execucoes: rotinas.execucoes, ...j, agora }), answeredCommands(banco, { janela: j, agente })]);
   const r = await comBanco(abrirBanco, doBanco);
-  const vazio = { total: 0, grupos: [] }, [respostas, ferramentas, deRotina, sistema] = r.ok ?? [vazio, vazio, { linhas: [], minhas: new Set() }, agente ? [] : await errosDoSistema({ raiz, banco: null, execucoes: rotinas.execucoes, ...j, agora })];
+  const vazio = { total: 0, grupos: [] }, [respostas, ferramentas, deRotina, sistema, answered = 0] = r.ok ?? [vazio, vazio, { linhas: [], minhas: new Set() }, agente ? [] : await errosDoSistema({ raiz, banco: null, execucoes: rotinas.execucoes, ...j, agora })];
   const itens = {
     resposta: respostas.grupos.map((g) => ({ ...NADA, fonte: 'resposta', ...g, resolver: RESOLVER[g.motivo] ?? null })),
-    ferramenta: ferramentas.grupos.map((g) => ({ ...NADA, fonte: 'ferramenta', ...g, ...(Object.hasOwn(APP_DO_ROTULO, g.nome) && { resolver: 'conexao', alvo: APP_DO_ROTULO[g.nome] }) })),
+    // Connecting again only solves an access the app refused.
+    ferramenta: ferramentas.grupos.map(({ login, ...g }) => ({ ...NADA, fonte: 'ferramenta', ...g, ...(login && Object.hasOwn(APP_DO_ROTULO, g.nome) && { resolver: 'conexao', alvo: APP_DO_ROTULO[g.nome] }) })),
     rotina: itensDeRotina(rotinas, deRotina, { ...j, agente }),
     sistema,
   };
@@ -157,6 +158,7 @@ async function listaDeErros({ raiz, q, abrirBanco, eu, agora }) {
   return { status: 200, corpo: {
     contagem: { resposta: respostas.total, ferramenta: ferramentas.total, rotina: soma(itens.rotina), sistema: soma(itens.sistema) },
     itens: (fonte ? itens[fonte] : FONTES.flatMap((f) => itens[f])).sort((a, b) => b.ultima.localeCompare(a.ultima) || b.n - a.n).slice(0, MAX_GROUPS),
+    answered,
     ...(r.banco && { banco: r.banco }), // without it, only what is in a file
   } };
 }

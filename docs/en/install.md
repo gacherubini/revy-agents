@@ -229,10 +229,10 @@ node ops/operations/diagnostics.mjs --raiz "<workspace>"
 ```
 
 On a local installation `diagnostics.mjs` reads the workspace's `.env`, shows only names, never values, and doesn't ask for
-anything a server would need (Telegram, backup, alerts, DeepSeek, Groq). With no model connected it prints
+anything a server would need (Telegram, backup, alerts, DeepSeek). With no model connected it prints
 `aviso: modelo: Conecte um modelo...`: that's normal until section 6. `pendente` or `erro` on `OPENCLAW_GATEWAY_TOKEN`,
-`BRAIN_DB_URL`, `openclaw-runtime` or `banco` is real: run the installer again. Don't ask the person for Telegram, DeepSeek or
-Groq keys.
+`BRAIN_DB_URL`, `openclaw-runtime` or `banco` is real: run the installer again. Don't ask the person for Telegram or
+DeepSeek keys.
 
 If that isn't enough, stop. Ask the person to open the log named in the message in their own terminal or editor, and not to
 paste it in the chat: they tell you what they saw.

@@ -2846,6 +2846,12 @@ export function criarEsteira({
     if (!card) throw erro(404, "Card não encontrado.");
     return (await Promise.resolve(ciclo.linhasMudadas?.({ conversa: card.conversa })).catch(() => null)) ?? null;
   }
+  // The change of one file of that list; null for any other name (cycle.mjs).
+  async function fileChange({ numero, name }) {
+    const card = await lerCard(banco, numeroDoCard(numero));
+    if (!card) throw erro(404, "Card não encontrado.");
+    return (await Promise.resolve(ciclo.fileChange?.({ conversa: card.conversa, name })).catch(() => null)) ?? null;
+  }
   // The queue moves by arrival order (the card number), or the order the owner set (`ordem`, reordenar). In the background, the first starts as always; the others only with room on the
   // computer now, one at a time. Whoever arrived later does not get ahead of whoever waits for room (`cheio`). Two that touch the same file move together: each has its
   // worktree, and a real conflict goes back to Dev before the PR goes in (devolverConflito).
@@ -3657,8 +3663,9 @@ export function criarEsteira({
     return { entregue: true, reaberta: false, ...(depois?.estado === "travou" && { motivo: depois.motivo }) };
   }
 
-  // The question answered without a slot: the card gets in when it frees up (reabrirPresos). On Grill's, the answer text goes in the
-  // request that reopens the stage; on the repo one, Grill starts from scratch.
+  // The question answered, or the plan change asked (pedirMudanca), without a slot: the card gets in when it frees up (reabrirPresos). On
+  // Grill's, the answer text goes in the request that reopens the stage; on the repo one, Grill starts from scratch; the change is an owner
+  // message, which the stage reads on opening.
   async function guardarAteAVaga(numero, id) {
     await anotar(numero, "resposta-guardada", { id, vaga: true });
     presos.add(numero);
@@ -3985,18 +3992,26 @@ export function criarEsteira({
   // `etapa`: "produto" changes the spec (and goes through Design again, if the card has a screen); "design" changes the screen and, if the request changes what
   // will be done, only the part of the spec it touches.
   // `fala` and `anexos`: what goes into the conversation when the request came from its field (`texto` also carries the attachment paths).
+  // No slot (another card works with the owner, slots full): the request is saved and the stage opens with it when the slot frees up
+  // (reabrirPresos), as with an answer. Asking for a change is never refused for that.
   async function pedirMudanca(numero, texto, { etapa = "produto", fala = texto, anexos = [] } = {}) {
     if (typeof texto !== "string" || !texto.trim() || fala.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
     if (etapa !== "produto" && etapa !== "design") throw erro(400, "Etapa inválida.");
     const card = await exigirEstado(numero, ["spec-para-aprovar"], "Este card não está esperando aprovação.");
     if (etapa === "design" && !existsSync(join(pastaDeTrabalho(raiz, card.numero), "design.html"))) throw erro(400, "Este card não tem tela para mudar.");
-    conferirVaga(card.numero, true);
-    const despacho = randomUUID();
-    const dono = await mudar(banco, card.numero, { despacho }, { despacho: card.despacho });
+    const despacho = randomUUID(), id = randomUUID();
+    const dono = await mudar(banco, card.numero, { despacho }, { despacho: card.despacho, de: ["spec-para-aprovar"] });
     if (!dono) throw erro(409, MUDOU);
-    await receber(card.numero, { id: randomUUID(), texto });
+    await receber(card.numero, { id, texto });
     await naConversa(card, "user", fala, anexos);
-    return (await iniciar(dono, etapa, { dono: despacho })) ?? (await lerCard(banco, card.numero));
+    try { return (await iniciar(dono, etapa, { dono: despacho })) ?? (await lerCard(banco, card.numero)); }
+    catch (e) { if (e?.status !== 409 || !ESPERA_A_VAGA.includes(e.message)) throw e; }
+    const waiting = await mudar(banco, card.numero, { estado: "grill", etapa, motivo: null, retomar: false }, { despacho, de: ["spec-para-aprovar"] });
+    if (!waiting) throw erro(409, MUDOU);
+    await guardarAteAVaga(card.numero, id);
+    await dizer(card.numero, `li-${id}`, await linhaDaEspera(card.numero));
+    reabrirAgora(); // the slot may have freed up since the refusal
+    return waiting;
   }
 
   // The dashboard's Stop: the same Stop as every agent. Cuts the live stage and leaves the card waiting for the owner, cancelling nothing: the
@@ -4283,6 +4298,6 @@ export function criarEsteira({
 
   return {
     githubRepos, criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, reordenar, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, reverterMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados, adotar, retrato,
+    mandarNaMain, reverterMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados, fileChange, adotar, retrato,
   };
 }

@@ -85,6 +85,24 @@ export function criarAutonomia({ agentes, banco, contaDe = async () => null, dic
       } catch { return perguntaALer(comando, trabalho, { soLink: true }); }
     },
     /**
+     * The rehearsal (rehearsal.mjs): what `avaliar` would answer to this call with "Acts on its own" turned on for this agent alone. It
+     * decides nothing. null: the agent is already on. Throws with the database down: there is nothing to note.
+     */
+    async rehearse({ conta = null, ...call }) {
+      const self = agenteDaEntrada(call.entrada);
+      let already = false, failure = null;
+      const turnedOn = {
+        async estado(quem) {
+          const now = await banco.estado(quem).catch((e) => { failure = e; throw e; }), mine = quem.filter((q) => q.agente === self).map(chaveDoAgente);
+          already = mine.some((k) => now.ligados.has(k));
+          return { ...now, ligados: new Set([...now.ligados, ...mine]) };
+        },
+      };
+      const answer = await criarAutonomia({ agentes, banco: turnedOn, contaDe: async () => conta, dicaDe, trabalho }).avaliar(call);
+      if (failure) throw failure;
+      return already ? null : answer;
+    },
+    /**
      * The same, for the read-only turn: nothing passes without the "yes", and the card does not offer "Always allow". Also asks for every action on the
      * browser page and for the card-less tool of the three cases, with the agent on or not.
      */
@@ -92,6 +110,7 @@ export function criarAutonomia({ agentes, banco, contaDe = async () => null, dic
       return {
         ...this,
         avaliar: async ({ entrada, toolName, params = {} }) => ({ passa: false, modo: null, sempre: false, conta: await contaDe({ entrada, toolName, params }).catch(() => null) }),
+        rehearse: async () => ({ passa: false, modo: null }),
         perguntaAMais: async ({ toolName, params = {} }) => navegadorAge(toolName, params) || Boolean(casoSemCartao(toolName, params, dicaDe)),
       };
     },

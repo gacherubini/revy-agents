@@ -264,6 +264,18 @@ test('See steps: each time, what failed, "Abrir conversa" only with conversation
   assert.deepEqual(p.erros, []);
 });
 
+test('Errors: commands that only answered no are said apart, in the list of everything and of tools', sem, async (t) => {
+  let n = 12; const one = (q) => ({ ...erros(q), answered: n });
+  const p = await subir(t, { rota: '/monitor?aba=erros', mock: { '/api/monitor/erros': one } }); await pronta(p, 'erros');
+  assert.equal(await p.locator('.mo-nota').innerText(), 'Mais 12 comandos rodaram e só responderam que não deu certo. Eles não contam como erro.');
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+  await foto(p, 'erros-nota', { fullPage: true });
+  await p.click('[data-fonte="rotina"]'); await p.locator('.mo-nota').waitFor({ state: 'detached' });
+  n = 1; await p.click('[data-fonte="ferramenta"]');
+  await p.getByText('Mais 1 comando rodou e só respondeu que não deu certo. Ele não conta como erro.', { exact: true }).waitFor();
+  assert.deepEqual(p.erros, []);
+});
+
 test('new install: invitation instead of zeros; Errors, nothing failed', sem, async (t) => {
   const p = await subir(t, { mock: { '/api/monitor': () => VAZIO, '/api/monitor/erros': () => ({ contagem: { resposta: 0, ferramenta: 0, rotina: 0, sistema: 0 }, itens: [] }) } }); await pronta(p);
   assert.equal(await p.locator('#mo-geral h2').textContent(), 'Ainda não há nada para mostrar');

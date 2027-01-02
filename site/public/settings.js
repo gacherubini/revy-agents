@@ -17,6 +17,7 @@ const ABAS = [
   ['geral', tx('Geral'), 'ajustes', 'azul', false], ['notificacoes', tx('Notificações'), 'sino', 'laranja', false],
   ['computador', tx('Neste computador'), 'pc', 'verde', false], ['modelos', tx('Modelos'), 'modelo', 'roxo', true], ['agentes', tx('Agentes'), 'agentes', 'coral', true],
   ['skills', tx('Skills'), 'skill', 'ciano', true],
+  ['audio', tx('Áudio'), 'som', 'ciano', true],
   ['backup', tx('Backup'), 'backup', 'rosa', true],
   ['atualizacoes', tx('Atualizações'), 'volta', 'amarelo', true],
 ];
@@ -157,8 +158,9 @@ async function mudarSozinho(id, lugar) {
     mostrarAviso(tx('Salvo'));
   };
   if (a.autonomia === 'sozinho') return gravar({ autonomia: 'pergunta' }).catch(dizer);
-  const { janelaDeCerteza } = await import('/agent-autonomy.mjs');
-  janelaDeCerteza().perguntar(a, (senha) => gravar({ autonomia: 'sozinho', senha }));
+  // The list does not bring the terminal nor last week: the window needs both.
+  const [{ janelaDeCerteza }, sheet] = await Promise.all([import('/agent-autonomy.mjs'), ler(`/api/agentes?id=${encodeURIComponent(id)}`).then((r) => r.agentes?.[0], () => null)]);
+  janelaDeCerteza().perguntar({ ...a, ...sheet }, (senha) => gravar({ autonomia: 'sozinho', senha }));
 }
 
 // ---- Skills ----
@@ -168,6 +170,10 @@ async function skills(lugar) {
 }
 
 // ---- Backup ----
+async function audio(lugar) {
+  const { mountAudio } = await import('/settings-audio.mjs');
+  await mountAudio(lugar);
+}
 async function backup(lugar) {
   const { mountBackup } = await import('/settings-backup.mjs');
   await mountBackup(lugar);
@@ -233,7 +239,7 @@ function paintVersion(r) {
     + (after ? `<p>${esc(after)}</p>` : '');
 }
 
-const PAINEIS = { geral, notificacoes: avisos, computador, modelos, agentes, skills, backup, atualizacoes };
+const PAINEIS = { geral, notificacoes: avisos, computador, modelos, agentes, skills, audio, backup, atualizacoes };
 let vez = 0;
 function pintar() {
   if (foiParaOMonitor()) return;
@@ -268,7 +274,7 @@ $('aj-painel').addEventListener('change', async (e) => {
   }
 });
 $('aj-painel').addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-a]'); if (!b || b.closest('.aj-folha:is([data-aba="skills"],[data-aba="backup"])')) return;
+  const b = e.target.closest('[data-a]'); if (!b || b.closest('.aj-folha:is([data-aba="skills"],[data-aba="audio"],[data-aba="backup"])')) return;
   const a = b.dataset.a, ligada = b.getAttribute('aria-checked') === 'true';
   if (a === 'sons') { definirSons(!ligada); b.setAttribute('aria-checked', String(sonsLigados())); if (sonsLigados()) exemplo(); }
   else if (a === 'silencio') { await gravarSilencio({ ligado: !ligada }); $('aj-silencio')?.querySelector('[data-a="silencio"]').focus(); }

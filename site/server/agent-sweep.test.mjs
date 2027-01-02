@@ -47,7 +47,7 @@ function mede() {
 const LARGURAS = TUDO ? [320, 360, 390, 430, 600, 761, 900, 1024, 1181, 1240, 1280, 1366, 1439, 1440, 1536, 1600, 1659, 1660, 1700, 1760, 1812, 1890, 1920, 2200, 2560] : [320, 390, 761, 1024, 1181, 1240, 1280, 1440, 1660, 1760, 1920];
 const LARGURAS_DA_JANELA = TUDO ? [320, 390, 761, 1181, 1440, 1890] : [320, 390, 1181, 1440];
 const alturas = (w) => (w < 1181 ? [844] : TUDO ? [680, 760, 1000] : [680, 1000]);
-const JANELAS = ['trocar-p', 'abre-telegram', 'abre-whatsapp', 'app-gmail', 'app-todas', 'sempre', 'abre-modelo', 'abre-esteira', 'abre-prospeccao', 'abre-rotinas', 'abre-pessoas', 'melhorar', 'apagar-abrir'];
+const JANELAS = ['trocar-p', 'abre-telegram', 'abre-whatsapp', 'app-gmail', 'app-todas', 'rehearsal', 'sempre', 'abre-modelo', 'abre-esteira', 'abre-prospeccao', 'abre-rotinas', 'abre-pessoas', 'melhorar', 'apagar-abrir'];
 
 async function varrer(t, id, idioma) {
   const { p, abrir, agentes } = await montarTela(t, { idioma });

@@ -1,63 +1,11 @@
 import { test } from 'node:test';
 import { dirname } from "node:path";
 import assert from 'node:assert/strict';
-import { MAX_AUDIO_BYTES, audioLigado, transcrever } from './transcription.mjs';
+import { MAX_AUDIO_BYTES, transcrever } from './transcription.mjs';
 import { arquivoPessoas } from "../../ops/common/paths.mjs";
 
-const AMBIENTE = { GROQ_API_KEY: 'chave-ficticia' };
+// The sentences and the text with the transcription on: local-transcription.test.mjs.
 const audio = (bytes = 2048) => Buffer.alloc(bytes, 7).toString('base64');
-const groq = (corpo, ok = true) => async () => ({ ok, json: async () => corpo });
-const recusaCom = (status, frase) => (err) => err.status === status && err.message === frase;
-
-test('sends audio to Groq with decided model, in Portuguese, returns clean text', async () => {
-  const pedidos = [];
-  const buscar = async (url, opcoes) => { pedidos.push({ url, opcoes }); return { ok: true, json: async () => ({ text: '  quantas horas\n a Ana apontou  ' }) }; };
-  const texto = await transcrever({ base64: audio(), tipo: 'audio/webm;codecs=opus' }, { ambiente: AMBIENTE, buscar });
-  assert.equal(texto, 'quantas horas a Ana apontou');
-  const [{ url, opcoes }] = pedidos;
-  assert.equal(url, 'https://api.groq.com/openai/v1/audio/transcriptions');
-  assert.equal(opcoes.headers.Authorization, 'Bearer chave-ficticia');
-  assert.equal(opcoes.body.get('model'), 'whisper-large-v3-turbo');
-  assert.equal(opcoes.body.get('language'), 'pt');
-  assert.equal(opcoes.body.get('file').name, 'audio.webm');
-  assert.equal(opcoes.body.get('file').size, 2048);
-});
-
-test('without key in environment audio off, nothing leaves machine', async () => {
-  assert.equal(audioLigado({}), false);
-  assert.equal(audioLigado({ GROQ_API_KEY: ' ' }), false);
-  assert.equal(audioLigado(AMBIENTE), true);
-  let chamou = false;
-  await assert.rejects(transcrever({ base64: audio(), tipo: 'audio/webm' }, { ambiente: {}, buscar: async () => { chamou = true; } }), recusaCom(503, 'A conversa por áudio ainda não foi ligada.'));
-  assert.equal(chamou, false);
-});
-
-test('refuses format, base64 and size out of expected before calling Groq', async () => {
-  let chamou = false;
-  const opcoes = { ambiente: AMBIENTE, buscar: async () => { chamou = true; } };
-  await assert.rejects(transcrever({ base64: audio(), tipo: 'text/html' }, opcoes), recusaCom(400, 'Formato de áudio não aceito.'));
-  await assert.rejects(transcrever({ base64: audio(), tipo: undefined }, opcoes), recusaCom(400, 'Formato de áudio não aceito.'));
-  await assert.rejects(transcrever({ base64: 'não é base64!', tipo: 'audio/ogg' }, opcoes), recusaCom(400, 'Áudio inválido.'));
-  await assert.rejects(transcrever({ base64: { a: 1 }, tipo: 'audio/ogg' }, opcoes), recusaCom(400, 'Áudio inválido.'));
-  await assert.rejects(transcrever({ base64: audio(100), tipo: 'audio/ogg' }, opcoes), recusaCom(400, 'Áudio curto demais. Grave de novo.'));
-  await assert.rejects(transcrever({ base64: audio(MAX_AUDIO_BYTES + 1), tipo: 'audio/ogg' }, opcoes), recusaCom(413, 'Áudio longo demais. Grave até 2 minutos.'));
-  assert.equal(chamou, false);
-});
-
-test('Groq failure becomes fixed sentence, without key or error body', async () => {
-  const frase = 'Não foi possível transcrever agora. Escreva a mensagem.';
-  const pedido = { base64: audio(), tipo: 'audio/ogg' };
-  await assert.rejects(transcrever(pedido, { ambiente: AMBIENTE, buscar: async () => { throw new Error('ECONNRESET chave-ficticia'); } }), recusaCom(502, frase));
-  await assert.rejects(transcrever(pedido, { ambiente: AMBIENTE, buscar: groq({ error: { message: 'invalid key chave-ficticia' } }, false) }), recusaCom(502, frase));
-  await assert.rejects(transcrever(pedido, { ambiente: AMBIENTE, buscar: groq({ nada: true }) }), recusaCom(502, frase));
-  await assert.rejects(transcrever(pedido, { ambiente: AMBIENTE, buscar: async () => ({ ok: true, json: async () => { throw new Error('não é json'); } }) }), recusaCom(502, frase));
-});
-
-test('empty transcription asks to record again, huge text cut', async () => {
-  const pedido = { base64: audio(), tipo: 'audio/ogg' };
-  await assert.rejects(transcrever(pedido, { ambiente: AMBIENTE, buscar: groq({ text: '   ' }) }), recusaCom(422, 'Não entendi o áudio. Grave de novo ou escreva.'));
-  assert.equal((await transcrever(pedido, { ambiente: AMBIENTE, buscar: groq({ text: 'a'.repeat(9000) }) })).length, 4000);
-});
 
 // Dashboard route: same protection as other write routes, and only text returns.
 async function subir(t, audio) {
@@ -104,7 +52,7 @@ test('dashboard: returns text only, no cache, tells page if audio on', async t =
 
 test('dashboard: accepts audio bigger than other routes limit, passes transcription refusal', async t => {
   const tamanhos = [];
-  const { post } = await subir(t, { ligado: () => true, transcrever: async (d) => { tamanhos.push(d.base64.length); return transcrever(d, { ambiente: {} }); } });
+  const { post } = await subir(t, { ligado: () => true, transcrever: async (d) => { tamanhos.push(d.base64.length); return transcrever(d, { raiz: '/no-such-workspace' }); } });
   const r = await post({ audio: audio(600 * 1024), tipo: 'audio/webm' });
   assert.equal(r.status, 503);
   assert.deepEqual(await r.json(), { erro: 'A conversa por áudio ainda não foi ligada.' });

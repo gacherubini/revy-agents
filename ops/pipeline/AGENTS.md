@@ -243,6 +243,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   precisa dela. Quem decide é só o computador: um `processos` antigo nos freios é ignorado (`validarEsteira`). A revisão com os
   dois lados juntos é um card só, mas usa duas vagas de `claude`.
   A etapa com o dono não disputa essas vagas.
+  One stage at a time works with the owner. An answer or a plan change that finds it taken is saved, the card goes to `grill`, and its stage opens
+  when the slot frees up (`guardarAteAVaga`, `reabrirPresos`): neither is refused.
 - A ordem é a do número do card, ou a que o dono escolheu (`reordenar`). Quem espera folga não é ultrapassado (`cheio`). Cards que mexem no mesmo arquivo andam juntos, cada um na
   sua worktree: o que bater de verdade volta ao Dev como conflito com a main. Entre a última conferência e a reserva não há await.
 - Ordem: Dev, checagem, revisão (Review e Segurança juntas), QA, PR. A revisão é uma rodada só (`iniciarRevisao`): um `despacho`, uma entrada em

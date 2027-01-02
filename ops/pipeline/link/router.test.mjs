@@ -43,12 +43,14 @@ comBanco("with the computer away the person's word waits, and sending to main is
   assert.deepEqual(await m.one.mensagem({ numero: c.numero, texto: "oi" }), { entregue: false, guardada: true, waiting: true });
   await assert.rejects(m.one.mandarNaMain({ numero: c.numero, commit: "x" }), (e) => e.status === 409);
   assert.equal(await m.one.arquivosMudados(c.numero), null);
+  assert.equal(await m.one.fileChange({ numero: c.numero, name: "a.js" }), null);
   assert.deepEqual(await m.one.place(c), { name: "Mac", platform: "darwin", away: true, waiting: ["aprovar"] });
 });
 
 comBanco("a card of a removed computer can only be cancelled", async (t, banco) => {
   const m = await mount(t, banco), c = await born(banco, m.id, { estado: "travou" }); m.state.id = null;
   await assert.rejects(m.one.retomar({ numero: c.numero }), (e) => e.status === 409 && /removido/.test(e.message));
+  assert.deepEqual([await m.one.arquivosMudados(c.numero), await m.one.fileChange({ numero: c.numero, name: "a.js" })], [null, null]);
   assert.deepEqual(await m.one.place(c), { removed: true, waiting: [] });
   await m.one.cancelar(c.numero);
   assert.equal((await cards.lerCard(banco, c.numero)).estado, "cancelado");

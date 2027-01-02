@@ -55,10 +55,7 @@ test("with ana and bia, config is what hand-written model described", () => {
         search: { enabled: true, provider: "parallel-free" },
         fetch: { enabled: true, ssrfPolicy: { dangerouslyAllowPrivateNetwork: false } },
       },
-      media: {
-        models: [{ provider: "groq", model: "whisper-large-v3-turbo", capabilities: ["audio"] }],
-        audio: { enabled: true, language: "pt" },
-      },
+      media: { audio: { enabled: false } },
     },
     agents: {
       ownership: "explicit",
@@ -118,7 +115,6 @@ test("with ana and bia, config is what hand-written model described", () => {
       load: { paths: ["${BRAIN_MOTOR}/ops/agent/plugin"] },
       entries: {
         "memory-core": { config: { dreaming: { enabled: false } } },
-        groq: { enabled: true },
         "brain-tetos": { enabled: true, hooks: { allowConversationAccess: true } },
       },
     },
@@ -393,8 +389,16 @@ test("Telegram session resets at 4h and after 120 min idle", () => {
   assert.deepEqual(montarConfig({ gustavo }).session.resetByChannel, { telegram: { mode: "daily", atHour: 4, idleMinutes: 120 } });
 });
 
-test("audio transcription (Groq) stays in config", () => {
-  assert.equal(montarConfig({ gustavo }).tools.media.models[0].provider, "groq");
+test("audio goes only to our program, on a server and on a computer; off, the gateway is told not to pick a service by itself", () => {
+  const localAudio = ["/usr/bin/node", "/engine/gateway-audio.mjs", "/ws", "{{AttachmentPath}}"];
+  for (const local of [false, true]) {
+    const { media } = montarConfig({ gustavo }, {}, undefined, {}, Date.now(), false, {}, [], {}, false, true, {}, [], [], { local, localAudio }).tools;
+    assert.deepEqual(media.models, [{ type: "cli", command: "/usr/bin/node", args: localAudio.slice(1), timeoutSeconds: 260, capabilities: ["audio"] }]);
+    assert.equal(media.audio.enabled, true);
+    const off = montarConfig({ gustavo }, {}, undefined, {}, Date.now(), false, {}, [], {}, false, true, {}, [], [], { local });
+    assert.deepEqual(off.tools.media, { audio: { enabled: false } });
+    assert.equal(off.plugins.entries.groq, undefined);
+  }
 });
 
 test("with telegram null config declares no channel or binding", () => {
@@ -1381,21 +1385,18 @@ function comEnv(env, fn) {
   Object.assign(process.env, env);
   try { return fn(); } finally { for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
 }
-test("local: no web search, no groq, no audio, even with keys in environment; web_fetch stays", () => {
+test("local: no web search and no audio, even with keys in environment; web_fetch stays", () => {
   const c = comEnv({ BRAVE_API_KEY: "", PARALLEL_API_KEY: "x", GROQ_API_KEY: "x" }, local);
   assert.deepEqual(c.tools.web.search, { enabled: false });
   assert.equal(c.tools.web.fetch.enabled, true);
-  assert.equal(c.tools.media, undefined);
-  assert.equal(c.plugins.entries.groq, undefined);
+  assert.deepEqual(c.tools.media, { audio: { enabled: false } });
 });
 test("local with BRAVE_API_KEY: Brave search stays; never parallel", () => {
   const c = comEnv({ BRAVE_API_KEY: "x", PARALLEL_API_KEY: "x" }, local);
   assert.deepEqual(c.tools.web.search, { enabled: true, provider: "brave" });
 });
-test("outside local mode nothing changes: groq, audio and parallel-free search", () => {
+test("outside local mode: parallel-free search", () => {
   const c = comEnv({ BRAVE_API_KEY: "", PARALLEL_API_KEY: "" }, () => montarConfig({ ana: { dono: true } }));
-  assert.deepEqual(c.plugins.entries.groq, { enabled: true });
-  assert.equal(c.tools.media.models[0].provider, "groq");
   assert.deepEqual(c.tools.web.search, { enabled: true, provider: "parallel-free" });
 });
 

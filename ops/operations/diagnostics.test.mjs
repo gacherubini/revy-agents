@@ -132,7 +132,7 @@ test("local install reads workspace .env, names only, and does not charge what i
   assert.equal(estados.OPENCLAW_GATEWAY_TOKEN, "ok");
   assert.equal(estados.OPENCODE_API_KEY, "ok");
   assert.equal(estados.BRAIN_DB_URL, "ok");
-  for (const id of ["TELEGRAM_BOT_TOKEN", "telegram-dono", "BACKUP_DESTINO", "backup-nuvem", "alerta", "GROQ_API_KEY", "DEEPSEEK_API_KEY"]) assert.equal(id in estados, false, id);
+  for (const id of ["TELEGRAM_BOT_TOKEN", "telegram-dono", "BACKUP_DESTINO", "backup-nuvem", "alerta", "audio", "DEEPSEEK_API_KEY"]) assert.equal(id in estados, false, id);
   assert.doesNotMatch(JSON.stringify(d), /ficticio|ficticia|postgres:/);
   assert.equal(d.pronto, true);
 });
@@ -150,7 +150,7 @@ test("non-local install keeps charging all, without reading .env", () => {
   const r = raiz({ ana: { dono: true } });
   writeFileSync(join(r, ".env"), "OPENCLAW_GATEWAY_TOKEN=token-ficticio-1\n");
   const d = diagnostico.diagnosticar(r, { ambiente: {} });
-  assert.deepEqual(d.verificacoes.map((v) => v.id), ["config", "OPENCODE_API_KEY", "OPENCLAW_GATEWAY_TOKEN", "DEEPSEEK_API_KEY", "GROQ_API_KEY", "alerta", "BRAIN_DB_URL", "BACKUP_DESTINO", "backup-nuvem", "TELEGRAM_BOT_TOKEN", "pessoas", "dono", "telegram-dono"]);
+  assert.deepEqual(d.verificacoes.map((v) => v.id), ["config", "OPENCODE_API_KEY", "OPENCLAW_GATEWAY_TOKEN", "DEEPSEEK_API_KEY", "audio", "alerta", "BRAIN_DB_URL", "BACKUP_DESTINO", "backup-nuvem", "TELEGRAM_BOT_TOKEN", "pessoas", "dono", "telegram-dono"]);
   assert.equal(d.verificacoes.find((v) => v.id === "OPENCLAW_GATEWAY_TOKEN").estado, "pendente");
 });
 

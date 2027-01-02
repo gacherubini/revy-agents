@@ -99,11 +99,13 @@ Each package carries its license in its own folder in `node_modules`. Nearly all
 | web-push, @ubjs/* | MPL 2.0 |
 | jszip | MIT or GPL 3.0 or later; used here under MIT |
 | pako | MIT and zlib |
+| codec-parser | LGPL 3.0 or later |
 | lru-cache, sax, chownr, minimatch, minipass, tar, yallist | Blue Oak 1.0.0 |
 
 ## Downloaded on your computer, not shipped
 
 - **Claude Code** (Anthropic): downloaded from npm on first start, under [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance).
+- **The transcription models**, only if the owner turns on Settings › Audio: [Cohere Transcribe 2 Nano](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf) (Apache 2.0) and [Silero VAD](https://huggingface.co/handy-computer/silero-vad-v6.2-gguf) (MIT), downloaded from Hugging Face.
 - **The browser** of the desktop app: downloaded by Playwright, under the terms in the Docker table.
 
 ## License texts

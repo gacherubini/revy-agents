@@ -4,8 +4,8 @@
 // token on every start (servico.json, 0600, in the service folder). Callers are the dashboard and MCP (common.mjs, chamarServico).
 //
 // The response and process output never carry conversation text, name or number: only the route and a fixed reason.
-// Transcribing an audio downloads only that one, when the agent asks, in memory, and sends it to Groq (transcription.mjs). The
-// media address and key, the Groq key and what was said never go to the log or the error sentence.
+// Transcribing an audio downloads only that one, when the agent asks, in memory, and it becomes text on this machine
+// (ops/transcription). The media address and key and what was said never go to the log or the error sentence.
 //
 // Usage: node ops/connections/personal-whatsapp/service.mjs   (systemd, launchd or the Windows task run this)
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -25,12 +25,19 @@ import { apagarSessao, chamarServico, criarPastaPrivada, gravarPrivado, gravarSi
 import { autorizarEnvio, marcarEnviada } from "./send.mjs";
 import { guardaDe } from "./guard.mjs";
 import { criarSessao } from "./session.mjs";
-import { chaveDoGroq, comPrazo, SEM_CHAVE, transcreverAudio } from "./transcription.mjs";
+import { comPrazo } from "./deadline.mjs";
+import { transcribeLocally } from "../../transcription/local.mjs";
+import { localTranscriptionOn } from "../../transcription/model.mjs";
 
 const OCIOSO_MS = 30_000, MAX_CORPO = 64 * 1024, PRAZO_DO_ENVIO_MS = 30_000;
-// 15 s download + 35 s transcription stay below the 55 s the MCP waits (the gateway cuts the tool at 60 s).
+// The download has 15 s, and the answer 45 s in all: below the 55 s the MCP waits (the gateway cuts the tool at 60 s).
 const PRAZO_DO_DOWNLOAD_MS = 15_000, MAX_SEGUNDOS = 300, MAX_BYTES = 5 * 1024 * 1024;
 const GRANDE = "Esse áudio é grande demais para transcrever (até 5 minutos e 5 MB). Peça à pessoa para ouvir no celular.";
+// ops/transcription says it for whoever recorded the audio; here an agent reads it about someone else's.
+const NOT_TRANSCRIBED = { long: [413, GRANDE], format: [415, "Não consigo ler o formato desse áudio. Peça à pessoa para ouvir no celular."],
+  memory: [503, "Falta memória livre no computador do Revy Agents para transcrever esse áudio. Tente de novo daqui a pouco."],
+  deadline: [504, "A transcrição desse áudio demorou demais. Tente de novo daqui a pouco."] };
+const NOT_NOW = [502, "Não foi possível transcrever esse áudio agora. Tente de novo daqui a pouco."];
 const VIVAS = new Set(["conectando", "qr", "ligada", "esperando"]);
 const AVISOS = {
   deslogada: "WhatsApp pessoal: o aparelho foi desconectado no celular. Reconecte em Conexões.",
@@ -39,9 +46,9 @@ const AVISOS = {
 };
 const SEM_CONFIRMACAO = "O WhatsApp não confirmou o envio. Não mande de novo antes de a pessoa conferir no celular se a mensagem saiu.";
 
-// `baixar(midia, { signal })` returns the audio pieces (async iterable); `buscar` is Groq's fetch.
-export function criarServico({ raiz, pasta, abrirBanco, abrirSocket, baixar, buscar = fetch, ambiente = process.env, agora = Date.now, ociosoMs = OCIOSO_MS, prazoMs = PRAZO_DO_ENVIO_MS,
-  prazoBaixarMs = PRAZO_DO_DOWNLOAD_MS, prazoGroqMs, agendar, dizer = () => {}, aoEncerrar = () => {} }) {
+// `baixar(midia, { signal })` returns the audio pieces (async iterable).
+export function criarServico({ raiz, pasta, abrirBanco, abrirSocket, baixar, agora = Date.now, ociosoMs = OCIOSO_MS, prazoMs = PRAZO_DO_ENVIO_MS,
+  prazoBaixarMs = PRAZO_DO_DOWNLOAD_MS, transcribe = transcribeLocally, localWaitMs = 45_000, agendar, dizer = () => {}, aoEncerrar = () => {} }) {
   const token = randomBytes(32).toString("hex"), sessoes = new Map(), esperandoBanco = new Set();
   let servidor = null, paradoDesde = null, relogio = null;
 
@@ -75,6 +82,8 @@ export function criarServico({ raiz, pasta, abrirBanco, abrirSocket, baixar, bus
     }
     return sessoes.get(pessoa);
   }
+
+  const transcribing = new Map(); // the audios going on right now on this machine
 
   // The whole audio in memory, counting bytes: past the cap, stops midway. An inner error (which may quote the media
   // address) becomes a fixed sentence.
@@ -143,10 +152,19 @@ export function criarServico({ raiz, pasta, abrirBanco, abrirSocket, baixar, bus
       if (m.texto) return { texto: m.texto, cache: true };
       if (!m.midia) throw erro(410, "Esse áudio chegou antes de a transcrição existir e não dá para baixá-lo por aqui. Peça à pessoa para ouvir no celular.");
       if (!(m.midia.segundos <= MAX_SEGUNDOS) || !(m.midia.bytes <= MAX_BYTES)) throw erro(413, GRANDE);
-      if (!chaveDoGroq(ambiente)) throw erro(503, SEM_CHAVE);
-      const texto = await transcreverAudio(await baixarAudio(m.midia), m.midia.mimetype, { ambiente, buscar, prazoMs: prazoGroqMs });
-      await guarda.gravarTranscricao(conversa, id, texto);
-      return { texto, cache: false };
+      if (!localTranscriptionOn(raiz)) throw erro(503, "A transcrição de áudio não está ligada (o dono liga em Ajustes, Áudio). Não dá para saber o que foi falado.");
+      // On a small machine a long audio takes longer than whoever asked waits: it goes on, and the next ask finds it ready.
+      const key = `${pessoa} ${conversa} ${id}`;
+      if (!transcribing.has(key)) transcribing.set(key, (async () => {
+        const bytes = await baixarAudio(m.midia);
+        const spoken = (await transcribe(raiz, bytes).catch((e) => { throw erro(...NOT_TRANSCRIBED[e.code] ?? NOT_NOW); })).replace(/\s+/g, " ").trim().slice(0, 8000);
+        if (!spoken) throw erro(422, "Esse áudio não tem fala que dê para entender.");
+        await guarda.gravarTranscricao(conversa, id, spoken);
+        return { texto: spoken, cache: false };
+      })().finally(() => transcribing.delete(key)));
+      const going = transcribing.get(key);
+      going.catch(() => {}); // after the deadline nobody is listening
+      return comPrazo(localWaitMs, erro(504, "Ainda estou transcrevendo esse áudio. Peça de novo em um minuto."), () => going);
     },
   };
 

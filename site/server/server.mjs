@@ -101,7 +101,9 @@ import { ARQUIVO_PROJETOS_AGENTES, agenteVe } from '../../ops/company/agent-proj
 import { acaoProjeto, arquivoDeConhecimento, colheitaDe, estadoProjetos, hojeEmSaoPaulo, imagemDoProjeto, LIMITE_ARQUIVO_PROJETO, LIMITE_IMAGEM_PROJETO, memoriaDe, projetoDe, rotinasDe } from './projects.mjs';
 import { memoriaProjetosLigada, coletaFontesLigada } from '../../ops/company/project-memory.mjs';
 import { FONTES as FONTES_COLETA, coletaDisponivel, contaDaColeta, gravarChave, lerChaves } from '../../ops/connections/collection-sources.mjs';
-import { MAX_AUDIO_BYTES, audioLigado, transcrever } from './transcription.mjs';
+import { MAX_AUDIO_BYTES, transcrever } from './transcription.mjs';
+import { TRANSCRIPTION_POST_ROUTES, createLocalTranscription } from './local-transcription.mjs';
+import { localTranscriptionOn } from '../../ops/transcription/model.mjs';
 import { bancoPreguicoso, estadoDoBanco } from '../../ops/common/database.mjs';
 import { quandoForOPainel } from '../../ops/common/single-dashboard.mjs';
 import { avisarNoTelegram } from '../../ops/prospecting/telegram-notice.mjs';
@@ -143,6 +145,7 @@ import { agenteDoZap, criarLigacaoWhatsapp, numeroDoDono } from './connect-whats
 import { motorDoAgente, mesmoAgente } from './agent-conversation.mjs';
 import { criarAvisoDeAgente, preferenciasNoBanco, NIVEIS as NIVEIS_DE_AVISO, RESPONDEU, INTERROMPIDA, avisoDaVoz } from '../../ops/operations/agent-notice.mjs';
 import { nomeDaAcao } from '../../ops/approval/autonomy.mjs';
+import { withRehearsal } from '../../ops/approval/rehearsal.mjs';
 import { comAutonomia, liberarSempre, mudarAutonomia, naTabela, tirarSempre } from '../../ops/approval/autonomy-database.mjs';
 import { botDoAgente, definirCor, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agent/agents.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './presentation.mjs';
@@ -409,7 +412,7 @@ export function origemDoPainel({ host, dominio, doTunel, portas = null }) {
 }
 
 // `doRoot`: where the owner's terminal leaves the ticket and code in the container, and whose the file must be (ticket.mjs).
-export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid: 0 }, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, version = createVersionCheck({ root: raiz, env: env ?? process.env }), prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, buscarGithub = fetch, ownersLogin = ownersGithub, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = databaseQueue(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
+export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid: 0 }, transcription = null, buscarGoogle = (...a) => fetch(...a), autonomia: autonomiaDada = null, telaVps = criarTela(), agora = () => Date.now(), env, version = createVersionCheck({ root: raiz, env: env ?? process.env }), prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => localTranscriptionOn(raiz), transcrever: (dados) => transcrever(dados, { raiz }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, buscarGithub = fetch, ownersLogin = ownersGithub, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = databaseQueue(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env, agora }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
   conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), backup = {}, deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, preferenciasDeAviso: preferenciasInjetadas = null, recomecarSessoes = null, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, abortarNoGateway = (t) => abortarTurnoNoGateway({ raiz, entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), env: env ?? process.env }), matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {}, vez = null, guardadasDoChat = esperasNoBanco(banco) }) {
   // Telegram state for the Health block. Asking the bot costs a network trip, so it stays
   // kept for one minute and is renewed in the background: the dashboard read never waits for it.
@@ -663,6 +666,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
     canalWhatsapp.estado().then(r => { zap.estado = r?.estado; }, () => { zap.estado = undefined; }).finally(() => { zap.quando = agora(); zap.lendo = false; });
   };
   // Connect and disconnect the channel through the screen (Revy's Settings): in the background, one at a time, with undo on each failure.
+  const localTranscription = transcription ?? createLocalTranscription({ raiz, regenerate: () => regenerar(), commit: (only) => sincronizar({ raiz, apenas: only }) });
   const ligacaoWhatsapp = criarLigacaoWhatsapp({ raiz, canal: canalWhatsapp, regenerar: () => regenerar(), reiniciar: () => reiniciar(['gateway'],{raiz}), agora, comando: comandoGateway });
   // Revy's bot changed (connected, swapped or removed): the kept getMe, the Health state and the pairing in progress were for the previous bot.
   const aoMudarTelegram = () => { telegram.esquecer?.(); canal.estado = undefined; canal.quando = -Infinity; cancelarPareamento(raiz); };
@@ -1064,7 +1068,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
         return await telaVps.http(pedido, resposta, caminho);
       }
-      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|ajustes|version|banco|monitor|backup)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|sino|rotinas|agentes|esteira|prospeccao|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal|limites|configuracoes|ajustes|version|banco|monitor|backup|transcription)(\/|$)/.test(caminho)) {
         // The owner edits Revy's folder directly: does not go through the queue, but git follows as in approvals.
         // Who is on the dashboard: the session person; the old login (null person) falls to the single owner or PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -1186,6 +1190,8 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
             resposta.setHeader('Cache-Control','no-store');
             return json(200,{...readBackup(backupOptions),guides:backupGuides(idioma()),noPassword:semSenhaDe(eu()),csrf});
           }
+          // The Audio tab of Settings (local-transcription.mjs).
+          if (caminho === '/api/transcription') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,localTranscription.status()); }
           if (caminho === '/api/rotinas' && rotinasLigado(raiz)) { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const quando = agora(); const estado = estadoRotinas(raiz,{agora:quando,fila}); const eventos = await estadoEventos(raiz,{fila,agora:quando}); return json(200,{...estado,eventos:[...eventos,...routineRows(raiz)],csrf}); }
           // The scheduled task sheet: the request and destinations do not go in /api/estado, only here, for the signed-in owner.
           if (caminho.startsWith('/api/rotinas/')) {
@@ -1255,7 +1261,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
           if (caminho === '/api/agentes/rotinas') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,await rotinasDoAgente(raiz,eu(),new URL(pedido.url,'http://localhost').searchParams.get('id') ?? '')); }
           // The current step of a create, save or delete (the `pedido` the browser sent on the POST). Only the owner.
           if (caminho === '/api/agentes/andamento') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{etapa:etapaDoPedido(new URL(pedido.url,'http://localhost').searchParams.get('pedido'))}); }
-          if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const idUm=new URL(pedido.url,'http://localhost').searchParams.get('id'); if (idUm !== null) validador?.aquecer(); const estado=estadoAgentes(raiz,eu(),idUm); estado.agentes=await comAutonomia({raiz,banco:autonomia,agentes:estado.agentes,frase:fraseDaTool,comLista:idUm!==null}); if(idUm===null) estado.agentes=await comUltimas(estado.agentes,()=>conversas.ultimasPorAgente?.(eu())); return json(200,{...estado,csrf}); }
+          if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const idUm=new URL(pedido.url,'http://localhost').searchParams.get('id'); if (idUm !== null) validador?.aquecer(); const estado=estadoAgentes(raiz,eu(),idUm); estado.agentes=await comAutonomia({raiz,banco:autonomia,agentes:estado.agentes,frase:fraseDaTool,comLista:idUm!==null}); if(idUm!==null) estado.agentes=await withRehearsal({raiz,registro:aprovacoes,agentes:estado.agentes,agora:agora()}); if(idUm===null) estado.agentes=await comUltimas(estado.agentes,()=>conversas.ultimasPorAgente?.(eu())); return json(200,{...estado,csrf}); }
           // Agent Telegram bot: the state (without the token) and the QR of https://t.me/<user>. Only the owner.
           // Revy's (id=revy) is the main bot: the state also brings what is missing for it to answer.
           if (caminho === '/api/agentes/telegram' || caminho === '/api/agentes/telegram/qr' || caminho === '/api/agentes/telegram/parear/qr') {
@@ -1611,7 +1617,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
         // Voice: the five routes only exist with the module on; off, they fall to the unknown route 404.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
-        rotas.push(...ROTAS_POST_WHATSAPP_PESSOAL, ...BACKUP_POST_ROUTES);
+        rotas.push(...ROTAS_POST_WHATSAPP_PESSOAL, ...BACKUP_POST_ROUTES, ...TRANSCRIPTION_POST_ROUTES);
         if (!rotas.includes(caminho) || (caminho.startsWith('/api/claude-code/') && !terminalLigado())) return json(404,{erro:'Página não encontrada.'});
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
         if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.',codigo:'csrf'});
@@ -1825,6 +1831,10 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
           resposta.setHeader('Cache-Control','no-store');
           const { status, body } = await writeBackup(caminho,dados,{...backupOptions,agora:agora(),prove:tentativa => provar(sessaoAtual,token,eu(),tentativa)});
           return json(status,body);
+        }
+        if (TRANSCRIPTION_POST_ROUTES.includes(caminho)) {
+          if (!ehDono()) throw erro(403,'Só o dono.');
+          return json(200,await localTranscription[caminho.endsWith('/on') ? 'turnOn' : 'turnOff']());
         }
         // "Check now" of Updates: the only place that asks GitHub about the version.
         if (caminho === '/api/version/check') { if (!ehDono()) throw erro(403,'Só o dono.'); return json(200,await version.check()); }

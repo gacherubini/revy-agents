@@ -1,5 +1,6 @@
-// The agent looking after tasks the owner handed it, on screen (site/public/chat-grant-strip.mjs), with the real dashboard and Chrome:
-// the strip under the top bar with the tasks and Stop, the list, the tag on the task popup, and all of it gone after Stop.
+// The agent looking after tasks the owner handed it, on screen (site/public/chat-grant.mjs), with the real dashboard and Chrome:
+// the button beside the agent's name, closed until the owner opens it, the list with the faces, the task opened from a row, Stop, and the tag
+// on the task popup.
 // /api/esteira answers are test ones. Photos: CHAT_CUIDANDO_FOTOS=<folder>.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -77,90 +78,99 @@ async function pagina(t, casa, mundo, { largura = 1280, altura = 800, idioma = '
 }
 const foto = async (p, nome) => { if (FOTOS) { mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, `${nome}.png`) }); } };
 const reler = async (p) => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(300); };
-const naTela = (p) => p.evaluate(() => {
-  const n = document.querySelector('#cuidando'), largo = document.documentElement.clientWidth, b = n?.querySelector('.cg-parar')?.getBoundingClientRect();
-  return { visivel: Boolean(n && !n.hidden && n.offsetHeight), embaixoDoTopo: n?.previousElementSibling?.matches('.cv-topo') ?? false, parar: b && { altura: Math.round(b.height), dentro: b.right <= largo && b.left >= 0 }, sobra: document.documentElement.scrollWidth - largo };
+const sizes = (p) => p.evaluate(() => {
+  const box = (q) => document.querySelector(q)?.getBoundingClientRect(), W = document.documentElement.clientWidth, H = innerHeight, b = box('.cg-abre'), board = box('#tarefas-quadro'), list = box('.cg-lista'), name = box('#chat-titulo');
+  const cut = [...document.querySelectorAll('.cg-abre>*,.cg-num,.cg-parar')].filter((n) => n.offsetWidth && (n.getBoundingClientRect().right > W || n.scrollWidth > n.clientWidth + 1)).map((n) => n.className);
+  return { overflow: document.documentElement.scrollWidth - W, free: Math.round(board.left - b.right), inBar: b.top >= 0 && b.bottom <= box('.cv-topo').bottom, underName: b.top >= name.bottom - 4, besideName: b.left >= name.right, list: list && { inside: list.left >= 0 && list.right <= W && list.bottom <= H, under: list.top >= b.bottom - 2, width: Math.round(list.width) }, cut };
 });
+const rows = (p) => p.locator('.cg-grupo').evaluateAll((l) => l.map((g) => [g.querySelector('p').textContent, ...[...g.querySelectorAll('.cg-linha')].map((b) => [b.querySelector('.cg-num').textContent, b.querySelector('.cg-titulo').textContent, b.querySelector('.cg-onde')?.textContent ?? '', b.querySelector('.ag-av img')?.getAttribute('src') ?? '', Boolean(b.querySelector('.cg-eu'))])]));
+const face = (x) => `/characters/${x}-face.png`;
 
-test('looking after tasks: the strip names them, lists where each one is, the popup says since when, and Stop ends it all', sem, async (t) => {
-  const casa = await subir(t), m = {}, p = await pagina(t, casa, m);
-  await p.waitForSelector('#cuidando:not([hidden])');
-  const v = await naTela(p);
-  assert.equal(v.visivel, true); assert.equal(v.embaixoDoTopo, true); assert.equal(v.sobra, 0); assert.equal(v.parar.dentro, true);
-  assert.equal(await p.locator('.cg-longo').innerText(), 'Cuidando de #45, #47 e #50');
-  assert.equal(await p.locator('.cg-sub').innerText(), 'até entrarem na main e serem testadas');
-  assert.equal(await p.locator('.cg-curto').isVisible(), false);
-  // Wide screen: the list starts open.
-  assert.equal(await p.locator('.cg-abre').getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(await p.locator('.cg-lista li').evaluateAll((l) => l.map((li) => [...li.children].map((c) => c.innerText.replace(/\s+/g, ' ').trim()))), [
-    ['#45', 'Mandar na main pelo chat PR #318', 'Pronta'],
-    ['#47', 'Fotos do QA agrupadas por critério PR #321', 'Indo para a main'],
-    ['#50', 'Trocar a conta do Claude no card', 'Reviewer'],
+test('looking after tasks: closed beside the name, the list says who has each one, a row opens the task, and Stop ends it all', sem, async (t) => {
+  const casa = await subir(t), m = {}, p = await pagina(t, casa, m), button = p.locator('.cg-abre'), list = p.locator('.cg-lista');
+  await button.waitFor();
+  // Closed at first, on a wide screen too, and the conversation keeps the whole height.
+  assert.equal(await button.getAttribute('aria-expanded'), 'false'); assert.equal(await list.count(), 0);
+  assert.equal(await p.locator('.cg-longo').innerText(), '1 de 3 prontas'); assert.equal(await p.locator('.cg-espera').count(), 0);
+  assert.deepEqual(await p.locator('.cg-pilha img').evaluateAll((l) => l.map((i) => i.getAttribute('src'))), [face('trabalho'), face('prospeccao')]);
+  const shut = await sizes(p);
+  assert.deepEqual([shut.overflow, shut.inBar, shut.besideName, shut.cut], [0, true, true, []]); assert.ok(shut.free > 0);
+  assert.equal(await p.evaluate(() => document.querySelector('.cv-topo').nextElementSibling.id), 'cabeca-agente', 'no strip under the bar');
+  await foto(p, 'cuidando-1280-fechada');
+
+  await button.click();
+  assert.deepEqual(await rows(p), [
+    ['Andando', ['#47', 'Fotos do QA agrupadas por critério', 'Indo para a main', face('trabalho'), false], ['#50', 'Trocar a conta do Claude no card', 'Reviewer · escrevendo o código', face('prospeccao'), false]],
+    ['Prontas', ['#45', 'Mandar na main pelo chat', '', '', false]],
   ]);
-  assert.match(await p.locator('.cg-rodape').innerText(), /Liberar para o público continua com você\./);
+  assert.match(await p.locator('.cg-rodape').innerText(), /^Entregues às \d{2}:\d{2}/);
+  const wide = await sizes(p); assert.deepEqual([wide.overflow, wide.list, wide.cut], [0, { inside: true, under: true, width: 560 }, []]);
   await foto(p, 'cuidando-1280');
-  await p.locator('.cg-abre').click();
-  assert.equal(await p.locator('.cg-lista').isVisible(), false);
-  assert.equal(await p.evaluate(() => document.activeElement.dataset.k), 'abre', 'focus stays on the toggle');
 
-  // A rereading with the agent stopped on a task: the dot and the status warn.
-  m.dados.cuidando.retidas = { 50: 'repetiu' };
-  await reler(p);
-  assert.equal(await p.locator('.cg-sub').innerText(), '1 espera você');
-  assert.equal(await p.locator('.cg-vivo.espera').count(), 1);
+  // Esc and a tap outside close it; Esc gives the focus back to the button.
+  await p.keyboard.press('Escape'); assert.equal(await list.count(), 0);
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.k), 'abre');
+  await button.click(); await list.waitFor(); await p.mouse.click(1000, 760); assert.equal(await list.count(), 0);
 
-  // The popup tag.
+  // The agent stops on a task: with the owner, with their mark on the face, and the open list follows.
+  await button.click(); m.dados.cuidando.retidas = { 50: 'repetiu' }; await reler(p);
+  assert.equal(await p.locator('.cg-espera').innerText(), '1 com você');
+  assert.deepEqual((await rows(p))[0], ['Com você', ['#50', 'Trocar a conta do Claude no card', 'Esperando você · falhou várias vezes do mesmo jeito', face('prospeccao'), true]]);
+
+  // A row opens the task; closing it leaves the list open, with the focus on the row, even if the list was drawn again meanwhile.
   m.card = { card: { ...tarefas[2], origem: CHAT, agente: 'dev' }, cuidada: { desde: CUIDANDO.concedidaEm }, etapas: [], respostas: 0, tickets: [], eventos: [], comentarios: [], arquivos: {}, criterios: [], perguntas: null };
-  await p.locator('.ch-ct').nth(2).click(); await p.waitForSelector('dialog[open] .ta-cuidada');
+  await p.locator('[data-k="cg-50"]').click(); await p.waitForSelector('dialog[open] .ta-cuidada');
   assert.match(await p.locator('dialog[open] .ta-cuidada').innerText(), /^Cuidada pelo agente desde \d{2}:\d{2}$/);
   await foto(p, 'tarefa-1280');
+  m.dados.cuidando.retidas = {}; await reler(p);
   await p.keyboard.press('Escape'); await p.waitForFunction(() => !document.querySelector('dialog[open]'));
+  assert.equal(await list.count(), 1); assert.equal(await p.evaluate(() => document.activeElement.dataset.k), 'cg-50');
 
-  // Stop failing: the strip stays, with Stop, and says what to do.
+  // Stop failing: the list stays, with Stop, and says what to do.
   m.responder = (rota) => (rota === '/api/esteira/chat/cuidando/parar' ? { status: 500, corpo: { erro: 'x' } } : null);
   await p.locator('.cg-parar').click();
   await p.waitForSelector('.cg-falha[role=alert]');
   assert.equal(await p.locator('.cg-parar').isEnabled(), true);
-  // Stop working: one post for this chat, and the strip and the popup tag are gone.
+  // Stop working: one post for this chat, and the button and the popup tag are gone.
   m.responder = (rota) => { if (rota === '/api/esteira/chat/cuidando/parar') { delete m.dados.cuidando; m.card.cuidada = null; } return { corpo: { parou: true, cuidando: null } }; };
   await p.locator('.cg-parar').click();
   await p.waitForSelector('#cuidando[hidden]', { state: 'attached' });
   assert.deepEqual(m.posts.filter(([r]) => r === '/api/esteira/chat/cuidando/parar').map(([, c]) => c), [{ conversa: CHAT }, { conversa: CHAT }]);
-  await reler(p);
-  assert.equal((await naTela(p)).visivel, false);
+  await reler(p); assert.equal(await button.count(), 0);
   await p.locator('.ch-ct').nth(2).click(); await p.waitForSelector('dialog[open] h2');
   await p.waitForTimeout(300);
   assert.equal(await p.locator('dialog[open] .ta-cuidada').count(), 0);
   assert.deepEqual(m.erros, []);
 });
 
-for (const [largura, altura, idioma] of [[1280, 800, 'pt'], [390, 844, 'en'], [320, 568, 'pt']]) test(`looking after tasks that stopped or went live: each one says so, and nothing overflows (${largura}, ${idioma})`, sem, async (t) => {
-  const casa = await subir(t), m = { dados: dados() };
-  Object.assign(m.dados.tarefas[0], { estado: 'conferir', etapa: 'qa', papeis: ['qa'], acao: { tipo: 'conferir' } });
-  Object.assign(m.dados.tarefas[1], { estado: 'travou', etapa: 'dev', papeis: ['dev'], indoParaMain: false, acao: { tipo: 'retomar' } });
-  Object.assign(m.dados.tarefas[2], { estado: 'travou', papeis: ['dev'], acao: { tipo: 'decidir' } });
-  m.dados.cuidando.tarefas.forEach((x, i) => { x.estado = m.dados.tarefas[i].estado; });
-  const p = await pagina(t, casa, m, { largura, altura, idioma });
-  await p.waitForSelector('#cuidando:not([hidden])');
-  if (largura < 761) await p.locator('.cg-abre').click();
-  assert.deepEqual(await p.locator('.cg-estado').allInnerTexts(), idioma === 'en' ? ['Live, waiting for you to check it', 'Stuck', 'Waiting for you'] : ['No ar, falta você conferir', 'Travou', 'Esperando você']);
-  assert.equal(await p.locator('.cg-sub').innerText(), idioma === 'en' ? '2 wait for you' : '2 esperam você');
-  assert.equal((await naTela(p)).sobra, 0);
-  await foto(p, `paradas-${largura}-${idioma}`);
-  assert.deepEqual(m.erros, []);
-});
-
-for (const idioma of ['pt', 'en']) test(`looking after tasks on the phone: short title, Stop in reach, list opens below (${idioma})`, sem, async (t) => {
-  const casa = await subir(t), m = {}, p = await pagina(t, casa, m, { largura: 390, altura: 844, idioma });
-  await p.waitForSelector('#cuidando:not([hidden])');
-  const v = await naTela(p);
-  assert.equal(v.sobra, 0); assert.equal(v.parar.dentro, true); assert.ok(v.parar.altura >= 44, `Stop is ${v.parar.altura}px`);
-  assert.equal(await p.locator('.cg-curto').innerText(), idioma === 'en' ? 'Looking after 3 tasks' : 'Cuidando de 3 tarefas');
-  assert.equal(await p.locator('.cg-parar').innerText(), idioma === 'en' ? 'Stop' : 'Parar');
-  assert.equal(await p.locator('.cg-lista').isVisible(), false, 'closed on a small screen');
-  await p.locator('.cg-abre').click();
-  assert.equal(await p.locator('.cg-lista li').count(), 3);
-  if (idioma === 'en') assert.match(await p.locator('.cg-rodape').innerText(), /Releasing to the public stays with you\./);
-  await foto(p, `cuidando-390-${idioma}`);
+for (const [largura, altura, idioma] of [[1280, 800, 'pt'], [1000, 700, 'en'], [780, 700, 'pt'], [390, 844, 'en'], [360, 700, 'pt'], [320, 568, 'pt']]) test(`looking after many tasks: the button fits the bar, the list fits the screen and scrolls (${largura}, ${idioma})`, sem, async (t) => {
+  const casa = await subir(t), m = { dados: dados() }, en = idioma === 'en';
+  Object.assign(m.dados.tarefas[0], { estado: 'conferir', etapa: 'qa', papeis: [{ id: 'qa', nome: 'QA' }], acao: { tipo: 'conferir' } });
+  Object.assign(m.dados.tarefas[1], { estado: 'travou', etapa: 'dev', papeis: [{ id: 'dev', nome: 'Dev' }], indoParaMain: false, motivo: 'O mesmo teste falhou três vezes e a equipe não achou o motivo', acao: { tipo: 'retomar' } });
+  for (let i = 0; i < 9; i++) m.dados.tarefas.push(T(60 + i, `Uma tarefa de nome comprido para ver a linha cortar, número ${i}`, [{ papeis: ['dev'] }, { papeis: ['reviewer'] }, { papeis: [], estado: 'na-fila' }, { papeis: [], estado: 'feito' }][i % 4]));
+  m.dados.cuidando.tarefas = m.dados.tarefas.map(({ numero, titulo, estado }) => ({ numero, titulo, estado }));
+  const p = await pagina(t, casa, m, { largura, altura, idioma }), phone = largura < 761;
+  await p.locator('.cg-abre').waitFor();
+  const shut = await sizes(p);
+  assert.deepEqual([shut.overflow, shut.inBar, shut.cut, largura < 360 || (phone ? shut.underName : shut.besideName)], [0, true, [], true], JSON.stringify(shut)); assert.ok(shut.free >= 0, `the button runs into the Board by ${-shut.free}px`);
+  assert.equal(await p.locator(phone ? '.cg-curto' : '.cg-longo').innerText(), phone ? (en ? '2 of 12' : '2 de 12') : en ? '2 of 12 done' : '2 de 12 prontas');
+  // The bar over the conversation does not take the clicks of what floats on it: the bell, and the menu on a phone.
+  assert.deepEqual(await p.evaluate(() => ['.notif-sino', '.sb-abrir'].filter((q) => { const n = document.querySelector(q), r = n?.getBoundingClientRect(); return r?.width && !n.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })), []);
+  await foto(p, `muitas-${largura}-${idioma}-fechada`);
+  // On a phone, the finger hits it on the name too.
+  if (phone) { const b = await p.locator('.cg-abre').boundingBox(); await p.mouse.click(b.x + 10, b.y + b.height - 42); } else await p.locator('.cg-abre').click();
+  await p.locator('.cg-lista').waitFor();
+  const open = await sizes(p); assert.deepEqual([open.overflow, open.list.inside, open.list.under, open.cut], [0, true, true, []], JSON.stringify(open));
+  assert.deepEqual((await rows(p)).map(([name, ...l]) => [name, l.length]), en ? [['With you', 2], ['In progress', 6], ['Queued', 2], ['Done', 2]] : [['Com você', 2], ['Andando', 6], ['Na fila', 2], ['Prontas', 2]]);
+  assert.equal(await p.locator('.cg-rolo').evaluate((n) => n.scrollHeight > n.clientHeight), true);
+  if (phone) assert.ok((await p.locator('.cg-parar').boundingBox()).height >= 44);
+  await foto(p, `muitas-${largura}-${idioma}`);
+  await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; }); await foto(p, `muitas-${largura}-${idioma}-claro`);
+  // Paused on the spending cap, the open list says so at every width.
+  m.dados.cuidando.pausa = 'gasto'; await reler(p); assert.equal(await p.locator('.cg-pausa').innerText(), en ? 'Paused at the spending cap' : 'Pausado no limite de gasto');
+  m.dados.cuidando.pausa = null; await reler(p); assert.equal(await p.locator('.cg-pausa').count(), 0);
+  // A new read with the list scrolled leaves it where it was.
+  await p.locator('.cg-rolo').evaluate((n) => { n.scrollTop = 120; }); m.dados.tarefas[2].progresso = { frase: 'Rodando os testes' }; await reler(p);
+  assert.equal(await p.locator('.cg-rolo').evaluate((n) => n.scrollTop), 120);
   assert.deepEqual(m.erros, []);
 });

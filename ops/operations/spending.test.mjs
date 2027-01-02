@@ -53,6 +53,15 @@ function banco(estado, pessoa, eventos) {
 
 const estadoNovo = () => mkdtempSync(join(tmpdir(), "openclaw-"));
 
+test("the nightly reflection has more calls than the common cap, unless the file says otherwise for it", () => {
+  const r = raiz(), calls = (dados) => { writeFileSync(arquivoTetos(r), JSON.stringify(dados)); return tetoDe(lerTetos(r), "reflexao").toolsPorTurno; };
+  assert.equal(tetoDe(lerTetos(r), "reflexao").toolsPorTurno, 60);
+  assert.equal(calls({ padrao: { toolsPorTurno: 20 } }), 60);
+  assert.equal(calls({ padrao: { toolsPorTurno: 90 } }), 90, "never less than everyone else");
+  assert.equal(calls({ pessoas: { reflexao: { toolsPorTurno: 10 } } }), 10);
+  assert.equal(tetoDe(lerTetos(r), "reflexao").usdPorDia, TETOS_PADRAO.usdPorDia, "the spending cap is the same");
+});
+
 test("without file default caps count; per-person exception swaps only field it brings", () => {
   const r = raiz();
   assert.deepEqual(tetoDe(lerTetos(r), "ana"), TETOS_PADRAO);

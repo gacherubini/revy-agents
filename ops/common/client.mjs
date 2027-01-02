@@ -31,6 +31,8 @@ export const MODULOS = Object.freeze([
   "whatsappPessoal", "rotinasEvento", "guardarSkill", "prospeccao",
   // Agent that watches a public GitHub repository (ops/open-source).
   "openSource",
+  // Audio to text on this machine (ops/transcription). Settings › Audio turns it on, after downloading the model.
+  "localTranscription",
 ]);
 
 export const OCULTAVEIS = Object.freeze(["tela", "whatsapp", "telegram"]);

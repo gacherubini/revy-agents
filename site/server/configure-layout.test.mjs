@@ -246,6 +246,41 @@ test('Always allow: list opens with each action service, and "Voltar a perguntar
   assert.equal(await p.locator('#dlg-sempre [data-tirar]').count(), 1); assert.equal(await p.locator('#sempre .brand-chip').count(), 1);
 });
 
+test('What if it acted on its own: last week inside the switch card, whole in the window and in the "Are you sure?", only while it is off', com, async (t) => {
+  const { p, abrir, agentes } = await montarTela(t), photo = (name) => (process.env.REHEARSAL_PHOTOS ? p.screenshot({ path: `${process.env.REHEARSAL_PHOTOS}/${name}.png` }) : null);
+  const week = p.locator('#sozinho #rehearsal'), box = p.locator('#dlg-rehearsal .cf-d-meio'), sure = p.locator('#dlg-certeza-week'), lines = async (l) => (await l.innerText()).split(/\n+/).map((x) => x.trim()).filter(Boolean);
+  const widths = (l) => l.locator('.cf-bar i').evaluateAll((all) => all.map((i) => [i.className, Number(i.style.flexGrow)]));
+  await abrir('revy'); await photo('card');
+  assert.deepEqual(await lines(week), ['21 de 23 teriam saído sozinhos', 'Na última semana. Você recusou 2.']);
+  // The whole card is the switch, except this line.
+  await week.click(); await photo('window');
+  assert.deepEqual(await lines(box), ['21 de 23', 'pedidos da última semana teriam saído sem perguntar', 'Você aceitou', '16', 'Você não respondeu', '3', 'Você recusou', '2', 'Perguntaria mesmo assim', '2', 'Teriam saído, e você recusou',
+    'Mandar um e-mail para cliente@example.com', 'Gmail · Trabalho · qua., 23 de dez.', 'Publicar no LinkedIn', 'LinkedIn · seg., 21 de dez.', 'Mostra só a semana passada. Não garante a próxima.']);
+  assert.deepEqual(await widths(box), [['said-yes', 16], ['no-answer', 3], ['said-no', 2], ['asks', 2]]);
+  await p.keyboard.press('Escape');
+  // The same week where the decision is made. The switch still asks for the password; on, there is nothing left to rehearse.
+  await p.locator('[data-sozinho]').click(); await photo('sure');
+  assert.deepEqual(await lines(sure), ['21 de 23 teriam saído sozinhos', 'Na última semana. Você recusou 2. Sem resposta: 3.']); assert.equal((await widths(sure)).length, 4);
+  await p.locator('#cf-senha').fill(SENHA); await p.locator('#dlg-certeza [data-sim]:enabled').click(); await p.locator('#sozinho.on').waitFor();
+  assert.equal(await week.isVisible(), false);
+  await p.locator('[data-sozinho]').click(); await p.locator('#sozinho:not(.on)').waitFor(); assert.equal(await week.isVisible(), true);
+  // Fewer than five say too little; the exact edge; one alone; none refused; and what a request says is never HTML.
+  const odd = { id: 'a', action: '<img src=x onerror=alert(1)>', where: '<b>x</b>', when: 0 };
+  for (const [rehearsal, ...says] of [
+    [{ total: 4, alone: 4, unanswered: 0, refused: [odd] }, 'Ainda é cedo para dizer', 'Pedidos na última semana: 4. Com 5, você vê aqui quantos teriam saído sozinhos.'],
+    [{ total: 5, alone: 1, unanswered: 0, refused: [] }, '1 de 5 teria saído sozinho', 'Na última semana. Você não recusou nenhum.'],
+    [{ total: 5, alone: 0, unanswered: 0, refused: [] }, '0 de 5 teriam saído sozinhos', 'Na última semana.'],
+    [{ total: 9, alone: 9, unanswered: 0, refused: [odd] }, '9 de 9 teriam saído sozinhos', 'Na última semana. Você recusou 1.'],
+  ]) {
+    agentes.revy.rehearsal = rehearsal; await abrir('revy');
+    assert.deepEqual(await lines(week), says);
+    await week.click(); assert.equal(await box.locator('.cf-item').count(), rehearsal.total < 5 ? 0 : rehearsal.refused.length); assert.equal(await p.locator('dialog img[src="x"]').count(), 0); if (rehearsal.total < 5) assert.deepEqual(await lines(box), says.slice(1)); await p.keyboard.press('Escape');
+    await p.locator('[data-sozinho]').click(); await p.locator('#dlg-certeza[open]').waitFor(); assert.equal(await sure.isVisible(), rehearsal.total >= 5); await p.keyboard.press('Escape');
+  }
+  // Without the database there is nothing to show.
+  delete agentes.revy.rehearsal; await abrir('revy'); assert.equal(await week.isVisible(), false);
+});
+
 test('odd data in name, account and person never becomes HTML', com, async (t) => {
   const mau = '<img src=x onerror=alert(1)>';
   const { p, abrir, agentes } = await montarTela(t, { api: (rota) => (rota === '/api/pessoas' ? { json: { pessoas: [{ id: 'ana', nome: mau, papel: 'dono' }, { id: 'marco', nome: mau, papel: 'colaborador', agentes: ['financas'] }] } } : rota === '/api/rotinas' ? { json: { rotinas: [{ id: 'r', agente: 'financas', nome: mau, quando: mau, ligada: true }] } } : undefined) });

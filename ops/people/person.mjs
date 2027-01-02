@@ -228,11 +228,21 @@ export function definirTelegram(raiz, pessoa, id) {
   return { pessoa, id };
 }
 
-function copiar(raiz, pasta, pessoa, topoDoAgentsMd = "") {
+// What an agent reads at the top of TOOLS.md, which was written for Revy.
+const TOOLS_DO_AGENTE = "Esta lista foi escrita para a Revy. Você só tem as ferramentas que aparecem na conversa: o que não aparece, não tente usar, e diga que não tem.\n\n";
+// The guide is the owner's text about Revy. In an agent's folder, "my folder" is where the agent is, and what it says about the shell is not true.
+function forAgent(nome, texto, pessoa) {
+  const inPlace = texto.replaceAll(`privado/${pessoa}/`, "./");
+  if (nome !== "TOOLS.md") return inPlace;
+  const noShell = inPlace.split("\n").map((l) => (/^\s*\|/.test(l) ? l : l.split(/(?<=[.!?])\s+/).filter((s) => !/\bexec\b/i.test(s)).join(" "))).filter((l, i, all) => l || all[i - 1] !== "");
+  return TOOLS_DO_AGENTE + noShell.join("\n");
+}
+
+function copiar(raiz, pasta, pessoa, topoDoAgentsMd = "", { agent = false } = {}) {
   for (const nome of COPIAS) {
     if (!existsSync(join(raiz, nome))) continue;
     const texto = readFileSync(join(raiz, nome), "utf8");
-    const adaptado = paraPerfil(nome === "SKILLS.md" ? skillsIndex(raiz, texto) : texto, pessoa);
+    const doPerfil = paraPerfil(nome === "SKILLS.md" ? skillsIndex(raiz, texto) : texto, pessoa), adaptado = agent ? forAgent(nome, doPerfil, pessoa) : doPerfil;
     writeFileSync(join(pasta, nome), nome === "AGENTS.md" ? topoDoAgentsMd + adaptado : adaptado);
   }
   tirarSemeado(pasta);
@@ -346,7 +356,7 @@ function sincronizarAgentes(raiz, pasta, pessoa, agentes, ids, ficha, dono) {
 Se ${pessoa} não tiver acesso ao timesheet, responda "Você ainda não tem login no timesheet. Peça ao ${dono ?? "dono"}."` : "";
     const dir = pastaDoAgente(raiz, pessoa, id);
     mkdirSync(dir, { recursive: true });
-    copiar(raiz, dir, pessoa, `Você é ${nome}, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\n\n`);
+    copiar(raiz, dir, pessoa, `Você é ${nome}, um agente da equipe. Leia AGENTE.md antes de cada tarefa.\nSua pasta é esta onde você está: abra os arquivos pelo nome, como \`MEMORY.md\`. Para ver o que tem nela, use \`brain_${pessoa}__listar\` com a pasta \`minha\`.\n\n`, { agent: true });
     writeFileSync(join(dir, "AGENTE.md"), `# ${nome}\n\n${faz}\n\n## Instruções\n\n${instrucoes}${semLogin}\n`);
   }
 }

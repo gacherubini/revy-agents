@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { conferir, decidir, registroNoBanco } from "../../approval/approval.mjs";
+import { FILES, modelFolder } from "../../transcription/model.mjs";
 import { lerErros } from "../../common/errors.mjs";
 import { bancoDeTeste, semBanco } from "../../tests/database-fixture.mjs";
 import { chamarServico, lerServico, lerSituacoes } from "./common.mjs";
@@ -120,18 +121,23 @@ test("disconnecting removes account; with nobody connected service exits alone t
 // --- transcribe audio ---
 const MIDIA = { url: "https://mmg.whatsapp.net/v/url-secreta", directPath: "/v/t62/caminho-secreto", mediaKey: "Y2hhdmUtc2VjcmV0YQ==", fileSha256: "aGFzaA==", fileEncSha256: "aGFzaDI=", segundos: 12, bytes: 20_000, mimetype: "audio/ogg; codecs=opus" };
 const FALA = "palavra-falada-no-audio";
-const SEGREDOS = [MIDIA.url, MIDIA.directPath, MIDIA.mediaKey, "chave-groq-secreta", FALA, "ana fala"];
+const SEGREDOS = [MIDIA.url, MIDIA.directPath, MIDIA.mediaKey, FALA, "ana fala"];
 const audioDe = (id, extra = {}) => ({ conversa: { id: ANA, lid: null }, grupo: false, id, deMim: false, autor: { id: ANA, lid: null }, apelido: "Ana", quando: Date.now() - 1000, tipo: "áudio", texto: null, midia: MIDIA, ...extra });
 const pedaco = (n) => Buffer.alloc(n, 1);
 
-// Service with fake `baixar` and Groq counting calls, and all it logged.
-async function montarAudio(t, { baixar = async function* () { yield pedaco(1000); yield pedaco(1000); }, groq = async () => ({ ok: true, json: async () => ({ text: ` ${FALA} ` }) }), ambiente = { GROQ_API_KEY: "chave-groq-secreta" }, ...resto } = {}) {
-  const contas = { baixar: 0, groq: 0 }, log = [], pedidosGroq = [];
+// Service with fake `baixar` and transcription counting calls, and all it logged. `on`: the owner turned the transcription on.
+async function montarAudio(t, { baixar = async function* () { yield pedaco(1000); yield pedaco(1000); }, transcribe = async () => ` ${FALA}\n `, on = true, ...resto } = {}) {
+  const contas = { baixar: 0, transcribed: 0 }, log = [], heard = [];
   const m = await montar(t, {
     baixar: (midia, opcoes) => { contas.baixar++; return baixar(midia, opcoes); },
-    buscar: (url, opcoes) => { contas.groq++; pedidosGroq.push(opcoes); return groq(url, opcoes); },
-    ambiente, dizer: (x) => log.push(x), ...resto,
+    transcribe: (raiz, bytes) => { contas.transcribed++; heard.push(bytes.length); return transcribe(raiz, bytes); },
+    dizer: (x) => log.push(x), ...resto,
   });
+  if (on) {
+    writeFileSync(join(m.raiz, "config", "cliente.json"), JSON.stringify({ modulos: { whatsappPessoal: true, localTranscription: true } }));
+    mkdirSync(modelFolder(m.raiz), { recursive: true });
+    for (const f of FILES) { writeFileSync(join(modelFolder(m.raiz), f.name), ""); truncateSync(join(modelFolder(m.raiz), f.name), f.bytes); }
+  }
   await m.ligar();
   const g = guardaDe(m.banco, "caio");
   await g.guardarMensagens("5511900000001", [
@@ -140,21 +146,31 @@ async function montarAudio(t, { baixar = async function* () { yield pedaco(1000)
   ]);
   const transcrever = (id, pessoa = "caio") => m.pedir("/transcrever", { pessoa, conversa: ANA, id });
   const texto = async (id) => (await m.banco.consultar("select tipo, texto from whatsapp_pessoal_mensagens where id = $1", [id])).rows[0];
-  return { ...m, g, contas, log, pedidosGroq, transcrever, texto };
+  return { ...m, g, contas, log, heard, transcrever, texto };
 }
 
-test("transcribe: common ptt downloads, transcribes, writes in message and second time comes from cache without downloading or calling Groq", { skip: semBanco }, async (t) => {
-  const { transcrever, texto, contas, pedidosGroq, proibidas, raiz } = await montarAudio(t);
+test("transcribe: common ptt downloads, transcribes, writes in message and second time comes from cache without downloading or transcribing", { skip: semBanco }, async (t) => {
+  const { transcrever, texto, contas, heard, proibidas, raiz } = await montarAudio(t);
   const antes = readdirSync(raiz, { recursive: true }).sort();
   assert.deepEqual(await transcrever("A1"), { texto: FALA, cache: false });
   assert.deepEqual(await texto("A1"), { tipo: "áudio", texto: FALA });
-  assert.equal(pedidosGroq[0].body.get("file").size, 2000);
-  assert.equal(pedidosGroq[0].body.get("file").name, "audio.ogg");
+  assert.deepEqual(heard, [2000]);
   assert.deepEqual(await transcrever("A1"), { texto: FALA, cache: true });
-  assert.deepEqual(contas, { baixar: 1, groq: 1 });
+  assert.deepEqual(contas, { baixar: 1, transcribed: 1 });
   assert.deepEqual(proibidas, []);
   // Nothing went to disk: workspace (and service folder inside) keeps the same files.
   assert.deepEqual(readdirSync(raiz, { recursive: true }).sort(), antes);
+});
+
+test("a long audio goes on after the deadline, once, and the next ask finds it ready", { skip: semBanco }, async (t) => {
+  let finish;
+  const { transcrever, texto, contas } = await montarAudio(t, { transcribe: () => new Promise((ok) => { finish = ok; }), localWaitMs: 40 });
+  await assert.rejects(transcrever("A1"), { status: 504, message: /Ainda estou transcrevendo/ });
+  await assert.rejects(transcrever("A1"), { status: 504 });
+  finish(FALA);
+  for (let i = 0; i < 200 && !(await texto("A1")).texto; i++) await esperar();
+  assert.deepEqual(await transcrever("A1"), { texto: FALA, cache: true });
+  assert.deepEqual(contas, { baixar: 1, transcribed: 1 });
 });
 
 test("transcribe only for owner, with module on and session linked; else nothing downloaded", { skip: semBanco }, async (t) => {
@@ -165,7 +181,7 @@ test("transcribe only for owner, with module on and session linked; else nothing
   await assert.rejects(transcrever("A1"), { status: 503, message: /sem conexão/ });
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { whatsappPessoal: false } }));
   await assert.rejects(transcrever("A1"), { status: 403 });
-  assert.deepEqual(contas, { baixar: 0, groq: 0 });
+  assert.deepEqual(contas, { baixar: 0, transcribed: 0 });
 });
 
 test("unknown id 404, non-audio message 400 and old keyless audio 410, without downloading", { skip: semBanco }, async (t) => {
@@ -173,7 +189,7 @@ test("unknown id 404, non-audio message 400 and old keyless audio 410, without d
   await assert.rejects(transcrever("NAO-EXISTE"), { status: 404, message: /Não achei essa mensagem/ });
   await assert.rejects(transcrever("T1"), { status: 400, message: /não é um áudio/ });
   await assert.rejects(transcrever("VELHO"), { status: 410, message: /antes/ });
-  assert.deepEqual(contas, { baixar: 0, groq: 0 });
+  assert.deepEqual(contas, { baixar: 0, transcribed: 0 });
 });
 
 test("too big audio: declared does not download; truly over 5 MB is cut; nothing written", { skip: semBanco }, async (t) => {
@@ -184,18 +200,18 @@ test("too big audio: declared does not download; truly over 5 MB is cut; nothing
   assert.equal(contas.baixar, 0);
   await assert.rejects(transcrever("A1"), { status: 413 });
   assert.equal(pedacos, 6);
-  assert.equal(contas.groq, 0);
+  assert.equal(contas.transcribed, 0);
   assert.equal((await texto("A1")).texto, null);
 });
 
-test("without GROQ_API_KEY: clear 503, without downloading, calling Groq or writing text", { skip: semBanco }, async (t) => {
-  const { transcrever, texto, contas } = await montarAudio(t, { ambiente: {} });
+test("with the transcription off: clear 503, without downloading or writing text", { skip: semBanco }, async (t) => {
+  const { transcrever, texto, contas } = await montarAudio(t, { on: false });
   await assert.rejects(transcrever("A1"), { status: 503, message: /não está ligada/ });
-  assert.deepEqual(contas, { baixar: 0, groq: 0 });
+  assert.deepEqual(contas, { baixar: 0, transcribed: 0 });
   assert.equal((await texto("A1")).texto, null);
 });
 
-test("failing download 502, stalled download 504 and stalled Groq 504; nothing written and nothing leaks", { skip: semBanco }, async (t) => {
+test("failing download 502, stalled download 504, failing transcription 502 and no speech 422; nothing written and nothing leaks", { skip: semBanco }, async (t) => {
   let modo = "falha";
   const baixar = async function* (midia, { signal }) {
     if (modo === "falha") throw new Error(`404 em ${midia.url} ${midia.directPath} ${midia.mediaKey}`);
@@ -203,17 +219,19 @@ test("failing download 502, stalled download 504 and stalled Groq 504; nothing w
     assert.ok(signal instanceof AbortSignal);
     yield pedaco(2000);
   };
-  const groq = async () => { if (modo === "groq-parado") return new Promise(() => {}); return { ok: false, json: async () => ({ error: `chave-groq-secreta ${FALA}` }) }; };
-  const { transcrever, texto, contas, log } = await montarAudio(t, { baixar, groq, prazoBaixarMs: 30, prazoGroqMs: 30 });
+  const transcribe = async () => { if (modo === "mudo") return "  "; if (modo === "formato") throw Object.assign(new Error("Grave de novo ou escreva."), { status: 415, code: "format" }); throw Object.assign(new Error("Não foi possível transcrever agora."), { status: 502 }); };
+  const { transcrever, texto, contas, log } = await montarAudio(t, { baixar, transcribe, prazoBaixarMs: 30 });
   const erros = [];
   const falha = async (status) => { await assert.rejects(transcrever("A1"), (e) => { erros.push(e.message); return e.status === status; }); };
   await falha(502);
   modo = "parado"; await falha(504);
-  assert.equal(contas.groq, 0);
-  modo = "groq-erro"; await falha(502);
-  modo = "groq-parado"; await falha(504);
+  assert.equal(contas.transcribed, 0);
+  modo = "erro"; await falha(502);
+  modo = "mudo"; await falha(422);
+  modo = "formato"; await falha(415);
+  assert.doesNotMatch(erros.join(), /Grave de novo|Escreva/); // the agent reads it about somebody else's audio
   assert.equal((await texto("A1")).texto, null);
-  assert.deepEqual(log, ["/transcrever: 502", "/transcrever: 504", "/transcrever: 502", "/transcrever: 504"]);
+  assert.deepEqual(log, ["/transcrever: 502", "/transcrever: 504", "/transcrever: 502", "/transcrever: 422", "/transcrever: 415"]);
   const tudo = [...erros, ...log].join("\n");
   for (const s of SEGREDOS) assert.equal(tudo.includes(s), false, `vazou ${s}`);
 });

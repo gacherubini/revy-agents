@@ -33,6 +33,7 @@ The engine finds the workspace through `BRAIN_WORKSPACE`. Machine names and enab
 | `ops/operations/` | services, timer, installer, diagnostics, backup, spending |
 | `ops/observability/` | one row per answer (table `turnos`), for the Monitor screen |
 | `ops/common/` | shared base: roots, database, paths |
+| `ops/transcription/` | audio to text on this machine: the model's download, one process per audio; off by default |
 | `ops/files/` | generates PDF, HTML, Word, spreadsheets, CSV and presentations from structured content |
 | `ops/evals/` | runs evaluation cases against the gateway and saves results in the workspace |
 | `ops/skills/` | skill script execution, simulation, backups and permission handling |

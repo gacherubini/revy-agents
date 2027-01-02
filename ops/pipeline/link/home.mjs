@@ -7,7 +7,7 @@ import { LINK_VERSION, decode, decodeError, encode, encodeError, remoteCards } f
 const PASSES = (status) => status === 429 || status >= 500;
 
 // `before(name, args)`: what an action needs before it starts. The actions of one card start in the order they were asked; Stop and a look wait for nobody.
-const AT_ONCE = /^(look\..*|parar|arquivosMudados)$/, HALFWAY = "O seu computador parou no meio. Confira a tarefa e tente de novo.";
+const AT_ONCE = /^(look\..*|parar|arquivosMudados|fileChange)$/, HALFWAY = "O seu computador parou no meio. Confira a tarefa e tente de novo.";
 
 export function connectHome({ url, key, fetch: get = fetch, onAction, before = async () => {}, headers = () => ({}), retryMs = (n) => Math.min(30_000, 500 * 2 ** n), onState = () => {} }) {
   const end = new AbortController(), state = { status: "connecting", update: null, retries: 0 };

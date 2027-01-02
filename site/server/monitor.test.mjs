@@ -192,17 +192,19 @@ test('errors: same failure shows once, with right button', comBanco, async (t) =
     falhou(h(13, 0, 4), { canal: 'rotina', rotina: 'manha', agente: 'vendas', motivo: 'conexao', erro: 'Sem resposta.' }),
     falhou(h(16), { duracao_ms: 121_000, motivo: 'conexao', erro: 'O agente não conseguiu responder.' }),
     falhou(h(18), { pessoa: 'beto', canal: 'telegram', motivo: 'teto', erro: 'Limite do dia.' }),
-    { quando: h(19), duracao_ms: 5000, ferramentas: [{ nome: 'Lendo as anotações', n: 3, erros: 1, ms: 9 }, { nome: 'Olhando o GitHub', n: 9, erros: 2, ms: 9 }] },
+    { quando: h(19), duracao_ms: 5000, ferramentas: [{ nome: 'Lendo as anotações', n: 3, erros: 1, ms: 9 }, { nome: 'Olhando o GitHub', n: 9, erros: 2, ms: 9, login: 1 }, { nome: 'Olhando o Linear', n: 4, erros: 3, ms: 9 }, { nome: 'Rodando um comando', n: 8, erros: 0, ms: 9, answered: 5 }] },
     falhou(h(10), { canal: 'fabrica', agente: 'desenvolvedor', motivo: 'limite', erro: null }),
   ]);
-  const ana = await entrar('ana'), { contagem, itens } = await ana('/api/monitor/erros?periodo=7');
-  assert.deepEqual(contagem, { resposta: 3, ferramenta: 3, rotina: 5, sistema: 4 });
-  assert.deepEqual(curto(itens), [['sistema', 'mcps', 1], ['sistema', 'mcps', 1], ['sistema', 'tool', 1], ['sistema', 'agente', 1], ['ferramenta', 'Olhando o GitHub', 2], ['ferramenta', 'Lendo as anotações', 1], ['resposta', 'telegram', 1], ['resposta', 'painel', 1], ['rotina', 'apagada', 1], ['rotina', 'Resumo da manhã', 4], ['resposta', 'fabrica', 1]]);
+  const ana = await entrar('ana'), { contagem, itens, answered } = await ana('/api/monitor/erros?periodo=7');
+  assert.deepEqual(contagem, { resposta: 3, ferramenta: 6, rotina: 5, sistema: 4 });
+  assert.equal(answered, 5, 'the commands that answered no are counted apart');
+  assert.deepEqual(curto(itens), [['sistema', 'mcps', 1], ['sistema', 'mcps', 1], ['sistema', 'tool', 1], ['sistema', 'agente', 1], ['ferramenta', 'Olhando o Linear', 3], ['ferramenta', 'Olhando o GitHub', 2], ['ferramenta', 'Lendo as anotações', 1], ['resposta', 'telegram', 1], ['resposta', 'painel', 1], ['rotina', 'apagada', 1], ['rotina', 'Resumo da manhã', 4], ['resposta', 'fabrica', 1]]);
   const de = (fonte, nome) => itens.find((i) => i.fonte === fonte && (i.nome ?? i.canal) === nome);
   assert.deepEqual(de('rotina', 'Resumo da manhã'), { fonte: 'rotina', agente: 'vendas', canal: 'rotina', nome: 'Resumo da manhã', motivo: null, erro: 'Falhou: pessoa não cadastrada', n: 4, primeira: h(2), ultima: h(14), turnos: [ids[1], ids[0]], conversa: null, resolver: 'rotina', alvo: 'manha', rotina: 'manha' });
   assert.deepEqual([de('rotina', 'apagada').erro, de('rotina', 'apagada').alvo, de('rotina', 'apagada').resolver, de('rotina', 'apagada').rotina], ['Falhou: entrega falhou', null, null, null]);
   assert.deepEqual([de('resposta', 'painel'), de('resposta', 'telegram'), de('resposta', 'fabrica')].map((i) => [i.n, i.resolver, i.alvo]), [[1, 'conexao', null], [1, 'limite', null], [1, 'limite', null]]);
   assert.deepEqual([de('ferramenta', 'Olhando o GitHub').resolver, de('ferramenta', 'Olhando o GitHub').alvo, de('ferramenta', 'Lendo as anotações').resolver], ['conexao', 'github', null]);
+  assert.deepEqual([de('ferramenta', 'Olhando o Linear').resolver, de('ferramenta', 'Olhando o Linear').alvo, 'login' in de('ferramenta', 'Olhando o Linear')], [null, null, false], 'without a refused access there is nothing to reconnect');
   assert.deepEqual(de('sistema', 'mcps'), { fonte: 'sistema', agente: null, canal: 'sistema', nome: 'mcps', motivo: null, erro: 'linear não respondeu', n: 1, primeira: h(23), ultima: h(23), turnos: [], conversa: null, resolver: 'conexao', alvo: null });
   assert.deepEqual([de('sistema', 'tool').erro, de('sistema', 'agente').erro], ['rodar', 'gateway não respondeu ao resumo da conversa'], 'a frase da ferramenta pode ter conteúdo: sai só qual foi');
   assert.doesNotMatch(JSON.stringify(itens), /segredo|texto cru/);

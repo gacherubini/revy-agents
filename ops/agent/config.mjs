@@ -15,7 +15,7 @@
 // With modulos.telegramAgentes on, each agent's bot becomes a Telegram account with bindings to the agent's entry.
 //
 //   node ops/agent/config.mjs [--raiz <dir>]     prints the config as JSON
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { PORTA_GATEWAY_PADRAO, portaDoGateway } from "../common/ports.mjs";
 import { pathToFileURL } from "node:url";
 import { lerPessoas, agentesDaPessoa } from "../people/person.mjs";
@@ -27,7 +27,8 @@ import { navegadoresConfigurados } from "../connections/browser-mcp.mjs";
 import { origensBloqueadas } from "../claude-code/browsers.mjs";
 import { skillsDoOpenClaw } from "../claude-code/superpowers.mjs";
 import { toolsLiberadas } from "../approval/permissions.mjs";
-import { raizDoWorkspace } from "../common/roots.mjs";
+import { raizDoMotor, raizDoWorkspace } from "../common/roots.mjs";
+import { localTranscriptionOn } from "../transcription/model.mjs";
 import { lerCliente } from "../common/client.mjs";
 import { idiomaDaPessoa } from "./language.mjs";
 import { DEFAULT_ACCOUNT, agentAccounts as contasZapDeAgente, numberForms, peopleWithWhatsapp } from "../channel/whatsapp.mjs";
@@ -259,13 +260,12 @@ export function agentesComBot(agentes, env = process.env, avisar = console.warn)
 // the app chose); opcoes.comNavegadores: PLAYWRIGHT_BROWSERS_PATH exists, and only then is it passed by reference.
 export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = [], comBot = [], opcoes = {}) {
   validar(pessoas);
-  // Local mode (R2): the local installer brings no outside plugin. No parallel and no groq (search only with Brave, no audio).
+  // Local mode (R2): the local installer brings no outside plugin. No parallel (search only with Brave).
   // revyComBot: Revy has a Telegram token (TELEGRAM_BOT_TOKEN in .env). Without it nothing of the default account goes in: neither the
   // botToken nor its bindings, because a missing ${VAR} invalidates the whole config. The agents' bots remain.
-  const { local = false, revyComBot = true, bloqueadas = origensBloqueadas({}), comNavegadores = false } = opcoes;
+  const { local = false, revyComBot = true, bloqueadas = origensBloqueadas({}), comNavegadores = false, localAudio = null } = opcoes;
   const brave = !!process.env.BRAVE_API_KEY?.trim();
   const comBusca = !local || brave;
-  const comGroq = !local;
   const nomes = Object.keys(pessoas).sort();
   const externas = validarIntegracoes(integracoes);
   if (Object.keys(externas).length && !nomes.some((p) => pessoas[p].dono === true)) throw new Error("integração ativa exige um perfil escolhido como dono");
@@ -544,9 +544,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // loopDetection cuts a turn that keeps repeating calls without advancing: in the test,
     // one profile spent 29 calls trying to read another's area.
     //
-    // media: incoming audio (Telegram voice notes included: tools.media applies to every channel, nodes/audio.md) is transcribed before the model sees it, by Groq, with
-    // GROQ_API_KEY from the environment. Model declared on purpose: without it OpenClaw picks by itself
-    // and may fall back to a local whisper. Without the key audio is not transcribed.
+    // media: incoming audio (Telegram voice notes included: tools.media applies to every channel, nodes/audio.md) becomes text before the model sees it, on this
+    // machine, by localAudio ([command, ...args], once the owner turns it on in Settings). Off is said out loud: without it OpenClaw picks a
+    // service by itself from the keys it finds in the environment, and the audio would leave without anyone asking.
+    // timeoutSeconds is longer than the wait in ops/transcription/local.mjs (4 minutes), which then ends first and says why.
     tools: {
       toolSearch: { enabled: true, mode: "directory" },
       loopDetection: { enabled: true },
@@ -558,10 +559,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         search: comBusca ? { enabled: true, provider: process.env.BRAVE_API_KEY?.trim() ? "brave" : process.env.PARALLEL_API_KEY?.trim() ? "parallel" : "parallel-free" } : { enabled: false },
         fetch: { enabled: true, ssrfPolicy: { dangerouslyAllowPrivateNetwork: false } },
       },
-      ...(comGroq ? { media: {
-        models: [{ provider: "groq", model: "whisper-large-v3-turbo", capabilities: ["audio"] }],
-        audio: { enabled: true, language: "pt" },
-      } } : {}),
+      media: localAudio ? {
+        models: [{ type: "cli", command: localAudio[0], args: localAudio.slice(1), timeoutSeconds: 260, capabilities: ["audio"] }],
+        audio: { enabled: true },
+      } : { audio: { enabled: false } },
     },
 
     agents: {
@@ -668,11 +669,10 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // Dreaming off: in the owner's workspace it ran for two weeks with a cheap model and
     // produced almost no usable fact.
     //
-    // groq does not come with OpenClaw: it is an official plugin installed separately, at the same version as the gateway
-    // (`ops/agent/gateway.sh plugins install @openclaw/groq-provider@<version>`). An outside plugin
-    // only loads with `enabled: true` here; without it the gateway warns "installed without explicit trust"
+    // whatsapp does not come with OpenClaw: it is an official plugin installed separately, at the same version as the gateway
+    // (`ops/agent/gateway.sh plugins install @openclaw/whatsapp@<version>`), and only goes in when the channel does. An outside
+    // plugin only loads with `enabled: true` here; without it the gateway warns "installed without explicit trust"
     // (measured on 10 Oct 2026). Telegram is a channel of OpenClaw itself: it needs no entry.
-    // whatsapp is also an official outside plugin (`@openclaw/whatsapp@<version>`) and only goes in when the channel does.
     //
     // brain-tetos is this repo's plugin (ops/agent/plugin) that applies config/tetos.json: a cap on
     // tool calls per turn and on spend per person per day. OpenClaw 2026.9.9 has no
@@ -682,7 +682,6 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       load: { paths: ["${BRAIN_MOTOR}/ops/agent/plugin"] },
       entries: {
         "memory-core": { config: { dreaming: { enabled: false } } },
-        ...(comGroq ? { groq: { enabled: true } } : {}),
         "brain-tetos": { enabled: true, hooks: { allowConversationAccess: true } },
         ...(algumZap ? { whatsapp: { enabled: true } } : {}),
       },
@@ -703,6 +702,9 @@ export function agentesParaConfig(raiz, aoFalhar = () => {}) {
   return { ...agentes, ...donas };
 }
 
+/** How the gateway turns a voice message into text on this machine, or null with it off. */
+export const localAudioCommand = (raiz) => (localTranscriptionOn(raiz) ? [process.execPath, join(raizDoMotor(), "ops", "transcription", "gateway-audio.mjs"), raiz, "{{AttachmentPath}}"] : null);
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   const i = args.indexOf("--raiz");
@@ -710,7 +712,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const pessoas = lerPessoas(raiz);
     const agentes = agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`));
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, idioma: idiomaDaPessoa(raiz, Object.keys(pessoas).find((p) => pessoas[p].dono === true)), revyComBot: !!process.env.TELEGRAM_BOT_TOKEN?.trim(), comWhatsapp: pessoasComConta(raiz), bloqueadas: origensBloqueadas(process.env), comNavegadores: !!process.env.PLAYWRIGHT_BROWSERS_PATH?.trim() }), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, idioma: idiomaDaPessoa(raiz, Object.keys(pessoas).find((p) => pessoas[p].dono === true)), revyComBot: !!process.env.TELEGRAM_BOT_TOKEN?.trim(), comWhatsapp: pessoasComConta(raiz), bloqueadas: origensBloqueadas(process.env), comNavegadores: !!process.env.PLAYWRIGHT_BROWSERS_PATH?.trim(), localAudio: localAudioCommand(raiz) }), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

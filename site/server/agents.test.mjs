@@ -668,7 +668,9 @@ test('no technical id on record: screen names via nomeDaConta', async (t) => {
 test('POST /api/agentes/autonomia: enabling without requester password is 403, with it writes only that agent, outside git; disabling and removing from always at once; collaborator 403; delete takes along; without database 503', async (t) => {
   const raiz = await fixture(t), sinc = [], autonomia = emMemoria();
   let regenerou = 0;
-  const s = criarServidor({ raiz, autonomia, senha: 'x', sincronizar: (o) => { sinc.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, regenerarConfig: async () => { regenerou++; } });
+  const aprovacoes = registroEmMemoria(), when = Date.now();
+  await aprovacoes.gravar({ id: 'a1', agente: 'gustavo--vendas', titulo: 'Você quer sair?', onde: 'x', criado: when, expira: when + 1, estado: 'recusado', wouldPass: true });
+  const s = criarServidor({ raiz, autonomia, aprovacoes, senha: 'x', sincronizar: (o) => { sinc.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, regenerarConfig: async () => { regenerou++; } });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
@@ -678,6 +680,7 @@ test('POST /api/agentes/autonomia: enabling without requester password is 403, w
   const arquivo = readFileSync(arquivoAgentes(raiz), 'utf8'), VENDAS = { agente: 'vendas', nascido: String(JSON.parse(arquivo).agentes.vendas.criadoEm ?? '') };
   const daLista = async () => (await (await fetch(url + '/api/agentes?id=vendas', { headers: dono })).json()).agentes[0];
   assert.equal((await daLista()).autonomia, 'pergunta');
+  assert.deepEqual((await daLista()).rehearsal, { total: 1, alone: 1, unanswered: 0, refused: [{ id: 'a1', action: 'sair', where: 'x', when }] });
   for (const senha of [undefined, 'errada', 'senha-da-ana-123', ['senha-do-gustavo-1']]) assert.equal((await pedir(dono, { id: 'vendas', autonomia: 'sozinho', confirmo: true, senha })).status, 403);
   assert.equal((await pedir(dono, { id: 'vendas', autonomia: 'outro', senha: 'senha-do-gustavo-1' })).status, 400);
   assert.equal((await pedir(dono, { id: 'sumiu', autonomia: 'sozinho', senha: 'senha-do-gustavo-1' })).status, 404);
@@ -685,10 +688,10 @@ test('POST /api/agentes/autonomia: enabling without requester password is 403, w
   const r = await pedir(dono, { id: 'vendas', autonomia: 'sozinho', senha: 'senha-do-gustavo-1' });
   assert.deepEqual(await r.json(), { id: 'vendas', autonomia: 'sozinho', commit: false });
   const lista = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).agentes;
-  assert.deepEqual(lista.filter((a) => a.autonomia === 'sozinho').map((a) => a.id), ['vendas']); assert.equal('sempre' in lista[0], false);
+  assert.deepEqual(lista.filter((a) => a.autonomia === 'sozinho').map((a) => a.id), ['vendas']); assert.equal('sempre' in lista[0], false); assert.equal(lista.some((a) => 'rehearsal' in a), false);
   assert.equal(regenerou, 0, 'os motores perguntam ao banco: nada reinicia');
   await autonomia.liberar(VENDAS, { conta: 'ca_1', apelido: 'Caixa', acao: 'composio__gmail_send_email' }, 'gustavo');
-  const a = await daLista(); assert.equal(a.autonomia, 'sozinho'); assert.equal(typeof a.terminal, 'boolean'); assert.equal('terminal' in lista[0], false); assert.deepEqual(a.sempre, [{ acao: 'composio__gmail_send_email@ca_1', frase: 'mandar um e-mail pelo Gmail (Caixa)' }]);
+  const a = await daLista(); assert.equal(a.autonomia, 'sozinho'); assert.equal('rehearsal' in a, false); assert.equal(typeof a.terminal, 'boolean'); assert.equal('terminal' in lista[0], false); assert.deepEqual(a.sempre, [{ acao: 'composio__gmail_send_email@ca_1', frase: 'mandar um e-mail pelo Gmail (Caixa)' }]);
   assert.equal((await pedir(dono, { id: 'vendas', tirar: 'composio__gmail_send_email' })).status, 400, 'a conta faz parte do nome');
   assert.equal((await pedir(dono, { id: 'vendas', tirar: a.sempre[0].acao })).status, 200);
   assert.deepEqual((await daLista()).sempre, []); assert.equal((await daLista()).autonomia, 'sozinho');

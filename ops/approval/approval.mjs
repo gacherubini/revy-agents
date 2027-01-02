@@ -504,6 +504,16 @@ export async function semPerguntar(registro, { entrada, pessoas, raiz, quemEsper
   return livre;
 }
 
+// The note a new request carries for the rehearsal (rehearsal.mjs): would this call have passed with "Acts on its own" turned on? Written
+// after the answer is settled and never read by it. Without a way to know, no note.
+async function rehearsalNote({ entrada, pessoas, raiz, quemEspera, autonomia, chamada, daRotina, conta }) {
+  try {
+    const { toolName, params } = chamada, espera = quemEspera ? quemEspera(raiz, entrada, chamada.sessao) : [];
+    const answer = await autonomia?.rehearse?.({ entrada, pessoas, toolName, params, espera, conta });
+    return answer ? { wouldPass: answer.passa && (answer.modo === "sozinho" || !(daRotina || chamada.cron || chamada.sim)) } : {};
+  } catch { return {}; }
+}
+
 // The card of the call that would pass with none and that, with the agent turned on, falls into one of the three cases: a workspace MCP's `pagarboleto`,
 // the "Change password" button. null: goes on as always. `navegadorSemCartao`: in Claude Code the browser does not ask "yes", not even for what has a card.
 export async function simDoTema({ entrada, raiz, quemEspera, autonomia, toolName, params = {}, sessao, navegadorSemCartao = false }) {
@@ -545,7 +555,7 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
   const outroVia = typeof via === "string" && /^[a-z][a-z0-9-]*$/.test(via) && via !== agenteDaEntrada(entrada) ? via : null;
   const livre = await semPerguntar(registro, { entrada, pessoas, raiz, quemEspera, autonomia, chamada, daRotina }, agora);
   if (livre.passa || livre.recusa) return { passa: livre.passa, modo: livre.modo, conta: livre.conta, ...(livre.recusa ? { recusa: livre.recusa } : {}), aprovador };
-  const r = await conferir(registro, { ...chamada, ofereceSempre: livre.sempre ? livre.conta : null, agente: entrada, aprovador, canal, destino, ...(conversa ? { conversa } : {}), ...(conversa && outroVia ? { via: outroVia } : {}) }, agora);
+  const r = await conferir(registro, { ...chamada, ofereceSempre: livre.sempre ? livre.conta : null, note: () => rehearsalNote({ entrada, pessoas, raiz, quemEspera, autonomia, chamada, daRotina, conta: livre.conta }), agente: entrada, aprovador, canal, destino, ...(conversa ? { conversa } : {}), ...(conversa && outroVia ? { via: outroVia } : {}) }, agora);
   if (r.passa || r.recusa || !aprovador) return { ...r, conta: livre.conta, aprovador };
   // The agent registry is only read here, when the notice to the owner needs the name; a broken file does not block the call.
   let todos = agentes;
@@ -560,7 +570,7 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
 // `cron` marks a routine's request (ops/approval/routines.mjs): the "yes" counts from any Telegram conversation of the person.
 // `sim` (optional) is the card already built by whoever knows more than the tool name: the level 3 script
 // (ops/skills/scripts-execution.mjs, scriptApprovalCard) asks "yes" per action, not per name.
-async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null, via = null, ofereceSempre = null }, agora) {
+async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null, via = null, ofereceSempre = null, note = async () => ({}) }, agora) {
   const sim = simDado ?? precisaDeSim(toolName, params);
   if (!sim) return { passa: true };
   const hash = hashDaChamada(toolName, params);
@@ -573,7 +583,7 @@ async function conferirUma(registro, { agente, chave, sessao, toolName, params, 
   }
   const pendente = daConversa.find((r) => r.estado === "pendente" && mesmoEnvio(r));
   if (pendente) return { passa: false, nova: false, aprovacao: pendente };
-  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, ...(ofereceSempre && !aprovador ? { sempre: true, conta: ofereceSempre } : {}), ...(!cron && !aprovador && (canal === "telegram" || canal === "whatsapp") ? { perguntado: null } : {}), criado: agora, expira: agora + validadeDo({ canal, cron, aprovador }), estado: "pendente", decidido: null });
+  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...await note(), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, ...(ofereceSempre && !aprovador ? { sempre: true, conta: ofereceSempre } : {}), ...(!cron && !aprovador && (canal === "telegram" || canal === "whatsapp") ? { perguntado: null } : {}), criado: agora, expira: agora + validadeDo({ canal, cron, aprovador }), estado: "pendente", decidido: null });
   return { passa: false, nova: true, aprovacao: r };
 }
 
