@@ -58,6 +58,17 @@ test('vistaDoCatalogo: chosen category shows all its; search ignores pill and gr
   assert.deepEqual(vistaDoCatalogo(APPS, { termo: '  ', categoria: 'Agenda' }).grupos[0].apps.map(a => a.id), ['googlecalendar']);
 });
 
+test('vistaDoCatalogo: what is already connected leaves the pills and comes back in the search', () => {
+  const connected = new Set(['gmail', 'googledrive', 'one_drive']), ids = (v) => v.grupos.flatMap(g => g.apps.map(a => a.id));
+  assert.deepEqual(ids(vistaDoCatalogo(APPS, { connected })), ['googlecalendar', 'slack', 'hubspot']);
+  assert.deepEqual(ids(vistaDoCatalogo(APPS, { connected, categoria: 'Comunicação' })), ['slack']);
+  assert.deepEqual(ids(vistaDoCatalogo(APPS, { connected, termo: 'drive' })), ['googledrive', 'one_drive']);
+  assert.deepEqual(categoriasDoCatalogo(APPS, connected), [POPULARES, 'Comunicação', 'Agenda', 'CRM e vendas']);
+  // Every popular app connected: the first ones of the catalog take their place.
+  const all = new Set(APPS.map(a => a.id)), more = [...APPS, { id: 'zoom', nome: 'Zoom', categoria: 'Agenda' }];
+  assert.deepEqual(vistaDoCatalogo(more, { connected: all }).grupos.map(g => [g.categoria, g.apps.map(a => a.id)]), [[POPULARES, ['zoom']]]);
+});
+
 test('categoriasDoCatalogo: Popular and categories in list order', () => {
   assert.deepEqual(categoriasDoCatalogo(APPS), [POPULARES, 'Comunicação', 'Documentos', 'Agenda', 'CRM e vendas']);
 });

@@ -336,7 +336,7 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     const line = (tone, mark, subject, said) => { const li = el('li', tone), text = el('div'); li.innerHTML = mark; text.append(el('strong', null, subject), el('p', null, said)); li.append(text); list.append(li); };
     line('pode', CHECK, tx('Você'), openSystem ? tx('Já pode pedir aos agentes.') : tx('Já pode pedir aos agentes. Eles usam a sua conta.'));
     if (openSystem) line('', PEOPLE, tx('A equipe'), tx('Não usa, porque o sistema não pede login.'));
-    else if (!equipe) line('', PEOPLE, tx('A equipe'), tx('Ainda não usa. Para a equipe usar, ligue a chave “A equipe usa” em Conexões, em Sistemas ligados.'));
+    else if (!equipe) line('', PEOPLE, tx('A equipe'), tx('Ainda não usa. Para a equipe usar, ligue a chave “A equipe usa” em Conexões, em Sistemas ligados pelo endereço.'));
     else if (missing) line('falta', KEY, tx('A equipe'), tx('Falta colar o token de cada pessoa, na ficha dela em Pessoas.'));
     else line('pode', CHECK, tx('A equipe'), tx`Já pode pedir. Na primeira vez, cada pessoa recebe na conversa um link só dela para entrar no ${r.nome}.`);
     const doneButton = botao(missing ? 'secondary-button' : 'primary-button', tx('Concluir')), peopleLink = el('a', missing ? 'primary-button ligar-pessoas' : 'secondary-button', tx('Abrir Pessoas')); peopleLink.href = '/pessoas';

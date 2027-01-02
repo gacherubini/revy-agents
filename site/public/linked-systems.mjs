@@ -1,4 +1,4 @@
-// "Linked systems" on the Connections screen: each system connected by its address, with its logo and its name (the owner changes it right
+// "Systems connected by address", at the end of the Connections screen: each one with its logo and its name (the owner changes it right
 // there), what its tools do, who has signed in and the "the team uses it" switch. It does not depend on Composio. Taking the mark off asks
 // first, and says who loses the access.
 //
@@ -17,12 +17,12 @@ function el(tag, className, ...children) { const e = document.createElement(tag)
 function button(className, text) { const b = el('button', className, text); b.type = 'button'; return b; }
 
 export function toolSummary({ leem, mudam }) {
-  const reads = leem === 1 ? tx('1 lê') : tx`${leem} leem`, changes = mudam === 1 ? tx('1 muda algo') : tx`${mudam} mudam algo`;
+  const reads = leem === 1 ? tx('1 lê') : tx`${leem} leem`, changes = mudam === 1 ? tx('1 muda dados') : tx`${mudam} mudam dados`;
   return !mudam ? reads : !leem ? changes : `${reads}, ${changes}`;
 }
 
 export function createLinkedSystems({ api, open, refresh }) {
-  const root = el('section', 'sistemas'), title = el('h2', null, tx('Sistemas ligados')), top = el('div', 'sis-topo', title), body = el('div');
+  const root = el('section', 'sistemas'), title = el('h2', null, tx('Sistemas ligados pelo endereço')), top = el('div', 'sis-topo', title), body = el('div');
   title.id = 't-sistemas'; root.setAttribute('aria-labelledby', title.id);
   const guide = guideButton('sis-guia', tx('Como funciona o login da equipe')), connect = button('acao sis-ligar'); connect.id = 'ligar-endereco'; connect.innerHTML = PLUS; connect.append(el('span', null, tx('Ligar pelo endereço')));
   connect.addEventListener('click', open);
@@ -78,9 +78,10 @@ export function createLinkedSystems({ api, open, refresh }) {
   }
 
   function row(f) {
-    const s = f.sistema, n = s.entraram.length, waiting = busy.has(s.id), said = notes.get(s.id);
+    // The owner counts too: who connected the system has signed in to it.
+    const s = f.sistema, n = s.entraram.length + (s.podeEquipe ? 1 : 0), total = s.pessoas + 1, waiting = busy.has(s.id), said = notes.get(s.id);
     const desc = el('small', null, s.podeEquipe ? s.endereco : tx('Não pede login, então a equipe não pode usar')); desc.id = `sis-${s.id}`;
-    const who = el('span', 'sis-quem', !s.equipe ? tx('Só você') : anchor(!n ? tx('Ninguém entrou ainda') : n === 1 ? tx`1 de ${s.pessoas} entrou` : tx`${n} de ${s.pessoas} entraram`, '/pessoas'));
+    const who = el('span', 'sis-quem', !s.equipe ? tx('Só você') : anchor(!n ? tx('Ninguém entrou ainda') : n === 1 ? tx`1 de ${total} entrou` : tx`${n} de ${total} entraram`, '/pessoas'));
     const toggle = teamSwitch(s.equipe, tx`A equipe usa ${f.nome}`);
     toggle.dataset.sistema = s.id; toggle.setAttribute('aria-describedby', desc.id);
     // The mark comes off even from a system that lost its login; putting it on needs one.
@@ -112,7 +113,7 @@ export function createLinkedSystems({ api, open, refresh }) {
     } else if (empty) {
       body.replaceChildren(el('div', 'sis-vazio', el('p', null, el('strong', null, tx('Nenhum sistema ligado ainda')), tx('Ligue um sistema da empresa, como o estoque ou os chamados, e peça a ele pelos agentes. A equipe também pode usar, cada pessoa com a própria conta.')), el('div', 'sis-vazio-pe', connect, guide)));
     } else {
-      const head = el('div', 'sis-cabeca', ...['Sistema', 'Ferramentas', 'Quem usa', 'A equipe usa'].map((t) => el('span', null, tx(t)))); head.setAttribute('aria-hidden', 'true');
+      const head = el('div', 'sis-cabeca', ...['Sistema', 'Ações', 'Quem entrou', 'A equipe usa'].map((t) => el('span', null, tx(t)))); head.setAttribute('aria-hidden', 'true');
       const ul = el('ul', 'sis-lista', ...systems.map(row)); ul.setAttribute('aria-labelledby', title.id);
       body.replaceChildren(...(data.enderecoNaInternet ? [] : [noAddress()]), head, ul);
     }

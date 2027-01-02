@@ -1,15 +1,16 @@
-// Connections screen: Composio's app catalog by category (GET /api/composio/apps), with search filtering at once; without
-// result, search falls to the full catalog (connect-app.mjs). Above it, the systems connected by their address (linked-systems.mjs), which do
-// not depend on Composio. "Connect" and "Connect by address" open the same
-// connect-app.mjs in a dialog. What is already connected (GET /api/estado) only marks the app as "Connected": who uses each
-// account, rename and remove are on the Map. Personal WhatsApp is the "WhatsApp" app of the catalog and opens its own dialog.
+// Connections screen, in this order: what is connected, one card per app (GET /api/estado); Composio's app catalog by category
+// (GET /api/composio/apps), with only what can still be added; and the systems connected by their address (linked-systems.mjs), which do
+// not depend on Composio. The search on top covers the whole catalog; without result, it falls to the full one (connect-app.mjs).
+// "Connect" and "Connect by address" open the same connect-app.mjs in a dialog. A card opens the app on the Map, where its accounts are:
+// who uses each one, rename and remove. Personal WhatsApp is the "WhatsApp" app of the catalog and opens its own dialog.
 import { tx } from './language.mjs';
 import { lerJson } from './reply.mjs';
 import { criarLigarApp } from '/connect-app.mjs';
 import { createLinkedSystems } from '/linked-systems.mjs';
 import { esperarTela } from '/waiting.mjs';
 import { criarPassoComposio } from '/composio-step.mjs';
-import { elemento, separarConexoes } from '/accounts-list.mjs';
+import { elemento, nomeDoApp, pastilha, separarConexoes } from '/accounts-list.mjs';
+import { agruparContas } from '/app-accounts.mjs';
 import { pegarRapido, csrfDaRede } from '/quick-fetch.mjs';
 import { filtrarApps, normalizar, vistaDoCatalogo, categoriasDoCatalogo, POPULARES } from '/apps-catalog.mjs';
 import { ensinarNomes } from '/account-names.mjs';
@@ -44,8 +45,8 @@ let itens = [], soApps = [], leitura = null, lido = false;
 const soDono = document.getElementById('so-dono');
 
 // ---- catalog ----
-const MAIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-let catalogo = null, termo = new URLSearchParams(location.search).get('app')?.slice(0, 40) ?? '', composioLigada = null, escolhida = POPULARES; // chosen: the category pill
+const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>', FIRST = 6; // how many popular apps show before "Show more apps"
+let catalogo = null, termo = new URLSearchParams(location.search).get('app')?.slice(0, 40) ?? '', composioLigada = null, escolhida = POPULARES, inteira = false; // chosen: the category pill; inteira: "Show more apps" was pressed
 const caixa = document.getElementById('catalogo'), pilulas = document.getElementById('pilulas'), avisoCat = document.getElementById('catalogo-aviso'), filtro = document.getElementById('filtro');
 filtro.value = termo; // /conexoes?app=github (the Monitor's "Reconnect") opens with the app already in search
 const dialogo = document.getElementById('ligar');
@@ -76,12 +77,17 @@ function acaoDoGithub(a) {
   const parte = !pronto && (dev === 'pronto' || agentes === 'pronto');
   const link = elemento('a', undefined, pronto ? 'app-ja' : 'app-conectar'); link.href = PASSO_GH;
   if (pronto) { link.textContent = tx('Conectado'); link.setAttribute('aria-label', tx`${a.nome} conectado: ver o Desenvolvedor e os agentes`); }
-  else { link.innerHTML = MAIS; link.append(elemento('span', parte ? tx('Completar') : tx('Conectar'))); link.setAttribute('aria-label', tx`${parte ? tx('Completar') : tx('Conectar')} ${a.nome}: Desenvolvedor e agentes`); }
+  else { link.textContent = parte ? tx('Completar') : tx('Conectar'); link.setAttribute('aria-label', tx`${parte ? tx('Completar') : tx('Conectar')} ${a.nome}: Desenvolvedor e agentes`); }
   // The app line is narrow: what is missing, short (the Settings step explains each access).
-  return { link, desc: parte ? (dev === 'pronto' ? tx('Falta: agentes') : tx('Falta: Desenvolvedor')) : null };
+  return { link, pronto, desc: parte ? (dev === 'pronto' ? tx('Falta: agentes') : tx('Falta: Desenvolvedor')) : null };
 }
 
-const ligados = () => new Set([...itens.map((f) => f.toolkit), ...soApps.map((f) => f.toolkit ?? f.id)]);
+const ligados = () => {
+  const ids = new Set([...itens.map((f) => f.toolkit), ...soApps.map((f) => f.toolkit ?? f.id)]), gh = github && acaoDoGithub({ nome: 'GitHub' });
+  if (gh) ids[gh.pronto || gh.desc ? 'add' : 'delete'](GH);
+  if (whatsapp.situacao() === 'ligada') ids.add(ZAP);
+  return ids;
+};
 // Where personal WhatsApp exists, the catalog "WhatsApp" is it: the person's own number, not Composio's API.
 const ZAP = 'whatsapp', DESC_ZAP = tx('Seu número: os agentes que você escolher leem e respondem as suas conversas.');
 const marcaDoApp = (a) => `/marcas/composio/${a.id}.svg`;
@@ -89,6 +95,7 @@ const marcaDoApp = (a) => `/marcas/composio/${a.id}.svg`;
 // The logo comes from the server (the CSP does not let fetching outside); without logo, the initial on the tablet.
 function chipDoApp(a) {
   const chip = elemento('span', undefined, 'app-chip'), img = document.createElement('img');
+  chip.setAttribute('aria-hidden', 'true');
   img.src = marcaDoApp(a); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
   img.addEventListener('error', () => { chip.classList.add('sem-logo'); chip.textContent = a.nome.charAt(0).toUpperCase(); }, { once: true });
   chip.append(img);
@@ -103,37 +110,60 @@ function linhaApp(app, ja) {
   if (gh?.desc ?? a.descricao) desc.title = gh?.desc ?? a.descricao;
   txt.append(elemento('strong', a.nome), desc);
   li.append(chipDoApp(a), txt);
+  const conectar = (nome, abrir) => { const b = elemento('button', tx('Conectar'), 'app-conectar'); b.type = 'button'; b.setAttribute('aria-label', nome); b.addEventListener('click', abrir); li.append(b); };
   if (gh) li.append(gh.link);
   else if (zap && whatsapp.situacao() === 'ligada') {
     const b = elemento('button', tx('Conectado'), 'app-ja'); b.type = 'button';
     b.setAttribute('aria-label', tx('WhatsApp conectado: escolher agentes ou desconectar'));
     b.addEventListener('click', abrirZap);
     li.append(b);
-  } else if (zap) {
-    const b = elemento('button', undefined, 'app-conectar'); b.type = 'button'; b.innerHTML = MAIS; b.append(elemento('span', tx('Conectar')));
-    b.setAttribute('aria-label', tx('Conectar WhatsApp'));
-    b.addEventListener('click', abrirZap);
-    li.append(b);
-  } else if (ja.has(a.id)) li.append(elemento('span', tx('Conectado'), 'app-ja'));
-  else {
-    const b = elemento('button', undefined, 'app-conectar'); b.type = 'button'; b.innerHTML = MAIS; b.append(elemento('span', tx('Conectar')));
-    b.setAttribute('aria-label', tx`Conectar ${a.nome}`);
-    b.addEventListener('click', () => abrirLigar(() => ligar.ligar({ ...a, marca: marcaDoApp(a) })));
-    li.append(b);
-  }
+  } else if (zap) conectar(tx('Conectar WhatsApp'), abrirZap);
+  else if (ja.has(a.id)) li.append(elemento('span', tx('Conectado'), 'app-ja'));
+  else conectar(tx`Conectar ${a.nome}`, () => abrirLigar(() => ligar.ligar({ ...a, marca: marcaDoApp(a) })));
   return li;
+}
+
+// ---- connected: one card per app, with what it has; a tap opens where it is managed ----
+const conectados = document.getElementById('conectados'), cartoes = document.getElementById('lista-conectados');
+function cartao({ marca, nome, nota, falta, href, abrir }) {
+  const li = elemento('li'), card = elemento(href ? 'a' : 'button', undefined, 'conectado'), txt = elemento('span'), seta = elemento('span', undefined, 'conectado-seta');
+  if (href) card.href = href; else { card.type = 'button'; card.addEventListener('click', abrir); }
+  seta.innerHTML = ARROW;
+  txt.append(elemento('strong', nome), ' ', elemento('small', nota, falta ? 'falta' : ''));
+  card.append(marca, txt, seta); li.append(card);
+  return li;
+}
+function listaConectados() {
+  const gh = github && acaoDoGithub({ nome: 'GitHub' }), noMapa = (f) => `/mapa?conexao=${encodeURIComponent(f.id)}`;
+  const deApp = (f) => { const n = agruparContas(f.contas).length, nome = nomeDoApp(f.toolkit); return { marca: chipDoApp({ id: f.toolkit, nome }), nome, nota: n === 1 ? tx('1 conta') : tx`${n} contas`, href: noMapa(f) }; };
+  return [
+    ...itens.filter((f) => !(gh && f.toolkit === GH)).map(deApp),
+    ...(whatsapp.situacao() === 'ligada' ? [{ marca: chipDoApp({ id: ZAP, nome: 'WhatsApp' }), nome: 'WhatsApp', nota: tx('Seu número'), abrir: abrirZap }] : []),
+    ...(gh && (gh.pronto || gh.desc) ? [{ marca: chipDoApp({ id: GH, nome: 'GitHub' }), nome: 'GitHub', nota: gh.desc ?? tx('Desenvolvedor e agentes'), falta: Boolean(gh.desc), href: PASSO_GH }] : []),
+    ...soApps.filter((f) => !f.sistema && f.id !== ZAP).map((f) => ({ marca: f.toolkit ? chipDoApp({ id: f.toolkit, nome: f.nome }) : pastilha(f), nome: f.nome || nomeDoApp(f.id), nota: tx('Conectado'), href: noMapa(f) })),
+  ];
+}
+function desenharConectados() {
+  const lista = listaConectados(), view = JSON.stringify(lista.map(({ marca: _, abrir: __, ...c }) => c));
+  conectados.hidden = !lista.length || Boolean(normalizar(termo));
+  if (cartoes.dataset.view === view) return;
+  cartoes.dataset.view = view; cartoes.removeAttribute('aria-busy');
+  const i = [...cartoes.children].findIndex((li) => li.contains(document.activeElement));
+  cartoes.replaceChildren(...lista.map(cartao));
+  if (i >= 0) cartoes.children[Math.min(i, lista.length - 1)]?.firstChild.focus();
 }
 
 const procurarFora = () => { const nome = filtro.value.trim(); if (nome.length >= 2) abrirLigar(() => ligar.procurar(nome)); };
 
 // Pills: "Popular" and each category. While searching, search covers the whole catalog and no pill is marked.
-function desenharPilulas() {
-  const buscando = Boolean(normalizar(termo));
-  pilulas.replaceChildren(...categoriasDoCatalogo(catalogo).map((c) => {
+function desenharPilulas(ja) {
+  const buscando = Boolean(normalizar(termo)), categorias = categoriasDoCatalogo(catalogo, ja);
+  if (!categorias.includes(escolhida)) escolhida = POPULARES;
+  pilulas.replaceChildren(...categorias.map((c) => {
     const b = elemento('button', c, 'pilula'); b.type = 'button'; b.dataset.categoria = c;
     b.setAttribute('aria-pressed', String(!buscando && c === escolhida));
     b.addEventListener('click', () => {
-      escolhida = c;
+      escolhida = c; inteira = false;
       if (termo) filtro.value = termo = '';
       desenharCatalogo();
       const nova = pilulas.querySelector(`[data-categoria="${CSS.escape(c)}"]`);
@@ -151,12 +181,13 @@ function desenharPilulas() {
 let vistaDesenhada = '';
 function desenharCatalogo() {
   if (!catalogo || composioLigada !== true) return; // without Composio (or before knowing) the screen is only the first step: no asking for logos
-  const ja = ligados(), vista = JSON.stringify([catalogo.length, termo, escolhida, [...ja].sort(), whatsapp.situacao(), github && partesDoGithub(github)]);
+  desenharConectados();
+  const ja = ligados(), vista = JSON.stringify([catalogo.length, termo, escolhida, inteira, [...ja].sort(), whatsapp.situacao(), github && partesDoGithub(github)]);
   if (vista === vistaDesenhada) return;
   vistaDesenhada = vista;
   caixa.removeAttribute('aria-busy'); // the skeleton leaves with the list and what is already connected, together
-  desenharPilulas();
-  const { grupos, cabecalhos } = vistaDoCatalogo(catalogo, { termo, categoria: escolhida });
+  desenharPilulas(ja);
+  const { grupos, cabecalhos } = vistaDoCatalogo(catalogo, { termo, categoria: escolhida, connected: ja });
   if (!grupos.length) {
     const vazio = elemento('div', undefined, 'catalogo-vazio'), b = elemento('button', tx`Procurar “${filtro.value.trim()}” no catálogo completo`, 'acao');
     b.type = 'button'; b.addEventListener('click', procurarFora);
@@ -168,14 +199,19 @@ function desenharCatalogo() {
   caixa.replaceChildren(...grupos.map((g) => {
     const sec = elemento('section', undefined, 'categoria'), id = `cat-${normalizar(g.categoria).replaceAll(' ', '-')}`;
     const ul = elemento('ul', undefined, 'catalogo-grade');
-    ul.append(...g.apps.map((a) => linhaApp(a, ja)));
+    const curta = !cabecalhos && g.categoria === POPULARES && !inteira && g.apps.length > FIRST;
+    ul.append(...(curta ? g.apps.slice(0, FIRST) : g.apps).map((a) => linhaApp(a, ja)));
     if (cabecalhos) {
       const h = elemento('h3'); h.id = id;
       h.append(`${g.categoria} `, elemento('span', String(g.apps.length), 'loja-conta'));
       ul.setAttribute('aria-labelledby', id); sec.append(h);
     } else ul.setAttribute('aria-label', g.categoria === POPULARES ? tx('Apps populares') : tx`Apps de ${g.categoria}`);
-    ul.classList.toggle('populares', !cabecalhos && g.categoria === POPULARES);
     sec.append(ul);
+    if (curta) {
+      const mais = elemento('button', tx('Mostrar mais apps'), 'acao mais-apps'); mais.type = 'button';
+      mais.addEventListener('click', () => { inteira = true; desenharCatalogo(); caixa.querySelectorAll('.app')[FIRST]?.querySelector('button,a').focus(); });
+      sec.append(mais);
+    }
     return sec;
   }));
 }
@@ -188,7 +224,7 @@ document.getElementById('busca').addEventListener('submit', (e) => { e.preventDe
 async function lerCatalogo() {
   try {
     const r = await fetch('/api/composio/apps', { cache: 'no-store' });
-    if (r.status === 403) { document.querySelector('.catalogo').hidden = true; soDono.hidden = false; return; } // a collaborator does not connect office apps
+    if (r.status === 403) { document.querySelector('.catalogo').hidden = conectados.hidden = document.getElementById('busca').hidden = true; soDono.hidden = false; return; } // a collaborator does not connect office apps
     if (!r.ok) throw new Error();
     catalogo = (await r.json()).apps ?? [];
     ensinarNomes(catalogo);
@@ -206,19 +242,19 @@ function mostrarPasso(sim) {
     passo.append(criarPassoComposio({ api, aoLigar: async ({ aviso: a } = {}) => { await atualizar(); aviso.textContent = a ?? ''; aviso.hidden = !a; } }));
   }
   if (!sim) passo.replaceChildren();
-  passo.hidden = !sim; duas.hidden = sim;
+  passo.hidden = !sim; duas.hidden = sim; document.getElementById('busca').hidden = sim;
   // WhatsApp does not depend on Composio: without it, stays beside the first step; with it, lives in the dialog.
   if (sim) { if (zapDialogo.open) zapDialogo.close(); passo.append(whatsapp.elemento); } else zapDialogo.append(whatsapp.elemento);
 }
 // A background reread does not redraw the catalog with focus inside it (the button would vanish under the keyboard).
-const redesenhar = () => { if (!caixa.contains(document.activeElement)) desenharCatalogo(); };
+const redesenhar = () => { if (!caixa.contains(document.activeElement)) desenharCatalogo(); else desenharConectados(); };
 const whatsapp = criarWhatsappPessoal({ api, aoMudar: redesenhar });
 const zapDialogo = document.getElementById('zap');
 function abrirZap() { if (!zapDialogo.open) zapDialogo.showModal(); whatsapp.entrar(); }
 document.getElementById('fechar-zap').addEventListener('click', () => zapDialogo.close());
 zapDialogo.addEventListener('click', (e) => { if (e.target === zapDialogo) zapDialogo.close(); });
 // Closed: the app shows the new state and focus returns to its button (the one that opened the dialog may have been swapped in the redraw).
-zapDialogo.addEventListener('close', () => { desenharCatalogo(); caixa.querySelector('.app-zap button')?.focus(); });
+zapDialogo.addEventListener('close', () => { desenharCatalogo(); (caixa.querySelector('.app-zap button') ?? cartoes.querySelector('button'))?.focus(); });
 
 function aplicar({ todas, leitura: l, composio, enderecoNaInternet, guia }, { soSeMudou } = {}) {
   if (!(soSeMudou && l && !leitura && lido)) { if (!l) teamContext = { enderecoNaInternet, guia }; linkedSystems.show({ todas, leitura: l, ...teamContext }); }

@@ -20,24 +20,27 @@
 <!--trilho-->
 <main id="conteudo" tabindex="-1" class="loja">
 <p class="passo-aviso" id="aviso" role="status" hidden></p>
-<header class="loja-cabeca"><h1>Conexões</h1><p>Conecte as ferramentas que seus agentes usam.</p></header>
-<div id="sistemas"></div>
-<section class="passo" id="passo" hidden></section>
-<div class="loja-tela" id="tela">
-<p class="conexoes-vazio" id="so-dono" hidden>Só o dono conecta apps do escritório.</p>
-<section class="catalogo" aria-labelledby="t-catalogo">
-<div class="catalogo-topo">
-<h2 id="t-catalogo">Apps</h2>
+<header class="loja-cabeca"><h1>Conexões</h1>
 <form class="catalogo-busca" role="search" id="busca">
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
 <input type="search" id="filtro" placeholder="Buscar app" aria-label="Buscar app para conectar" autocomplete="off" spellcheck="false" maxlength="40">
 </form>
-</div>
+</header>
+<section class="passo" id="passo" hidden></section>
+<div class="loja-tela" id="tela">
+<p class="conexoes-vazio" id="so-dono" hidden>Só o dono conecta apps do escritório.</p>
+<section class="conectados" id="conectados" aria-labelledby="t-conectados">
+<h2 id="t-conectados">Conectados</h2>
+<ul class="conectados-grade" id="lista-conectados" aria-busy="true"><li class="osso" aria-hidden="true"></li><li class="osso" aria-hidden="true"></li><li class="osso" aria-hidden="true"></li></ul>
+</section>
+<section class="catalogo" aria-labelledby="t-catalogo">
+<h2 id="t-catalogo">Adicionar um app</h2>
 <div class="catalogo-pilulas" id="pilulas" role="group" aria-label="Categorias de apps" hidden></div>
 <p class="catalogo-aviso" id="catalogo-aviso" role="status"></p>
 <div class="catalogo-lista" id="catalogo" aria-busy="true"><div class="osso-tela catalogo-osso" aria-hidden="true"><div class="catalogo-grade"><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div></div></div></div></div>
 </section>
 </div>
+<div id="sistemas"></div>
 <dialog class="ligar-dialogo" id="ligar" aria-labelledby="t-ligar">
 <div class="ligar-dialogo-topo"><h2 id="t-ligar">Conectar app</h2><span class="ligar-passo" id="passo-ligar"></span><button type="button" class="ligar-fechar" id="fechar-ligar" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
 </dialog>

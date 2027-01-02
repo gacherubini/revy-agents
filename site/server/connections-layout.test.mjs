@@ -76,32 +76,44 @@ test('without TS_MCP_URL and browser token state gains neither link', { skip: !C
 test('desktop: apps only, full width; short catalog in "Populares", category pills and several columns', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 1440, altura: 900 });
   await p.locator('.catalogo .app').first().waitFor();
-  assert.equal(await p.locator('.loja-cabeca p').textContent(), 'Conecte as ferramentas que seus agentes usam.');
-  assert.equal(await p.getByText('Conectados', { exact: true }).count(), 0, 'sem a lista Conectados');
+  assert.equal(await p.locator('.loja-cabeca p').count(), 0, 'no line under the title');
   assert.equal(await p.locator('.duas, main aside').count(), 0, 'sem coluna do lado (a barra lateral do painel não conta)');
+  // The order of the page: what is connected, what can be added, and the systems connected by address at the end.
+  assert.deepEqual(await p.locator('main h2:visible').allTextContents(), ['Conectados', 'Adicionar um app', 'Sistemas ligados pelo endereço']);
+  await foto(p, 'conexoes-1440');
   // Default view: Popular checked, at most 12 apps, without headers; page does not become endless list.
   const pilulas = p.locator('#pilulas .pilula');
   assert.equal(await pilulas.first().textContent(), 'Populares');
   assert.equal(await pilulas.first().getAttribute('aria-pressed'), 'true');
   assert.ok(await pilulas.count() > 5);
   const apps = p.locator('.catalogo .app');
-  assert.ok(await apps.count() <= 12);
+  assert.equal(await apps.count(), 6);
   assert.equal(await p.locator('.catalogo h3').count(), 0);
-  assert.equal(await p.locator('.ver-todos').count(), 0);
+  const more = p.getByRole('button', { name: 'Mostrar mais apps' });
+  await more.click();
+  assert.equal(await apps.count(), 11, 'the twelve popular ones, without the connected Gmail');
+  assert.equal(await more.count(), 0);
+  assert.equal(await p.evaluate(() => document.activeElement?.closest('.app')?.querySelector('strong').textContent), await apps.nth(6).locator('strong').textContent(), 'the focus goes to the first new app');
   assert.ok(await p.evaluate(() => document.documentElement.scrollHeight) < 900 * 1.7, 'cerca de uma tela e meia');
   const [a, b] = await apps.evaluateAll(l => l.slice(0, 2).map(e => e.getBoundingClientRect()));
   assert.ok(Math.abs(a.top - b.top) < 1 && b.left > a.right, 'colunas lado a lado');
   // Catalog goes to page right edge (.casa padding), without max width.
   // And starts right after side menu (264 px since 3a2b99b): full width is what is left beside it.
-  const { direita, esquerda, busca, catalogo } = await p.evaluate(() => {
+  const { direita, esquerda } = await p.evaluate(() => {
     const cat = document.querySelector('.catalogo').getBoundingClientRect();
-    return { direita: innerWidth - cat.right, esquerda: cat.left - document.getElementById('sb').getBoundingClientRect().right, catalogo: cat.width, busca: document.querySelector('.catalogo-topo').getBoundingClientRect().width };
+    return { direita: innerWidth - cat.right, esquerda: cat.left - document.getElementById('sb').getBoundingClientRect().right };
   });
   assert.ok(direita <= 41, `catálogo esticado até a borda (sobra ${direita}px)`);
   assert.ok(esquerda >= 0 && esquerda <= 41, `catálogo logo depois do menu (sobra ${esquerda}px)`);
-  assert.ok(busca >= catalogo - 1, `a fileira da busca ocupa a largura (${busca} de ${catalogo}px)`);
-  // Connected account Gmail shows connected, without button.
+  // Connected Gmail is a card with its number of accounts, and is not offered again below. In the search it says it is connected.
+  const gmail = p.locator('#conectados').getByRole('link', { name: /^Gmail/ });
+  assert.equal(await gmail.locator('small').textContent(), '2 contas');
+  assert.equal(await gmail.getAttribute('href'), '/mapa?conexao=email');
+  assert.equal(await p.locator('.app', { hasText: 'Gmail' }).count(), 0);
+  await p.locator('#filtro').fill('gmail');
   assert.equal(await p.locator('.app', { hasText: 'Gmail' }).locator('.app-ja').textContent(), 'Conectado');
+  assert.equal(await p.locator('#conectados').isVisible(), false, 'searching, the results come first');
+  await p.locator('#filtro').fill('');
   // A category: all of its, pill marked and focus on it.
   await pilulas.filter({ hasText: /^Documentos$/ }).click();
   assert.equal(await p.locator('#pilulas [aria-pressed=true]').textContent(), 'Documentos');
@@ -109,6 +121,10 @@ test('desktop: apps only, full width; short catalog in "Populares", category pil
   assert.ok((await p.locator('.catalogo .app strong').allTextContents()).includes('Dropbox'));
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(p.erros.filter(e => !/404|503/.test(e)), []);
+  // The card opens the connection on the Map, where the accounts are.
+  await gmail.click();
+  await p.locator('#ficha.on').waitFor();
+  assert.match(await p.locator('#ficha').innerText(), /a@x\.com/);
 });
 
 test('phone 390x844: all in one column, no side scroll', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -117,7 +133,8 @@ test('phone 390x844: all in one column, no side scroll', { skip: !CHROME, timeou
   const [a, b] = await p.locator('.catalogo .app').evaluateAll(l => l.slice(0, 2).map(e => e.getBoundingClientRect()));
   assert.ok(b.top >= a.bottom - 1, 'uma coluna');
   assert.equal(await p.locator('.catalogo .app:visible').count(), 6, 'no celular, seis populares');
-  assert.ok(await p.evaluate(() => document.documentElement.scrollHeight) < 844 * 1.8);
+  await foto(p, 'conexoes-390');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollHeight) < 844 * 2);
   // Pills scroll sideways within row, not page.
   assert.ok(await p.locator('#pilulas').evaluate(e => e.scrollWidth > e.clientWidth));
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -148,6 +165,7 @@ test('search filters catalog at once; no result, searches full catalog; "Conecta
   await p.route('**/api/fontes/entrar', r => { entradas.push(JSON.parse(r.request().postData())); r.fulfill({ json: { url: 'about:blank' } }); });
   await p.locator('#filtro').fill('');
   await p.locator('#pilulas .pilula', { hasText: 'Populares' }).click();
+  await p.getByRole('button', { name: 'Mostrar mais apps' }).click();
   const [aba] = await Promise.all([p.context().waitForEvent('page'), p.locator('.app', { hasText: 'Slack' }).getByRole('button', { name: 'Conectar Slack' }).click()]);
   await p.locator('#ligar .ligar-cartao.espera').waitFor();
   assert.match(await p.locator('#ligar .ligar-cartao.espera strong').textContent(), /Entre no Slack/);
@@ -421,6 +439,10 @@ test('GitHub: only agents by Composio, Developer missing; both, "Conectado" with
   assert.equal(await ja.textContent(), 'Conectado');
   assert.equal(await ja.getAttribute('href'), '/configuracoes#github');
   assert.equal(await app2.locator('.app-ja').evaluate(e => getComputedStyle(e).textDecorationLine), 'none');
+  await p2.locator('#filtro').fill('');
+  assert.equal(await p2.locator('#conectados').getByRole('link', { name: /^GitHub/ }).getAttribute('href'), '/configuracoes#github');
+  await p.locator('#filtro').fill('');
+  assert.equal(await p.locator('#conectados').getByRole('link', { name: /^GitHub/ }).locator('small').textContent(), 'Falta: Desenvolvedor');
   await foto(p2, 'conexoes-github-pronto');
   // Same state in assistant read: both places say same thing. (With accounts per person, Composio
   // list keeps only email; GitHub has none, and name shown is `gh`'s.)
