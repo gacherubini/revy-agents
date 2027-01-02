@@ -26,7 +26,8 @@ const standing = (pattern) => new RegExp(`(?<![\\p{L}\\p{N}_/#@]|[\\p{L}\\p{N}][
 // Marked, it has to be all there is between the marks: 'projeto "tasks atrasadas"' is about the tasks. After "projeto:" with more words behind it on the line, whatever
 // the punctuation between them ("projeto: tasks, filtros e busca", "projeto: tasks - filtros"), it may be the name or the subject: that is `doubtful`, and the task asks. "repo: tasks que somem" is about the tasks.
 const MARK = "[\"'`*“”‘’«»()<>\\[\\]]", ALONE = "(?=[^\\S\\n]*(?:$|[^\\p{L}\\p{N}\\s,]|\\n|,?\\s*(?:por favor|please)\\b))", THAT = "(?!\\s+(?:que|that|which)\\b)";
-const LAST = "(?=[^\\p{L}\\p{N}\\n]*(?:$|\\n|(?:por favor|please)\\b))";
+// Nothing else on the line but a "please" that ends it: in "projeto: tasks, por favor arruma os filtros" more words come.
+const LAST = "(?=[^\\p{L}\\p{N}\\n]*(?:(?:por favor|please)[^\\p{L}\\p{N}\\n]*)?(?:$|\\n))";
 const colon = (word) => `(?<=\\b${word}${MARK}*\\s?:\\**[^\\S\\n]*)`;
 const marked = (word) => `(?<=\\b${word}${MARK}*\\s?:${MARK}*\\s*${MARK}*)`;
 const called = (name) => `(?:(?<=\\b${REPO_WORD}\\**\\s)${name}|${name}(?=\\s\\**${REPO_WORD}\\b)|(?<=\\b${REPO_WORD}${MARK}*(?:\\s?:${MARK}*)?\\s*${MARK}+)${name}(?=${MARK})|(?<=${MARK})${name}(?=${MARK}+\\s\\**${REPO_WORD}\\b)`

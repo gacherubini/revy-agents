@@ -645,9 +645,10 @@ comBanco("repo: a name that is a common word, after \"repo:\", counts also with 
     "fix the tasks **repo**", "arruma no repo _tasks_", "no projeto: tasks, por favor"]) await m.goes("acme/tasks", said, LOJA, { own });
   for (const own of [null, LOJA]) for (const [said, repo] of [["no projeto: tarefas pra ontem", "acme/tarefas"], ["no projeto: tasks, filtros e busca precisam de ajuste", "acme/tasks"],
     ...["no projeto: tasks - filtros e busca precisam de ajuste", "no projeto: tasks – filtros e busca", "no projeto: tasks; filtros e busca", "no projeto: tasks (filtros e busca)", "no projeto: tasks. Filtros e busca precisam de ajuste", "no projeto: tasks: filtros e busca",
-      "no projeto: tasks / filtros", "**no projeto: tasks** - filtros e busca", 'no projeto: "tasks - filtros e busca"', "no projeto:\ntasks - filtros e busca"].map((said) => [said, "acme/tasks"])]) await m.asks([LOJA, repo], said, LOJA, { own });
+      "no projeto: tasks / filtros", "**no projeto: tasks** - filtros e busca", 'no projeto: "tasks - filtros e busca"', "no projeto:\ntasks - filtros e busca",
+      "no projeto: tasks, por favor arruma os filtros", "no projeto: tasks por favor arruma os filtros", "no projeto: tasks - por favor filtros e busca", "in the project: tasks - please, filters and search", "**no projeto:** tasks, por favor arruma os filtros"].map((said) => [said, "acme/tasks"])]) await m.asks([LOJA, repo], said, LOJA, { own });
   // Nothing else on its line, or the name alone between marks: no doubt.
-  for (const said of ["arruma o topo no projeto: tasks.", "arruma o topo (projeto: tasks)", "no projeto: tasks - por favor", "no projeto: tasks\narruma o topo", 'no projeto: "tasks" - arruma o topo', "no repo: tasks - arruma o topo", "no repo: tasks (o topo)"]) await m.goes("acme/tasks", said, LOJA);
+  for (const said of ["arruma o topo no projeto: tasks.", "arruma o topo (projeto: tasks)", "no projeto: tasks - por favor", "no projeto: tasks, por favor!", "in the project: tasks, please\nfix the filters", "no projeto: tasks\narruma o topo", 'no projeto: "tasks" - arruma o topo', "no repo: tasks - arruma o topo", "no repo: tasks (o topo)"]) await m.goes("acme/tasks", said, LOJA);
   await m.goes("acme/tarefas", "no projeto: tarefas pra ontem", "acme/tarefas");
   // The word opens what is said about the tasks, or a list on the next line.
   for (const said of ["melhora o meu repo: tasks que somem da lista", "arruma no meu repo:\ntasks atrasadas somem", 'vê no repo: "tasks atrasadas"']) await m.goes(LOJA, said, LOJA);
