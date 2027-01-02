@@ -24,6 +24,7 @@ export function cabecalhoDaConexao({ raiz, nome, buscar, agora = Date.now }) {
   };
 }
 
+export const INITIALIZE = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'brain-leitura', version: '1' } };
 // `onInitialize(result)`: what the server says about itself (`serverInfo`) when the session starts.
 export function clienteMcp({ url, cabecalho = async () => ({}), renovar, buscar = fetch, onInitialize = () => {} }) {
   let sessao, pronto = false, id = 0;
@@ -37,7 +38,7 @@ export function clienteMcp({ url, cabecalho = async () => ({}), renovar, buscar 
   }
   async function rpc(method, params) {
     if (!pronto && method !== 'initialize') {
-      onInitialize(await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'brain-leitura', version: '1' } }));
+      onInitialize(await rpc('initialize', INITIALIZE));
       pronto = true;
       await enviar({ jsonrpc: '2.0', method: 'notifications/initialized' }).catch(() => {});
     }

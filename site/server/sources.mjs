@@ -9,7 +9,7 @@ import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFont
 import { returnAddresses, deleteRegistrations, iniciarLogin, trocarCodigo, revogar, lerConexao, gravarConexao, temConexao, hasLogin, arquivoConexao } from '../../ops/connections/mcp-login.mjs';
 import { clienteMcp, cabecalhoDaConexao, definitionsOf, listarTools, nomeExposto } from '../../ops/connections/mcp-connection.mjs';
 import { findIdentity } from '../../ops/connections/system-identity.mjs';
-import { addressName, cleanName, freeName, isAddressName } from '../../ops/connections/system-name.mjs';
+import { addressName, cleanName, freeName, keptName } from '../../ops/connections/system-name.mjs';
 import { gravarTokenNavegador, apagarTokenNavegador, limparTokenNavegador, TOKEN_NAVEGADOR } from '../../ops/connections/browser-mcp.mjs';
 import { arquivoIntegracoes, NOMES_DO_PAINEL } from "../../ops/common/paths.mjs";
 import { moduloLigado } from '../../ops/common/client.mjs';
@@ -38,8 +38,6 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
   }
   const lerTools = async nome => (await readApp(nome)).tools;
 
-  // The name this system already has on the list, when it is not the one taken from the address: signing in again does not change it.
-  const keptName = (ident, url) => { const i = lerIntegracoes(raiz)[ident]; return i?.login === 'oauth' && i.url === url && i.nome && (i.namedByOwner || !isAddressName(ident, i.nome)) ? i.nome : null; };
 
   async function procurar({ nome }) {
     if (typeof nome !== 'string' || nome.trim().length < 2 || nome.length > 40) throw erro(400, 'Digite o nome do app.');
@@ -110,7 +108,7 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
       if (a.byAddress) {
         // A logo left by another system that had this id, or by a login that did not end.
         if (!Object.hasOwn(lerIntegracoes(raiz), a.id)) deleteBrand(raiz, a.id);
-        const kept = keptName(a.id, a.url), found = await findIdentity({ raiz, id: a.id, url: a.url, loginPage: l.loginPage, siteName: kept, buscar });
+        const kept = keptName(raiz, a.id, a.url), found = await findIdentity({ raiz, id: a.id, url: a.url, loginPage: l.loginPage, siteName: kept, buscar });
         nome = kept ?? (found.nome && freeName(raiz, a.id, found.nome));
         Object.assign(a, { nome: nome ?? freeName(raiz, a.id, addressName(a.id)), site: { siteName: found.nome ?? undefined, loginPage: l.loginPage } });
       }
@@ -152,9 +150,9 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
   async function identify(ident, serverInfo) {
     const { url, doCatalogo, loginPage, siteName } = lerConexao(raiz, ident);
     if (doCatalogo) return;
-    const kept = keptName(ident, url), found = await findIdentity({ raiz, id: ident, url, loginPage, siteName: kept ?? siteName, serverInfo, buscar, prazoMs: 5000 });
+    const kept = keptName(raiz, ident, url), found = await findIdentity({ raiz, id: ident, url, loginPage, siteName: kept ?? siteName, serverInfo, buscar, prazoMs: 5000, isWanted: () => temConexao(raiz, ident) });
     // Cancelled while it was being looked for.
-    if (!temConexao(raiz, ident)) { deleteBrand(raiz, ident); throw erro(404, 'Entre no app primeiro.'); }
+    if (!temConexao(raiz, ident)) throw erro(404, 'Entre no app primeiro.');
     const nome = kept ?? freeName(raiz, ident, found.nome ?? addressName(ident)), saved = lerConexao(raiz, ident);
     if (saved.nome !== nome) gravarConexao(raiz, ident, { ...saved, nome });
   }
@@ -167,7 +165,7 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
     const { tools, serverInfo } = await readApp(nome);
     await identify(nome, serverInfo);
     const atual = lerIntegracoes(raiz)[nome], ligadas = new Set(atual?.tools ?? []), podeEquipe = hasLogin(raiz, nome), jaEquipe = atual?.equipe === true;
-    return { id: nome, nome: String(lerConexao(raiz, nome).nome ?? nome), marca: marcaDaFonte(raiz, nome) ?? null, resumo: resumirTools(tools), podeEquipe, jaEquipe, jaLigado: Boolean(atual), equipe: podeEquipe && (jaEquipe || lerConexao(raiz, nome).equipe === true), ferramentas: tools.map(t => ({ nome: nomeExposto(t), titulo: humanizarTool(t), muda: nomeExposto(t) !== t.name, ligada: atual ? ligadas.has(nomeExposto(t)) : true })) };
+    return { id: nome, nome: keptName(raiz, nome, lerConexao(raiz, nome).url) ?? String(lerConexao(raiz, nome).nome ?? nome), marca: marcaDaFonte(raiz, nome) ?? null, resumo: resumirTools(tools), podeEquipe, jaEquipe, jaLigado: Boolean(atual), equipe: podeEquipe && (jaEquipe || lerConexao(raiz, nome).equipe === true), ferramentas: tools.map(t => ({ nome: nomeExposto(t), titulo: humanizarTool(t), muda: nomeExposto(t) !== t.name, ligada: atual ? ligadas.has(nomeExposto(t)) : true })) };
   }
 
   // Releases every tool to the owner. `nome`: sent only when the owner changed it; from then on nothing automatic touches it.
@@ -182,7 +180,7 @@ export function criarFontes({ raiz, env = process.env, buscar, buscarMarcas, ago
     if (!tools.length) throw erro(400, 'Este app não tem ferramentas para liberar.');
     const atual = lerIntegracoes(raiz);
     if (atual[nome] && atual[nome].login !== 'oauth') throw erro(409, 'Já existe uma integração com esse nome.');
-    const { url, nome: found, doCatalogo } = lerConexao(raiz, nome), kept = keptName(nome, url), automatic = cleanName(found) || nome;
+    const { url, nome: found, doCatalogo } = lerConexao(raiz, nome), kept = keptName(raiz, nome, url), automatic = cleanName(found) || nome;
     const shownName = chosen || kept || (doCatalogo ? automatic : freeName(raiz, nome, automatic));
     const novo = { ...atual, [nome]: { ativa: true, login: 'oauth', nome: shownName, ...((chosen || (kept && atual[nome].namedByOwner)) && { namedByOwner: true }), url, tools: tools.map(nomeExposto).sort(), ...(atual[nome]?.equipe && { equipe: true, definitions: definitionsOf(tools) }) } };
     try { validarIntegracoes(novo); } catch { throw erro(400, 'Não foi possível liberar essas ferramentas.'); }

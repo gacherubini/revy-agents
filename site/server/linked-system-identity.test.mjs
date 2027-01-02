@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { arquivoConexao, arquivoIntegracoes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { createFakeSystem, fakeImage, fakePage, fakePng, fakeSvg } from '../../ops/connections/fixtures/fake-system.mjs';
 import { pastaFontes } from '../../ops/connections/source-search.mjs';
+import { createTeamAccess } from '../../ops/connections/team-access.mjs';
+import { createTeamLogin } from '../../ops/connections/team-login.mjs';
 import { criarServidor } from './server.mjs';
 
 const API = 'https://almoxa-api.example', SITE = 'https://almoxa.example', MCP = `${API}/mcp`;
@@ -15,18 +17,20 @@ const PAGES = { [`${SITE}/`]: fakePage('<title>Almoxa</title><link rel="icon" hr
 
 // `systems`: what answers, each one on its own address.
 async function start(t, ...systems) {
-  const root = await mkdtemp(join(tmpdir(), 'system-identity-'));
+  const clock = { now: Date.now() }, root = await mkdtemp(join(tmpdir(), 'system-identity-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(root, 'config')); await mkdir(join(root, 'estado')); await writeFile(join(root, '.env'), '');
-  await writeFile(arquivoPessoas(root), JSON.stringify({ rui: { dono: true } })); await writeFile(arquivoIntegracoes(root), '{}');
-  const answering = (url) => systems.find((s) => [s.origin, ...Object.keys(s.pages)].some((a) => new URL(a).origin === new URL(url).origin));
-  const s = criarServidor({ raiz: root, senha: 'x', env: {}, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: async () => {}, buscar: async () => ({ json: async () => ({}) }),
+  await writeFile(arquivoPessoas(root), JSON.stringify({ rui: { dono: true }, ana: { numero: '+5551900000001' } })); await writeFile(arquivoIntegracoes(root), '{}');
+  const committed = [], answering = (url) => systems.find((s) => [s.origin, ...Object.keys(s.pages)].some((a) => new URL(a).origin === new URL(url).origin));
+  const s = criarServidor({ raiz: root, senha: 'x', env: {}, agora: () => clock.now, sincronizar: async ({ apenas }) => { committed.push(apenas); return { status: 'ok' }; }, pausaSync: 0, regenerarConfig: async () => {}, buscar: async () => ({ json: async () => ({}) }),
     buscarFontes: async (url, o) => answering(url)?.fetch(url, o) ?? new Response('', { status: 404 }) });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); });
   const url = `http://127.0.0.1:${s.address().port}`;
-  const signIn = await fetch(`${url}/entrar`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) });
-  const headers = { cookie: signIn.headers.get('set-cookie').split(';')[0] }, { csrf } = await (await fetch(`${url}/api/agente`, { headers })).json();
+  const signIn = async () => (await fetch(`${url}/entrar`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) })).headers.get('set-cookie').split(';')[0];
+  const headers = { cookie: await signIn() }, { csrf } = await (await fetch(`${url}/api/agente`, { headers })).json();
+  // The dashboard's own session ends before a day does.
+  const later = async (ms) => { clock.now += ms; headers.cookie = await signIn(); };
   const get = (path) => fetch(url + path, { headers });
   const post = async (path, body) => { const r = await fetch(`${url}/api/fontes/${path}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(body) }); return { status: r.status, ...await r.json() }; };
   const begin = (system, id = 'almoxa') => post('entrar', { id, url: `${system.origin}/mcp` });
@@ -38,7 +42,7 @@ async function start(t, ...systems) {
     return { begun, tools, done: await post('confirmar', { id: begun.id, ...choice }) };
   }
   const saved = async () => JSON.parse(await readFile(arquivoIntegracoes(root), 'utf8'));
-  return { root, get, post, begin, signInTo, connect, saved, logos: () => (existsSync(pastaFontes(root)) ? readdirSync(pastaFontes(root)) : []) };
+  return { root, url, headers, csrf, clock, later, committed, get, post, begin, signInTo, connect, saved, logos: () => (existsSync(pastaFontes(root)) ? readdirSync(pastaFontes(root)) : []) };
 }
 // A system whose login page is on its own site. `origin` is also the key `answering` looks for.
 const almoxa = (more = {}) => { const origin = more.origin ?? API; return Object.assign(createFakeSystem({ origin, login: `${SITE}/entrar`, pages: { ...PAGES }, ...more }), { origin }); };
@@ -132,4 +136,101 @@ test('a site that never answers holds the login for 2 seconds at most, and the c
   system.pages = {}; // down for good
   assert.equal((await post('ferramentas', { id: 'almoxa' })).nome, 'almoxa-mcp');
   assert.equal((await post('confirmar', { id: 'almoxa' })).status, 200);
+});
+
+// A system connected before Revy asked who it is: only the name taken from the address, and no logo.
+const seed = async (root, systems, more = {}) => {
+  const all = {};
+  for (const [id, [nome, system, extra]] of Object.entries(systems)) {
+    all[id] = { ativa: true, login: 'oauth', nome, url: `${system.origin}/mcp`, tools: ['acao_add_hours', 'list_hours'], ...extra };
+    await mkdir(join(root, 'estado/conexoes'), { recursive: true });
+    await writeFile(arquivoConexao(root, id), JSON.stringify({ nome, url: `${system.origin}/mcp`, access: system.tokenFor('rui@co'), refresh: 'the-only-one', clientId: 'c', token: `${system.origin}/token`, ...more }));
+  }
+  await writeFile(arquivoIntegracoes(root), JSON.stringify(all));
+  return all;
+};
+const until = async (what) => { for (let i = 0; i < 200; i++) { if (await what()) return; await new Promise((ok) => setTimeout(ok, 20)); } assert.fail('it did not happen'); };
+const settle = () => new Promise((ok) => setTimeout(ok, 120));
+const row = async (get, id) => (await (await get('/api/estado')).json()).conexoes.find((c) => c.id === id);
+
+test('systems connected before get their name and logo when the owner opens the dashboard, and nothing else changes', async (t) => {
+  const first = almoxa(), second = almoxa({ origin: 'https://filial.example', serverInfo: { title: 'Almoxa' } }), { root, get, saved, logos } = await start(t, first, second);
+  const team = { equipe: true, definitions: [{ name: 'list_hours' }] }, before = await seed(root, { fly: ['Fly', first, team], fly_2: ['Fly 2', second] });
+  const grant = join(root, 'estado/conexoes/team/ana/fly/grant.json'), login = await readFile(arquivoConexao(root, 'fly'), 'utf8');
+  await mkdir(join(grant, '..'), { recursive: true }); await writeFile(grant, '{"id":"g","access":"a"}');
+  await get('/api/estado');
+  await until(async () => logos().length === 2 && !Object.values(await saved()).some((i) => i.nome.startsWith('Fly')));
+  const after = await saved(), names = Object.values(after).map((i) => i.nome).sort();
+  assert.deepEqual(names, ['Almoxa', 'Almoxa 2']);
+  for (const id of ['fly', 'fly_2']) assert.deepEqual({ ...after[id], nome: '' }, { ...before[id], nome: '' });
+  assert.match((await row(get, 'fly')).marca, /fly\.svg/);
+  assert.deepEqual([await readFile(arquivoConexao(root, 'fly'), 'utf8'), await readFile(grant, 'utf8'), first.renewals, first.revoked], [login, '{"id":"g","access":"a"}', 0, []]);
+});
+
+test('looking for who it is does not hold the screen, tries once a day, and does not touch the login', async (t) => {
+  const system = almoxa({ pages: { [`${SITE}/`]: () => { throw new Error('down'); } } }), { root, get, clock, later, saved } = await start(t, system);
+  await seed(root, { fly: ['Fly', system] }, { expira: clock.now - 1 });
+  const login = await readFile(arquivoConexao(root, 'fly'), 'utf8'), tries = () => system.asked.filter((a) => a === `${SITE}/`).length;
+  await Promise.all([get('/api/estado'), get('/api/estado'), get('/api/estado')]);
+  await until(() => tries() === 1);
+  await settle(); await get('/api/estado'); await later(23 * 3_600_000); assert.equal((await row(get, 'fly')).nome, 'Fly'); await settle();
+  assert.equal(tries(), 1);
+  // Renewing here, while an agent does it too, could end the owner's login.
+  assert.deepEqual([system.renewals, await readFile(arquivoConexao(root, 'fly'), 'utf8')], [0, login]);
+  await later(3_600_001);
+  await get('/api/estado');
+  await until(() => tries() === 2);
+  system.pages = { ...PAGES }; await later(86_400_001);
+  // One that never answers: the screen comes all the same.
+  const slow = system.fetch; let asked = 0; system.fetch = (url, o) => { asked++; return String(url).startsWith(API) ? new Promise(() => {}) : slow(url, o); };
+  const began = performance.now(); assert.equal((await row(get, 'fly')).nome, 'Fly');
+  assert.ok(performance.now() - began < 1500);
+  await until(() => asked > 0);
+  system.fetch = slow; await later(86_400_001);
+  await get('/api/estado');
+  await until(async () => (await saved()).fly.nome === 'Almoxa');
+  const found = tries(); await later(86_400_001); await get('/api/estado'); await settle();
+  assert.equal(tries(), found, 'with both, it stops');
+});
+
+test('the name the owner wrote stays, even when it is the one of the address: in the lookup and on a new login', async (t) => {
+  for (const nome of ['Estoque da Matriz', 'Fly']) {
+    const system = almoxa({ serverInfo: { title: 'Almoxa' } }), { root, get, post, connect, saved, logos } = await start(t, system);
+    await seed(root, { fly: ['Fly', system] });
+    assert.equal((await post('renomear', { id: 'fly', nome })).status, 200);
+    await get('/api/estado');
+    await until(() => logos().length === 1); await settle();
+    assert.equal((await saved()).fly.nome, nome);
+    const { begun, tools } = await connect(system, { id: 'fly' });
+    assert.deepEqual([begun.nome, tools.nome, (await saved()).fly.nome, (await saved()).fly.namedByOwner], [nome, nome, nome, true]);
+  }
+});
+
+test('a system disconnected while it was being looked for leaves no logo behind', async (t) => {
+  let go; const wait = new Promise((ok) => { go = ok; });
+  const system = almoxa(); system.pages[`${SITE}/logo.svg`] = async () => { await wait; return PAGES[`${SITE}/logo.svg`]; };
+  const { root, get, post, saved, logos } = await start(t, system);
+  await seed(root, { fly: ['Fly', system] });
+  await get('/api/estado'); await until(() => system.asked.includes(`${SITE}/logo.svg`));
+  assert.equal((await post('remover', { id: 'fly' })).status, 200);
+  go(); await settle();
+  assert.deepEqual([await saved(), logos()], [{}, []]);
+});
+
+test('only the owner renames, and the new name is on the list, on the map, in People and on the team login page', async (t) => {
+  const system = almoxa(), { root, url, headers, csrf, get, post, saved, committed } = await start(t, system);
+  await seed(root, { fly: ['Fly', system, { equipe: true, definitions: [] }] });
+  const send = (more, body = { id: 'fly', nome: 'X' }) => fetch(`${url}/api/fontes/renomear`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json', 'x-painel-csrf': csrf, ...more }, body: JSON.stringify(body) }).then((r) => r.status);
+  assert.deepEqual([await send({ cookie: '' }), await send({ 'x-painel-csrf': 'no' }), await send({ origin: 'https://other.example' })], [401, 403, 403]);
+  for (const [body, status, text] of [[{ id: 'fly', nome: ' \n' }, 400, 'Escreva um nome para o sistema.'], [{ id: 'fly' }, 400, 'Escreva um nome para o sistema.'], [{ id: 'gone', nome: 'X' }, 404, 'Este sistema não está mais ligado.'], [{ id: 'toString', nome: 'X' }, 400], [{ id: '../x', nome: 'X' }, 400]]) {
+    const r = await post('renomear', body); assert.deepEqual([r.status, text ?? r.erro], [status, r.erro], JSON.stringify(body));
+  }
+  assert.equal((await saved()).fly.nome, 'Fly'); assert.deepEqual(committed, []);
+  assert.deepEqual(await post('renomear', { id: 'fly', nome: ' Estoque  <i>Central</i> ' }), { status: 200, id: 'fly', nome: 'Estoque Central', commit: 'ok' });
+  assert.deepEqual(committed, [['config/integracoes.json']]);
+  assert.equal((await row(get, 'fly')).nome, 'Estoque Central');
+  assert.ok((await (await get('/api/pessoas')).text()).includes('"nome":"Estoque Central"'));
+  const login = createTeamLogin({ root, access: createTeamAccess({ root, fetch: system.fetch }), fetch: system.fetch, domain: 'painel.test' });
+  const link = new URL((await login.invite({ person: 'ana', connection: 'fly', chat: { channel: 'whatsapp', agent: 'revy', to: '+5551900000001' } })).url);
+  assert.match(await (await fetch(url + link.pathname)).text(), /Entre no Estoque Central com a sua conta/);
 });

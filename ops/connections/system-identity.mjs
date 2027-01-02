@@ -83,8 +83,9 @@ async function readSite(home, { buscar, signal }, site) {
 /**
  * { nome, marca }, each one null when nobody says it. Never throws; past `prazoMs`, it gives what it has by then. The image is saved.
  * `loginPage`: where the person signs in, only when the MCP's own address says so (descobrir). `siteName`: the name already read from the site.
+ * `isWanted()`: asked right before saving the image; the system may have been disconnected meanwhile.
  */
-export async function findIdentity({ raiz, id, url, loginPage, serverInfo, siteName: known, buscar, prazoMs = 2000 }) {
+export async function findIdentity({ raiz, id, url, loginPage, serverInfo, siteName: known, buscar, prazoMs = 2000, isWanted = () => true }) {
   const info = ehObjeto(serverInfo) ? serverInfo : {}, title = cleanName(info.title), had = marcaDaFonte(raiz, id);
   const stop = new AbortController(), signal = stop.signal, own = [], sites = [];
   // The logo is always on a white square: the version made for a dark background would vanish.
@@ -100,6 +101,6 @@ export async function findIdentity({ raiz, id, url, loginPage, serverInfo, siteN
   await Promise.race([Promise.allSettled(work), new Promise((ok) => { clock = setTimeout(ok, prazoMs); })]);
   clearTimeout(clock); stop.abort();
   const image = biggest(own) ?? (had ? null : sites.map((s) => biggest(s.images)).find(Boolean));
-  try { if (image) saveBrand(raiz, id, image); } catch (e) { console.error(`Painel: a logo de ${id} não foi gravada: ${e.message}`); }
+  try { if (image && isWanted()) saveBrand(raiz, id, image); } catch (e) { console.error(`Painel: a logo de ${id} não foi gravada: ${e.message}`); }
   return { nome: title || known || sites.find((s) => s.nome)?.nome || cleanName(info.name) || null, marca: marcaDaFonte(raiz, id) ?? null };
 }

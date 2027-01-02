@@ -26,6 +26,7 @@ export const relativo = {
   esteira: "estado/esteira",
   apps: "estado/apps",
   turnosImportados: "estado/turnos-importados.json",
+  systemLookups: "estado/system-lookups.json",
 };
 export const relErros = (mes) => `estado/erros-${mes}.log`;
 export const relConexao = (nome) => `${relativo.conexoes}/${nome}.json`;
@@ -48,6 +49,7 @@ export const pastaQuedas = em("quedas");
 export const arquivoCronsLog = em("cronsLog");
 export const arquivoLeituras = em("leituras");
 export const arquivoTurnosImportados = em("turnosImportados");
+export const systemLookupsFile = em("systemLookups");
 export const arquivoScriptsSim = em("scriptsSim");
 export const arquivoColheitaEstado = em("colheitaEstado");
 export const arquivoSessoesGuarda = em("sessoesGuarda");
