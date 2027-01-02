@@ -8,6 +8,7 @@ import { chromium } from 'playwright';
 import { findChrome } from '../../ops/files/files.mjs';
 import { SYSTEM, SYSTEM_MCP, SYSTEM_RELEASED, SYSTEM_TOOLS, createFakeSystem, fakeImage, fakePage, fakeSvg } from '../../ops/connections/fixtures/fake-system.mjs';
 import { createTeamAccess } from '../../ops/connections/team-access.mjs';
+import { saveBrand } from '../../ops/connections/source-search.mjs';
 import { arquivoConexao, arquivoIntegracoes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { criarServidor } from './server.mjs';
 
@@ -23,12 +24,13 @@ const FIVE = {
 };
 const PEOPLE = { rui: { dono: true }, ana: { numero: '+5551900000001' }, caio: { telegram: { id: 77 } }, davi: {} };
 
-async function open(t, { systems = {}, signedIn = [], width = 1280, height = 800, domain = 'painel.test', english = false, fake = {} } = {}) {
+async function open(t, { systems = {}, signedIn = [], width = 1280, height = 800, domain = 'painel.test', english = false, fake = {}, logos = {} } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'linked-')), system = createFakeSystem(fake);
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(root, 'config')); await mkdir(join(root, 'estado/conexoes'), { recursive: true }); await writeFile(join(root, '.env'), '');
   await writeFile(arquivoPessoas(root), JSON.stringify(PEOPLE)); await writeFile(arquivoIntegracoes(root), JSON.stringify(systems));
   for (const [id, i] of Object.entries(systems)) await writeFile(arquivoConexao(root, id), JSON.stringify({ url: i.url, nome: i.nome, ...(id !== 'mural' && { bearer: system.tokenFor('rui@co') }) }));
+  for (const [id, svg] of Object.entries(logos)) saveBrand(root, id, { dados: svg, tipo: 'svg' });
   const access = createTeamAccess({ root, fetch: system.fetch });
   for (const [person, connection] of signedIn) access.save({ person, connection, grant: { url: systems[connection].url, access: system.tokenFor(`${person}@co`), clientId: 'c', revogacao: `${SYSTEM}/revoke` } });
   const s = criarServidor({ raiz: root, senha: 'x', env: { PAINEL_DOMINIO: domain }, buscarFontes: system.fetch, buscarApps: async () => { throw new Error('no network in the test'); }, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: async () => {}, buscar: async () => ({ json: async () => ({}) }) });
@@ -82,6 +84,123 @@ test('without Composio: the systems, what each one does, who signed in and the s
     await photo(page, `systems-${width}`);
     assert.deepEqual(page.problems, []);
   }
+});
+
+test('the list shows each logo on white in both themes, or the letter, and keeps the rest of the row', OPTIONS, async (t) => {
+  const logos = { almoxa: fakeSvg('#0E9F8E'), chamados: fakeSvg('#000') };
+  for (const [width, height] of [[1280, 800], [390, 844]]) {
+    const long = 'Controle de contas a pagar e a receber 2', systems = { ...FIVE, contas: { ...FIVE.contas, nome: long } };
+    const { page } = await open(t, { systems, signedIn: [['ana', 'almoxa']], logos, width, height });
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((v) => { if (v === 'light') document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; }, theme);
+      assert.match(await logoIn(row(page, 'Almoxa')), /^\/marcas\/fontes\/almoxa\.svg$/);
+      assert.match(await logoIn(row(page, 'Chamados')), /^\/marcas\/fontes\/chamados\.svg$/);
+      assert.equal(await logoIn(row(page, long)), 'C');
+      const tile = await row(page, 'Chamados').locator('.ligar-marca').evaluate((e) => [getComputedStyle(e).backgroundColor, e.offsetWidth, e.offsetHeight]);
+      assert.deepEqual(tile, ['rgb(255, 255, 255)', 40, 40], `a black logo is seen in the ${theme} theme`);
+      await photo(page, `list-${theme}-${width}`);
+    }
+    assert.match(await row(page, 'Almoxa').innerText(), /mcp\.almoxa\.example[\s\S]*1 lê, 1 muda algo[\s\S]*1 de 3 entrou/);
+    assert.ok(await pencil(page, long).evaluate((b) => b.getBoundingClientRect().right <= innerWidth), 'a long name leaves room for the pencil');
+    assert.ok(await fits(page), 'no sideways scroll');
+    assert.deepEqual(page.problems, []);
+  }
+});
+
+const pencil = (page, name) => page.getByRole('button', { name: `Trocar o nome do ${name}` });
+const nameField = (page) => page.getByRole('textbox', { name: 'Nome do sistema' });
+
+test('the owner changes the name in the list: Enter saves, Esc gives up, and the focus goes back to the pencil', OPTIONS, async (t) => {
+  for (const [width, height] of [[1280, 800], [390, 844]]) {
+    const { page, saved } = await open(t, { systems: FIVE, width, height }), field = nameField(page);
+    const seen = () => pencil(page, 'Almoxa').evaluate((b) => getComputedStyle(b).opacity);
+    if (width > 760) {
+      await page.mouse.move(0, 0);
+      assert.equal(await seen(), '0');
+      await row(page, 'Almoxa').hover();
+    }
+    await page.waitForFunction((b) => getComputedStyle(b).opacity === '1', await pencil(page, 'Almoxa').elementHandle());
+    await pencil(page, 'Almoxa').click();
+    assert.deepEqual([await field.inputValue(), await isFocused(field), await field.evaluate((i) => i.selectionEnd - i.selectionStart)], ['Almoxa', true, 6]);
+    await photo(page, `renaming-${width}`);
+    assert.ok(await fits(page), 'no sideways scroll');
+
+    await field.fill('Outro'); await page.keyboard.press('Escape');
+    assert.deepEqual([await field.count(), await isFocused(pencil(page, 'Almoxa')), (await saved()).almoxa.nome], [0, true, 'Almoxa']);
+    // With the keyboard alone, from the pencil.
+    await page.keyboard.press('Enter');
+    await field.fill('  '); await page.keyboard.press('Enter');
+    await page.getByRole('alert').getByText('Escreva um nome para o sistema.').waitFor();
+    assert.deepEqual([await isFocused(field), await field.getAttribute('aria-invalid')], [true, 'true']);
+    await page.keyboard.type('Estoque  da loja');
+    assert.deepEqual([await field.getAttribute('aria-invalid'), await page.getByRole('alert').count()], [null, 0]);
+    await page.keyboard.press('Enter');
+    await pencil(page, 'Estoque da loja').waitFor();
+    assert.ok(await isFocused(pencil(page, 'Estoque da loja')));
+    const { almoxa } = await saved();
+    assert.deepEqual([almoxa.nome, almoxa.namedByOwner, almoxa.equipe], ['Estoque da loja', true, true]);
+
+    await pencil(page, 'Contas').click(); await field.fill('Financeiro'); await page.getByRole('button', { name: 'Cancelar' }).click();
+    assert.ok(await isFocused(pencil(page, 'Contas')));
+    await pencil(page, 'Contas').click(); await field.fill('Financeiro'); await page.getByRole('button', { name: 'Salvar' }).click();
+    await pencil(page, 'Financeiro').waitFor();
+    assert.equal((await saved()).contas.nome, 'Financeiro');
+    assert.deepEqual(page.problems, []);
+  }
+});
+
+test('a refused name stays written, with the reason; a reread in the middle keeps what is being typed', OPTIONS, async (t) => {
+  const { root, page, saved } = await open(t, { systems: FIVE }), field = nameField(page);
+  let answer = (r) => r.fulfill({ status: 404, json: { erro: 'Este sistema não está mais ligado.' } });
+  await page.route('**/api/fontes/renomear', (r) => answer(r));
+  await pencil(page, 'Almoxa').click(); await field.fill('Almoxa Matriz'); await page.keyboard.press('Enter');
+  await page.getByRole('alert').getByText('Este sistema não está mais ligado.').waitFor();
+  assert.deepEqual([await field.inputValue(), await isFocused(field), await field.getAttribute('aria-invalid')], ['Almoxa Matriz', true, 'true']);
+  await photo(page, 'rename-refused');
+  answer = (r) => r.abort();
+  await page.keyboard.press('Enter');
+  await page.getByRole('alert').getByText('O nome não foi salvo. O painel não respondeu. Tente de novo.').waitFor();
+
+  // Another system changes in the meantime, and the page reads again with the caret in the middle of the name.
+  await field.fill('Almoxa Norte'); await field.evaluate((i) => i.setSelectionRange(3, 3));
+  await writeFile(arquivoIntegracoes(root), JSON.stringify({ ...await saved(), contas: { ...FIVE.contas, nome: 'Contas a pagar' } }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await row(page, 'Contas a pagar').waitFor();
+  assert.deepEqual([await field.inputValue(), await isFocused(field), await field.evaluate((i) => i.selectionStart)], ['Almoxa Norte', true, 3]);
+  answer = (r) => r.continue();
+  await page.keyboard.press('Enter');
+  await pencil(page, 'Almoxa Norte').waitFor();
+  assert.equal((await saved()).almoxa.nome, 'Almoxa Norte');
+  assert.deepEqual(page.problems, []);
+});
+
+test('with no system there is one button, inside the box; the reading shows its bones, and one that fails can be tried again', OPTIONS, async (t) => {
+  for (const [width, height] of [[1280, 800], [390, 844]]) {
+    const { page } = await open(t, { width, height }), box = page.locator('.sis-vazio'), connect = page.getByRole('button', { name: 'Ligar pelo endereço' });
+    assert.deepEqual([await connect.count(), await box.getByRole('button').allInnerTexts()], [1, ['Ligar pelo endereço', 'Como funciona o login da equipe']]);
+    await photo(page, `empty-${width}`);
+    await connect.click(); await page.keyboard.press('Escape');
+    assert.ok(await isFocused(connect));
+    assert.ok(await fits(page));
+  }
+  const { page } = await open(t, { systems: FIVE });
+  let works = false, held;
+  await page.route('**/api/estado', (r) => { held = r; });
+  await page.evaluate(async () => { for (const k of await caches.keys()) await caches.delete(k); }); // the stored copy would take the place of the wait
+  await page.reload({ waitUntil: 'commit' });
+  await page.locator('.sis-espera .sis-linha').nth(2).waitFor();
+  await photo(page, 'loading');
+  while (!held) await page.waitForTimeout(20);
+  await held.continue(); await row(page, 'Contas').waitFor();
+  await page.unroute('**/api/estado');
+  await page.route('**/api/estado', (r) => (works ? r.continue() : r.fulfill({ status: 500, json: {} })));
+  await page.getByRole('switch', { name: 'A equipe usa Contas' }).click();
+  const box = page.locator('.sis-vazio');
+  await box.getByText('Não deu para carregar os sistemas ligados.').waitFor();
+  await photo(page, 'list-failed');
+  works = true; await box.getByRole('button', { name: 'Tentar de novo' }).click();
+  await row(page, 'Contas').waitFor();
+  assert.equal(await page.locator('.sis-topo').getByRole('button', { name: 'Ligar pelo endereço' }).count(), 1);
 });
 
 test('marking takes one tap; unmarking says who loses the access, and only then cuts', OPTIONS, async (t) => {
@@ -186,6 +305,11 @@ test('without an address on the internet: the list and the window say why the li
 test('English: the same screen, without Portuguese left', OPTIONS, async (t) => {
   const { page } = await open(t, { systems: FIVE, signedIn: [['ana', 'almoxa']], domain: '', english: true });
   assert.match(await page.locator('.sistemas').innerText(), /Connected systems[\s\S]*In People you can paste each person's token, or see how to give the dashboard an address\.[\s\S]*1 of 3 signed in/);
+  await page.getByRole('button', { name: 'Rename Almoxa' }).click();
+  await page.getByRole('textbox', { name: 'System name' }).fill(' '); await page.keyboard.press('Enter');
+  await page.getByRole('alert').getByText('Write a name for the system.').waitFor();
+  assert.doesNotMatch(await page.locator('.sistemas').innerText(), /[ãçõ]|equipe|acesso|você|salvar|nome/i);
+  await page.keyboard.press('Escape');
   await page.getByRole('switch', { name: 'The team uses Almoxa' }).click();
   await page.locator('.sis-parar').getByText('1 person loses access:').waitFor();
   assert.doesNotMatch(await page.locator('.sistemas').innerText(), /[ãçõ]|equipe|acesso|você/i);

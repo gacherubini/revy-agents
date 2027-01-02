@@ -26,7 +26,7 @@ const HELP = icon('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 
 const GLOBE = icon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z"/>');
 const REVY = '<svg viewBox="-80 -630 670 670" aria-hidden="true"><path d="M60 -60V-330A190 190 0 0 1 250 -520" fill="none" stroke="currentColor" stroke-width="120" stroke-linecap="round"/><circle cx="440" cy="-520" r="70" fill="currentColor"/></svg>';
 // The logo, always on white; without one, or when the image fails, the first letter; without a name, a globe.
-function marca(nome, url) {
+export function marca(nome, url) {
   const chip = el('span', 'ligar-marca'); chip.setAttribute('aria-hidden', 'true');
   const plain = () => { chip.classList.add('sem-logo'); if (nome) chip.textContent = [...nome][0].toUpperCase(); else chip.innerHTML = GLOBE; };
   if (!url) { plain(); return chip; }
