@@ -38,16 +38,19 @@ const MAX_POPULARES = 12;
 
 // What the screen shows. With search: the whole catalog filtered, by category, ignoring the pill.
 // Without search: "Popular" (no header) or only the chosen category, whole.
+// `connected`: ids that only show in the search, because the screen already has them on top.
 //   -> { grupos: [{ categoria, apps }], cabecalhos: bool }
-export function vistaDoCatalogo(apps, { termo = '', categoria = POPULARES } = {}) {
-  if (normalizar(termo)) return { grupos: agrupar(filtrarApps(apps, termo)), cabecalhos: true };
+export function vistaDoCatalogo(todos, { termo = '', categoria = POPULARES, connected = new Set() } = {}) {
+  if (normalizar(termo)) return { grupos: agrupar(filtrarApps(todos, termo)), cabecalhos: true };
+  const apps = todos.filter((a) => !connected.has(a.id));
   if (categoria === POPULARES) {
     const porId = new Map(apps.map((a) => [a.id, a]));
-    const escolhidos = IDS_POPULARES.map((id) => porId.get(id)).filter(Boolean).slice(0, MAX_POPULARES);
+    const populares = IDS_POPULARES.map((id) => porId.get(id)).filter(Boolean);
+    const escolhidos = (populares.length ? populares : apps).slice(0, MAX_POPULARES);
     return { grupos: escolhidos.length ? [{ categoria: POPULARES, apps: escolhidos }] : [], cabecalhos: false };
   }
   return { grupos: agrupar(apps.filter((a) => (a.categoria || tx('Outros')) === categoria)), cabecalhos: false };
 }
 
-// Pills: "Popular" and the categories in catalog order.
-export const categoriasDoCatalogo = (apps) => [POPULARES, ...agrupar(apps).map((g) => g.categoria)];
+// Pills: "Popular" and the categories in catalog order, without those where everything is connected.
+export const categoriasDoCatalogo = (apps, connected = new Set()) => [POPULARES, ...agrupar(apps.filter((a) => !connected.has(a.id))).map((g) => g.categoria)];

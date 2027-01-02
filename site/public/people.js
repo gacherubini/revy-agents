@@ -1,10 +1,9 @@
-// People screen: the cards of who uses it on top; below, the tabs Agents (who the person sees), Access (role, permissions and
-// applications) and Activity (what they did last and what they confirmed alone).
+// People screen: who uses it on top, with "Add person" beside; below, the tabs Agents (who the person sees), Access (role, permissions,
+// apps and systems) and Activity (what they did last and what they confirmed alone).
 // The draft stays in the tab until Save; switching person with a pending change asks to save or discard.
 import { listNames, locale, tx } from './language.mjs';
 import { lerJson } from './reply.mjs';
 import { marcaFonte } from '/galaxy.mjs';
-import { criarLigarApp } from '/connect-app.mjs';
 import { porEmail, miolo, linhaDoApp, separarConexoes, pastilha, nomeDoApp } from '/accounts-list.mjs';
 import { chaveDaConta } from '/app-accounts.mjs';
 import { PERSONAGENS } from '/characters.mjs';
@@ -65,7 +64,7 @@ function rosto(id, classe) {
 
 // ---- the people on top ----
 function quantos(p) {
-  if (p.papel === 'dono' || p.agentes === 'todos') return tx('todos os agentes');
+  if (p.agentes === 'todos') return tx('todos os agentes');
   return p.agentes.length ? tx`${p.agentes.length + 1} agentes` : tx('só a Revy');
 }
 function elenco() {
@@ -75,7 +74,7 @@ function elenco() {
     const li = el('li'), b = el('button'); b.type = 'button';
     if (p.id === sel) b.setAttribute('aria-current', 'true');
     const vencidas = p.liberado.filter(l => !l.vigente).length, texto = el('span', 'quem');
-    const resumo = el('span', 'resumo', `${p.papel === 'dono' ? tx('Dono') : tx('Colaborador')}, ${quantos(p)}`);
+    const resumo = el('span', 'resumo', p.papel === 'dono' ? tx('Dono') : `${tx('Colaborador')}, ${quantos(p)}`);
     if (vencidas) resumo.append(el('span', 'alerta', vencidas === 1 ? tx(' · 1 acesso venceu') : tx` · ${vencidas} acessos venceram`));
     texto.append(el('b', null, p.nome), resumo);
     b.append(avatar(p), texto);
@@ -149,7 +148,7 @@ async function refreshSystems() {
   return read;
 }
 const teamSystems = createPersonSystems({ api: pedir, refresh: refreshSystems });
-$('painel-acesso').prepend(teamSystems.element);
+$('sistemas-pessoa').replaceWith(teamSystems.element);
 
 // Telegram id (piece 4): only with the module on and for who is not the bot owner. The id never comes from the server: the field is born empty.
 let telegramOcupado = false;
@@ -227,8 +226,8 @@ async function gravarTimesheet(id, corpo, ok) {
     if (!d.aviso) mostrarAviso(ok);
   } catch (e) { timesheetOcupado = false; if ($('ts-nota')) { $('ts-nota').classList.add('erro'); $('ts-nota').textContent = e.message; } }
 }
-// Who the person sees: a character standing in its color field; outside, dim. Revy is everyone's and the owner uses all, so
-// these are not touched. Each tap writes at once, without going through the Save bar.
+// Who the person sees: a card in the agent's color, with its name and what it does, and the character
+// standing on the edge; outside, dim. Revy is everyone's and the owner uses all, so these are not touched. Each tap writes at once, without going through the Save bar.
 let agentesOcupado = false;
 const MARCA = { sim: '<path d="m6 12.5 4 4 8-9"/>', nao: '<path d="M12 5v14M5 12h14"/>' };
 const icone = (d, classe) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); if (classe) s.setAttribute('class', classe); s.innerHTML = d; return s; };
@@ -248,8 +247,9 @@ function boneco(a, { ligado, fixo, legenda, aoTocar }) {
     const marca = el('span', 'marca'); marca.append(icone(ligado ? MARCA.sim : MARCA.nao)); b.append(marca);
     b.addEventListener('click', aoTocar);
   }
-  b.append(img, el('b', null, a.nome));
+  b.append(el('b', null, a.nome));
   if (legenda) b.append(el('small', null, legenda));
+  b.append(img);
   return b;
 }
 function agentes(p) {
@@ -294,24 +294,17 @@ function definirAcesso(app, modo) {
   if (modo !== 'nenhum') rascunho.liberado.push(...app.tools.map(tool => ({ tool, modo, ate: '' })));
   apps(); barra();
 }
-// List search, only when long: ignores accent and case, and highlights the found part in the name.
-const MIN_BUSCA = 6;
-const semAcento = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-function nomeAchado(nome, termo) {
-  const b = el('b', 'app-nome'), i = termo ? semAcento(nome).indexOf(termo) : -1;
-  if (i < 0) b.textContent = nome;
-  else b.append(nome.slice(0, i), el('mark', null, nome.slice(i, i + termo.length)), nome.slice(i + termo.length));
-  return b;
-}
 // The office's linked accounts, one line per email as in Connections. The owner uses all; a collaborator, the team
 // accounts checked in contasDaEquipe (by agents) and the apps released below.
 function contasLigadas() {
   const ul = $('contas-pessoa'), grupos = porEmail(conexoes.itens);
   ul.hidden = rascunho.papel !== 'dono';
   if (ul.hidden) return;
+  // A system the team uses is already in the list, with the sign-in state (person-systems.mjs).
+  const soltos = conexoes.soApps.filter(item => !item.sistema?.equipe);
   const linhas = grupos.map(g => { const li = el('li'), d = el('div', 'linha linha-conta'); d.dataset.conta = g.chave; d.append(...miolo(g)); li.append(d); return li; });
-  conexoes.soApps.forEach((item, i) => linhas.push(linhaDoApp(item, grupos.length + i)));
-  ul.replaceChildren(...(linhas.length ? linhas : [el('li', 'vazio', tx('Nenhuma conta conectada ainda.'))]));
+  linhas.push(...soltos.map(linhaDoApp));
+  ul.replaceChildren(...(linhas.length || pessoa(sel).sistemas?.length ? linhas : [el('li', 'vazio', tx('Nenhuma conta conectada ainda.'))]));
 }
 // Team accounts a collaborator may receive (second gate): one line per email, one box per app. Repeated
 // connections of the same email in the same app go together in the box. Only "Team" ones; the account only arrives through an agent that also has it.
@@ -323,7 +316,7 @@ function contasDaEquipe() {
   const grupos = porEmail(itens), marcadas = new Set(rascunho.contas);
   if (!grupos.length) { ul.replaceChildren(el('li', 'vazio', tx('Nenhuma conta da equipe ainda. Em Conexões, marque a conta como Da equipe.'))); return; }
   ul.replaceChildren(...grupos.map(g => {
-    const li = el('li', 'conta-equipe'), d = el('div', 'linha linha-conta'); d.dataset.conta = g.chave; d.append(...miolo(g));
+    const li = el('li', 'conta-equipe'), d = el('div', 'linha linha-conta'); d.dataset.conta = g.chave; d.append(...miolo(g, { others: false }));
     const caixas = el('div', 'conta-caixas');
     for (const { item } of g.ligacoes) {
       const ids = item.contas.filter(c => chaveDaConta(c) === g.chave).map(c => c.id), app = nomeDoApp(item.toolkit);
@@ -346,17 +339,13 @@ function apps() {
   const dono = rascunho.papel === 'dono';
   contasLigadas();
   contasDaEquipe();
-  $('apps-dono').hidden = !dono; $('apps').hidden = dono; $('apps-legenda').hidden = dono;
-  $('busca-apps').hidden = dono || dados.apps.length < MIN_BUSCA;
+  $('apps').hidden = dono; $('apps-legenda').hidden = dono || !dados.apps.length;
   if (dono) return;
-  const busca = $('busca-apps').hidden ? '' : $('filtro-apps').value.trim(), termo = semAcento(busca);
-  const acha = nome => !termo || semAcento(nome).includes(termo);
-  const visiveis = dados.apps.filter(app => acha(app.nome)).sort((a, b) => (acessoDe(b).modo !== 'nenhum') - (acessoDe(a).modo !== 'nenhum'));
-  $('busca-conta').textContent = termo ? tx`${visiveis.length} de ${dados.apps.length}` : '';
+  const visiveis = [...dados.apps].sort((a, b) => (acessoDe(b).modo !== 'nenhum') - (acessoDe(a).modo !== 'nenhum'));
   const conhecidas = new Set(dados.apps.flatMap(a => a.tools));
   const itens = visiveis.map(app => {
     const { modo } = acessoDe(app), li = el('li', 'app');
-    li.append(chip(app.marca, app.slug, app.nome), nomeAchado(app.nome, termo));
+    li.append(chip(app.marca, app.slug, app.nome), el('b', 'app-nome', app.nome));
     const g = el('div', 'segmentos'); g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', tx`Acesso ao ${app.nome}`);
     for (const [m, nome] of MODOS) {
       const b = el('button', null, nome); b.type = 'button'; b.dataset.modo = m; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(modo === m));
@@ -367,18 +356,14 @@ function apps() {
     return li;
   });
   // Release of a connection that left the office: can only be removed.
-  for (const l of rascunho.liberado.filter(l => !conhecidas.has(l.tool) && acha(l.tool.split('__')[0]))) {
+  for (const l of rascunho.liberado.filter(l => !conhecidas.has(l.tool))) {
     const li = el('li', 'app solta'), rm = el('button', 'text-button', tx('Tirar')); rm.type = 'button';
     rm.addEventListener('click', () => { rascunho.liberado = rascunho.liberado.filter(x => x !== l); apps(); barra(); });
     li.append(chip(null, '', '?'), el('b', 'app-nome', l.tool.split('__')[0]), el('span', 'saiu', tx('Conexão que saiu do escritório')), rm);
     itens.push(li);
   }
-  if (!itens.length && termo) {
-    const li = el('li', 'sem-resultado', tx`Nenhum app ligado com "${busca}". `), ir = el('button', 'text-button', tx('Procurar no catálogo')); ir.type = 'button';
-    ir.addEventListener('click', () => $('ligar-app').procurar(busca));
-    li.append(ir); itens.push(li);
-  }
-  else if (!itens.length) itens.push(el('li', 'vazio', tx('Nenhuma conexão ligada no escritório ainda.')));
+  const nada = !pessoa(sel).sistemas?.length && !$('contas-equipe-lista').querySelector('.conta-equipe');
+  if (!itens.length && nada) itens.push(el('li', 'vazio', tx('Nenhuma conexão ligada no escritório ainda.')));
   $('apps').replaceChildren(...itens);
 }
 
@@ -667,10 +652,6 @@ for (const b of document.querySelectorAll('[data-aba]')) {
   });
 }
 for (const b of document.querySelectorAll('[data-papel]')) b.addEventListener('click', () => { rascunho.papel = b.dataset.papel; if (rascunho.papel !== 'dono') rascunho.desenvolvedor = false; ficha(); });
-$('filtro-apps').addEventListener('input', apps);
-$('filtro-apps').addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.target.value = ''; apps(); } });
-// An app connected here enters the list at once, without losing what changed on the sheet.
-$('ligar-app').replaceWith(Object.assign(criarLigarApp({ api: pedir, aoLigar: async () => { await lerConexoes(); dados.apps = (await refreshSystems()).apps; apps(); }, context: () => ({ enderecoNaInternet: internet.address }) }), { id: 'ligar-app' }));
 $('desenvolvedor').addEventListener('change', e => { rascunho.desenvolvedor = e.target.checked; ficha(); });
 $('agir-sem-aprovacao').addEventListener('change', e => { rascunho.agirSemAprovacao = e.target.checked; barra(); });
 $('salvar').addEventListener('click', salvar);

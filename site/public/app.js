@@ -557,6 +557,8 @@ function voltaDoLogin() {
   const q=new URLSearchParams(location.search);
   // Coming from People ("Connect another app"): opens Connections already on Add source.
   if(q.get('nova')==='fonte'){history.replaceState(null,'','/mapa#conexoes');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).focar();return;}
+  // A card of the Connections screen opens its app here.
+  if(q.has('conexao')){const f=estado?.conexoes.find(c=>c.id===q.get('conexao'));history.replaceState(null,'','/mapa');if(f)selecionar(f,'fonte');return;}
   if(!q.has('fonte')&&!q.has('fonte_erro'))return;
   history.replaceState(null,'','/mapa');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).retornar(q.get('fonte')??q.get('fonte_erro'),q.has('fonte_erro'));
 }

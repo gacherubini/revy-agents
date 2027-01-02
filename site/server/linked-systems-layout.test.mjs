@@ -72,8 +72,8 @@ test('without Composio: the systems, what each one does, who signed in and the s
     const { page } = await open(t, { systems: FIVE, signedIn: [['ana', 'almoxa'], ['caio', 'almoxa'], ['ana', 'chamados']], width, height });
     await page.locator('.passo-composio').waitFor();
     assert.deepEqual(await page.locator('.sis-nome strong').allTextContents(), ['Almoxa', 'Chamados', 'Contas', 'Mural']);
-    assert.deepEqual(await page.locator('.sis-faz').allTextContents(), ['1 lê, 1 muda algo', '1 lê, 1 muda algo', '1 lê, 1 muda algo', '1 lê']);
-    assert.deepEqual(await page.locator('.sis-quem').allTextContents(), ['2 de 3 entraram', '1 de 3 entrou', 'Só você', 'Só você']);
+    assert.deepEqual(await page.locator('.sis-faz').allTextContents(), ['1 lê, 1 muda dados', '1 lê, 1 muda dados', '1 lê, 1 muda dados', '1 lê']);
+    assert.deepEqual(await page.locator('.sis-quem').allTextContents(), ['3 de 4 entraram', '2 de 4 entraram', 'Só você', 'Só você']);
     const switches = page.getByRole('switch');
     assert.deepEqual(await switches.evaluateAll((l) => l.map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-checked'), b.disabled])),
       [['A equipe usa Almoxa', 'true', false], ['A equipe usa Chamados', 'true', false], ['A equipe usa Contas', 'false', false], ['A equipe usa Mural', 'false', true]]);
@@ -100,7 +100,7 @@ test('the list shows each logo on white in both themes, or the letter, and keeps
       assert.deepEqual(tile, ['rgb(255, 255, 255)', 40, 40], `a black logo is seen in the ${theme} theme`);
       await photo(page, `list-${theme}-${width}`);
     }
-    assert.match(await row(page, 'Almoxa').innerText(), /mcp\.almoxa\.example[\s\S]*1 lê, 1 muda algo[\s\S]*1 de 3 entrou/);
+    assert.match(await row(page, 'Almoxa').innerText(), /mcp\.almoxa\.example[\s\S]*1 lê, 1 muda dados[\s\S]*2 de 4 entraram/);
     assert.ok(await pencil(page, long).evaluate((b) => b.getBoundingClientRect().right <= innerWidth), 'a long name leaves room for the pencil');
     assert.ok(await fits(page), 'no sideways scroll');
     assert.deepEqual(page.problems, []);
@@ -207,7 +207,7 @@ test('marking takes one tap; unmarking says who loses the access, and only then 
   const { page, saved, access, system } = await open(t, { systems: FIVE, signedIn: [['ana', 'almoxa'], ['caio', 'almoxa'], ['ana', 'chamados']] });
   const contas = page.getByRole('switch', { name: 'A equipe usa Contas' }), almoxa = page.getByRole('switch', { name: 'A equipe usa Almoxa' });
   await contas.click();
-  await row(page, 'Contas').getByText('Ninguém entrou ainda').waitFor();
+  await row(page, 'Contas').getByText('1 de 4 entrou').waitFor();
   assert.equal((await saved()).contas.equipe, true);
   await page.waitForFunction(() => document.activeElement?.dataset.sistema === 'contas');
   const ask = page.locator('.sis-parar');
@@ -311,7 +311,7 @@ test('connected from the Map with the switch off, the last step says where the s
   await page.goto(`${url}/mapa?fonte=contas`);
   const step = page.locator('.ligar-janela');
   await step.getByRole('button', { name: 'Liberar ferramentas' }).click();
-  await step.getByText('ligue a chave “A equipe usa” em Conexões, em Sistemas ligados.').waitFor();
+  await step.getByText('ligue a chave “A equipe usa” em Conexões, em Sistemas ligados pelo endereço.').waitFor();
 });
 
 test('without an address on the internet: the list and the window say why the link is not sent, and point to the token', OPTIONS, async (t) => {
@@ -328,7 +328,7 @@ test('without an address on the internet: the list and the window say why the li
 
 test('English: the same screen, without Portuguese left', OPTIONS, async (t) => {
   const { page } = await open(t, { systems: FIVE, signedIn: [['ana', 'almoxa']], domain: '', english: true });
-  assert.match(await page.locator('.sistemas').innerText(), /Connected systems[\s\S]*In People you can paste each person's token, or see how to give the dashboard an address\.[\s\S]*1 of 3 signed in/);
+  assert.match(await page.locator('.sistemas').innerText(), /Systems connected by address[\s\S]*In People you can paste each person's token, or see how to give the dashboard an address\.[\s\S]*2 of 4 signed in/);
   await page.getByRole('button', { name: 'Rename Almoxa' }).click();
   await page.getByRole('textbox', { name: 'System name' }).fill(' '); await page.keyboard.press('Enter');
   await page.getByRole('alert').getByText('Write a name for the system.').waitFor();
@@ -575,10 +575,10 @@ test('the guide to the team sign-in opens here, from the list and from the windo
   }
 });
 
-test('the window opens the same guide on the Map, in People and in Settings, and Esc closes only the guide', OPTIONS, async (t) => {
+test('the window opens the same guide on the Map and in Settings, and Esc closes only the guide', OPTIONS, async (t) => {
   const { url, page, context } = await open(t), guide = guideOf(page);
   page.setDefaultTimeout(10000);
-  for (const [path, holder] of [['/mapa#conexoes', '.ligar'], ['/pessoas?pessoa=ana&aba=acesso', '#ligar-app'], ['/configuracoes', '#ligar .ligar']]) {
+  for (const [path, holder] of [['/mapa#conexoes', '.ligar'], ['/configuracoes', '#ligar .ligar']]) {
     await page.goto(`${url}${path}`);
     const window = page.locator(holder);
     await window.waitFor({ state: 'attached' });

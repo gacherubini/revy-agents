@@ -44,6 +44,12 @@ test('People: tapping Finanças on Ana sends list; "Todos" sends "todos"; owner 
   const { p, posts } = await subir(t, { caminho: '/pessoas?pessoa=ana', ana: {} });
   await p.waitForSelector('#agentes-pessoa .boneco');
   assert.deepEqual(await p.locator('#agentes-pessoa .boneco b').allTextContents(), ['Revy', 'Finanças', 'Vendas']);
+  // "Add person" is in the row of the people, and the name of the agent comes before its character.
+  const [chip, add] = await Promise.all(['#elenco li:last-child button', '#abrir-novo'].map(s => p.locator(s).boundingBox()));
+  assert.ok(Math.abs(chip.y - add.y) < 1 && add.x > chip.x + chip.width - 1, 'beside the people');
+  assert.deepEqual(await p.locator('#elenco .resumo').allTextContents(), ['Colaborador, só a Revy', 'Dono']);
+  const [name, image] = await Promise.all(['b', 'img'].map(s => p.locator(`#agentes-pessoa .boneco ${s}`).first().boundingBox()));
+  assert.ok(name.y + name.height <= image.y, 'name on top, character below');
   // Revy is for all: not a button.
   assert.deepEqual(await p.locator('#agentes-pessoa [role=switch]').evaluateAll(l => l.map(e => [e.dataset.agente, e.getAttribute('aria-checked')])), [['financas', 'false'], ['vendas', 'false']]);
   const financas = p.locator('#agentes-pessoa [data-agente=financas]');

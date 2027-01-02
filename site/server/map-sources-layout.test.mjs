@@ -97,7 +97,7 @@ test('the logo in the node, in the list and on the card, on white in both themes
 
 // [source, line in the list, sentences of the card, buttons]
 const PT = [
-  ['Almoxa', 'Com a sua conta', /^Almoxa\nalmoxa-api\.example\/mcp\n+Ligado com a sua conta\.\n+Quem usa\n+Você e 2 de 3 da equipe\n+Ferramentas\n+1 lê, 1 muda algo\n+Abrir Conexões\nDesconectar/],
+  ['Almoxa', 'Com a sua conta', /^Almoxa\nalmoxa-api\.example\/mcp\n+Ligado com a sua conta\.\n+Quem usa\n+Você e 2 de 3 da equipe\n+Ferramentas\n+1 lê, 1 muda dados\n+Abrir Conexões\nDesconectar/],
   ['Chamados', 'Com a sua conta', /Você\. A equipe ainda não entrou/],
   ['Mural', 'Sem login, só você usa', /Ligado sem login\. Só você usa\.\n+Quem usa\n+Só você\n/],
   ['Contas', 'Falta entrar de novo', /Falta entrar de novo\.\n+Enquanto isso, os agentes não usam o Contas\. Em Conexões, ligue pelo mesmo endereço\.\n+Abrir Conexões\nDesconectar/],
@@ -109,7 +109,7 @@ const PT = [
   ['Telegram', 'Não está ligado', /Ainda não está ligado, então os agentes não usam o Telegram\.\n+Ligar em Configurações/],
 ];
 const EN = [
-  ['Almoxa', 'With your account', /Connected with your account\.\n+Who uses it\n+You and 2 of 3 on the team\n+Tools\n+1 reads, 1 changes something\n+Open Connections\nDisconnect/],
+  ['Almoxa', 'With your account', /Connected with your account\.\n+Who uses it\n+You and 2 of 3 on the team\n+Tools\n+1 reads, 1 changes data\n+Open Connections\nDisconnect/],
   ['Mural', 'No login, only you use it', /Connected without a login\. Only you use it\./],
   ['Contas', 'Needs you to sign in again', /You need to sign in again\.\n+Until then, your agents don't use Contas\. In Connections, connect with the same address\./],
   ['Google Sheets', 'contato@loja.example', /Connected through Composio, with the account above\./],

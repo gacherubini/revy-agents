@@ -1,4 +1,4 @@
-// "Team systems" on a person's sheet, on the real server against a made-up system with a real login: the state of each person, send the link
+// The team's systems on a person's sheet, on the real server against a made-up system with a real login: the state of each person, send the link
 // again, paste a token, disconnect and remove. And the Mapa, which says who loses the access when the connection goes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { findChrome } from '../../ops/files/files.mjs';
-import { SYSTEM, SYSTEM_MCP, SYSTEM_RELEASED, SYSTEM_TOOLS, createFakeSystem } from '../../ops/connections/fixtures/fake-system.mjs';
+import { SYSTEM, SYSTEM_MCP, SYSTEM_RELEASED, SYSTEM_TOOLS, createFakeSystem, fakeSvg } from '../../ops/connections/fixtures/fake-system.mjs';
+import { saveBrand } from '../../ops/connections/source-search.mjs';
 import { createTeamAccess } from '../../ops/connections/team-access.mjs';
 import { createTeamLogin } from '../../ops/connections/team-login.mjs';
 import { arquivoConexao, arquivoIntegracoes, arquivoPessoas } from '../../ops/common/paths.mjs';
@@ -66,7 +67,7 @@ const buttons = async (page, name) => (await row(page, name).locator('.sys-butto
 const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 const focused = (page, name) => page.waitForFunction((n) => document.activeElement?.closest('.sys-row')?.innerText.includes(n), name);
 
-test('one person in each state, at the top of Access; those systems leave the list of grants, and the owner only sees the state', OPTIONS, async (t) => {
+test('one person in each state, first in Apps and systems; those systems leave the list of grants, and the owner only sees the state', OPTIONS, async (t) => {
   for (const [width, height] of [[1280, 800], [390, 844]]) {
     const { page, go } = await open(t, { width, height });
     const expected = {
@@ -88,9 +89,9 @@ test('one person in each state, at the top of Access; those systems leave the li
     }
     await go('ana');
     assert.deepEqual(await page.locator('#apps .app-nome').allTextContents(), ['Contas']);
-    assert.equal(await block(page).getByRole('link', { name: 'Abrir Conexões' }).getAttribute('href'), '/conexoes');
-    const box = async (s) => page.locator(s).boundingBox(), [top, permissions] = [await box('#team-systems'), await box('#permissoes')];
-    assert.ok(top.y + top.height <= permissions.y && top.width >= permissions.width, 'above the two cards, at full width');
+    assert.equal(await page.locator('#apps-cartao').getByRole('link', { name: 'Abrir Conexões' }).getAttribute('href'), '/conexoes');
+    const box = async (s) => page.locator(s).boundingBox(), [systems, apps] = [await box('#team-systems'), await box('#apps')];
+    assert.ok(systems.y + systems.height <= apps.y + 1 && Math.abs(systems.x - apps.x) < 1, 'one list: the systems and, below, the apps');
     assert.ok(await page.evaluate(() => document.fonts.check('15px Manrope')));
     for (const b of await page.locator('.sys-buttons button').all()) assert.ok((await b.boundingBox()).height >= 44);
     assert.deepEqual(page.problems, []);
@@ -202,7 +203,7 @@ test('removing the connection from the Mapa says who loses the access, and takes
 
 test('English: the same block, without Portuguese left', OPTIONS, async (t) => {
   const { page, go } = await open(t, { person: 'caio', english: true });
-  assert.match(await block(page).innerText(), /Team systems[\s\S]*Has to sign in again[\s\S]*The sign-in ran out on [\s\S]*Send the link again[\s\S]*Paste token/);
+  assert.match(await block(page).innerText(), /Has to sign in again[\s\S]*The sign-in ran out on [\s\S]*Send the link again[\s\S]*Paste token/);
   await page.getByRole('button', { name: 'Paste token of Caio for Folha' }).click();
   for (const who of ['caio', 'eva', 'davi', 'ana']) { if (who !== 'caio') await go(who); assert.doesNotMatch(await block(page).innerText(), /[ãçõ]|entrou|acesso|mandar|sistema/i); }
   await page.getByRole('button', { name: 'Disconnect Ana from Almoxa' }).click();
@@ -210,14 +211,16 @@ test('English: the same block, without Portuguese left', OPTIONS, async (t) => {
   assert.deepEqual(page.problems, []);
 });
 
-test('connect by address from a person\'s sheet without an address on the internet: the window says no link will go', OPTIONS, async (t) => {
-  const { page } = await open(t, { domain: '' });
-  await page.route('**/api/fontes/buscar', (r) => r.fulfill({ json: { achado: false } }));
-  await page.evaluate(() => document.querySelector('#ligar-app').procurar('almoxarifado'));
-  await page.locator('#ligar-app').getByRole('button', { name: 'Ligar pelo endereço' }).click();
-  await page.locator('#ligar-app').getByRole('switch').click();
-  await page.locator('#ligar-app').getByText('O painel não tem endereço na internet, então o link de entrada não sai.').waitFor();
-  await page.locator('#ligar-app').getByRole('button', { name: 'Ver o que fazer' }).click();
-  await page.getByRole('dialog', { name: 'Como funciona o login da equipe' }).getByText('Dar um endereço ao painel.').waitFor();
+test('a system shows its logo on the sheet, once, also for the owner', OPTIONS, async (t) => {
+  const { root, page, go } = await open(t, { person: 'rui' });
+  assert.equal(await row(page, 'Almoxa').locator('.ligar-marca').innerText(), 'A', 'without a logo, the letter');
+  saveBrand(root, 'almoxa', { dados: fakeSvg('#0E9F8E'), tipo: 'svg' });
+  for (const who of ['rui', 'ana']) {
+    await go(who);
+    await page.waitForFunction(() => document.querySelector('.sys-row .ligar-marca img')?.naturalWidth);
+    assert.match(await row(page, 'Almoxa').locator('img').getAttribute('src'), /^\/marcas\/fontes\/almoxa\.svg\?v=/);
+    assert.equal(await page.locator('#apps-cartao').getByText('Almoxa', { exact: true }).count(), 1);
+    await photo(page, `logo-${who}`);
+  }
   assert.deepEqual(page.problems, []);
 });

@@ -119,11 +119,11 @@ for (const [largura, altura] of [[1440, 900], [390, 844]]) {
       assert.deepEqual(mapa.agentes.filter(a => a.contas.includes('whatsapp')).map(a => a.id), ['agenda']);
       await foto(p, `5-pronto-${sufixo}`);
 
-      // Closed: app says "Conectado", and focus returns to it; clicking opens same card, with Disconnect.
+      // Closed: it is among the connected apps, with the focus on it, and is not offered below; clicking opens same card, with Disconnect.
       await p.locator('#fechar-zap').click();
-      const conectado = app.getByRole('button', { name: 'WhatsApp conectado: escolher agentes ou desconectar' });
+      const conectado = p.locator('#conectados').getByRole('button', { name: 'WhatsApp Seu número' });
       await conectado.waitFor();
-      assert.equal(await conectado.textContent(), 'Conectado');
+      assert.equal(await app.count(), 0);
       // Focus returns on dialog close event, which comes after click: wait for it.
       await conectado.evaluate(b => new Promise((ok, falha) => { const ate = Date.now() + 5000, ver = () => (b.isConnected && b === document.activeElement ? ok() : Date.now() > ate ? falha(new Error('o foco volta ao app')) : setTimeout(ver, 20)); ver(); }));
       await conectado.click();

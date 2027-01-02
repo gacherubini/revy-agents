@@ -8,7 +8,7 @@ e cada um vê só o que a própria conta deixa.
 ## Como funciona
 
 1. Em **Conexões**, ligue o sistema pelo endereço e marque **A equipe usa**. Se ele já está ligado, use a mesma chave na lista
-   **Sistemas ligados**. Sistema que não pede login não pode ser marcado: ele não teria como saber quem está pedindo.
+   **Sistemas ligados pelo endereço**. Sistema que não pede login não pode ser marcado: ele não teria como saber quem está pedindo.
 2. A pessoa pede algo daquele sistema no WhatsApp ou no Telegram. Se ainda não entrou, recebe um link só dela, na conversa particular.
    Para isso, o WhatsApp ou o Telegram dela precisa estar cadastrado em **Pessoas**.
 3. Ela abre o link, confere o nome do sistema e o dela, e toca em **Entrar**. O login é no site do próprio sistema.
@@ -43,7 +43,7 @@ Há dois caminhos:
 - **Dar um endereço ao painel.** Veja [Um endereço seu, com HTTPS](docker.md#um-endereço-seu-com-https) ou, num servidor novo,
   [instalar.md](instalar.md).
 - **Colar um token por pessoa.** Gere o token na conta dela, no site do sistema. Em **Pessoas**, abra a ficha dela, vá à aba **Acesso** e
-  cole no bloco **Sistemas da equipe**. O Revy confere o token no sistema antes de guardar. Ele vale só para aquela pessoa e não aparece de
+  cole em **Apps e sistemas**. O Revy confere o token no sistema antes de guardar. Ele vale só para aquela pessoa e não aparece de
   novo na tela.
 
 O token por pessoa serve também para o sistema que não tem login automático, mesmo com o painel na internet. Nele também não sai link: o
@@ -90,7 +90,7 @@ em inglês.
 
 ## Como tirar o acesso
 
-- **De uma pessoa, num sistema:** em **Pessoas**, na ficha dela, desconecte no bloco **Sistemas da equipe**. Ali você também vê quem já
+- **De uma pessoa, num sistema:** em **Pessoas**, na ficha dela, desconecte em **Apps e sistemas**. Ali você também vê quem já
   entrou e manda o link de novo.
 - **De uma pessoa, em tudo:** remova a pessoa. Os acessos dela saem junto.
 - **De toda a equipe, num sistema:** em **Conexões**, desligue **A equipe usa**. A tela diz antes quem perde o acesso, e você continua
