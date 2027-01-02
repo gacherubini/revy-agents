@@ -8,6 +8,7 @@ import { basename } from "node:path";
 export const REMOVED = "O computador desta tarefa foi removido. Conecte de novo o mesmo computador, ou cancele a tarefa.";
 export const NOT_CONNECTED = "O Desenvolvedor está configurado para trabalhar só no seu computador, e nenhum está conectado. Conecte um nas configurações, ou escolha No servidor.";
 const APP_TOO_OLD = "Atualize o aplicativo do Revy no seu computador para trocar o repo desta tarefa.";
+const SWAP_NEEDS_COMPUTER = "Ligue o computador em que esta tarefa roda para trocar o repo dela.";
 
 // By the first argument: the number, or an object with it. What the computer may be asked to do on a card, and nothing else.
 const BY_NUMBER = ["passarNaFrente", "parar", "aprovar", "pedirMudanca", "cancelar"];
@@ -17,7 +18,7 @@ const NOW = ["mandarNaMain", "arrumarSobras", "swapRepo"];
 // Only read what the card changed: with the computer away the answer is null.
 const READS = new Set(["arquivosMudados", "fileChange"]);
 export const ACTIONS = Object.freeze([...BY_NUMBER, ...BY_OBJECT, ...NOW, ...READS, "adotar"]);
-export const LOOKS = Object.freeze(["alcancaRepo", "reposRecentes", "criarRepo"]);
+export const LOOKS = Object.freeze(["alcancaRepo", "reposRecentes", "allRepos", "criarRepo"]);
 // What these return is the answer to who wrote; the others return the card.
 const DELIVERY = new Set(["responder", "mensagem", "passarNaFrente"]);
 
@@ -55,6 +56,17 @@ export function pipelineByPlace({ raiz, banco, local, link, computers, placeOf }
     async trocarConta(o = {}) {
       if ((await cardOf(o.numero))?.computer) throw erro(409, "Esta tarefa usa o Claude do seu computador.");
       return local.trocarConta(o);
+    },
+    // Whose login looks at GitHub: that of the computer of the card, or of the one where the agent's new cards run.
+    async allRepos({ agente, computer = undefined }) {
+      if (computer === undefined ? !placeOf(agente) : computer === null) return local.allRepos();
+      const c = await computers.current();
+      return c && (computer === undefined || c.id === computer) ? link.ask(c.id, "look.allRepos", [], { later: false }).catch(() => null) : null;
+    },
+    // The same refusals of swapRepo, before the owner is asked to confirm it.
+    async checkSwap(o) {
+      const { computer } = await local.checkSwap(o);
+      if (computer && !link.online(computer)) throw erro(409, SWAP_NEEDS_COMPUTER);
     },
     async criarCard(asked) {
       if (!placeOf(asked.agente)) return local.criarCard(asked);

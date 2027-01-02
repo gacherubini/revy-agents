@@ -6,7 +6,7 @@ import { pedeProjetoNovo } from "./new-repo.mjs";
 const COISA = "(?:repo|repositorio|repository|projeto|project)", NOME = "[\"'`“]?([a-z0-9][\\w.-]*)[\"'`”]?";
 const DEPOIS = new RegExp(`(?:([\\w.-]+)["'\`”]?\\s+)?\\b${COISA}\\b[\\s:]+(?:chamado\\s+|called\\s+|named\\s+)?${NOME}`, "g"), ANTES = new RegExp(`${NOME}\\s+${COISA}\\b`, "g");
 // What shows next to "projeto" or "repo" without being its name.
-const SOLTAS = new Set(("o a os as um uma do da de dos das no na nos nas em ao e ou que com para pra por este esse esta essa neste nesse deste desse meu nosso seu mesmo inteiro todo tem precisa deve "
+export const SOLTAS = new Set(("o a os as um uma do da de dos das no na nos nas em ao e ou que com para pra por este esse esta essa neste nesse deste desse meu nosso seu mesmo inteiro todo tem precisa deve "
   + "the a an my our your this that same whole entire of in on at to for from and or with is has needs should must so where when because").split(" "));
 const OUTRO_SERVIDOR = /\b(?:gitlab|bitbucket|codeberg)\b|\bgit@/, DONO_E_NOME = /(?<![\w./-])([a-z0-9-]+\/[\w.-]*\w)(?![\w/-])/g;
 const escapar = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

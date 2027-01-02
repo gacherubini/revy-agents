@@ -1312,6 +1312,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch { return []; }
   }
 
+  // Every repo the account may push to, page after page: who decides by a name needs to know there is no other. null when GitHub did not say them all.
+  async function allRepos() {
+    try {
+      const g = await gh(["api", "--paginate", "user/repos?per_page=100", "--jq", ".[] | select(.permissions.push == true and .archived != true) | .full_name"], { cwd: raiz, ambiente: GH });
+      return g.status === 0 ? g.stdout.split(/\r?\n/).map((l) => repoValido(l.trim())).filter(Boolean) : null;
+    } catch { return null; }
+  }
+
   // New repo, always private and in the server gh account. Only the pipeline calls it, after the owner's yes with the name in view
   // (ops/pipeline/new-repo.mjs). { ok, slug }, { existe } or { erro }.
   const contaDoGitHub = () => contaDoGh().catch(() => "");
@@ -1440,5 +1448,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turn stopped by the button: the flag stays in the state until the conversation's next message reads it (and erases it).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, bringBranch, conflitoComPadrao, joinedSince, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, fileChange, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, releaseRepo, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, bringBranch, conflitoComPadrao, joinedSince, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, fileChange, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, allRepos, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, releaseRepo, navegador, escolherNavegador, estadoDe: ler };
 }

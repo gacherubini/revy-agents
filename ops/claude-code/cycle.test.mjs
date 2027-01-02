@@ -732,6 +732,15 @@ test('reposRecentes: only ones accepting push and not archived, in GitHub order;
   for (const r of [{ status: 1, stdout: '', stderr: 'x' }, { status: 0, stdout: 'não é json', stderr: '' }, { status: 0, stdout: '{}', stderr: '' }]) assert.deepEqual(await com(r).reposRecentes(), []);
 });
 
+test('allRepos: reads every page; a failing gh is null, never an empty list', async (t) => {
+  const c = tudo(t), asked = [];
+  const com = (r) => criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async (cmd, args) => { asked.push(args); if (r instanceof Error) throw r; return r; } });
+  const many = Array.from({ length: 130 }, (_, i) => `acme/r${i}`);
+  assert.deepEqual(await com({ status: 0, stdout: `${many.join('\n')}\n`, stderr: '' }).allRepos(), many);
+  assert.ok(asked[0].includes('--paginate'));
+  for (const r of [{ status: 1, stdout: 'acme/a\n', stderr: 'rate limit' }, new Error('timeout')]) assert.equal(await com(r).allRepos(), null);
+});
+
 test('alcancaRepo: hostile slug does not reach gh; missing or bad nameWithOwner becomes error', async (t) => {
   const c = tudo(t);
   let chamou = 0;

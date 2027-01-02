@@ -11,6 +11,8 @@
 //   "approve" may be the answer to another subject. The plan, only on the version the popup last showed them;
 // - creating, listing, viewing, pausing and reordering go straight, with a per-turn cap. The card takes the owner's message as they wrote it and only
 //   reaches the Dev with the plan approved by them; until then the stages have no terminal. The routine also has a daily cap;
+// - the repository of a task, when it is born or changes, follows the owner's words (ops/pipeline/repo-choice.mjs). Changing it goes straight only if the message of now
+//   speaks of the new one; otherwise it is a confirmation, also for a task the owner handed to the agent;
 // - the task is of the same person and agent as the conversation; others' answer as if they did not exist.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -23,7 +25,7 @@ import { fraseEm } from "../../ops/common/text.mjs";
 import { erro } from "../../ops/common/util.mjs";
 import { acharSegredos } from "../../ops/company/git-sync.mjs";
 import { MAX_LETRAS, quemAprende } from "../../ops/company/preferences.mjs";
-import { eventos, lerCard, listarCards } from "../../ops/pipeline/cards.mjs";
+import { cardsDaOrigem, eventos, lerCard, listarCards } from "../../ops/pipeline/cards.mjs";
 import { tasksOfWait } from "../../ops/pipeline/place.mjs";
 import { closesCircle, endWait, holdForTasks, landed } from "../../ops/pipeline/task-waits.mjs";
 import { repoValido } from "../../ops/pipeline/config.mjs";
@@ -32,6 +34,7 @@ import { linkDaTarefa } from "../../ops/pipeline/path.mjs";
 import { DESFAZER, PARADO_PELO_DONO, RELEVANTE_ABERTO, discordanciasAbertas, ehUmSim } from "../../ops/pipeline/pipeline.mjs";
 import { normalizar, ordemCurta } from "../../ops/pipeline/owner-speech.mjs";
 import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
+import { asksSwap, chooseRepo } from "../../ops/pipeline/repo-choice.mjs";
 import { relatoDoCard } from "../../ops/pipeline/status-report.mjs";
 import { opcaoDeCriar, pedeRepoNovo } from "../../ops/pipeline/new-repo.mjs";
 import { chatLigado, configMcpTarefas, ehDeTarefa } from "../../ops/pipeline/tasks-tools.mjs";
@@ -65,6 +68,7 @@ const AO_ACORDAR = "Acordado pelo painel, eu só consulto e decido nas tarefas q
 const NO_ACORDAR = new Set(["tarefa_aprovar_plano", "tarefa_responder", "tarefa_pedir_mudanca", "tarefa_mandar_na_main"]);
 const NAO_ACHEI = "Tarefa não encontrada.";
 const WAIT_MOVED = "A tarefa mudou agora mesmo. Olhe como ela está e tente de novo.";
+const CAN_CHANGE = "Se não for esse, o dono pode trocar o repo antes de o código começar.";
 const ESTADOS = { responder: "com uma dúvida para o dono", aprovar: "plano pronto, esperando o dono aprovar", retomar: "parada", decidir: "esperando uma decisão do dono", conferir: "no ar, esperando o dono conferir", pr: "PR pronta", comentario: "PR pronta, com comentário" };
 const CHAVE_TELEGRAM = /^agent:([a-z0-9-]+):telegram:direct:\d+$/;
 
@@ -277,6 +281,24 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       + `${MARCA_DA_FALA(t.rotina)}\n> ${falasDoDono(t).replace(/\n/g, "\n> ")}`;
   }
 
+  // The repositories the owner has, once per turn and place, and the ones the tasks of this conversation already used.
+  const reposFor = (t, computer) => {
+    t.repos ??= new Map();
+    if (!t.repos.has(computer)) t.repos.set(computer, rotas.reposOf({ pessoa: t.pessoa, agente: t.agente, computer }));
+    return t.repos.get(computer);
+  };
+  const usedHere = async (t) => (t.conversa ? (await cardsDaOrigem(banco, t.conversa, { pessoa: t.pessoa })).filter((c) => c.agente === t.agente && c.repo && c.estado !== "cancelado").map((c) => c.repo) : []);
+
+  // Where a new task goes (chooseRepo). Without one the agent indicated, the conversation's, except for a new project.
+  async function repoOfNew(t, repo, pedido) {
+    const indicated = typeof repo === "string" ? repoValido(repo.trim()) : null, now = t.falas().join("\n"), newProject = pedeRepoNovo(pedido) || pedeRepoNovo(now), own = t.repo?.() ?? null;
+    if (!indicated) return { repo: newProject ? null : own };
+    const before = ((await antesDaFala(t)) ?? []).filter((m) => m.papel === "user").slice(-10).map((m) => semFormatoDoPainel(m.texto));
+    return { indicated, ...chooseRepo({ indicated, now, before, ...(await reposFor(t)), used: await usedHere(t), own, newProject }) };
+  }
+  // What the task is born with: the repository, or what its question offers, in order.
+  const choiceFields = (c) => ({ repo: c.repo, ...(c.repo ? c.tentative && { tentative: true, repoSugerido: [...new Set([c.repo, c.indicated])] } : { repoSugerido: c.options ?? null, ask: c.ask === true }) });
+
   const acoes = {
     async tarefa_listar(t) {
       if (t.conversa) return { tarefas: (await rotas.ler("/api/esteira/conversa", consulta(t.conversa), { dono: t.pessoa })).tarefas.map((c) => curta(naLingua(idiomaDaPessoa(raiz, t.pessoa), c))) };
@@ -299,15 +321,10 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       const antes = t.refeito && t.conversa ? (t.doTurnoCortado ??= await criadasDesde(t)) : [];
       const repetida = t.criadas.find((c) => normalizar(c.pedido) === normalizar(pedido)) ?? jaCriada(t, antes, pedido);
       if (repetida) return { texto: repetida.numero ? `A tarefa #${repetida.numero} já existe para este pedido. Não criei outra.` : "Este pedido já está na lista que espera o dono confirmar." };
-      // The repo the model writes only counts if the owner spoke of it; otherwise the conversation's. A new project never falls on the conversation repo.
-      // "minha loja" names acme/minha-loja. One they did not speak of goes first in the repo question instead of being dropped in silence.
-      const escrito = typeof repo === "string" && repo.trim() ? repo.trim() : null, nomeSolto = (x) => normalizar(String(x).replace(/[-_.]+/g, " "));
-      const dito = nomeSolto([...t.falas(), ...((await antesDaFala(t)) ?? []).filter((m) => m.papel === "user").slice(-10).map((m) => semFormatoDoPainel(m.texto))].join(" "));
-      const falado = escrito && dito.includes(nomeSolto(escrito.split("/").at(-1))) ? escrito : null;
+      const choice = await repoOfNew(t, repo, pedido);
       const tarefa = {
         titulo: pedido.split("\n")[0].trim().slice(0, 200), resumo: pedido, pedido: corpoDoPedido(t, pedido),
-        repo: falado ?? (pedeRepoNovo(pedido) || pedeRepoNovo(t.falas().join("\n")) ? null : t.repo?.() ?? null),
-        repoSugerido: falado ? null : escrito, falaDoDono: falasDoDono(t),
+        ...choiceFields(choice), falaDoDono: falasDoDono(t),
         // The quick one skips plan approval: only the owner chooses it, on screen.
         nivel: modo === "normal" || modo === "cuidadosa" ? modo : null, escolha: t.escolha ?? {},
       };
@@ -323,9 +340,14 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       const card = await (t.rotina ? umaPorVez(async () => { await caberNaRotina(t); return nascer(); }) : nascer());
       t.criadas.push({ numero: card.numero, pedido });
       aoTocar(t, card.numero);
-      const outro = !falado && repoValido(escrito) && card.repo?.toLowerCase() !== escrito.toLowerCase();
-      if (card.repo == null) return { texto: `Criei a tarefa #${card.numero}: ${card.titulo}. Falta saber em qual repo: a pergunta já está na tarefa${outro ? `, com ${escrito} entre as opções` : ""}.` };
-      return { texto: `Criei a tarefa #${card.numero} no repo ${card.repo}: ${card.titulo}.${outro ? ` Não usei ${escrito}, porque o dono não falou dele: diga a ele em qual repo ela ficou.` : ""}` };
+      const { indicated } = choice;
+      if (card.repo == null) {
+        const refused = choice.repo ? ` O GitHub não deixou usar ${choice.repo}.` : "";
+        return { texto: `Criei a tarefa #${card.numero}: ${card.titulo}. Falta saber em qual repo: a pergunta já está na tarefa${indicated ? `, com ${tarefa.repoSugerido.join(", ")} entre as opções` : ""}.${refused}` };
+      }
+      const other = indicated && !["spoken", "used"].includes(choice.why) && card.repo.toLowerCase() !== indicated.toLowerCase();
+      const why = other ? ` Não usei ${indicated}, porque o dono ${choice.why === "owner" ? `falou de ${card.repo}` : "não falou dele"}.` : "";
+      return { texto: `Criei a tarefa #${card.numero} no repo ${card.repo}: ${card.titulo}.${why} Diga ao dono em qual repo ela ficou. ${CAN_CHANGE}` };
     },
     async tarefa_responder(t, { numero, respostas, motivo }) {
       const c = await doDono(t, numero), aberta = await duvidaDe(t, c);
@@ -357,6 +379,17 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
         return decidiu(t, g, [c.numero], "responder", porque, `Respondi à dúvida da tarefa #${c.numero}.`);
       }
       return pedirConfirmacao(t, { acao, card: c, dados: { id: aberta.id, respostas: prontas } });
+    },
+    async tarefa_trocar_repo(t, { numero, repo }) {
+      const c = await doDono(t, numero), to = typeof repo === "string" ? repoValido(repo.trim()) : null;
+      if (!to) throw erro(400, "Falta o repo novo, no formato dono/nome.");
+      await rotas.checkSwap({ numero: c.numero, repo: to, pessoa: t.pessoa });
+      const asked = asksSwap({ numero: c.numero, from: c.repo, to, now: t.falas().join("\n"), ...(await reposFor(t, c.computer ?? null)), used: await usedHere(t), tied: t.sobre ?? null });
+      if (!asked) return pedirConfirmacao(t, { acao: "trocar-repo", card: c, dados: { repo: to } });
+      contarAcao(t, `trocar-repo:${c.numero}:${to.toLowerCase()}`);
+      aoTocar(t, c.numero);
+      const { card } = await escrever(t, "trocar-repo", { numero: c.numero, repo: to });
+      return { texto: `Troquei o repo da tarefa #${c.numero}: era ${c.repo}, agora é ${card.repo}. O plano vai ser refeito no repo novo. Conte isso ao dono em uma linha.` };
     },
     async tarefa_aprovar_plano(t, { numero, motivo, versao: lida }) {
       const c = await doDono(t, numero);

@@ -1,0 +1,87 @@
+// Which repository a chat task goes to: what the owner said against what the agent indicated. Pure: who calls brings the owner's words, never the model's text, a file
+// or a page (site/server/chat-tasks-api.mjs). In doubt the task asks; the agent never goes over the owner.
+import { reposDoPedido } from "./config.mjs";
+import { normalizar } from "./owner-speech.mjs";
+import { SOLTAS } from "./single-repo.mjs";
+
+const key = (slug) => slug.toLowerCase();
+const words = (slug) => normalizar(slug.split("/")[1]).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+// What is said all the time without being about a repository. As a piece of a name, or as a whole one, it says nothing: only owner/name does.
+const LINKING = new Set([...SOLTAS, ...("minha minhas meus nossa nossas nossos sua suas seus aos pelo pela pelos pelas num numa se sem nao sim ja so la ai eu voce ele ela isso isto aqui "
+  + "repo repositorio projeto repository project tarefa tarefas repos projetos task tasks repositories projects it its is be by as not no yes me we us you he she they i do does if so then here there").split(" ")]);
+const loose = (w) => w.length < 2 || LINKING.has(w);
+const escaped = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Whole words only. What is glued by "-", "/" or "." is another name, a path or an address.
+const standing = (pattern) => new RegExp(`(?<![\\p{L}\\p{N}_/#@]|[\\p{L}\\p{N}][.-])${pattern}(?![\\p{L}\\p{N}_/]|[.-][\\p{L}\\p{N}])`, "gu");
+const GLUED = "[._-]+", GAP = `(?:${GLUED}|\\s+)`;
+
+/**
+ * The repositories one owner text speaks of. `written`: as owner/name; `named`: by the whole name, also with spaces; `pieces`: by a word only that name has;
+ * `shared`: word -> the repositories that have it, when several do. The longest name takes its words: "minha loja web" is not about minha-loja.
+ */
+export function spokenOf(text, repos) {
+  text = String(text ?? "").replace(/\.git\b/gi, "");
+  const all = new Map(repos.map((r) => [key(r), r])), written = new Set(), named = new Set(), pieces = new Set(), shared = new Map();
+  for (const slug of reposDoPedido(text, { conhecidos: [...all.values()].map((r) => r.split("/")[0]) })) { if (!all.has(key(slug))) all.set(key(slug), slug); written.add(key(slug)); }
+  let left = normalizar(text.replace(/\S*github\.com\/\S*/gi, " | "));
+  const take = (pattern, start) => { let found = false; if (left.includes(start)) left = left.replace(standing(pattern), () => { found = true; return "|"; }); return found; };
+  for (const k of all.keys()) take(escaped(k), k);
+  const names = new Map();
+  for (const k of all.keys()) { const w = words(k), name = w.join(" "); if (w.length > 1 || (w.length && !loose(w[0]))) names.set(name, [...(names.get(name) ?? []), k]); }
+  for (const [name, which] of [...names].sort(([a], [b]) => b.length - a.length)) {
+    const w = name.split(" ");
+    // "to-do" and "de-para" are names only with their dash: with a space they are in any sentence.
+    if (take(w.join(w.every(loose) ? GLUED : GAP), w[0])) for (const k of which) named.add(k);
+  }
+  const having = new Map();
+  for (const k of all.keys()) for (const w of new Set(words(k))) if (!loose(w) && !/^\p{N}+$/u.test(w)) having.set(w, [...(having.get(w) ?? []), k]);
+  for (const [w, which] of having) if (left.includes(w) && standing(w).test(left)) { if (which.length === 1) pieces.add(which[0]); else shared.set(w, which); }
+  return { written, named, pieces, shared, all: new Set([...written, ...named, ...pieces]), slug: (k) => all.get(k) };
+}
+
+/**
+ * `indicated`: the agent's. `now`: what the owner wrote in this turn; `before`: their earlier messages, oldest first. `repos`: the ones they have; `complete`: false
+ * when GitHub did not say them all, and then a piece of a name is not enough. `used`: by the tasks of this conversation. `own`: the conversation's.
+ * Returns { repo, tentative, why } or { repo: null, options, ask }. `tentative`: refused by GitHub, the task asks. `ask`: the owner's words are in doubt, so nothing else
+ * may pick one. `why`: "spoken" | "owner" | "used" | "conversation".
+ */
+export function chooseRepo({ indicated, now, before = [], repos = [], complete = true, used = [], own = null, newProject = false }) {
+  const universe = [...new Map([...repos, ...used, ...(own ? [own] : []), indicated].map((r) => [key(r), r])).values()], mine = key(indicated);
+  const today = spokenOf(now, universe), earlier = before.map((t) => spokenOf(t, universe)), speeches = [today, ...earlier];
+  const wasUsed = used.some((r) => key(r) === mine), slugOf = (k) => speeches.map((s) => s.slug(k)).find(Boolean);
+  const ask = (others) => ({ repo: null, ask: true, options: [...new Set([mine, ...others])].map(slugOf) });
+  const take = (k, why, tentative = false) => ({ repo: slugOf(k), why, tentative });
+  // The same name in two accounts: only owner/name, or a task of this conversation, says which.
+  const twins = universe.map(key).filter((k) => k !== mine && words(k).join(" ") === words(mine).join(" "));
+  const sure = wasUsed || !twins.length || (speeches.some((s) => s.written.has(mine)) && !speeches.some((s) => twins.some((k) => s.written.has(k))));
+  const about = (s) => {
+    if (s.written.has(mine)) return take(mine, "spoken");
+    if (s.named.has(mine)) return sure ? take(mine, "spoken") : ask(twins);
+    return s.pieces.has(mine) && complete && !newProject ? take(mine, "spoken", true) : null;
+  };
+  // The owner spoke, and only of others. One whole name is their choice, unless what they said may also be the indicated one.
+  const aboutOthers = (s) => {
+    const others = [...s.all].filter((k) => k !== mine);
+    if (!others.length || s.all.has(mine)) return null;
+    const [one] = others, both = [...s.shared.values()].filter((which) => which.includes(mine)).flat();
+    const maybeMine = !s.written.has(one) && (both.length > 0 || ` ${words(mine).join(" ")} `.includes(` ${words(one).join(" ")} `));
+    return others.length === 1 && !s.pieces.has(one) && !maybeMine ? take(one, "owner", true) : ask([...others, ...both]);
+  };
+
+  if (newProject) return speeches.map(about).find(Boolean) ?? { repo: null, ask: true, options: ask([...today.all]).options };
+  const first = about(today) ?? aboutOthers(today) ?? earlier.map(about).find(Boolean) ?? (earlier.length ? aboutOthers(earlier.at(-1)) : null);
+  if (first) return first;
+  if (wasUsed) return take(mine, "used", true);
+  const doubt = speeches.flatMap((s) => [...(s.pieces.has(mine) ? s.all : []), ...[...s.shared.values()].filter((which) => which.includes(mine)).flat()]);
+  if (doubt.length) return ask(doubt);
+  return own ? take(key(own), "conversation") : { repo: null, ask: false, options: [indicated] };
+}
+
+/** The owner's message of now asks for the change to `to` by itself: it speaks of it, of no third repository, and of no other task. Otherwise they confirm. */
+export function asksSwap({ numero, from, to, now, repos = [], complete = true, used = [], tied = null }) {
+  const universe = [...new Map([...repos, ...used, from, to].map((r) => [key(r), r])).values()], s = spokenOf(now, universe);
+  const cited = [...normalizar(now).matchAll(/#(\d{1,9})\b|\b(?:tarefas?|tasks?|cards?) (\d{1,9})\b/g)].map((m) => Number(m[1] ?? m[2]));
+  if ((tied !== null && tied !== numero) || cited.some((n) => n !== numero)) return false;
+  if ([...s.all].some((k) => k !== key(to) && k !== key(from))) return false;
+  return s.written.has(key(to)) || s.named.has(key(to)) || (complete && s.pieces.has(key(to)));
+}

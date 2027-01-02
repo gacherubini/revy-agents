@@ -135,6 +135,16 @@ comBanco("changing the repository of a task of the computer: done there when it 
   assert.deepEqual([home.chamadas[0].etapa, home.chamadas[0].card.repo, m.chamadas], ["grill", "acme/y", []]);
 });
 
+comBanco("the whole list of repositories comes from where the card runs, and a change with the computer away is refused before asking", async (t, banco) => {
+  const m = await mount(t, banco, { answers: { "look.allRepos": () => ["acme/there"] }, ciclo: { allRepos: async () => ["acme/here"] } }), c = await born(banco, m.id, { estado: "spec-para-aprovar" });
+  const list = (computer) => m.one.allRepos({ agente: "dev", computer }), check = () => m.one.checkSwap({ numero: c.numero, repo: "acme/y", pessoa: "ana" });
+  assert.deepEqual([await list(), await list(m.id), await list(null), await list("gone")], [["acme/there"], ["acme/there"], ["acme/here"], null]);
+  await check();
+  m.state.on = false;
+  assert.equal(await list(), null, "nobody to ask: it is not an empty list");
+  await assert.rejects(check(), (e) => e.status === 409 && /Ligue o computador/.test(e.message));
+});
+
 comBanco("changed on the computer, the old plan leaves both sides and the published copy, and the attachments stay", async (t, banco) => {
   const raiz = mkdtempSync(join(tmpdir(), "swap-server-")), synced = [], sincronizar = async (o) => { synced.push(...o.apenas); return { status: "feito" }; };
   for (const p of ["x", "y"]) { mkdirSync(join(raiz, "Projects", p), { recursive: true }); writeFileSync(join(raiz, "Projects", p, "INSTRUCOES.md"), `# ${p}\n\nRepo: acme/${p}\n`); }

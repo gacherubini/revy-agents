@@ -35,6 +35,7 @@ const FRASES = {
   mudar: { pergunta: (c, v) => (v.retoma ? `Pedir esta mudança e retomar a tarefa #${c.card}, que você pausou?`
     : v.parte === "tela" ? `Pedir esta mudança na tela da tarefa #${c.card}?` : v.parte === "plano" ? `Pedir esta mudança no plano da tarefa #${c.card}?` : `Pedir esta mudança na tarefa #${c.card}?`), sim: "Pedir a mudança", feito: (c) => `Levei a mudança para a tarefa #${c.card}.` },
   retomar: { pergunta: (c) => `Retomar a tarefa #${c.card}, que você pausou?`, sim: "Retomar a tarefa", feito: (c) => `Retomei a tarefa #${c.card}.` },
+  "trocar-repo": { pergunta: (c) => `Trocar o repo da tarefa #${c.card} para ${c.dados.repo}? O plano vai ser refeito no repo novo.`, sim: "Trocar o repo", feito: (c) => `Troquei o repo da tarefa #${c.card} para ${c.dados.repo}.` },
   criar: { pergunta: (c) => (c.dados.tarefas.length === 1 ? "Criar mais 1 tarefa?" : `Criar mais ${c.dados.tarefas.length} tarefas?`), sim: "Criar as tarefas", feito: () => "Criei as tarefas." },
   // After the main watch warned (main-watch.mjs). `feito` also gets what cumprir returned.
   "reverter-main": { pergunta: (c) => `Abrir uma PR que desfaz a tarefa #${c.card} na main? Ela passa pelos testes como qualquer mudança. Nada vai direto para a main.`, sim: "Abrir a PR", feito: (_, r) => `Abri a PR #${r.pr}, que desfaz o merge.` },
@@ -187,16 +188,17 @@ export function criarConfirmacoes({ raiz, banco, duvidaDe, escrever, reverterMai
     return { id: r.id, nova: true, tela: await paraATela(linha(r)) };
   }
 
-  /** Creates a chat task: `t` is { titulo, pedido, repo, repoSugerido, falaDoDono, nivel, escolha }, and `pedido` is already the whole text the card receives. */
+  /** Creates a chat task: `t` is { titulo, pedido, repo, tentative, repoSugerido, ask, falaDoDono, nivel, escolha } (criarCard, pipeline.mjs; `repoSugerido` was a single name in older lists), and `pedido` is already the whole text the card receives. */
   async function nascer({ pessoa, agente, conversa, turno = null, rotina = null }, crua) {
     const t = limpar(crua);
-    const { card } = await escrever("/api/esteira/criar", { agente, repo: t.repo ?? null, pedido: t.pedido, ...(t.escolha ?? {}) }, { dono: pessoa, doChat: { origem: conversa, nivel: t.nivel ?? null, repoSugerido: t.repoSugerido ?? null, falaDoDono: t.falaDoDono ?? null, marca: { conversa, turno, pedido: t.resumo ?? t.pedido, ...(rotina && { rotina: rotina.id, nomeDaRotina: rotina.nome ?? null }) } } });
+    const { card } = await escrever("/api/esteira/criar", { agente, repo: t.repo ?? null, pedido: t.pedido, ...(t.escolha ?? {}) }, { dono: pessoa, doChat: { origem: conversa, nivel: t.nivel ?? null, repoSugerido: t.repoSugerido ?? null, ask: t.ask === true, tentative: t.tentative === true, falaDoDono: t.falaDoDono ?? null, marca: { conversa, turno, pedido: t.resumo ?? t.pedido, ...(rotina && { rotina: rotina.id, nomeDaRotina: rotina.nome ?? null }) } } });
     return card;
   }
 
   async function cumprir(c) {
     const rota = (nome, dados) => escrever(`/api/esteira/${nome}`, dados, { dono: c.pessoa }), numero = c.card, d = c.dados;
     if (c.acao === "cancelar" || c.acao === "retomar") return rota(c.acao, { numero });
+    if (c.acao === "trocar-repo") return rota("trocar-repo", { numero, repo: d.repo });
     if (DA_DUVIDA.includes(c.acao)) return rota("responder", { numero, id: d.id, respostas: comoPerguntaram(await duvidaDe(await lerCard(banco, numero)), d.respostas) });
     if (c.acao === "mudar") return (await lerCard(banco, numero)).estado === "spec-para-aprovar" ? rota("mudar", { numero, texto: d.texto, etapa: d.etapa }) : rota("mensagem", { numero, texto: d.texto });
     if (c.acao === "reverter-main") {

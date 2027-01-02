@@ -147,7 +147,7 @@
   "site/server/chat-read-only.test.mjs": 66,
   "site/server/chat-task-linked.test.mjs": 5,
   "site/server/chat-task-place.test.mjs": 5,
-  "site/server/chat-tasks-api.test.mjs": 11,
+  "site/server/chat-tasks-api.test.mjs": 22,
   "site/server/chat-tasks-layout.test.mjs": 245,
   "site/server/chat-tasks-long-layout.test.mjs": 3,
   "site/server/claude-accounts-layout.test.mjs": 7,
