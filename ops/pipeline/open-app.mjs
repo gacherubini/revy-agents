@@ -11,7 +11,6 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { request } from "node:http";
 import { connect, createServer } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -26,6 +25,7 @@ import { garantirClone } from "../claude-code/repos.mjs";
 import { lideraGrupo, matarArvore } from "../common/tree.mjs";
 import { pastaApps } from "../common/paths.mjs";
 import { mascarar, segredosPadrao } from "../common/mask.mjs";
+import { realFs } from "../common/real-fs.mjs";
 import { ehObjeto, erro, gravarAtomico, lerJson } from "../common/util.mjs";
 import { acharBash } from "../operations/service.mjs";
 import { chaveDoRepo, detectarReceita, pastaDoApp, receitaDoRepo } from "./app-recipe.mjs";
@@ -222,7 +222,7 @@ export function criarAbridor({
   // The code at the tip of main, or of the PR. Main without internet: what is already in the folder counts.
   async function trazerCodigo(v) {
     // The folder of the PR version is of one card: what another one left there is not this one's.
-    if (v.pr && lerEstado(v.base).numero !== v.numero) { await rm(v.base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); mudarEstado(v.base, { numero: v.numero }); }
+    if (v.pr && lerEstado(v.base).numero !== v.numero) { await realFs.promises.rm(v.base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); mudarEstado(v.base, { numero: v.numero }); }
     const { base } = v, codigo = join(base, "codigo"), tinha = existsSync(join(codigo, ".git")), git = gitEm(v.controle.signal);
     mkdirSync(base, { recursive: true });
     try { await clonar({ repo: v.repo, base, sinal: v.controle.signal }); }
