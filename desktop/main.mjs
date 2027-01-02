@@ -3,7 +3,7 @@
 // B: all on this computer. App creates workspace, starts embedded Postgres and engine services as children and
 //    opens local dashboard. Closing window hides; Quit turns off services and, last, database (local/local-mode.mjs).
 //    Windows and Mac (logic.mjs, temModoLocal).
-import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, powerSaveBlocker, safeStorage, nativeTheme, dialog, clipboard } from "electron";
+import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, powerSaveBlocker, safeStorage, nativeTheme, dialog, clipboard, systemPreferences } from "electron";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
@@ -100,7 +100,11 @@ async function iniciar() {
   if (guardar) try { gravarConfig({ idioma: guardar }); } catch (e) { registrar(`idioma: ${e.message}`); }
   if (process.platform === "win32") app.setAppUserModelId("com.revy.desktop");
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuDaAplicacao(MAC)));
-  session.defaultSession.setPermissionRequestHandler((_c, permissao, devolver, d) => devolver(permissaoDaPagina(permissao, { url: d.requestingUrl, principal: d.isMainFrame }, lerConfig().endereco)));
+  session.defaultSession.setPermissionRequestHandler(async (_c, permissao, devolver, d) => {
+    const given = permissaoDaPagina(permissao, { url: d.requestingUrl, principal: d.isMainFrame }, lerConfig().endereco);
+    // On a Mac the person also has to say yes to the system, which only asks when told to. Without that yes, the microphone gives silence and no error.
+    devolver(given && (!MAC || permissao !== "media" || await systemPreferences.askForMediaAccess("microphone").catch(() => false)));
+  });
   criarJanela();
   criarBandeja();
   if (!globalShortcut.register(ATALHO, alternar)) console.warn(`atalho ${ATALHO} já está em uso`);

@@ -11,10 +11,15 @@ export function wavOf(samples) {
   return new Blob([b], { type: 'audio/wav' });
 }
 
+// Under this nothing was recorded, not even the noise of a room: the microphone is off, or the computer doesn't let the app listen.
+const SILENCE = 1e-4;
+
+/** Rejects with `code: "silence"` when the microphone gave no sound at all. */
 export async function toWav(blob) {
   // decodeAudioData resamples to the rate of the context.
   const sound = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await blob.arrayBuffer());
   const mixed = new Float32Array(sound.length);
   for (let c = 0; c < sound.numberOfChannels; c++) { const d = sound.getChannelData(c); for (let i = 0; i < mixed.length; i++) mixed[i] += d[i] / sound.numberOfChannels; }
+  if (mixed.every((x) => Math.abs(x) < SILENCE)) throw Object.assign(new Error('silence'), { code: 'silence' });
   return wavOf(mixed);
 }

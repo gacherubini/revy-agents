@@ -35,3 +35,10 @@ test("the app brings the same Claude Code version as the engine", () => {
   const read = (...path) => JSON.parse(readFileSync(join(HERE, ...path), "utf8"));
   assert.equal(read("package.json").revy.claudeCode, read("..", "package.json").brain.claudeCode);
 });
+
+// The Mac's hardened signature closes the microphone to an app that doesn't declare it: no question, no error, only silence.
+test("the Mac app declares the microphone, and asks the system for it", () => {
+  for (const key of ["entitlements", "entitlementsInherit"]) assert.match(readFileSync(join(HERE, build.mac[key]), "utf8"), /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/, key);
+  assert.ok(build.mac.extendInfo.NSMicrophoneUsageDescription);
+  assert.match(readFileSync(join(HERE, main), "utf8"), /askForMediaAccess\("microphone"\)/);
+});

@@ -111,5 +111,16 @@ test('the chat microphone sends the recording as WAV and the text goes to the fi
     await p.waitForFunction((x) => document.getElementById('pedido').value === x, text, { timeout: 8000 });
   }
   assert.deepEqual(kinds, ['audio/wav', 'audio/wav']);
+  // What a computer that closed the microphone to the app gives: a recording like any other, with no sound in it.
+  await p.evaluate(() => { 
+    navigator.mediaDevices.getUserMedia = async () => {
+      const sound = new AudioContext(), tone = sound.createOscillator(), mute = sound.createGain(), out = sound.createMediaStreamDestination();
+      mute.gain.value = 0; tone.connect(mute).connect(out); tone.start();
+      return out.stream;
+    };
+  });
+  await p.click('#gravar'); await p.locator('#gravar.gravando').waitFor(); await p.waitForTimeout(900); await p.click('#gravar');
+  await p.getByText('O microfone só gravou silêncio.').waitFor({ timeout: 8000 });
+  assert.equal(kinds.length, 2, 'silence is not sent to be transcribed');
   assert.deepEqual(p.problems, []);
 });

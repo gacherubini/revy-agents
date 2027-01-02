@@ -1349,7 +1349,7 @@ export default {
   "A fila parou depois de um erro.": "The queue stopped after an error.",
   "Retomar": "Resume",
   "Não foi possível ler o arquivo.": "Couldn't read the file.",
-  "Não foi possível usar o microfone. Libere o acesso no navegador ou escreva a mensagem.": "Couldn't use the microphone. Allow access in the browser or type your message.",
+  "Não foi possível usar o microfone. Libere o acesso no navegador ou nos ajustes do computador, ou escreva a mensagem.": "Couldn't use the microphone. Allow access in the browser or in the computer's settings, or type your message.",
   "Este navegador não grava áudio. Escreva a mensagem.": "This browser can't record audio. Type your message.",
   "Sem resposta para estas": "No reply to these",
   "Esta mensagem não chegou ao agente.": "This message didn't reach the agent.",
@@ -3867,6 +3867,7 @@ export default {
   "Entende português, inglês e mais 12 idiomas, sem escolher antes.": "Understands English, Portuguese and 12 more languages, with nothing to pick.",
   "Precisa de 1 GB de memória livre enquanto transcreve. Parado, não gasta nada.": "Needs 1 GB of free memory while it transcribes. Idle, it uses nothing.",
   "Um áudio por vez, de até 10 minutos.": "One audio at a time, up to 10 minutes each.",
+  "O microfone só gravou silêncio. Veja se ele está ligado e se o computador deixa o app ou o navegador usar o microfone.": "The microphone only recorded silence. Check that it is on and that the computer lets the app or the browser use the microphone.",
   "Não foi possível ler a gravação. Grave de novo ou escreva.": "Couldn't read the recording. Record again or type.",
   // The Backup tab of Settings (settings-backup.mjs)
   "Backup": "Backup",

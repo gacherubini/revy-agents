@@ -67,8 +67,11 @@
       "category": "public.app-category.productivity",
       "identity": "-",
       "extendInfo": {
-        "CFBundleDisplayName": "Revy Agents"
+        "CFBundleDisplayName": "Revy Agents",
+        "NSMicrophoneUsageDescription": "O Revy Agents usa o microfone quando você grava um áudio ou conversa por voz."
       },
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.mac.plist",
       "signIgnore": [
         "/Contents/Resources/(motor|git|postgres|npm|openclaw)/"
       ]

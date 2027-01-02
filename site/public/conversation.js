@@ -4690,7 +4690,7 @@ async function transcreverGravacao(pedacos, tipo) {
   const chat = conversa, key = draftKey;
   transcrevendo = true; controles();
   try {
-    const wav = await toWav(new Blob(pedacos, { type: tipo })).catch(() => { throw new Error(tx('Não foi possível ler a gravação. Grave de novo ou escreva.')); });
+    const wav = await toWav(new Blob(pedacos, { type: tipo })).catch((e) => { throw new Error(e.code === 'silence' ? tx('O microfone só gravou silêncio. Veja se ele está ligado e se o computador deixa o app ou o navegador usar o microfone.') : tx('Não foi possível ler a gravação. Grave de novo ou escreva.')); });
     const r = await pedir('/api/agente/audio', { audio: await emBase64(wav), tipo: wav.type });
     // The text goes to the field, not the agent: the person checks and sends.
     if (conversa !== chat) { toDraft(chat, { text: r.texto }, { after: true, key }); return; }
@@ -4707,7 +4707,7 @@ async function gravar() {
   $('chat-erro').hidden = true;
   let fluxo;
   try { fluxo = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch { erroDoChat(tx('Não foi possível usar o microfone. Libere o acesso no navegador ou escreva a mensagem.')); return; }
+  catch { erroDoChat(tx('Não foi possível usar o microfone. Libere o acesso no navegador ou nos ajustes do computador, ou escreva a mensagem.')); return; }
   const pedacos = [];
   try { gravador = new MediaRecorder(fluxo, { audioBitsPerSecond: 24000 }); }
   catch { fluxo.getTracks().forEach(t => t.stop()); erroDoChat(tx('Este navegador não grava áudio. Escreva a mensagem.')); return; }
