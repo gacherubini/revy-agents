@@ -631,6 +631,14 @@ comBanco("repo: a whole name that is a common word counts only when the owner ca
   await m.goes("acme/ai", "muda a cor no projeto ai", "acme/ai");
 });
 
+comBanco("repo: a name that is a common word counts also when the owner marks it, or puts it after a colon, next to \"repo\"", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, "acme/tasks", "acme/ai"] }); await m.task(LOJA, { origem: S(5) });
+  for (const [i, said] of ['arruma no repo "tasks"', "arruma no repo 'tasks'", "arruma no repo `tasks`, por favor", "arruma no repo **tasks**", "arruma no repo (tasks)", "arruma no repo “tasks”", "arruma no repo: tasks",
+    "Repo: tasks\nArruma o topo", "**Repo:** `tasks`", 'fix the "tasks" repo'].entries()) await m.goes("acme/tasks", said, LOJA, { own: i % 2 ? LOJA : null });
+  // Here the word is only part of what is said.
+  for (const said of ["melhora o projeto: tasks que somem da lista", 'vê no projeto "tasks atrasadas"', "ajusta o projeto (tasks somem)", 'cria duas "tasks"', "tira a lista de tasks: o projeto pede"]) await m.goes(LOJA, said, LOJA);
+});
+
 comBanco("repo: one GitHub refuses becomes the question; without its list a piece of a name asks; the agent's own text is never the owner's", async (t, banco) => {
   const m = picking(t, banco, { github: [LOJA, PAINEL, "acme/x"], denied: [LOJA] }); await m.task(LOJA, { origem: S(5) });
   for (const said of ["arruma o rodapé", "arruma o rodapé da loja"]) assert.match((await m.asks([LOJA], said, LOJA)).texto, /em qual repo.*O GitHub não deixou usar acme\/minha-loja/);
@@ -726,6 +734,9 @@ comBanco("change of repo: at once only if the message of now speaks of the new o
   assert.equal((await m.clicar(en.id)).texto, `Changed the repo of task #${c.numero} to ${LOJA}.`);
   assert.equal((await m.ler(c)).repo, LOJA);
   await assert.rejects(m.clicar(en.id), recusa(409));
+  // A repo named by a common word, marked or after a colon.
+  m.seen.github = [LOJA, PAINEL, "acme/tasks"];
+  for (const said of ['põe no repo "tasks"', "põe no repo `tasks`", "põe no repo: tasks"]) { const x = await m.comPlano(); await swapTo(m, said, x, "acme/tasks"); assert.equal((await m.ler(x)).repo, "acme/tasks", said); }
   // The old one may be in the sentence too, and the message may be tied to this task.
   await swapTo(m, "tira do acme/x e põe na loja", other, LOJA, { sobre: other.numero });
   assert.equal((await m.ler(other)).repo, LOJA);
