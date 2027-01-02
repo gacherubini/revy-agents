@@ -95,17 +95,18 @@ test('without TS_MCP_URL no Timesheet section; with it, section remains', { skip
   assert.equal(await com.locator('#ficha-timesheet #ts-usuario').count(), 1);
 });
 
-test('owner: linked accounts show one per email, above new app search', { skip: !CHROME, timeout: 60000 }, async t => {
+test('owner: linked accounts show one per email, with the other apps of the same account at the side; nothing to search nor connect here', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { pessoa: 'chefe' });
   const linhas = p.locator('#contas-pessoa .linha-conta');
   await linhas.first().waitFor();
   // 3 Gmail connections + 1 Calendar, 2 emails: two lines (duplicate a@x.com joins), with nickname of who has.
   assert.deepEqual((await linhas.locator('strong').allTextContents()).sort(), ['pessoal', 'trabalho']);
-  assert.match(await linhas.filter({ hasText: 'pessoal' }).locator('small').textContent(), /a@x\.com · 2 apps/);
-  assert.match(await linhas.filter({ hasText: 'trabalho' }).locator('small').textContent(), /b@x\.com · Gmail/);
-  const { lista, busca } = await p.evaluate(() => ({ lista: document.querySelector('#contas-pessoa').getBoundingClientRect().bottom, busca: document.querySelector('#ligar-app').getBoundingClientRect().top }));
-  assert.ok(lista <= busca, 'a lista vem antes da busca');
-  assert.equal(await p.locator('#apps-dono').isVisible(), true);
+  assert.equal(await linhas.filter({ hasText: 'pessoal' }).locator('small').textContent(), 'a@x.com');
+  assert.equal(await linhas.filter({ hasText: 'pessoal' }).getByRole('img').getAttribute('aria-label'), 'Também em Google Calendar');
+  assert.equal(await linhas.filter({ hasText: 'trabalho' }).locator('small').textContent(), 'b@x.com');
+  assert.equal(await linhas.filter({ hasText: 'trabalho' }).getByRole('img').count(), 0);
+  assert.equal(await p.locator('#painel-acesso input:not([type=checkbox])').count(), 0);
+  assert.equal(await p.getByRole('link', { name: 'Abrir Conexões' }).getAttribute('href'), '/conexoes');
 });
 
 test('collaborator: without office account list', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -180,6 +181,7 @@ test('collaborator: team accounts by email with box per app, "Pode agir sem apro
   const caixas = lista.locator('input[type=checkbox]');
   assert.equal(await caixas.count(), 3);
   assert.deepEqual(await caixas.evaluateAll(cs => cs.map(c => c.checked)), [false, false, false]);
+  assert.equal(await p.getByText('Nenhuma conexão ligada no escritório ainda.').count(), 0, 'there are team accounts: nothing to say about having none');
   assert.equal(await p.locator('[data-papel=dono]').isVisible(), false, 'um dono por instalação');
   assert.equal(await p.locator('#chave-agir').isVisible(), true);
   assert.match(await p.locator('#agir-explica').textContent(), /sem o seu cartão/);
@@ -210,6 +212,24 @@ test('owner: both roles stay as option, without text line', { skip: !CHROME, tim
   assert.equal(await p.locator('.papeis').isVisible(), true);
   assert.equal(await p.locator('[data-papel=colaborador]').isVisible(), true);
   assert.equal(await p.locator('#papel-texto').isVisible(), false);
+  // The chosen role is read in both themes: dark text on the light pill.
+  for (const theme of ['dark', 'light']) {
+    await p.evaluate(v => { if (v === 'light') document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; }, theme);
+    assert.deepEqual(await p.locator('[data-papel=dono]').evaluate(e => { const c = getComputedStyle(e); return [c.color, c.backgroundColor]; }), ['rgb(10, 10, 10)', 'rgb(255, 255, 255)'], theme);
+  }
+});
+
+test('an account nobody named shows its app, never the id of the connection', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'chefe' });
+  await p.route('**/api/estado', async r => {
+    const res = await r.fetch(), json = await res.json();
+    json.conexoes = [{ id: 'googledrive', nome: 'Google Drive', toolkit: 'googledrive', estado: 'configurado', contas: [{ id: 'googledrive_blue-river', apelido: 'googledrive_blue-river', conta: '', dona: 'empresa' }] }];
+    await r.fulfill({ response: res, json });
+  });
+  await p.reload();
+  const linha = p.locator('#contas-pessoa .linha-conta');
+  await linha.waitFor();
+  assert.equal(await linha.innerText(), 'Google Drive');
 });
 
 test('adding person with empty field: error shows in form, not browser bubble', { skip: !CHROME, timeout: 60000 }, async t => {

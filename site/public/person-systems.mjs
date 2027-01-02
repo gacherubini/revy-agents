@@ -1,12 +1,13 @@
-// "Team systems", at the top of the Access tab of a person's sheet: whether they have signed in to each system the team uses, and what the
-// owner does there: send the link again, paste a token, disconnect. Only states and dates come from the server. On the owner's own sheet it
-// only shows the state. With no system the team uses, the block does not appear.
+// The systems the team uses, first rows of "Apps and systems" on the Access tab of a person's sheet: whether they have signed in to each one,
+// and what the owner does there: send the link again, paste a token, disconnect. Only states and dates come from the server. On the owner's
+// own sheet it only shows the state. With no system the team uses, the block does not appear.
 //
 //   createPersonSystems({ api, refresh })
 //     refresh()   rereads the people and calls `show` with them
 //   .show({ person, address })   `address`: does the dashboard have one on the internet?
 import { locale, tx } from './language.mjs';
 import { FUSO } from './timezone.mjs';
+import { marca } from './connect-app.mjs';
 import { guideButton } from './team-login-guide.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { ocupar } from './waiting.mjs';
@@ -31,8 +32,8 @@ function stateOf({ estado, desde, expira, viaToken }) {
 }
 
 export function createPersonSystems({ api, refresh }) {
-  const title = el('h3', null, tx('Sistemas da equipe')), open = el('a', null, tx('Abrir Conexões')), body = el('div'), root = el('section', 'cartao', el('div', 'cartao-cabeca', title, open), body);
-  title.id = 'team-systems-title'; root.id = 'team-systems'; root.setAttribute('aria-labelledby', title.id); root.hidden = true; open.href = '/conexoes';
+  const root = el('div'), open = document.getElementById('abrir-conexoes'); // the link of the card's header
+  root.id = 'team-systems'; root.hidden = true;
   const ask = el('dialog', 'janela'); ask.id = 'disconnect-window'; ask.setAttribute('aria-labelledby', 'disconnect-title'); document.body.append(ask);
 
   let data = null, drawn = '', pasting = null; // pasting: { id, error }, the system whose token field is open
@@ -70,8 +71,7 @@ export function createPersonSystems({ api, refresh }) {
   }
 
   function row(system, { owner, noAddress, blocked }) {
-    const { id, nome, estado, soToken, expira } = system, n = nameOf(), key = `${data.person.id}/${id}`, held = busy.has(key), chip = el('span', 'brand-chip', nome[0].toUpperCase()), buttons = el('div', 'sys-buttons');
-    chip.setAttribute('aria-hidden', 'true');
+    const { id, nome, estado, soToken, expira } = system, n = nameOf(), key = `${data.person.id}/${id}`, held = busy.has(key), buttons = el('div', 'sys-buttons');
     const add = (b, label) => { b.disabled ||= held; if (label) b.setAttribute('aria-label', label); buttons.append(b); };
     if (!owner) {
       if (estado === 'entrou' || estado === 'precisa-entrar') add(button('text-button', tx('Desconectar'), `off-${id}`, () => confirmOff(system)), tx`Desconectar ${n} do ${nome}`);
@@ -82,7 +82,7 @@ export function createPersonSystems({ api, refresh }) {
       }
       if (estado !== 'entrou' && (soToken || noAddress) && pasting?.id !== id) add(button('', tx('Colar token'), `paste-${id}`, () => { pasting = { id }; draw(); focusKey(`field-${id}`); }), tx`Colar token de ${n} no ${nome}`);
     }
-    const li = el('li', 'sys-row', el('div', 'sys-name', chip, el('b', null, nome)), stateOf(system), buttons);
+    const li = el('li', 'sys-row', el('div', 'sys-name', marca(nome, system.marca), el('div', null, el('b', null, nome), owner ? el('small', null, tx('Sistema da equipe')) : stateOf(system))), owner ? stateOf(system) : buttons);
     if (!owner && estado !== 'entrou' && pasting?.id === id) li.append(tokenForm(system));
     if (notes.has(key)) li.append(note(id, notes.get(key)));
     li.dataset.system = id;
@@ -95,19 +95,19 @@ export function createPersonSystems({ api, refresh }) {
     const view = JSON.stringify([person.id, person.nome, person.papel, person.recebeLink, systems, address, pasting, [...busy], [...notes]]);
     if (view === drawn) return; // what is being typed, and the focus, stay
     drawn = view;
-    const focus = body.contains(document.activeElement) ? document.activeElement.dataset.key : null, typed = body.querySelector('.sys-token input');
+    const focus = root.contains(document.activeElement) ? document.activeElement.dataset.key : null, typed = root.querySelector('.sys-token input');
     const owner = person.papel === 'dono', noAddress = address === false, blocked = noAddress || person.recebeLink === false;
-    const list = el('ul', 'sys-list', ...systems.map((s) => row(s, { owner, noAddress, blocked }))); list.setAttribute('aria-labelledby', title.id);
-    body.replaceChildren(...(!owner && blocked && systems.some((s) => !s.soToken) ? [reason(noAddress)] : []), list);
-    const field = body.querySelector('.sys-token input');
+    const list = el('ul', 'sys-list', ...systems.map((s) => row(s, { owner, noAddress, blocked }))); list.setAttribute('aria-label', tx('Sistemas da equipe'));
+    root.replaceChildren(...(!owner && blocked && systems.some((s) => !s.soToken) ? [reason(noAddress)] : []), list);
+    const field = root.querySelector('.sys-token input');
     if (field && typed?.dataset.key === field.dataset.key) field.value = typed.value;
     if (focus) focusKey(focus);
   }
-  const focusKey = (key) => { const e = body.querySelector(`[data-key="${CSS.escape(key)}"]`); e?.focus(); return Boolean(e); };
+  const focusKey = (key) => { const e = root.querySelector(`[data-key="${CSS.escape(key)}"]`); e?.focus(); return Boolean(e); };
   // Back to the row, on what it offers now. Only when the focus was lost: whoever has moved on stays where they are.
   function focusOn(id, key) {
     if ((document.activeElement && document.activeElement !== document.body) || (key && focusKey(key) && document.activeElement !== document.body)) return;
-    (body.querySelector(`[data-system="${CSS.escape(id)}"] .sys-buttons button:not(:disabled)`) ?? open).focus();
+    (root.querySelector(`[data-system="${CSS.escape(id)}"] .sys-buttons button:not(:disabled)`) ?? open).focus();
   }
 
   // One action at a time per person and system. The rows only change after the reread, so no old state shows in between.

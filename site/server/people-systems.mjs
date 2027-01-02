@@ -3,6 +3,7 @@
 import { lerIntegracoes, teamConnections } from '../../ops/connections/integrations.mjs';
 import { clienteMcp, listarTools } from '../../ops/connections/mcp-connection.mjs';
 import { buscaDoApp, hasLogin, onlyToken } from '../../ops/connections/mcp-login.mjs';
+import { marcaDaFonte } from '../../ops/connections/source-search.mjs';
 import { createTeamAccess } from '../../ops/connections/team-access.mjs';
 import { createTeamLogin } from '../../ops/connections/team-login.mjs';
 import { turnsOf } from '../../ops/observability/turns.mjs';
@@ -11,8 +12,8 @@ import { naFila } from './agents.mjs';
 import { erro } from './skills.mjs';
 
 /**
- * The person's sheet, one line per system the team uses: { id, nome, estado, desde, expira, viaToken, soToken }. `estado`: 'entrou' | 'nao-entrou' |
- * 'confirmar' | 'precisa-entrar'. `expira` only comes while a link or a confirmation is waiting, and then `desde` is its time. Never the access.
+ * The person's sheet, one line per system the team uses: { id, nome, marca, estado, desde, expira, viaToken, soToken }. `estado`: 'entrou' | 'nao-entrou' |
+ * 'confirmar' | 'precisa-entrar'. `marca`: the address of its logo, when there is one. `expira` only comes while a link or a confirmation is waiting, and then `desde` is its time. Never the access.
  */
 export function systemsOf(root, person, at) {
   let all, connections;
@@ -21,7 +22,7 @@ export function systemsOf(root, person, at) {
   const access = createTeamAccess({ root, now: () => at }), held = access.list({ person }), waiting = createTeamLogin({ root, access, now: () => at }).pending({ person });
   const owner = lerPessoas(root)[person]?.dono === true;
   return connections.map((id) => {
-    const line = { id, nome: all[id].nome ?? id, estado: 'nao-entrou', desde: null, expira: null, viaToken: false, soToken: onlyToken(root, id) };
+    const marca = marcaDaFonte(root, id), line = { id, nome: all[id].nome ?? id, ...(marca && { marca }), estado: 'nao-entrou', desde: null, expira: null, viaToken: false, soToken: onlyToken(root, id) };
     if (owner) return { ...line, estado: hasLogin(root, id) ? 'entrou' : 'nao-entrou', viaToken: line.soToken };
     // Someone who asked again while still on the system's page has two: the one that only needs the message counts, or else the newest.
     const mine = waiting.filter((w) => w.connection === id), grant = held.find((g) => g.connection === id), link = mine.find((w) => w.state === 'confirming') ?? mine.at(-1);

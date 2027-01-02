@@ -1,6 +1,5 @@
-// Pieces of the connected accounts list, used by the Connections screen and the person sheet: one entry per email,
-// each app's mark and the line text. The screen draws the interaction (click, faces, arrow).
-import { tx } from './language.mjs';
+// Pieces of the connected accounts list on the person sheet, one entry per email, and each app's mark, which the Connections screen also uses.
+import { listNames, tx } from './language.mjs';
 import { iconeFonte, marcaFonte } from '/galaxy.mjs';
 import { nomeDoApp } from '/account-names.mjs';
 import { agruparContas, chaveDaConta } from '/app-accounts.mjs';
@@ -22,32 +21,38 @@ export function pastilha(item) {
 
 export { separarConexoes } from '/split-connections.mjs';
 
+// An account nobody named comes with its id ("googledrive_blue-river"): it says nothing on screen.
+const noName = (c, toolkit) => c.apelido === c.id || String(c.apelido).startsWith(`${toolkit}_`);
+
 // One entry per account (email), with the nickname when there is one. Joins the same account's connections in different apps.
 export function porEmail(itens) {
   const grupos = new Map();
   for (const item of itens) for (const c of agruparContas(item.contas)) {
     const k = chaveDaConta(c), g = grupos.get(k) ?? { chave: k, email: c.conta || '', apelido: '', ligacoes: [] };
-    if (!g.apelido && c.apelido && c.apelido.toLowerCase() !== String(c.conta ?? '').toLowerCase()) g.apelido = c.apelido;
+    if (!g.apelido && c.apelido && !noName(c, item.toolkit) && c.apelido.toLowerCase() !== String(c.conta ?? '').toLowerCase()) g.apelido = c.apelido;
     g.ligacoes.push({ item, conta: c }); grupos.set(k, g);
   }
   return [...grupos.values()];
 }
 
-// Core of an account line: stacked marks and the text (nickname or email, and the apps).
-export function miolo(g) {
-  const marcas = elemento('span', undefined, 'marcas');
-  for (const { item } of g.ligacoes.slice(0, 4)) marcas.append(pastilha(item));
-  const txt = elemento('span', undefined, 'txt'); txt.append(elemento('strong', g.apelido || g.email || g.ligacoes[0].conta.apelido));
-  const apps = g.ligacoes.length === 1 ? nomeDoApp(g.ligacoes[0].item.toolkit) : `${g.ligacoes.length} apps`;
-  txt.append(elemento('small', [g.apelido && g.email, apps].filter(Boolean).join(' · ')));
-  return [marcas, txt];
+// An account line: the mark of its first app, the nickname or the email, and the marks of the other apps with the same account (`others`).
+export function miolo(g, { others = true } = {}) {
+  const [first, ...rest] = g.ligacoes.map(({ item }) => item), app = nomeDoApp(first.toolkit), nome = g.apelido || g.email;
+  const txt = elemento('span', undefined, 'txt'); txt.append(elemento('strong', nome || app));
+  const nota = g.apelido && g.email ? g.email : nome ? (others && rest.length ? '' : app) : '';
+  if (nota) txt.append(elemento('small', nota));
+  if (!others || !rest.length) return [pastilha(first), txt];
+  const marcas = elemento('span', undefined, 'marcas'); marcas.setAttribute('role', 'img'); marcas.setAttribute('aria-label', tx`Também em ${listNames(rest.map((i) => nomeDoApp(i.toolkit)))}`);
+  marcas.title = marcas.getAttribute('aria-label');
+  marcas.append(...rest.map(pastilha));
+  return [pastilha(first), txt, marcas];
 }
 
-// An app connected without account list: one app line, without panel.
-export function linhaDoApp(item, i, rostos) {
-  const li = elemento('li'), b = elemento('div', undefined, 'linha');
-  const txt = elemento('span', undefined, 'txt'); txt.append(elemento('strong', item.nome || nomeDoApp(item.id)));
-  const tag = elemento('span', tx('conectado'), 'tag'); tag.style.setProperty('--c', 'var(--green)');
-  b.append(pastilha(item), txt, ...(rostos ? [rostos] : []), tag); li.append(b); li.style.setProperty('--i', i);
+// An app connected without account list. A system that only the owner uses says so.
+export function linhaDoApp(item) {
+  const li = elemento('li'), b = elemento('div', undefined, 'linha'), txt = elemento('span', undefined, 'txt');
+  txt.append(elemento('strong', item.nome || nomeDoApp(item.id)));
+  if (item.sistema) txt.append(elemento('small', tx('Só você')));
+  b.append(pastilha(item), txt); li.append(b);
   return li;
 }

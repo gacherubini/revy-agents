@@ -575,10 +575,10 @@ test('the guide to the team sign-in opens here, from the list and from the windo
   }
 });
 
-test('the window opens the same guide on the Map, in People and in Settings, and Esc closes only the guide', OPTIONS, async (t) => {
+test('the window opens the same guide on the Map and in Settings, and Esc closes only the guide', OPTIONS, async (t) => {
   const { url, page, context } = await open(t), guide = guideOf(page);
   page.setDefaultTimeout(10000);
-  for (const [path, holder] of [['/mapa#conexoes', '.ligar'], ['/pessoas?pessoa=ana&aba=acesso', '#ligar-app'], ['/configuracoes', '#ligar .ligar']]) {
+  for (const [path, holder] of [['/mapa#conexoes', '.ligar'], ['/configuracoes', '#ligar .ligar']]) {
     await page.goto(`${url}${path}`);
     const window = page.locator(holder);
     await window.waitFor({ state: 'attached' });
