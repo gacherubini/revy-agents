@@ -10,11 +10,15 @@ const key = (slug) => slug.toLowerCase();
 // An answer from the question card carries the agent's question quoted above it: only the answer is the owner's.
 export const ownWords = (messages) => [].concat(messages).map((m) => lerCitada(m)?.resposta ?? m);
 const asSent = (messages) => [].concat(messages).join("\n");
+// Asks for a new project. The quoted question counts too (a "yes" to it asks for one), unless the answer says no.
+const DENIES = /^(?:nao\b|no(?:[.,;!]|$))/;
+export const asksNewRepo = (message) => { const card = lerCitada(message); return pedeRepoNovo(String(card && DENIES.test(normalizar(card.resposta)) ? card.resposta : message)); };
 const words = (slug) => normalizar(slug.split("/")[1]).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-// What is said all the time without being about a repository. As a piece of a name, or as a whole one, it says nothing: only owner/name does.
+// What is said all the time without being about a repository. As a piece of a name it says nothing; as a whole name it counts only next to "repo" or "project".
 const LINKING = new Set([...SOLTAS, ...("minha minhas meus nossa nossas nossos sua suas seus aos pelo pela pelos pelas num numa se sem nao sim ja so la ai eu voce ele ela isso isto aqui "
   + "repo repositorio projeto repository project tarefa tarefas repos projetos task tasks repositories projects it its is be by as not no yes me we us you he she they i do does if so then here there").split(" ")]);
 const loose = (w) => w.length < 2 || LINKING.has(w);
+const REPO_WORD = "(?:repo|repositorio|repository|projeto|project)";
 const escaped = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Whole words only. What is glued by "-", "/" or "." is another name, a path or an address.
 const standing = (pattern) => new RegExp(`(?<![\\p{L}\\p{N}_/#@]|[\\p{L}\\p{N}][.-])${pattern}(?![\\p{L}\\p{N}_/]|[.-][\\p{L}\\p{N}])`, "gu");
@@ -25,18 +29,20 @@ const GLUED = "[._-]+", GAP = `(?:${GLUED}|\\s+)`;
  * `shared`: word -> the repositories that have it, when several do. The longest name takes its words: "minha loja web" is not about minha-loja.
  */
 export function spokenOf(text, repos) {
-  text = String(text ?? "").replace(/\.git\b/gi, "");
+  // "aí" (there) would read as "ai" without its accent.
+  text = String(text ?? "").replace(/\.git\b/gi, "").replace(/(?<!\p{L})a\u00ed(?!\p{L})/giu, "|");
   const all = new Map(repos.map((r) => [key(r), r])), written = new Set(), named = new Set(), pieces = new Set(), shared = new Map();
   for (const slug of reposDoPedido(text, { conhecidos: [...all.values()].map((r) => r.split("/")[0]) })) { if (!all.has(key(slug))) all.set(key(slug), slug); written.add(key(slug)); }
   let left = normalizar(text.replace(/\S*github\.com\/\S*/gi, " | "));
   const take = (pattern, start) => { let found = false; if (left.includes(start)) left = left.replace(standing(pattern), () => { found = true; return "|"; }); return found; };
   for (const k of all.keys()) take(escaped(k), k);
   const names = new Map();
-  for (const k of all.keys()) { const w = words(k), name = w.join(" "); if (w.length > 1 || (w.length && !loose(w[0]))) names.set(name, [...(names.get(name) ?? []), k]); }
+  for (const k of all.keys()) { const w = words(k), name = w.join(" "); if (w.length) names.set(name, [...(names.get(name) ?? []), k]); }
   for (const [name, which] of [...names].sort(([a], [b]) => b.length - a.length)) {
     const w = name.split(" ");
-    // "to-do" and "de-para" are names only with their dash: with a space they are in any sentence.
-    if (take(w.join(w.every(loose) ? GLUED : GAP), w[0])) for (const k of which) named.add(k);
+    // A common word alone: "repo tasks", "the tasks repo". "to-do" and "de-para" are names only with their dash: with a space they are in any sentence.
+    const pattern = w.length === 1 && loose(name) ? `(?:(?<=\\b${REPO_WORD} )${name}|${name}(?= ${REPO_WORD}\\b))` : w.join(w.every(loose) ? GLUED : GAP);
+    if (take(pattern, w[0])) for (const k of which) named.add(k);
   }
   const having = new Map();
   for (const k of all.keys()) for (const w of new Set(words(k))) if (!loose(w) && !/^\p{N}+$/u.test(w)) having.set(w, [...(having.get(w) ?? []), k]);
@@ -70,13 +76,12 @@ export function chooseRepo({ indicated, now, before = [], repos = [], complete =
     if (!others.length || s.all.has(mine)) return null;
     const [one] = others, both = [...s.shared.values()].filter((which) => which.includes(mine)).flat();
     const maybeMine = !s.written.has(one) && (both.length > 0 || ` ${words(mine).join(" ")} `.includes(` ${words(one).join(" ")} `));
-    return others.length === 1 && !s.pieces.has(one) && !maybeMine ? take(one, "owner", true) : ask([...others, ...both]);
+    return others.length === 1 && !s.pieces.has(one) && !maybeMine ? take(one, "owner") : ask([...others, ...both]);
   };
 
   if (newProject) {
     // What was said before the project was asked for is about something else.
-    // Read with the quoted question: a "yes" to it asks for the project too.
-    const from = [...before, asSent(now)].findLastIndex((t) => pedeRepoNovo(String(t)));
+    const from = [...before, now].findLastIndex((t) => [].concat(t).some(asksNewRepo));
     return [...earlier, today].slice(Math.max(from, 0)).map(about).find(Boolean) ?? { repo: null, ask: true, options: ask([...today.all]).options };
   }
   // Newest first: now, the message just before, then the older ones. If now may be about the indicated one, what was said before about others does not answer it.

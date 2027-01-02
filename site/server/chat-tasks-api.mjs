@@ -34,7 +34,7 @@ import { linkDaTarefa } from "../../ops/pipeline/path.mjs";
 import { DESFAZER, PARADO_PELO_DONO, RELEVANTE_ABERTO, discordanciasAbertas, ehUmSim } from "../../ops/pipeline/pipeline.mjs";
 import { normalizar, ordemCurta } from "../../ops/pipeline/owner-speech.mjs";
 import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
-import { asksSwap, chooseRepo, ownWords } from "../../ops/pipeline/repo-choice.mjs";
+import { asksNewRepo, asksSwap, chooseRepo, ownWords } from "../../ops/pipeline/repo-choice.mjs";
 import { relatoDoCard } from "../../ops/pipeline/status-report.mjs";
 import { opcaoDeCriar, pedeRepoNovo } from "../../ops/pipeline/new-repo.mjs";
 import { chatLigado, configMcpTarefas, ehDeTarefa } from "../../ops/pipeline/tasks-tools.mjs";
@@ -291,7 +291,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
 
   // Where a new task goes (chooseRepo). Without one the agent indicated, the conversation's, except for a new project.
   async function repoOfNew(t, repo, pedido) {
-    const indicated = typeof repo === "string" ? repoValido(repo.trim()) : null, now = t.falas(), newProject = pedeRepoNovo(pedido) || pedeRepoNovo(now.join("\n")), own = t.repo?.() ?? null;
+    const indicated = typeof repo === "string" ? repoValido(repo.trim()) : null, now = t.falas(), newProject = pedeRepoNovo(pedido) || now.some(asksNewRepo), own = t.repo?.() ?? null;
     if (!indicated) return { repo: newProject ? null : own };
     const before = ((await antesDaFala(t)) ?? []).filter((m) => m.papel === "user").slice(-10).map((m) => semFormatoDoPainel(m.texto));
     return { indicated, ...chooseRepo({ indicated, now, before, ...(await reposFor(t)), used: await usedHere(t), own, newProject }) };

@@ -623,12 +623,20 @@ comBanco("repo: the whole name, with or without spaces; the longest wins; the sa
   await m.asks([LOJA, "acme/loja"], "arruma a loja", LOJA);
 });
 
+comBanco("repo: a whole name that is a common word counts only when the owner calls it a repo or a project", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, "acme/tasks", "acme/ai"] });
+  for (const said of ["arruma isso ai", "cria duas tasks", "vê o projeto aí"]) await m.asks([LOJA], said, LOJA);
+  await m.goes("acme/tasks", "arruma no repo tasks", LOJA);
+  await m.goes("acme/tasks", "fix the tasks repo", LOJA);
+  await m.goes("acme/ai", "muda a cor no projeto ai", "acme/ai");
+});
+
 comBanco("repo: one GitHub refuses becomes the question; without its list a piece of a name asks; the agent's own text is never the owner's", async (t, banco) => {
   const m = picking(t, banco, { github: [LOJA, PAINEL, "acme/x"], denied: [LOJA] }); await m.task(LOJA, { origem: S(5) });
   for (const said of ["arruma o rodapé", "arruma o rodapé da loja"]) assert.match((await m.asks([LOJA], said, LOJA)).texto, /em qual repo.*O GitHub não deixou usar acme\/minha-loja/);
   await assert.rejects(m.create("arruma a minha loja", LOJA), recusa(400, /não alcança acme\/minha-loja/));
   m.seen.denied = [PAINEL];
-  await m.asks([PAINEL, LOJA], "arruma o painel", LOJA);
+  await assert.rejects(m.create("arruma o painel", LOJA), recusa(400, /não alcança acme\/painel/));
   m.seen.denied = [];
   for (const list of [null, []]) { m.seen.github = list; await m.asks([LOJA], "arruma o rodapé da loja", LOJA, { conversa: S(6), own: "acme/x" }); }
   m.seen.github = [LOJA, PAINEL];
@@ -644,6 +652,13 @@ comBanco("repo: in an answer from the question card only the answer is the owner
   await m.asks([LOJA], ["arruma o rodapé", mine], LOJA, { conversa: S(8) });
   await m.goes(PAINEL, card(`Crio no ${LOJA}?`, "não"), LOJA, { own: PAINEL, conversa: S(9) });
   await m.goes(LOJA, card("Em qual repo?", "na loja"), LOJA, { conversa: S(2) });
+});
+
+comBanco("repo: a \"no\" on the card to the agent asking about a new project is not a request for one; a \"yes\" is", async (t, banco) => {
+  const m = picking(t, banco), card = (a) => `> É um projeto novo?\n\n${a}`;
+  await m.goes(LOJA, card("Não, é na loja"), LOJA);
+  await m.goes(LOJA, "sim, cria", LOJA, { before: [card("Não, é na loja")], conversa: S(6) });
+  assert.equal((await m.create([card("sim"), "é na loja"], LOJA, { conversa: S(7) })).repo, null);
 });
 
 comBanco("repo: the answer says where the task is and that it can change; the list that waits keeps the repo or the options, also one written before", async (t, banco) => {
