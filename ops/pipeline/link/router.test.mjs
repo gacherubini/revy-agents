@@ -12,7 +12,7 @@ import { SPEC, ate, comBanco, montar, nunca } from "../../tests/pipeline-fixture
 import { developerAtHome } from "./developer.mjs";
 import { homeFiles } from "./files.mjs";
 import { connectHome } from "./home.mjs";
-import { LINK_VERSION, overText } from "./operations.mjs";
+import { LINK_VERSION, encode, overText } from "./operations.mjs";
 import { ACTIONS, LOOKS, pipelineByPlace } from "./router.mjs";
 
 // A computer that is `on` and answers `answers[name]`, without the network.
@@ -171,4 +171,14 @@ comBanco("changed on the computer, the old plan leaves both sides and the publis
   await files.up(c.numero); await files.down(c.numero);
   for (const d of [here, up]) assert.deepEqual([existsSync(join(d, "spec.md")), existsSync(join(d, "prints", "a.png")), existsSync(join(d, "only-here.md")), readFileSync(join(d, "anexos", "tela.png"), "utf8")], [false, false, false, "png"], d);
   assert.ok(synced.some((p) => p.startsWith(`Projects/x/esteira/${c.numero}-`) && p.endsWith("/")), "the removal is committed");
+
+  // A repeated id gets the first answer without running, and what it says is still looked at: only a card of the sender loses files.
+  const other = await born(banco, null, { projeto: "x" }), theirs = pastaDeTrabalho(raiz, other.numero);
+  writeFileSync(join(theirs, "spec.md"), SPEC);
+  const post = async (args) => (await fetch(`http://127.0.0.1:${server.address().port}/link/do`, { method: "POST", headers: { authorization: `Bearer ${key}`, "x-revy-link": String(LINK_VERSION) }, body: JSON.stringify({ id: "00000000-0000-4000-8000-000000000001", name: "mudar", args: encode(args) }) })).status;
+  assert.equal(await post([c.numero, { titulo: "x" }]), 200);
+  assert.equal(await post([other.numero, {}, { event: ["repo-swapped", { from: "acme/x", to: other.repo }] }]), 200);
+  assert.equal(await post([other.numero, { limpoEm: new Date() }]), 200);
+  await new Promise((ok) => { setTimeout(ok, 300); });
+  assert.equal(existsSync(join(theirs, "spec.md")), true);
 });

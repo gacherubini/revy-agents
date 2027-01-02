@@ -574,6 +574,12 @@ comBanco("repo: a new project still asks and offers to create one, whatever the 
   await m.asks(["Criar o repo privado acme/notas", LOJA, PAINEL], "faz um projeto novo chamado notas, como o acme/painel", LOJA, { pedido, conversa: S(7) });
 });
 
+comBanco("repo: a repo named before a new project was asked for does not count; named since then, it does", async (t, banco) => {
+  const m = picking(t, banco), pedido = "Projeto novo chamado notas";
+  await m.asks(["Criar o repo privado acme/notas", LOJA], "faz um projeto novo chamado notas", LOJA, { pedido, before: ["arruma o rodapé na minha loja"] });
+  await m.goes(LOJA, "sim, cria", LOJA, { pedido, conversa: S(6), before: ["faz um projeto novo chamado notas dentro da minha loja"] });
+});
+
 comBanco("repo: what the owner said wins over the agent: by the whole name the task goes there, by a piece it asks with both", async (t, banco) => {
   const m = picking(t, banco, { github: [LOJA, PAINEL, "acme/x"] }); await m.task(LOJA, { origem: S(5) });
   for (const own of [null, LOJA]) {
@@ -584,6 +590,19 @@ comBanco("repo: what the owner said wins over the agent: by the whole name the t
   }
   await m.goes(PAINEL, "sim, cria", LOJA, { before: ["muda a cor no acme/painel"] });
   await m.asks(["acme/x", PAINEL, LOJA], "muda a cor no acme/painel e na minha loja", "acme/x");
+});
+
+comBanco("repo: when the message of now may be about the indicated one but cannot settle it, an earlier one about another repo does not win: it asks", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, PAINEL, "acme/app-web", "acme/app-celular"] }); await m.task(PAINEL);
+  await m.asks(["acme/app-celular", "acme/app-web"], "arruma o app", "acme/app-celular", { before: ["muda a cor no acme/painel"] });
+  m.seen.github = null;
+  await m.asks([LOJA], "agora arruma a loja", LOJA, { before: ["muda a cor no painel"] });
+});
+
+comBanco("repo: the message just before, about another repo only, wins over an older one about the indicated one", async (t, banco) => {
+  const m = picking(t, banco);
+  await m.goes(PAINEL, "sim, cria", LOJA, { before: ["arruma a loja", "muda a cor no acme/painel"] });
+  await m.goes(LOJA, "sim, cria", LOJA, { before: ["arruma a loja", "obrigado"] });
 });
 
 comBanco("repo: two in one message give one task in each, as each call indicates", async (t, banco) => {

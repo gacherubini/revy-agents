@@ -1,6 +1,7 @@
 // Which repository a chat task goes to: what the owner said against what the agent indicated. Pure: who calls brings the owner's words, never the model's text, a file
 // or a page (site/server/chat-tasks-api.mjs). In doubt the task asks; the agent never goes over the owner.
 import { reposDoPedido } from "./config.mjs";
+import { pedeRepoNovo } from "./new-repo.mjs";
 import { normalizar } from "./owner-speech.mjs";
 import { SOLTAS } from "./single-repo.mjs";
 
@@ -68,8 +69,14 @@ export function chooseRepo({ indicated, now, before = [], repos = [], complete =
     return others.length === 1 && !s.pieces.has(one) && !maybeMine ? take(one, "owner", true) : ask([...others, ...both]);
   };
 
-  if (newProject) return speeches.map(about).find(Boolean) ?? { repo: null, ask: true, options: ask([...today.all]).options };
-  const first = about(today) ?? aboutOthers(today) ?? earlier.map(about).find(Boolean) ?? (earlier.length ? aboutOthers(earlier.at(-1)) : null);
+  if (newProject) {
+    // What was said before the project was asked for is about something else.
+    const from = [...before, now].findLastIndex((t) => pedeRepoNovo(String(t)));
+    return [...earlier, today].slice(Math.max(from, 0)).map(about).find(Boolean) ?? { repo: null, ask: true, options: ask([...today.all]).options };
+  }
+  // Newest first: now, the message just before, then the older ones. If now may be about the indicated one, what was said before about others does not answer it.
+  const maybeNow = today.pieces.has(mine) || [...today.shared.values()].some((which) => which.includes(mine)), last = earlier.at(-1);
+  const first = about(today) ?? aboutOthers(today) ?? (last && (about(last) ?? (maybeNow ? null : aboutOthers(last)))) ?? earlier.slice(0, -1).map(about).find(Boolean);
   if (first) return first;
   if (wasUsed) return take(mine, "used", true);
   const doubt = speeches.flatMap((s) => [...(s.pieces.has(mine) ? s.all : []), ...[...s.shared.values()].filter((which) => which.includes(mine)).flat()]);

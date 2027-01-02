@@ -108,15 +108,19 @@ export function developerAtHome({ raiz, banco, local, conversas, avisos = null, 
   };
   // What home removed from a card's folder, the copy here loses too: seven days after the end, when it says it cleaned, and the old plan when the card changed repository.
   // This runs after every write, also one that changed nothing, so the card is read again.
+  // A repeated request skips the write and its ownership check, so whose card it is is checked here again.
   async function written(c, name, args) {
     if (!["mudar", "mudarComAntes"].includes(name)) return;
     const [told, change] = args[2]?.event ?? [];
-    if (told === SWAPPED && (await lerCard(banco, args[0]))?.repo === change.to) {
+    if (told !== SWAPPED && !args[1]?.limpoEm) return;
+    const card = await lerCard(banco, args[0]);
+    if (card?.computer !== c.id) return;
+    if (told === SWAPPED && card.repo === change.to) {
       const gone = removePlan(raiz, args[0]);
       if (gone.length) await sincronizar({ raiz, mensagem: `Remove the old plan of card ${args[0]}`, apenas: gone });
     }
     if (!args[1]?.limpoEm) return;
-    const card = await lerCard(banco, args[0]), { removidos } = apagarPastas(raiz, card);
+    const { removidos } = apagarPastas(raiz, card);
     if (removidos.length) await sincronizar({ raiz, mensagem: "Remove old card folders", apenas: removidos });
   }
   // Whoever asked is no longer waiting for the answer: the card says it, and the notice reaches the phone.

@@ -26,7 +26,7 @@ test('requests: confirmation, what blocks, what is ready; same subject once', ()
   assert.deepEqual(chaves({ tarefas }), ['responder-3-q9', 'aprovar-2-', 'pr-1-']);
   assert.deepEqual(chaves({ tarefas, confirmacoes: [conf('a', 'aprovar', 2), conf('b', 'lembrar')] }), ['conf-a', 'conf-b', 'responder-3-q9', 'pr-1-'], 'o plano da 2 aparece só na confirmação');
   assert.deepEqual(chaves({ tarefas, confirmacoes: [conf('a', 'lembrar', 2)] }).includes('aprovar-2-'), true);
-  assert.equal(chaves({ tarefas, confirmacoes: [conf('a', 'trocar-repo', 2)] }).includes('aprovar-2-'), false, 'a troca de repo refaz o plano');
+  assert.equal(chaves({ tarefas, confirmacoes: [conf('a', 'trocar-repo', 2)] }).includes('aprovar-2-'), false, 'a change of repo redoes the plan');
   assert.deepEqual(chaves({}), []);
 });
 

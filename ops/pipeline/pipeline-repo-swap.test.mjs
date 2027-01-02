@@ -162,6 +162,14 @@ comBanco("the mode: the team's is chosen again, the owner's stays, and quick cho
   const picked = await m.planned(); await m.esteira.trocarNivel({ numero: picked.numero, nivel: "rapida" });
   let c = await m.swap(picked); assert.deepEqual([c.nivel, c.exigePlano], ["rapida", false]);
   assert.equal((await done(picked)).etapa, "dev");
+
+  // Approved, then quick: no new approval is asked, and what was approved was the old project's instructions.
+  await m.esteira.cancelar(picked.numero);
+  const both = await m.planned(); await m.esteira.aprovar(both.numero); await m.esteira.trocarNivel({ numero: both.numero, nivel: "rapida" });
+  await m.swap(both); await done(both); await m.esteira.tique();
+  await ate(() => m.chamadas.some((x) => x.etapa === "dev" && x.card.numero === both.numero && x.card.repo === NEW));
+  const dev = m.chamadas.findLast((x) => x.card.numero === both.numero).texto;
+  assert.deepEqual([dev.includes(join("Projects", "loja", "INSTRUCOES.md")), dev.includes("instrucoes-aprovadas.md")], [true, false]);
 });
 
 comBanco("refused, and the task stays exactly as it was", async (t, banco) => {
