@@ -90,7 +90,7 @@
 .ligar-pe>small{flex:1;font-size:13px;color:var(--muted)}
 .ligar-pe>.ligar-msg{flex:1 0 100%;margin:0;font-size:14px;white-space:normal}
 .ligar .ligar-pe .text-button{min-height:44px;padding:0 18px;border-radius:10px;font-size:14px}
-.ligar .ligar-pe .ligar-pessoas{display:inline-flex;align-items:center;color:var(--on-accent);text-decoration:none}
+.ligar .ligar-pe .ligar-pessoas{display:inline-flex;align-items:center;justify-content:center;color:var(--on-accent);text-decoration:none}
 .ligar .secondary-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:var(--ink);font-size:14px;font-weight:650;text-decoration:none}
 .ligar .secondary-button:hover{background:var(--hover)}
 

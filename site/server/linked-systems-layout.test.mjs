@@ -380,6 +380,15 @@ test('connected with a pasted token: the last step asks for each person\'s token
   assert.match(await box.innerText(), /Falta colar o token de cada pessoa, na ficha dela em Pessoas\./);
   assert.doesNotMatch(await box.innerText(), /um link só dela/);
   await photo(page, 'token-done');
+  // On a phone the footer buttons stretch: the label of the link stays in the middle, as in the ones that are buttons.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const offCentre = await box.getByRole('link', { name: 'Abrir Pessoas' }).evaluate((a) => {
+    const range = document.createRange(); range.selectNodeContents(a);
+    const text = range.getBoundingClientRect(), link = a.getBoundingClientRect();
+    return Math.abs((text.left + text.right) - (link.left + link.right)) / 2;
+  });
+  assert.ok(offCentre < 1, `label ${offCentre}px off the centre`);
+  await photo(page, 'token-done-390');
 });
 
 test('each step shows the name and the logo of the system; the name in the field is the one that stays', OPTIONS, async (t) => {
