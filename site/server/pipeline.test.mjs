@@ -1214,6 +1214,9 @@ test('every POST route switch serves is in list; Conferido reaches pipeline', as
   const r = await post(url, '/api/esteira/conferido', dono, csrf, { numero: 6 });
   assert.equal(r.status, 200);
   assert.deepEqual(chamadas.filter(([nome]) => nome === 'conferido'), [['conferido', 6]]);
+  // The change of repo checks whose task it is: the person comes from the session, never from the body.
+  assert.equal((await post(url, '/api/esteira/trocar-repo', dono, csrf, { numero: 6, repo: 'acme/loja', pessoa: 'outra' })).status, 200);
+  assert.deepEqual(chamadas.filter(([nome]) => nome === 'swapRepo'), [['swapRepo', { numero: 6, repo: 'acme/loja', pessoa: 'gustavo' }]]);
 });
 
 // The new board: what each card says of progress, mode and time, list count and how many queries it does.

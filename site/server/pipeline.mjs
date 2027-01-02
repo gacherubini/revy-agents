@@ -46,7 +46,7 @@ import { timeStrip } from "../../ops/pipeline/time-strip.mjs";
 import { teamKey, teamVersion } from '../public/team-dismiss.mjs';
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
-  "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
+  "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar", "/api/esteira/trocar-repo",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/arrumar", "/api/esteira/decidir", "/api/esteira/retomar",
   "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/conta", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto", "/api/esteira/main-quebrou", "/api/esteira/chat/cuidando/parar",
   "/api/esteira/computador/pedir", "/api/esteira/computador/remover",
