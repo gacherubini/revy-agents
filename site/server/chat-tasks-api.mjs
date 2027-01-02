@@ -34,7 +34,7 @@ import { linkDaTarefa } from "../../ops/pipeline/path.mjs";
 import { DESFAZER, PARADO_PELO_DONO, RELEVANTE_ABERTO, discordanciasAbertas, ehUmSim } from "../../ops/pipeline/pipeline.mjs";
 import { normalizar, ordemCurta } from "../../ops/pipeline/owner-speech.mjs";
 import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
-import { asksSwap, chooseRepo } from "../../ops/pipeline/repo-choice.mjs";
+import { asksSwap, chooseRepo, ownWords } from "../../ops/pipeline/repo-choice.mjs";
 import { relatoDoCard } from "../../ops/pipeline/status-report.mjs";
 import { opcaoDeCriar, pedeRepoNovo } from "../../ops/pipeline/new-repo.mjs";
 import { chatLigado, configMcpTarefas, ehDeTarefa } from "../../ops/pipeline/tasks-tools.mjs";
@@ -271,7 +271,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
     ...(c.repo && { repo: c.repo }), ...(c.motivo && { motivo: c.motivo }), ...(c.pr && { pr: c.pr }), espera_o_dono: c.acao ?? null });
 
   // What the owner wrote in this message, as the card quotes it: what they pasted may carry hidden text.
-  const falasDoDono = (t) => cortar(soVisivel(t.falas().join("\n\n")), 8000);
+  const falasDoDono = (t, falas = t.falas()) => cortar(soVisivel(falas.join("\n\n")), 8000);
 
   // The request the card gets: what the chat understood, marked as its own, and the owner's message as they wrote it.
   function corpoDoPedido(t, pedido) {
@@ -291,7 +291,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
 
   // Where a new task goes (chooseRepo). Without one the agent indicated, the conversation's, except for a new project.
   async function repoOfNew(t, repo, pedido) {
-    const indicated = typeof repo === "string" ? repoValido(repo.trim()) : null, now = t.falas().join("\n"), newProject = pedeRepoNovo(pedido) || pedeRepoNovo(now), own = t.repo?.() ?? null;
+    const indicated = typeof repo === "string" ? repoValido(repo.trim()) : null, now = t.falas(), newProject = pedeRepoNovo(pedido) || pedeRepoNovo(now.join("\n")), own = t.repo?.() ?? null;
     if (!indicated) return { repo: newProject ? null : own };
     const before = ((await antesDaFala(t)) ?? []).filter((m) => m.papel === "user").slice(-10).map((m) => semFormatoDoPainel(m.texto));
     return { indicated, ...chooseRepo({ indicated, now, before, ...(await reposFor(t)), used: await usedHere(t), own, newProject }) };
@@ -324,7 +324,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       const choice = await repoOfNew(t, repo, pedido);
       const tarefa = {
         titulo: pedido.split("\n")[0].trim().slice(0, 200), resumo: pedido, pedido: corpoDoPedido(t, pedido),
-        ...choiceFields(choice), falaDoDono: falasDoDono(t),
+        ...choiceFields(choice), falaDoDono: falasDoDono(t, ownWords(t.falas())), // picks a repo: without the question they answered
         // The quick one skips plan approval: only the owner chooses it, on screen.
         nivel: modo === "normal" || modo === "cuidadosa" ? modo : null, escolha: t.escolha ?? {},
       };
@@ -384,7 +384,7 @@ export function criarTarefasDoChat({ raiz, banco, rotas, historico = async () =>
       const c = await doDono(t, numero), to = typeof repo === "string" ? repoValido(repo.trim()) : null;
       if (!to) throw erro(400, "Falta o repo novo, no formato dono/nome.");
       await rotas.checkSwap({ numero: c.numero, repo: to, pessoa: t.pessoa });
-      const asked = asksSwap({ numero: c.numero, from: c.repo, to, now: t.falas().join("\n"), ...(await reposFor(t, c.computer ?? null)), used: await usedHere(t), tied: t.sobre ?? null });
+      const asked = asksSwap({ numero: c.numero, from: c.repo, to, now: t.falas(), ...(await reposFor(t, c.computer ?? null)), used: await usedHere(t), tied: t.sobre ?? null });
       if (!asked) return pedirConfirmacao(t, { acao: "trocar-repo", card: c, dados: { repo: to } });
       contarAcao(t, `trocar-repo:${c.numero}:${to.toLowerCase()}`);
       aoTocar(t, c.numero);

@@ -1,11 +1,15 @@
 // Which repository a chat task goes to: what the owner said against what the agent indicated. Pure: who calls brings the owner's words, never the model's text, a file
 // or a page (site/server/chat-tasks-api.mjs). In doubt the task asks; the agent never goes over the owner.
+import { lerCitada } from "../../site/public/question.mjs";
 import { reposDoPedido } from "./config.mjs";
 import { pedeRepoNovo } from "./new-repo.mjs";
 import { normalizar } from "./owner-speech.mjs";
 import { SOLTAS } from "./single-repo.mjs";
 
 const key = (slug) => slug.toLowerCase();
+// An answer from the question card carries the agent's question quoted above it: only the answer is the owner's.
+export const ownWords = (messages) => [].concat(messages).map((m) => lerCitada(m)?.resposta ?? m);
+const asSent = (messages) => [].concat(messages).join("\n");
 const words = (slug) => normalizar(slug.split("/")[1]).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 // What is said all the time without being about a repository. As a piece of a name, or as a whole one, it says nothing: only owner/name does.
 const LINKING = new Set([...SOLTAS, ...("minha minhas meus nossa nossas nossos sua suas seus aos pelo pela pelos pelas num numa se sem nao sim ja so la ai eu voce ele ela isso isto aqui "
@@ -41,14 +45,14 @@ export function spokenOf(text, repos) {
 }
 
 /**
- * `indicated`: the agent's. `now`: what the owner wrote in this turn; `before`: their earlier messages, oldest first. `repos`: the ones they have; `complete`: false
+ * `indicated`: the agent's. `now`: what the owner wrote in this turn, one message or a list; `before`: their earlier messages, oldest first. `repos`: the ones they have; `complete`: false
  * when GitHub did not say them all, and then a piece of a name is not enough. `used`: by the tasks of this conversation. `own`: the conversation's.
  * Returns { repo, tentative, why } or { repo: null, options, ask }. `tentative`: refused by GitHub, the task asks. `ask`: the owner's words are in doubt, so nothing else
  * may pick one. `why`: "spoken" | "owner" | "used" | "conversation".
  */
 export function chooseRepo({ indicated, now, before = [], repos = [], complete = true, used = [], own = null, newProject = false }) {
   const universe = [...new Map([...repos, ...used, ...(own ? [own] : []), indicated].map((r) => [key(r), r])).values()], mine = key(indicated);
-  const today = spokenOf(now, universe), earlier = before.map((t) => spokenOf(t, universe)), speeches = [today, ...earlier];
+  const today = spokenOf(ownWords(now).join("\n"), universe), earlier = before.map((t) => spokenOf(ownWords(t).join("\n"), universe)), speeches = [today, ...earlier];
   const wasUsed = used.some((r) => key(r) === mine), slugOf = (k) => speeches.map((s) => s.slug(k)).find(Boolean);
   const ask = (others) => ({ repo: null, ask: true, options: [...new Set([mine, ...others])].map(slugOf) });
   const take = (k, why, tentative = false) => ({ repo: slugOf(k), why, tentative });
@@ -71,7 +75,8 @@ export function chooseRepo({ indicated, now, before = [], repos = [], complete =
 
   if (newProject) {
     // What was said before the project was asked for is about something else.
-    const from = [...before, now].findLastIndex((t) => pedeRepoNovo(String(t)));
+    // Read with the quoted question: a "yes" to it asks for the project too.
+    const from = [...before, asSent(now)].findLastIndex((t) => pedeRepoNovo(String(t)));
     return [...earlier, today].slice(Math.max(from, 0)).map(about).find(Boolean) ?? { repo: null, ask: true, options: ask([...today.all]).options };
   }
   // Newest first: now, the message just before, then the older ones. If now may be about the indicated one, what was said before about others does not answer it.
@@ -86,8 +91,9 @@ export function chooseRepo({ indicated, now, before = [], repos = [], complete =
 
 /** The owner's message of now asks for the change to `to` by itself: it speaks of it, of no third repository, and of no other task. Otherwise they confirm. */
 export function asksSwap({ numero, from, to, now, repos = [], complete = true, used = [], tied = null }) {
-  const universe = [...new Map([...repos, ...used, from, to].map((r) => [key(r), r])).values()], s = spokenOf(now, universe);
-  const cited = [...normalizar(now).matchAll(/#(\d{1,9})\b|\b(?:tarefas?|tasks?|cards?) (\d{1,9})\b/g)].map((m) => Number(m[1] ?? m[2]));
+  const universe = [...new Map([...repos, ...used, from, to].map((r) => [key(r), r])).values()], s = spokenOf(ownWords(now).join("\n"), universe);
+  // A task number in the quoted question counts here: it only makes the change wait for the button.
+  const cited = [...normalizar(asSent(now)).matchAll(/#(\d{1,9})\b|\b(?:tarefas?|tasks?|cards?) (\d{1,9})\b/g)].map((m) => Number(m[1] ?? m[2]));
   if ((tied !== null && tied !== numero) || cited.some((n) => n !== numero)) return false;
   if ([...s.all].some((k) => k !== key(to) && k !== key(from))) return false;
   return s.written.has(key(to)) || s.named.has(key(to)) || (complete && s.pieces.has(key(to)));

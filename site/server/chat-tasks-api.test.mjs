@@ -636,6 +636,16 @@ comBanco("repo: one GitHub refuses becomes the question; without its list a piec
   await m.asks([LOJA], "sim, cria", LOJA, { conversa: S(8), before: [{ papel: "assistant", texto: "Crio no acme/minha-loja?" }] });
 });
 
+comBanco("repo: in an answer from the question card only the answer is the owner's speech, not the question the agent asked", async (t, banco) => {
+  const m = picking(t, banco), card = (q, a) => `> ${q}\n\n${a}`, mine = card(`Crio a tarefa no ${LOJA}?`, "Não, em outro");
+  await m.asks([LOJA], mine, LOJA);
+  await m.asks([LOJA], card("O README cita a minha loja. Sigo?", "sim"), LOJA, { conversa: S(6) });
+  await m.asks([LOJA], "sim, cria", LOJA, { before: [mine], conversa: S(7) });
+  await m.asks([LOJA], ["arruma o rodapé", mine], LOJA, { conversa: S(8) });
+  await m.goes(PAINEL, card(`Crio no ${LOJA}?`, "não"), LOJA, { own: PAINEL, conversa: S(9) });
+  await m.goes(LOJA, card("Em qual repo?", "na loja"), LOJA, { conversa: S(2) });
+});
+
 comBanco("repo: the answer says where the task is and that it can change; the list that waits keeps the repo or the options, also one written before", async (t, banco) => {
   const m = picking(t, banco, { github: [LOJA, PAINEL, "acme/app-web", "acme/app-celular"] });
   assert.match((await m.goes(LOJA, "arruma a loja", LOJA)).texto, /no repo acme\/minha-loja: .*trocar o repo antes de o código começar/);
@@ -693,7 +703,7 @@ comBanco("change of repo: at once only if the message of now speaks of the new o
     const [x, ...rest] = await m.abertas();
     assert.deepEqual([x.tipo, x.numero, x.pergunta, x.sim, rest.length], ["trocar-repo", c.numero, `Trocar o repo da tarefa #${c.numero} para ${LOJA}? O plano vai ser refeito no repo novo.`, "Trocar o repo", 0]);
   };
-  for (const [said, more] of [["troca o repo dela"], ["não é no painel, é na loja"], [`a #${other.numero} é na loja`], ["é na loja", { sobre: other.numero }], ["isso é do lojista"]]) await waits(said, more);
+  for (const [said, more] of [["troca o repo dela"], [`> Troco essa tarefa para o ${LOJA}?\n\nNão`], [`> Troco a #${other.numero}?\n\né na loja`], ["não é no painel, é na loja"], [`a #${other.numero} é na loja`], ["é na loja", { sobre: other.numero }], ["isso é do lojista"]]) await waits(said, more);
   m.seen.github = null; await waits("é na loja"); m.seen.github = [LOJA, PAINEL];
   writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), idioma: "en" }));
   const [en] = await m.abertas();
