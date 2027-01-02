@@ -53,6 +53,7 @@
   "ops/connections/personal-whatsapp/service.test.mjs": 4,
   "ops/files/documents.test.mjs": 9,
   "ops/files/presentation.test.mjs": 3,
+  "ops/observability/activity.test.mjs": 5,
   "ops/observability/reading.test.mjs": 5,
   "ops/open-source/runner.test.mjs": 4,
   "ops/operations/backup-lock.test.mjs": 3,

@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { adicionarPessoa, salvarPessoa, salvarAgentesDaPessoa } from './people.mjs';
+import { bancoDeTeste, semBanco } from '../../ops/tests/database-fixture.mjs';
+import { writeTurns } from '../../ops/observability/reading-fixture.mjs';
 import { definirSenha, lerSenhas } from '../../ops/people/password.mjs';
 import { lerPessoas, remover } from '../../ops/people/person.mjs';
 import { montarConfig } from '../../ops/agent/config.mjs';
@@ -22,16 +24,15 @@ async function fixture(t) {
  return raiz;
 }
 async function subir(t, raiz, extra = {}) {
- const sync = [], consultas = [];
- const uso = { listar: async (filtro) => { consultas.push(filtro); return [{ pessoa: 'ana', tipo: 'tool', alvo: 'linear__list_issues', modo: 'leitura', resultado: 'ok', hash: 'a'.repeat(64), quando: '2026-10-19T14:00:00.000Z' }]; } };
- const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: a => { sync.push(a); return { status: 'ok' }; }, pausaSync: 0, uso, ...extra });
+ const sync = [];
+ const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: a => { sync.push(a); return { status: 'ok' }; }, pausaSync: 0, ...extra });
  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
  const url = `http://127.0.0.1:${s.address().port}`;
  const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) });
  const auth = { cookie: entrada.headers.get('set-cookie').split(';')[0] };
  const csrf = (await (await fetch(url + '/api/pessoas', { headers: auth })).json()).csrf;
  const post = (rota, corpo, h = { 'x-painel-csrf': csrf }) => fetch(url + rota, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', ...h }, body: JSON.stringify(corpo) });
- return { url, auth, post, sync, consultas };
+ return { url, auth, post, sync };
 }
 
 test('People screen: session, csrf and origin; page with rail lit on People', async t => {
@@ -84,16 +85,29 @@ test('save refuses outsider, invalid exception and removing last owner, without 
  assert.equal(sync.length, 0);
 });
 
-test('use log: per registered person; database down becomes 503 with sentence', async t => {
- const raiz = await fixture(t); const { url, auth, consultas } = await subir(t, raiz);
- const d = await (await fetch(url + '/api/pessoas/uso?pessoa=ana', { headers: auth })).json();
- assert.equal(d.uso[0].alvo, 'linear__list_issues');
- assert.deepEqual(consultas, [{ pessoa: 'ana', limite: 50 }]);
- assert.equal((await fetch(url + '/api/pessoas/uso?pessoa=bia', { headers: auth })).status, 404);
- const fora = await subir(t, raiz, { uso: { listar: async () => { throw Object.assign(new Error('Banco fora do ar. Avise o Gustavo.'), { status: 503 }); } } });
- const r = await fetch(fora.url + '/api/pessoas/uso?pessoa=ana', { headers: fora.auth });
+test('activity: per registered person and allowed period; English only touches our failure sentence; database down becomes 503', async t => {
+ const raiz = await fixture(t), asked = [], items = [{ tipo: 'conversa', titulo: 'O modelo demorou demais.', erro: 'O modelo demorou demais.' }];
+ const { url, auth } = await subir(t, raiz, { activity: async o => { asked.push(o); return items; } }), read = (q, h = auth) => fetch(url + '/api/pessoas/activity?' + q, { headers: h });
+ assert.deepEqual((await (await read('pessoa=ana')).json()).items, items);
+ const en = (await (await read('pessoa=ana&dias=30', { cookie: auth.cookie + '; painel_idioma=en' })).json()).items[0];
+ assert.equal(en.titulo, 'O modelo demorou demais.', 'the title belongs to the person'); assert.notEqual(en.erro, en.titulo);
+ assert.deepEqual(asked, [7, 30].map(days => ({ person: 'ana', days, now: AGORA })));
+ assert.equal((await read('pessoa=bia')).status, 404);
+ assert.equal((await read('pessoa=ana&dias=400')).status, 400);
+ const fora = await subir(t, raiz, { activity: async () => { throw Object.assign(new Error('Banco fora do ar. Avise o Gustavo.'), { status: 503 }); } });
+ const r = await fetch(fora.url + '/api/pessoas/activity?pessoa=ana', { headers: fora.auth });
  assert.equal(r.status, 503);
  assert.match((await r.json()).erro, /Banco fora do ar/);
+});
+
+test('activity: read from the database, with the name the routine has today', { skip: semBanco }, async t => {
+ const raiz = await fixture(t), database = await bancoDeTeste(t, { migrado: true });
+ await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { rotinas: true } }));
+ await writeFile(arquivoCrons(raiz), JSON.stringify([{ id: 'posts', pessoa: 'ana', nome: 'Ideias de posts', horario: '0 9 * * *', mensagem: 'x', canal: 'whatsapp' }]));
+ await writeTurns(database, [{ quando: new Date(AGORA - 36e5).toISOString(), canal: 'rotina', rotina: 'posts' }, { quando: new Date(AGORA - 72e5).toISOString(), canal: 'whatsapp' }]);
+ const { url, auth } = await subir(t, raiz, { banco: async () => database });
+ const { items } = await (await fetch(url + '/api/pessoas/activity?pessoa=ana', { headers: auth })).json();
+ assert.deepEqual(items.map(i => [i.tipo, i.titulo]), [['rotina', 'Ideias de posts'], ['conversa', null]]);
 });
 
 test('adding by screen: name becomes unaccented profile, mobile with area code becomes +55, repeated refused', async t => {

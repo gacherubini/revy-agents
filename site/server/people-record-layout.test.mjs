@@ -1,5 +1,5 @@
 // Person sheet in browser: no focus ring on edges, no timesheet when not configured, connected accounts
-// grouped by email, usage log grouped by day and collapsed, no horizontal scroll on phone.
+// grouped by email, activity grouped by day, no horizontal scroll on phone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -19,18 +19,14 @@ const AGORA = Date.parse('2026-12-10T15:00:00Z');
 const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(o) });
 const foto = async (p, nome) => { if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, nome + '.png'), fullPage: true }); };
 
-// Test usage, newest to oldest: 4 Gmail queries in a row today, a write, yesterday and earlier days.
+// What Ana did, newest first: a conversation that worked, one that failed, each kind once, and many routines on an earlier day.
 const iso = (dia, hora) => `2026-12-${dia}T${hora}:00.000Z`;
-const USO = [
-  ...[40, 30, 20, 10].map(m => ({ tipo: 'tool', alvo: 'composio__GMAIL_FETCH_EMAILS', modo: 'leitura', resultado: 'ok', quando: iso('10', `14:${m}`) })),
-  { tipo: 'tool', alvo: 'composio__GMAIL_SEND_EMAIL', modo: 'escrita', resultado: 'ok', passou: 'sozinho', conta: 'Pessoal', destino: 'maria@x.com', quando: iso('10', '13:00') },
-  { tipo: 'tool', alvo: 'brain__ler', modo: 'leitura', resultado: 'ok', quando: iso('10', '12:00') },
-  { tipo: 'tool', alvo: 'web_search', modo: 'leitura', resultado: 'erro', quando: iso('09', '18:00') },
-  { tipo: 'tool', alvo: 'web_search', modo: 'leitura', resultado: 'ok', quando: iso('09', '17:00') },
-  { tipo: 'tool', alvo: 'brain__ler', modo: 'leitura', resultado: 'ok', quando: iso('07', '12:00') },
-  { tipo: 'tool', alvo: 'brain__ler', modo: 'leitura', resultado: 'ok', quando: iso('05', '12:00') },
-  { tipo: 'tool', alvo: 'brain__ler', modo: 'leitura', resultado: 'ok', quando: iso('04', '12:00') },
-  { tipo: 'tool', alvo: 'brain__ler', modo: 'leitura', resultado: 'ok', quando: iso('03', '12:00') },
+const DID = [
+  { tipo: 'conversa', quando: iso('10', '14:40'), agente: 'revy', canal: 'painel', titulo: 'Orçamento de março', n: 14, falhas: 0, usou: ['composio__GMAIL_FETCH_EMAILS', 'composio__GMAIL_SEND_EMAIL', 'web_search'] },
+  { tipo: 'acao', quando: iso('10', '13:00'), agente: 'revy', alvo: 'composio__GMAIL_SEND_EMAIL', script: false, resultado: 'ok', passou: 'sozinho', conta: 'Pessoal', destino: 'maria@x.com', n: 2 },
+  { tipo: 'tarefa', quando: iso('10', '12:00'), agente: 'revy', titulo: 'Nova tela', numero: 7, estado: 'pr-pronta' },
+  { tipo: 'conversa', quando: iso('09', '18:00'), agente: 'revy', canal: 'whatsapp', titulo: null, n: 1, falhas: 1, falhou: true, motivo: 'tempo', erro: 'O modelo demorou demais.', usou: [] },
+  ...Array.from({ length: 21 }, (_, i) => ({ tipo: 'rotina', quando: iso('07', `12:${59 - i}`), agente: 'revy', titulo: `Rotina ${i}`, n: 1, ms: 120_000, falhas: 0, usou: [] })),
 ];
 
 async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana', aba = 'acesso', aprovacoes, pessoas, regenerarConfig } = {}) {
@@ -49,8 +45,8 @@ async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana', aba = 
     const r = tk.action === 'list' ? { data: { results: Object.fromEntries(Object.entries(contas).map(([k, v]) => [k, { status: 'active', accounts: v }])) } } : { data: {} };
     return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } });
   };
-  const uso = { listar: async () => USO };
-  const s = criarServidor({ raiz, senha: 'x', env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env }, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), ...(aprovacoes && { aprovacoes }), ...(regenerarConfig && { regenerarConfig }) });
+  const asked = [], activity = async o => { asked.push(o.days); return o.person === 'ana' ? DID : []; };
+  const s = criarServidor({ raiz, senha: 'x', env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env }, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, activity, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), ...(aprovacoes && { aprovacoes }), ...(regenerarConfig && { regenerarConfig }) });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -65,7 +61,7 @@ async function subir(t, { env = {}, largura = 1440, tema, pessoa = 'ana', aba = 
   await page.request.post(url + '/api/composio/atualizar', { headers: { 'x-painel-csrf': csrf }, data: {} });
   await page.goto(`${url}/pessoas?pessoa=${pessoa}&aba=${aba}`);
   await page.waitForSelector('#ficha:not([hidden]) #ficha-nome:not(:empty)');
-  page.raiz = raiz;
+  page.raiz = raiz; page.asked = asked;
   return page;
 }
 
@@ -114,37 +110,36 @@ test('collaborator: without office account list', { skip: !CHROME, timeout: 6000
   assert.equal(await p.locator('#contas-pessoa').isVisible(), false);
 });
 
-test('use log: per day, collapsed, consecutive joined, detail in line', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { pessoa: 'ana', aba: 'atividade' });
-  const linhas = p.locator('#uso .uso-linha');
-  assert.match(await linhas.nth(1).innerText(), /Fez algo em \S+ · agiu sozinho/);
-  assert.equal(await linhas.nth(1).locator('.uso-destino').textContent(), 'maria@x.com · Pessoal');
-  await linhas.first().waitFor();
-  assert.deepEqual(await p.locator('#uso .uso-dia h4').allTextContents(), ['Hoje', 'Ontem']);
-  assert.equal(await linhas.count(), 5, 'só as 5 mais recentes');
-  // 4 queries in a row to same app become a line with count; write stays apart.
-  const gmail = linhas.filter({ hasText: 'Consultou' }).first();
-  assert.match(await gmail.locator('summary').textContent(), /4 vezes/);
-  assert.equal(await gmail.locator('.uso-detalhe li').count(), 4);
-  assert.equal(await gmail.locator('.uso-detalhe').isVisible(), false, 'detalhe fechado');
-  await gmail.locator('summary').click();
-  assert.equal(await gmail.locator('.uso-detalhe').isVisible(), true);
-  assert.match(await gmail.locator('.uso-detalhe').first().textContent(), /GMAIL_FETCH_EMAILS/);
-  // One line per action: none breaks in two inside summary on desktop.
-  const alturas = await linhas.locator('summary').evaluateAll(l => l.map(s => s.getBoundingClientRect().height));
-  assert.ok(alturas.every(h => h < 64), `linhas curtas: ${alturas}`);
-  const mais = p.locator('#uso-mais');
-  assert.equal(await mais.textContent(), 'Ver mais (4)');
-  await mais.click();
-  assert.equal(await linhas.count(), 9);
-  assert.deepEqual(await p.locator('#uso .uso-dia h4').allTextContents(), ['Hoje', 'Ontem', '7 de dezembro', '5 de dezembro', '4 de dezembro', '3 de dezembro']);
-  assert.equal(await mais.textContent(), 'Ver menos');
-  await mais.click();
-  assert.equal(await linhas.count(), 5);
-  // Update keeps reading again.
-  await p.click('#uso-atualizar');
-  await linhas.first().waitFor();
-  assert.equal(await linhas.count(), 5);
+test('Activity: by day with a summary, the reason only on what failed, filters with counts, period and Show more', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'ana', aba: 'atividade' }), rows = p.locator('#activity .act-row');
+  await rows.first().waitFor();
+  await foto(p, 'activity-1440');
+  assert.deepEqual(await p.locator('.act-head').evaluateAll(l => l.map(h => [...h.children].map(c => c.textContent))), [['Hoje', '1 conversa, 1 tarefa, 1 ação'], ['Ontem', '1 conversa'], ['7 de dezembro', '21 rotinas']]);
+  const text = async i => [await rows.nth(i).locator('strong').textContent(), await rows.nth(i).locator('small').textContent()];
+  assert.deepEqual(await text(0), ['Falou sobre “Orçamento de março”', '14 respostas, usou Gmail e a web']);
+  assert.deepEqual(await text(1), ['Enviou um e-mail pelo Gmail', 'Agiu sozinho, para maria@x.com, pela conta Pessoal, 2 vezes']);
+  assert.deepEqual(await text(2), ['Tarefa “Nova tela”', 'Pull request pronta para revisar']);
+  assert.deepEqual(await text(3), ['Falou com Revy no WhatsApp', 'Falhou: O modelo demorou demais para responder']);
+  assert.deepEqual(await text(4), ['Rotina “Rotina 0”', 'Levou 2 min']);
+  assert.equal(await p.locator('.act-failed').count(), 1);
+  assert.equal(await rows.first().locator('.rosto.tom-revy img').getAttribute('src'), '/characters/revy-face.png');
+  assert.equal(await rows.count(), 20);
+  await p.getByRole('button', { name: 'Mostrar mais' }).click();
+  assert.equal(await rows.count(), 25);
+  assert.equal(await p.evaluate(() => [...document.querySelectorAll('.act-row')].indexOf(document.activeElement)), 20, 'the focus goes to the first new row');
+  assert.deepEqual(await p.locator('.act-pill').allTextContents(), ['Tudo 25', 'Conversas 2', 'Tarefas 1', 'Rotinas 21', 'Ações 1']);
+  await p.getByRole('button', { name: 'Tarefas 1' }).click();
+  assert.equal(await rows.count(), 1);
+  assert.equal(await p.evaluate(() => document.activeElement.textContent), 'Tarefas 1');
+  await p.getByLabel('Período').selectOption('30');
+  await rows.first().waitFor();
+  assert.deepEqual(p.asked, [7, 30]);
+});
+
+test('Activity: with nothing in the period says so, and the period can still change', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { pessoa: 'chefe', aba: 'atividade' });
+  await p.getByText('Nada neste período.').waitFor();
+  assert.equal(await p.getByLabel('Período').isVisible(), true);
 });
 
 test('390 px phone: record does not scroll sideways, accounts and log open', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -154,9 +149,9 @@ test('390 px phone: record does not scroll sideways, accounts and log open', { s
   const acesso = await medir();
   assert.ok(acesso.rolagem <= acesso.largura, `acesso: scrollWidth ${acesso.rolagem} > ${acesso.largura}`);
   await p.click('#aba-atividade');
-  await p.locator('#uso .uso-linha').first().waitFor();
-  await p.locator('#uso-mais').click();
-  for (const s of await p.locator('#uso .uso-linha summary').all()) await s.click();
+  await p.locator('#elenco button').filter({ hasText: 'Ana' }).click();
+  await p.locator('#activity .act-row').first().waitFor();
+  await foto(p, 'activity-390');
   const { rolagem, largura } = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth, largura: document.documentElement.clientWidth }));
   assert.ok(rolagem <= largura, `scrollWidth ${rolagem} > ${largura}`);
   const fora = await p.evaluate(() => [...document.querySelectorAll('.ficha *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 ).map(e => e.tagName + '.' + e.className).slice(0, 5));
@@ -284,18 +279,6 @@ test('collaborator with "agir sem aprovação": record lists, read only, what th
   assert.match(await p.locator('#agir-explica').textContent(), /scripts que rodam um programa no computador onde o Revy Agents está/);
   const dono = await subir(t, { pessoa: 'chefe', aba: 'atividade', aprovacoes, pessoas });
   assert.equal(await dono.locator('#sozinha').isVisible(), false);
-});
-
-test('Activity: line starts with agent face, in its color, badge says type; unnoted agent keeps app mark', { skip: !CHROME, timeout: 60000 }, async t => {
-  USO.unshift({ tipo: 'tool', alvo: 'composio__GMAIL_SEND_EMAIL', modo: 'escrita', resultado: 'ok', agente: 'revy', quando: iso('10', '14:50') });
-  t.after(() => { USO.shift(); });
-  const p = await subir(t, { pessoa: 'ana', aba: 'atividade' });
-  const linhas = p.locator('#uso .uso-linha');
-  await linhas.first().waitFor();
-  assert.equal(await linhas.first().locator('.rosto.tom-revy img').getAttribute('src'), '/characters/revy-face.png');
-  assert.equal(await linhas.first().locator('.tipo-escrita').count(), 1);
-  assert.match(await linhas.first().textContent(), /Fez algo em Gmail/);
-  assert.equal(await linhas.nth(1).locator('.brand-chip').count(), 1);
 });
 
 test('edit: window shows only the end of the phone, empty name stays in the form, new name and phone show on the sheet', { skip: !CHROME, timeout: 60000 }, async t => {

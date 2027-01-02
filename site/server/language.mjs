@@ -82,8 +82,8 @@ const ROTULOS = new Set(['aviso', 'dica', 'faz', 'indisponivel']);
 const PRONTAS = { avisos: ['texto', 'motivo'], falhas: ['motivo'] };
 // A routine's time, written by descreverHorario.
 const HORARIOS = new Set(['quando', 'quandoTexto']);
-// The Monitor screen only receives our sentence in `erro`: `motivo` is a code ("modelo", "limite"), and conversation title and routine name belong to the person.
-const DO_MONITOR = /^\/api\/monitor(\/|$)/;
+// The Monitor screen and a person's activity only receive our sentence in `erro`: `motivo` is a code ("modelo", "limite"), and conversation title and routine name belong to the person.
+const DO_MONITOR = /^\/api\/(?:monitor|pessoas\/activity)(\/|$)/;
 const soOErro = (idioma, v, campo) => (typeof v === 'string' ? (campo === 'erro' ? traduzirFrase(idioma, v) : v) : Array.isArray(v) ? v.map((x) => soOErro(idioma, x)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, soOErro(idioma, x, k)])) : v);
 export function traduzirResposta(idioma, caminho, valor) {
   const frases = SO_DO_SERVIDOR[idioma];
