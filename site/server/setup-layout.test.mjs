@@ -200,7 +200,8 @@ test('a system with its own login connected in the assistant: each step has its 
   await p.route('**/api/fontes/ferramentas', (r) => r.fulfill({ json: { id: 'gmail', nome: 'Gmail', marca: null, podeEquipe: true, jaEquipe: false, equipe: true, ferramentas: [{ nome: 'list_posts', titulo: 'List posts', muda: false, ligada: true }] } }));
   await p.reload();
   await p.getByRole('button', { name: 'Conectar Gmail' }).click();
-  await p.locator('#t-ligar', { hasText: 'O que os agentes podem fazer no Gmail' }).waitFor();
+  await p.locator('#t-ligar', { hasText: 'O que os agentes podem fazer' }).waitFor();
+  assert.equal(await p.locator('#ligar').getByLabel('Nome no Revy').inputValue(), 'Gmail');
   await p.locator('#ligar').getByText('O painel não tem endereço na internet, então o link de entrada não sai.').waitFor();
   assert.deepEqual(p.erros, []);
 });

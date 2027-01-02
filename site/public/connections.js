@@ -51,7 +51,7 @@ filtro.value = termo; // /conexoes?app=github (the Monitor's "Reconnect") opens 
 const dialogo = document.getElementById('ligar');
 const dialogTitle = document.getElementById('t-ligar');
 let teamContext = {}; // what the team's login needs: an address on the internet
-const ligar = criarLigarApp({ api, aoLigar: () => atualizar(), embutido: true, aoFechar: () => dialogo.close(), onTitle: (t) => { dialogTitle.textContent = t; }, context: () => teamContext });
+const ligar = criarLigarApp({ api, aoLigar: () => atualizar(), embutido: true, aoFechar: () => dialogo.close(), onTitle: (t, step) => { dialogTitle.textContent = t; document.getElementById('passo-ligar').textContent = step; }, context: () => teamContext });
 dialogo.append(ligar);
 document.getElementById('fechar-ligar').addEventListener('click', () => dialogo.close());
 dialogo.addEventListener('click', (e) => { if (e.target === dialogo) dialogo.close(); });

@@ -176,7 +176,7 @@
   "site/server/leads-board-layout.test.mjs": 43,
   "site/server/learns-layout.test.mjs": 30,
   "site/server/linked-system-identity.test.mjs": 6,
-  "site/server/linked-systems-layout.test.mjs": 26,
+  "site/server/linked-systems-layout.test.mjs": 48,
   "site/server/long-chat-reply-layout.test.mjs": 32,
   "site/server/long-chat-scroll-layout.test.mjs": 22,
   "site/server/map-in-english-layout.test.mjs": 14,

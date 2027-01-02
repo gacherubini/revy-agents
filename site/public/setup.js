@@ -278,7 +278,7 @@ async function lerApps() {
 }
 const dialogo = $('ligar');
 // Connected an app (the agents' GitHub account too): rereads the settings, which say whether GitHub is complete.
-const ligar = criarLigarApp({ api, aoLigar: async () => { await recarregar(); await lerApps(); }, embutido: true, aoFechar: () => dialogo.close(), onTitle: (t) => { $('t-ligar').textContent = t; }, context: () => teamContext });
+const ligar = criarLigarApp({ api, aoLigar: async () => { await recarregar(); await lerApps(); }, embutido: true, aoFechar: () => dialogo.close(), onTitle: (t, step) => { $('t-ligar').textContent = t; $('passo-ligar').textContent = step; }, context: () => teamContext });
 dialogo.append(ligar);
 $('fechar-ligar').addEventListener('click', () => dialogo.close());
 dialogo.addEventListener('click', (e) => { if (e.target === dialogo) dialogo.close(); });

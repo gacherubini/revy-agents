@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { findChrome } from '../../ops/files/files.mjs';
-import { SYSTEM, SYSTEM_MCP, SYSTEM_RELEASED, SYSTEM_TOOLS, createFakeSystem } from '../../ops/connections/fixtures/fake-system.mjs';
+import { SYSTEM, SYSTEM_MCP, SYSTEM_RELEASED, SYSTEM_TOOLS, createFakeSystem, fakeImage, fakePage, fakeSvg } from '../../ops/connections/fixtures/fake-system.mjs';
 import { createTeamAccess } from '../../ops/connections/team-access.mjs';
 import { arquivoConexao, arquivoIntegracoes, arquivoPessoas } from '../../ops/common/paths.mjs';
 import { criarServidor } from './server.mjs';
@@ -23,8 +23,8 @@ const FIVE = {
 };
 const PEOPLE = { rui: { dono: true }, ana: { numero: '+5551900000001' }, caio: { telegram: { id: 77 } }, davi: {} };
 
-async function open(t, { systems = {}, signedIn = [], width = 1280, height = 800, domain = 'painel.test', english = false } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'linked-')), system = createFakeSystem();
+async function open(t, { systems = {}, signedIn = [], width = 1280, height = 800, domain = 'painel.test', english = false, fake = {} } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'linked-')), system = createFakeSystem(fake);
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(root, 'config')); await mkdir(join(root, 'estado/conexoes'), { recursive: true }); await writeFile(join(root, '.env'), '');
   await writeFile(arquivoPessoas(root), JSON.stringify(PEOPLE)); await writeFile(arquivoIntegracoes(root), JSON.stringify(systems));
@@ -40,21 +40,30 @@ async function open(t, { systems = {}, signedIn = [], width = 1280, height = 800
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] });
   t.after(async () => { await context.close(); s.closeAllConnections(); await new Promise((ok) => s.close(ok)); });
   await context.addCookies([{ name, value, url }, ...(english ? [{ name: 'painel_idioma', value: 'en', url }] : [])]);
-  // The system's own page: authorizes at once, or refuses.
-  let refuse = false;
-  await context.route(`${SYSTEM}/**`, (r) => {
+  // The system's own page: authorizes, at once or when `hold` says so, or refuses.
+  let refuse = false, held = Promise.resolve();
+  await context.route(`${new URL(fake.login ?? SYSTEM).origin}/**`, async (r) => {
+    await held;
     const asked = r.request().url(), q = new URL(asked).searchParams;
     r.fulfill({ status: 302, headers: { location: refuse ? `${q.get('redirect_uri')}?error=access_denied&state=${q.get('state')}` : system.approve(asked, 'rui@co') } });
   });
-  const page = await context.newPage(); page.problems = [];
+  const page = await context.newPage(); page.problems = []; page.setDefaultTimeout(10000);
   page.on('pageerror', (e) => page.problems.push(e.message));
   await page.goto(`${url}/conexoes`);
   await page.locator('.sistemas .sis-lista, .sistemas .sis-vazio').first().waitFor();
-  return { root, url, page, context, system, access, refuse: (v) => { refuse = v; }, saved: async () => JSON.parse(await readFile(arquivoIntegracoes(root), 'utf8')) };
+  return { root, url, page, context, system, access, refuse: (v) => { refuse = v; }, hold: () => { let go; held = new Promise((ok) => { go = ok; }); return go; }, saved: async () => JSON.parse(await readFile(arquivoIntegracoes(root), 'utf8')) };
 }
-const photo = async (page, name) => { if (process.env.FOTOS) { await page.evaluate(() => document.fonts.ready); await page.screenshot({ path: join(process.env.FOTOS, `${name}.png`) }); } };
+const photo = async (page, name, part = page) => { if (process.env.FOTOS) { await page.evaluate(() => document.fonts.ready); await part.screenshot({ path: join(process.env.FOTOS, `${name}.png`) }); } };
 const row = (page, name) => page.locator('.sis-linha', { hasText: name });
 const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+// A system whose login page is on its own site, which says its name and its logo.
+const ALMOXA = 'https://almoxa-api.example/mcp', ALMOXA_SITE = 'https://almoxa.example';
+const almoxa = (pages = { [`${ALMOXA_SITE}/`]: fakePage('<title>Almoxa</title><link rel="icon" href="/logo.svg">'), [`${ALMOXA_SITE}/logo.svg`]: fakeImage(fakeSvg('#0E9F8E')) }) =>
+  ({ origin: new URL(ALMOXA).origin, login: `${ALMOXA_SITE}/entrar`, serverInfo: { name: 'almoxa-mcp' }, pages });
+// The image that is really drawn, or the letter in its place.
+const logoIn = (box) => box.locator('.ligar-marca').last().evaluate(async (e) => { const i = e.querySelector('img'); await i?.decode().catch(() => {}); return i?.naturalWidth ? new URL(i.src).pathname : e.textContent; });
+const LOGO = /^\/marcas\/fontes\/almoxa_api\b.*\.svg$/;
 
 test('without Composio: the systems, what each one does, who signed in and the switch; one that asks for no login says why', OPTIONS, async (t) => {
   for (const [width, height] of [[1280, 800], [390, 844]]) {
@@ -121,12 +130,12 @@ test('connect by address with the mark: the login ends in the other tab and this
     assert.equal(await box.getByText('não tem endereço na internet').isVisible(), false);
     const other = context.waitForEvent('page');
     await box.getByRole('button', { name: 'Entrar no sistema' }).click();
-    await box.getByRole('heading', { name: 'O que os agentes podem fazer no System' }).waitFor();
+    await box.getByLabel('Nome no Revy').waitFor();
     // The other tab closes by itself or, when the browser does not let it, says that it may be closed.
     const tab = await other;
     if (!tab.isClosed()) await tab.getByText('Esta aqui pode ser fechada.').waitFor().catch((e) => { if (!tab.isClosed()) throw e; });
     assert.equal(await box.getByRole('switch').getAttribute('aria-checked'), 'true', 'the mark survived the login');
-    assert.deepEqual(await box.locator('.ligar-ferramentas > div').allInnerTexts().then((l) => l.map((x) => x.split(/\n+/))), [['Só leem', 'List hours'], ['Mudam algo', 'Add hours']]);
+    assert.deepEqual(await box.locator('.ligar-ferramentas > section').allInnerTexts().then((l) => l.map((x) => x.split(/\n+/))), [['Só leem', '1', 'Consultam, sem mudar nada.', 'List hours'], ['Mudam algo', '1', 'Continuam pedindo aprovação.', 'Add hours']]);
     assert.doesNotMatch(await box.innerText(), /nunca altera/);
     await photo(page, `tools-${width}`);
     assert.deepEqual(await saved(), {}, 'nothing before the tools are released');
@@ -148,8 +157,10 @@ test('the login does not end: the address and the choice stay for another try; t
   await box.getByLabel('Endereço MCP do sistema').fill(SYSTEM_MCP); await box.getByRole('switch').click();
   refuse(true); await box.getByRole('button', { name: 'Entrar no sistema' }).click();
   await box.getByRole('heading', { name: 'O login não terminou' }).waitFor();
+  assert.deepEqual(await box.locator('dd').allInnerTexts(), [SYSTEM_MCP, 'Você e a equipe']);
+  await photo(page, 'login-failed');
   refuse(false); await box.getByRole('button', { name: 'Tentar de novo' }).click();
-  await box.getByRole('heading', { name: 'O que os agentes podem fazer no System' }).waitFor();
+  await box.getByLabel('Nome no Revy').waitFor();
   assert.equal(await box.getByRole('switch').getAttribute('aria-checked'), 'true');
   // The first tab was closed in the middle: the one that came back does it alone.
   await page.close();
@@ -184,9 +195,10 @@ test('a login that came back to the Map goes on there; a system already in the t
   const { url, page, saved } = await open(t, { systems: FIVE }), before = await saved();
   await page.goto(`${url}/mapa?fonte=almoxa`);
   const step = page.locator('.ligar-janela');
-  await step.getByText('O que os agentes podem fazer no Almoxa').waitFor();
+  await step.getByText('O que os agentes podem fazer').waitFor();
+  assert.equal(await step.getByLabel('Nome no Revy').inputValue(), 'Almoxa');
   assert.equal(await step.getByRole('switch').count(), 0);
-  await photo(page, 'map');
+  await photo(page, 'map', step);
   await step.getByRole('button', { name: 'Cancelar' }).click();
   await step.waitFor({ state: 'detached' });
   assert.equal(await page.locator('.ligar-msg').innerText(), '');
@@ -200,12 +212,12 @@ test('a system that asks for no login: the window says why the team cannot use i
   await page.route('**/api/fontes/confirmar', (r) => { asked.push(r.request().postDataJSON()); r.fulfill({ json: { id: 'mural', liberadas: 1 } }); });
   await page.goto(`${url}/conexoes?fonte=mural`);
   const box = page.locator('#ligar');
-  await box.getByRole('heading', { name: 'Mural não pede login' }).waitFor();
-  assert.equal(await box.getByRole('switch').isDisabled(), true);
-  assert.match(await box.innerText(), /Desligado: o sistema não pede login\./);
+  await box.getByRole('heading', { name: 'O Mural não pede login' }).waitFor();
+  assert.equal(await box.getByRole('switch').count(), 0);
+  assert.match(await box.innerText(), /Dá para ligar, mas só para você\./);
   await photo(page, 'open-system');
   await box.getByRole('button', { name: 'Ligar só para mim' }).click();
-  await box.getByText('Só você usa este sistema.').waitFor();
+  await box.getByText('Não usa, porque o sistema não pede login.').waitFor();
   assert.deepEqual(asked, [{ id: 'mural', equipe: false }]);
 });
 
@@ -220,6 +232,143 @@ test('connected with a pasted token: the last step asks for each person\'s token
   assert.match(await box.innerText(), /Falta colar o token de cada pessoa, na ficha dela em Pessoas\./);
   assert.doesNotMatch(await box.innerText(), /um link só dela/);
   await photo(page, 'token-done');
+});
+
+test('each step shows the name and the logo of the system; the name in the field is the one that stays', OPTIONS, async (t) => {
+  for (const [width, height] of [[1280, 800], [390, 844]]) {
+    const { page, saved, hold } = await open(t, { width, height, fake: almoxa() }), box = page.locator('#ligar'), field = box.getByLabel('Nome no Revy');
+    const signIn = async () => {
+      await page.getByRole('button', { name: 'Ligar pelo endereço' }).click();
+      await box.getByText('Passo 1 de 3').waitFor();
+      await box.getByLabel('Endereço MCP do sistema').fill(ALMOXA); await page.keyboard.press('Enter');
+    };
+    const letIn = hold();
+    await signIn();
+    await box.getByRole('heading', { name: 'Entre no Almoxa' }).waitFor();
+    assert.match(await logoIn(box), LOGO);
+    assert.match(await box.innerText(), /Passo 2 de 3[\s\S]*Revy\s+Almoxa/);
+    await photo(page, `waiting-${width}`);
+    letIn();
+    await field.waitFor();
+    assert.deepEqual([await box.locator('h2').innerText(), await field.inputValue()], ['O que os agentes podem fazer', 'Almoxa']);
+    assert.match(await logoIn(box), LOGO);
+    await box.getByText('Passo 3 de 3').waitFor();
+    await photo(page, `named-tools-${width}`);
+    // An empty name does not go: the reason is beside the field, and nothing is saved.
+    await field.fill('  '); await box.getByRole('button', { name: 'Liberar ferramentas' }).click();
+    await box.getByRole('alert').getByText('Escreva um nome para o sistema.').waitFor();
+    assert.deepEqual([await isFocused(field), await field.getAttribute('aria-invalid'), await saved()], [true, 'true', {}]);
+    await field.fill('Outro');
+    assert.equal(await box.getByText('É assim que você e a equipe vão ver o sistema.').isVisible(), true);
+    await box.getByRole('button', { name: 'Cancelar' }).click();
+    await page.waitForFunction(() => !document.querySelector('#ligar').open);
+    assert.deepEqual(await saved(), {}, 'giving up saves nothing');
+
+    await signIn(); await field.waitFor();
+    await box.getByRole('button', { name: 'Liberar ferramentas' }).click();
+    await box.getByRole('heading', { name: 'Almoxa ligado' }).waitFor();
+    assert.match(await logoIn(box), LOGO);
+    await photo(page, `done-${width}`);
+    const names = async () => Object.values(await saved()).map((i) => [i.nome, i.namedByOwner]);
+    assert.deepEqual(await names(), [['Almoxa', undefined]], 'a name nobody touched is not the choice of the owner');
+    await box.getByRole('button', { name: 'Concluir' }).click();
+
+    await signIn(); await field.fill('Estoque da loja'); await page.keyboard.press('Enter');
+    await box.getByRole('heading', { name: 'Estoque da loja ligado' }).waitFor();
+    assert.deepEqual(await names(), [['Estoque da loja', true]]);
+    await box.getByRole('button', { name: 'Concluir' }).click();
+    await row(page, 'Estoque da loja').waitFor();
+    assert.ok(await fits(page));
+    assert.deepEqual(page.problems, []);
+  }
+});
+
+test('while nobody says the name, the window shows the address and no guess; an image that fails gives way to the letter', OPTIONS, async (t) => {
+  const { page, hold } = await open(t, { fake: almoxa({ [`${ALMOXA_SITE}/`]: () => new Promise(() => {}) }) }), box = page.locator('#ligar'), letIn = hold();
+  await page.getByRole('button', { name: 'Ligar pelo endereço' }).click();
+  await box.getByLabel('Endereço MCP do sistema').fill(ALMOXA); await page.keyboard.press('Enter');
+  await box.getByRole('heading', { name: 'Entre no sistema' }).waitFor();
+  assert.match(await box.innerText(), /Revy\s+almoxa-api\.example/);
+  assert.equal(await box.locator('.ligar-marca img').count(), 0);
+  await photo(page, 'waiting-host');
+  letIn();
+  await box.getByLabel('Nome no Revy').waitFor();
+
+  const broken = await open(t, { fake: almoxa() }), window = broken.page.locator('#ligar');
+  await broken.page.route('**/marcas/fontes/**', (r) => r.fulfill({ status: 500 }));
+  await broken.page.getByRole('button', { name: 'Ligar pelo endereço' }).click();
+  await window.getByLabel('Endereço MCP do sistema').fill(ALMOXA); await broken.page.keyboard.press('Enter');
+  await window.getByLabel('Nome no Revy').waitFor();
+  await broken.page.waitForFunction(() => document.querySelector('#ligar .ligar-marca')?.textContent === 'A');
+});
+
+test('the tools: five in sight and the rest in place; a reading that fails can be tried again, and giving up is not undone by a late answer', OPTIONS, async (t) => {
+  const { url, page } = await open(t), box = page.locator('#ligar');
+  const tools = Array.from({ length: 9 }, (_, i) => ({ nome: `t${i}`, titulo: `Tool ${i}`, muda: false, ligada: true }));
+  let answer = (r) => r.fulfill({ status: 502, json: { erro: 'O sistema não respondeu.' } });
+  await page.route('**/api/fontes/ferramentas', (r) => answer(r));
+  await page.goto(`${url}/conexoes?fonte=almoxa`);
+  await box.getByText('O sistema não respondeu.').waitFor();
+  const reply = (r) => r.fulfill({ json: { id: 'almoxa', nome: 'Almoxa', marca: null, podeEquipe: true, jaEquipe: false, equipe: false, ferramentas: tools } });
+  answer = reply;
+  await box.getByRole('button', { name: 'Tentar de novo' }).click();
+  await box.getByText('Tool 4').waitFor();
+  assert.deepEqual([await box.locator('li:visible').count(), await box.locator('.ligar-ferramentas section').count()], [5, 1]);
+  await box.getByRole('button', { name: 'Ver mais 4' }).click();
+  assert.deepEqual([await box.locator('li:visible').count(), await box.getByRole('button', { name: /Ver mais/ }).count(), await isFocused(box.getByText('Tool 5'))], [9, 0, true]);
+
+  let late; answer = (r) => { late = r; };
+  await page.goto(`${url}/conexoes?fonte=almoxa`);
+  await box.getByText('Lendo o que ele permite fazer…').waitFor();
+  await photo(page, 'reading');
+  await box.getByRole('button', { name: 'Cancelar' }).click();
+  await reply(late);
+  await page.getByRole('button', { name: 'Ligar pelo endereço' }).click();
+  await page.waitForTimeout(300);
+  assert.equal(await box.locator('h2').innerText(), 'Ligar pelo endereço');
+  assert.deepEqual(page.problems, []);
+});
+
+test('a system without an automatic login: the token is asked for with its logo, and a refused one is corrected right there', OPTIONS, async (t) => {
+  const { page } = await open(t), box = page.locator('#ligar'), sent = [];
+  let works = false;
+  await page.route('**/api/fontes/entrar', (r) => r.fulfill({ json: { pedeToken: true, id: 'folha', nome: 'Folha', marca: null } }));
+  await page.route('**/api/fontes/token', (r) => { sent.push(r.request().postDataJSON()); r.fulfill({ json: { id: 'folha' } }); });
+  await page.route('**/api/fontes/ferramentas', (r) => r.fulfill(works ? { json: { id: 'folha', nome: 'Folha', marca: null, podeEquipe: true, jaEquipe: false, equipe: true, ferramentas: [{ nome: 'list_posts', titulo: 'List posts', muda: false, ligada: true }] } } : { status: 502, json: { erro: 'O sistema recusou o token.' } }));
+  await page.getByRole('button', { name: 'Ligar pelo endereço' }).click();
+  await box.getByLabel('Endereço MCP do sistema').fill('https://folha.example/mcp'); await box.getByRole('switch').click(); await page.keyboard.press('Tab');
+  await box.getByRole('button', { name: 'Entrar no sistema' }).click();
+  await box.getByRole('heading', { name: 'Folha não tem login automático' }).waitFor();
+  const field = box.getByLabel('Seu token do Folha');
+  assert.equal(await logoIn(box), 'F');
+  assert.match(await box.innerText(), /Passo 2 de 3[\s\S]*O de cada pessoa você cola na ficha dela, em Pessoas\./);
+  await photo(page, 'token');
+  await page.keyboard.press('Enter');
+  await box.getByRole('alert').getByText('Cole o token para continuar.').waitFor();
+  await field.fill('token-errado'); await page.keyboard.press('Enter');
+  await box.getByText('O sistema recusou o token.').waitFor();
+  assert.equal(await field.inputValue(), 'token-errado');
+  works = true;
+  await field.fill('token-certo'); await page.keyboard.press('Enter');
+  assert.equal(await box.getByLabel('Nome no Revy').inputValue(), 'Folha');
+  assert.deepEqual(sent, [{ id: 'folha', token: 'token-errado' }, { id: 'folha', token: 'token-certo' }]);
+  assert.deepEqual(page.problems, []);
+});
+
+test('the window in English, from the address to the end, without Portuguese left', OPTIONS, async (t) => {
+  const { page, hold, refuse } = await open(t, { fake: almoxa(), english: true, domain: '' }), box = page.locator('#ligar'), letIn = hold();
+  const clean = async () => assert.doesNotMatch(await box.innerText(), /[ãçõáéíóú]|equipe|sistema|ligad|passo|voc/i);
+  refuse(true);
+  await page.getByRole('button', { name: 'Connect by address' }).click();
+  await box.getByLabel("The system's MCP address").fill(ALMOXA); await box.getByRole('switch').click(); await clean();
+  await page.keyboard.press('Tab'); await box.getByRole('button', { name: 'Sign in to the system' }).click();
+  await box.getByRole('heading', { name: 'Sign in to Almoxa' }).waitFor(); await clean();
+  letIn();
+  await box.getByText('You and the team').waitFor(); await clean();
+  refuse(false); await box.getByRole('button', { name: 'Try again' }).click();
+  await box.getByLabel('Name in Revy').waitFor(); await clean();
+  await box.getByRole('button', { name: 'Allow tools' }).click();
+  await box.getByRole('heading', { name: 'Almoxa connected' }).waitFor(); await clean();
 });
 
 const guideOf = (page) => page.getByRole('dialog', { name: 'Como funciona o login da equipe' });
