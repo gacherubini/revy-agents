@@ -78,7 +78,7 @@ test('dashboard: list migrates to "empresa"; one owner personal account does not
   const email = async p => (await (await p.get('/api/estado')).json()).conexoes.find(c => c.id === 'email');
   assert.deepEqual((await email(gustavo)).contas.map(c => [c.apelido, c.donaNome]), [['Contato', 'Da equipe'], ['gmail_antiga@x.com', 'Da equipe'], ['Pessoal do Gustavo', 'Gustavo']]);
   assert.deepEqual((await email(ana)).contas.map(c => c.donaNome), ['Da equipe', 'Da equipe']);
-  assert.equal((await email(gustavo)).nota, 'via Composio · 3 contas');
+  assert.deepEqual([(await email(gustavo)).via, (await email(gustavo)).nota], ['composio', undefined], 'the card lists the accounts');
   // Ana does not touch Gustavo's personal account (for her account does not even exist)
   assert.equal((await ana.post('/api/composio/renomear', { id: 'gmail_pessoal', apelido: 'Roubada' })).status, 404);
   assert.equal((await ana.post('/api/fontes/remover', { id: 'gmail', tipo: 'composio', conta: 'gmail_pessoal' })).status, 404);
@@ -138,7 +138,7 @@ test('people off with list saved by account: record stays by app and keeps remov
   assert.ok(fontes.every(f => f.contas === undefined && f.toolkit === undefined));
   assert.equal(email.removivel, true);
   assert.deepEqual(email.remocao, { tipo: 'composio', id: 'gmail' });
-  assert.equal(email.nota, 'via Composio · a@x.com');
+  assert.deepEqual([email.via, email.nota], ['composio', 'a@x.com']);
 });
 
 test('people off: remove with account answers 400 and Composio sees no removal', async t => {

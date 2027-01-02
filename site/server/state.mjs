@@ -290,7 +290,7 @@ function projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }) {
   let salvo = 0;
   if (origem === 'painel') try { salvo = statSync(arquivoConexao(raiz, 'navegador')).mtimeMs; } catch { salvo = 0; }
   return [{
-    id: 'navegador', nome: 'Navegador', navegador: true, medicao: 'sem medição',
+    id: 'navegador', nome: 'Navegador', navegador: true,
     estado: origem ? 'configurado' : 'sem token',
     ...(origem && { conta: true }),
     ...(origem && { ativo: navegadorNoGateway(estadoOpenClaw, salvo) }),
@@ -320,7 +320,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
   const doWorkspace = fontesDoWorkspace(raiz, ambiente).filter(f => !IDS_FONTES.has(f.id) && f.id !== 'navegador').map(f => {
     const falha = atividade.some(evento => evento.fonte === f.id && evento.status === 'falha' && agora - Date.parse(evento.quando) < 86400000);
     const estado = falha ? 'falha recente' : f.configurada ? 'configurado' : 'não configurado';
-    return { id: f.id, nome: f.nome, estado, medicao: 'sem medição', nota: `MCP do workspace${estado === 'configurado' ? ' · configurada, sem medição' : ''}` };
+    return { id: f.id, nome: f.nome, estado, via: 'workspace' };
   });
 
   const ativas = configurado.composio ? contas : [];
@@ -328,12 +328,13 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
   const porConta = ativas.some(c => typeof c.id === 'string');
   const nomeDe = id => pessoas.find(p => p.id === id)?.nome ?? id;
   const daConta = c => ({ id: c.id, apelido: c.apelido || c.conta || c.id, conta: c.conta ?? '', dona: c.dona ?? null, donaNome: c.dona === 'empresa' ? 'Da equipe' : c.dona ? nomeDe(c.dona) : 'Sem dona', meu: c.meu === true });
-  const nota = cs => `via Composio${porConta && cs.length > 1 ? ` · ${cs.length} contas` : cs[0]?.conta ? ` · ${cs[0].conta}` : ''}`;
+  // The account goes under the name on the card; with several, the card lists them.
+  const daComposio = cs => ({ via: 'composio', ...(!(porConta && cs.length > 1) && cs[0]?.conta && { nota: cs[0].conta }) });
   const contasDe = id => ativas.filter(c => FONTE_DO_TOOLKIT[c.toolkit] === id);
   const extras = [...new Set(ativas.filter(c => !FONTE_DO_TOOLKIT[c.toolkit]).map(c => c.toolkit))].map(toolkit => {
     const cs = ativas.filter(c => c.toolkit === toolkit);
     return {
-      id: idDoToolkit(toolkit), nome: nomeToolkit(toolkit), estado: 'configurado', medicao: 'sem medição', nota: nota(cs),
+      id: idDoToolkit(toolkit), nome: nomeToolkit(toolkit), estado: 'configurado', ...daComposio(cs),
       ...(porConta ? { toolkit, contas: cs.map(daConta), remocao: { tipo: 'composio', id: toolkit } } : { removivel: true, remocao: { tipo: 'composio', id: toolkit } }),
       ...(caminhoDaMarca(raiz, toolkit) && { marca: caminhoDaMarca(raiz, toolkit) }),
     };
@@ -347,13 +348,13 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     entraram: i.equipe ? access.list({ connection: n }).filter(a => a.state === 'in' && team.includes(a.person)).map(a => displayName(raiz, a.person)) : [],
   });
   const proprias = !temDono ? [] : Object.entries(externas).filter(([, i]) => i.login === 'oauth').map(([n, i]) => ({
-    id: idDoToolkit(n), nome: i.nome ?? n, estado: temConexao(raiz, n) ? 'conectado' : 'sem login', medicao: 'sem medição', nota: 'via login do app', removivel: true, remocao: { tipo: 'oauth', id: n }, sistema: linkedSystem(n, i),
+    id: idDoToolkit(n), nome: i.nome ?? n, estado: temConexao(raiz, n) ? 'conectado' : 'sem login', removivel: true, remocao: { tipo: 'oauth', id: n }, sistema: linkedSystem(n, i),
     ...(marcaDaFonte(raiz, n) && { marca: marcaDaFonte(raiz, n) }),
   })).filter(f => slug(f.id) && !IDS_FONTES.has(f.id) && f.id !== 'navegador');
 
   // Timesheet goes in as a row when the server has the address; the value never leaves here.
   const timesheet = String(ambiente.TS_MCP_URL ?? '').trim()
-    ? [{ id: 'timesheet', nome: 'Timesheet', estado: 'configurado', medicao: 'sem medição', nota: 'login de cada pessoa', conta: true }] : [];
+    ? [{ id: 'timesheet', nome: 'Timesheet', estado: 'configurado', via: 'workspace', nota: 'Login de cada pessoa', conta: true }] : [];
 
   const ocultar = lerCliente(raiz).ocultar;
   return [...FONTES.filter(([id]) => !ocultar.includes(id)).map(([id, nome]) => {
@@ -363,7 +364,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
     const cs = contasDe(id), conta = cs[0];
     const estado = falha ? 'falha recente'
       : configurado[id] || conta ? 'configurado'
-      : viaComposio ? 'sem medição' : 'não configurado';
+      : viaComposio ? 'sem conta' : 'não configurado';
     const chave = { composio: 'composio' }[id];
     const remocao = conta ? { tipo: 'composio', id: conta.toolkit } : chave && configurado[id] && estado !== 'não configurado' ? { tipo: 'integracao', id: chave } : null;
     return {
@@ -375,8 +376,7 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
       ...(remocao && { remocao }),
       ...(conta && porConta && { toolkit: conta.toolkit, contas: cs.map(daConta) }),
       ...(id === 'email' && coleta && { coleta }),
-      medicao: 'sem medição',
-      ...(conta ? { nota: nota(cs) } : viaComposio ? { nota: ativas.length ? 'Sem conta ligada na Composio' : 'Composio configurada; serviço sem medição' } : {}),
+      ...((conta || viaComposio) && daComposio(cs)),
       ...(id === 'modelo' ? { modelo } : {}),
     };
   }), ...projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }), ...projetarWhatsappPessoal(raiz, registro), ...timesheet, ...doWorkspace, ...extras, ...proprias];
@@ -388,7 +388,7 @@ function projetarWhatsappPessoal(raiz, registro) {
   try {
     const dono = Object.entries(registro).find(([id, perfil]) => slug(id) && perfil?.dono === true)?.[0];
     const s = dono && !whatsappEscondido(raiz) ? lerSituacoes(raiz)[dono] : null;
-    return s?.situacao === 'ligada' ? [{ id: CONTA_ZAP, nome: 'WhatsApp', estado: 'configurado', medicao: 'sem medição', nota: `Seu número, final ${s.final}` }] : [];
+    return s?.situacao === 'ligada' ? [{ id: CONTA_ZAP, nome: 'WhatsApp', estado: 'configurado', nota: `Seu número, final ${s.final}` }] : [];
   } catch { return []; }
 }
 

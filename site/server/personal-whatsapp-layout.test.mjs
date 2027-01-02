@@ -115,7 +115,7 @@ for (const [largura, altura] of [[1440, 900], [390, 844]]) {
       assert.deepEqual(lerAgentes(raiz).financas.contas, []);
       // On Map, WhatsApp becomes source, only number ending, linked only to Calendar.
       const mapa = await p.evaluate(() => fetch('/api/estado', { cache: 'no-store' }).then(r => r.json()));
-      assert.deepEqual(mapa.conexoes.find(f => f.id === 'whatsapp'), { id: 'whatsapp', nome: 'WhatsApp', estado: 'configurado', medicao: 'sem medição', nota: 'Seu número, final 1234' });
+      assert.deepEqual(mapa.conexoes.find(f => f.id === 'whatsapp'), { id: 'whatsapp', nome: 'WhatsApp', estado: 'configurado', nota: 'Seu número, final 1234' });
       assert.deepEqual(mapa.agentes.filter(a => a.contas.includes('whatsapp')).map(a => a.id), ['agenda']);
       await foto(p, `5-pronto-${sufixo}`);
 

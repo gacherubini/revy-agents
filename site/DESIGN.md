@@ -107,7 +107,7 @@ Three sizes: panel and page titles (17px, weight 650), names and controls (13px)
 
 ## Layout
 
-O mapa ocupa a janela inteira. À esquerda, a barra lateral do painel (ver abaixo); por cima do mapa: barra do mapa no topo (vistas, busca, nomes, movimento, hora da leitura, Atualizar), painel da seção à direita (390px) e ficha do nó no canto inferior esquerdo (330px). Com o painel aberto, o centro do mapa desliza para a esquerda para o grafo não ficar atrás dele.
+O mapa ocupa a janela inteira. À esquerda, a barra lateral do painel (ver abaixo); por cima do mapa: barra do mapa no topo (vistas, busca, nomes, movimento, hora da leitura, Atualizar), painel da seção à direita (390px) e ficha do nó no canto inferior esquerdo (330px, 340px numa fonte). Com o painel aberto, o centro do mapa desliza para a esquerda para o grafo não ficar atrás dele.
 
 Seções do trilho, nesta ordem: Mapa, Saúde, Consumo, Pessoas, Rotinas, Skills, Conexões, Erros, Atividade; depois Conversa e Sair. Abrir Pessoas, Rotinas, Skills ou Conexões acende só aquele tipo no mapa.
 
@@ -123,7 +123,7 @@ Não há box-shadow em painéis. Vidro (superfície a 82% com desfoque de fundo 
 
 Raios: (8px) em controles, (10px) em campos de mensagem, (14px) em painéis, trilho e ficha. Pessoas são círculos com a inicial, skills losangos, crons um anel com ponto, fontes hexágonos com a marca dentro, o agente um hexágono maior em contorno. Fonte não configurada recebe contorno e ligação tracejados e perde saturação.
 
-Serviços externos usam a marca preenchida, na cor da marca, dentro de uma pastilha nas listas (32px, raio 8px) e dentro do hexágono no mapa. Marca preta recebe fundo claro na cor da tinta. A fonte Modelo usa a marca de quem fez o modelo principal (DeepSeek para `opencode-go/deepseek-…`); sem marca conhecida, cai na do provedor. Pasta da Revy é interna e fica com o ícone de traço em ciano. Os desenhos ficam em `MARCAS`, em `galaxy.mjs` (que hoje guarda só ícones e marcas), separados de `ICONES`; no canvas eles são lidos elemento a elemento, porque a CSP barra imagem em `data:`.
+Serviços externos usam a marca preenchida, na cor da marca, dentro de uma pastilha nas listas (32px, raio 8px) e dentro do hexágono no mapa. Marca preta recebe fundo claro na cor da tinta. On the Map, a source's logo is on white in both themes: a white hexagon in the node and the connect window's white square (`ligar-marca`) in the side list (36px) and on the card (48px). A source with no logo and no icon of ours shows the first letter of its name, on the theme's grey. A fonte Modelo usa a marca de quem fez o modelo principal (DeepSeek para `opencode-go/deepseek-…`); sem marca conhecida, cai na do provedor. Pasta da Revy é interna e fica com o ícone de traço em ciano. Os desenhos ficam em `MARCAS`, em `galaxy.mjs` (que hoje guarda só ícones e marcas), separados de `ICONES`; no canvas eles são lidos elemento a elemento, porque a CSP barra imagem em `data:`.
 
 A marca é o símbolo da Revy: o "r" (haste e arco, traço 120, pontas redondas) com o ponto; o traço é o dono, o ponto é o agente. No menu e na conversa ele vai inline em `currentColor` (`--brand`); no login entra o logotipo oficial (símbolo + "evy"). O favicon e os ícones do app põem o símbolo branco sobre `#0A0A0A`.
 
@@ -157,7 +157,7 @@ Canvas 2D em `map.mjs`. Quatro vistas dos mesmos nós reais: Órbitas (um anel p
 
 Movimento: na troca de vista cada nó viaja ao lugar novo em (950ms), com saída escalonada em (300ms); tracinhos brancos correm pelas ligações configuradas; hover apaga o resto para perto de zero e deixa o nó e os vizinhos; clique isola, abre as ligações em linha forte e a câmera voa até o nó. Arraste move, roda aproxima no cursor. Os nós persistem entre leituras, então a leitura a cada 5 s não reinicia nada; evento novo entre duas leituras faz o nó pulsar uma vez. As constantes ficam no bloco `T`, no topo do arquivo.
 
-A ficha do nó repete os campos de antes do inspector e explicita dados sem medição. Cada nó tem um botão dentro do `<canvas>`, com nome, tipo e estado: Tab passa por eles, o nó em foco ganha um anel gelo e Enter abre a ficha. As listas das seções e a busca (`/`) chegam aos mesmos itens; teclas 1 a 4 trocam a vista e Esc limpa.
+A ficha do nó repete os campos de antes do inspector e explicita dados sem medição. The card of a source says, in one sentence, how it is connected (`sourceSituation`, in `source-situation.mjs`; the side list uses the same): logo and name, the address or the account below, the sentence and what to do. It never says that a service works, because nobody measured it: a connected source has no dot, amber is a missing sign-in, red a failure in the last 24 hours and, in the list, grey is not connected. Cada nó tem um botão dentro do `<canvas>`, com nome, tipo e estado: Tab passa por eles, o nó em foco ganha um anel gelo e Enter abre a ficha. As listas das seções e a busca (`/`) chegam aos mesmos itens; teclas 1 a 4 trocam a vista e Esc limpa.
 
 Movimento reduzido elimina interpolação, deriva, tracinhos e giro; o botão de movimento fica desligado.
 

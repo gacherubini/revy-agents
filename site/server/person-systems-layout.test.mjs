@@ -194,7 +194,7 @@ test('removing the connection from the Mapa says who loses the access, and takes
   await sheet.getByRole('button', { name: 'Desconectar Almoxa' }).click();
   assert.match(await sheet.locator('.remover-in').innerText(), /2 pessoas perdem o acesso: Ana Lima e Davi\./);
   await photo(page, 'map-remove');
-  await sheet.getByRole('button', { name: 'Remover', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Desconectar', exact: true }).click();
   await page.locator('.toast', { hasText: 'Removida.' }).waitFor();
   assert.deepEqual([access.list({ connection: 'almoxa' }), system.revoked.includes('davi@co')], [[], true]);
   assert.deepEqual(page.problems, []);

@@ -181,6 +181,7 @@
   "site/server/long-chat-scroll-layout.test.mjs": 22,
   "site/server/map-in-english-layout.test.mjs": 14,
   "site/server/map-layout.test.mjs": 118,
+  "site/server/map-sources-layout.test.mjs": 26,
   "site/server/memory-layout.test.mjs": 10,
   "site/server/memory-server.test.mjs": 2,
   "site/server/model-notice-layout.test.mjs": 20,

@@ -1,7 +1,7 @@
 // Dashboard map on canvas: the same nodes in four views, with the switch animated between them.
 // Everything changing the feel is in T.
 import { tx } from './language.mjs';
-import { iconeFonte, marcaFonte } from './galaxy.mjs';
+import { marcaFonte, ownIcon } from './galaxy.mjs';
 import { LIGHTS, PERSONAGENS } from './characters.mjs';
 
 const T = { MORPH: 950, ESCADA: 300, CAM: 5.5, FADE: 9, GIRO: .11, DERIVA: 2.4, PULSOS: 12, APAGADO: .09, ZOOM_VOO: 1.6, ONDA: 1600 };
@@ -65,20 +65,20 @@ function ligacoesDosAgentes(estado, fontes) {
   return pares;
 }
 
-// A source's mark or icon as canvas paths. The dashboard CSP blocks data: and blob: images,
-// so galaxy.mjs's SVG is read element by element instead of becoming <img>.
+// A source's logo, mark or icon as canvas paths; with none, `formas` is empty and the node shows the first letter.
+// The dashboard CSP blocks data: and blob: images, so galaxy.mjs's SVG is read element by element instead of becoming <img>.
 const desenhos = new Map();
-function desenhoDaFonte(id, modelo, imagem) {
-  const marca = marcaFonte(id, modelo, imagem), chave = marca ? 'm:' + String(id === 'modelo' ? modelo : id) + (imagem ?? '') : 'i:' + id;
+function desenhoDaFonte(item) {
+  const { id, modelo, marca: imagem } = item, marca = marcaFonte(id, modelo, imagem), icon = marca ? null : ownIcon(item), chave = marca ? 'm:' + String(id === 'modelo' ? modelo : id) + (imagem ?? '') : icon ? 'i:' + id : '';
   if (desenhos.has(chave)) return desenhos.get(chave);
-  const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${marca ? marca.miolo : iconeFonte(id)}</svg>`, 'image/svg+xml');
+  const doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${marca?.miolo ?? icon ?? ''}</svg>`, 'image/svg+xml');
   const num = (e, a) => Number(e.getAttribute(a) || 0), formas = [];
   for (const e of doc.documentElement.children) {
     let p;
     if (e.tagName === 'path') p = new Path2D(e.getAttribute('d'));
     else if (e.tagName === 'circle') { p = new Path2D(); p.arc(num(e, 'cx'), num(e, 'cy'), num(e, 'r'), 0, Math.PI * 2); }
     else if (e.tagName === 'rect') { p = new Path2D(); p.roundRect(num(e, 'x'), num(e, 'y'), num(e, 'width'), num(e, 'height'), num(e, 'rx')); }
-    else if (e.tagName === 'image') { const img = new Image(); img.src = e.getAttribute('href'); formas.push({ img, x: num(e, 'x'), y: num(e, 'y'), w: num(e, 'width'), h: num(e, 'height') }); continue; }
+    else if (e.tagName === 'image') { const img = new Image(); img.src = e.getAttribute('href'); formas.push({ img }); continue; }
     else continue;
     // system icon brings no color: cyan line, as in lists
     const fill = e.getAttribute('fill'), stroke = e.getAttribute('stroke');
@@ -147,7 +147,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     const pegar = (tipo, item) => {
       const chave = tipo + ':' + item.id, n = antes.get(chave) || { tipo, chave, a: primeira ? 1 : 0, s: 1, x: 0, y: 0, d: 1, fx: 0, fy: 0, fd: 1, t0: performance.now(), fase: novo.size * 1.7, onda: -1e9 };
       n.item = item; n.id = item.id; n.nome = item.nome || item.id; n.viz = new Set(); novo.set(chave, n);
-      if (tipo === 'fonte') n.desenho = desenhoDaFonte(item.id, item.modelo, item.marca);
+      if (tipo === 'fonte') n.desenho = desenhoDaFonte(item);
       if (tipo === 'pessoa' && item.personagem && !n.rosto) { n.rosto = new Image(); n.rosto.src = rostoDe(item.personagem); }
       return n;
     };
@@ -223,6 +223,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     if (guia.esfera > .01) { g.strokeStyle = P.muted; for (const [rx, ry, a] of [[440, 150, .12], [400, 400, .07], [150, 430, .06]]) { g.globalAlpha = guia.esfera * a * 1.6; g.beginPath(); g.ellipse(cx, cy, rx * k, ry * k, -.12, 0, TAU); g.stroke(); } }
     g.globalAlpha = 1;
   }
+  function letter(n, x, y, size, color) { g.fillStyle = color; g.font = `750 ${size}px Manrope,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText([...n.nome][0].toUpperCase(), x, y + size * .06); g.textBaseline = 'alphabetic'; }
   function caminho(e, p0 = 0, p1 = 1) { // quadratic with control pulled to the center when curve < 1
     const mx = (e.a.x + e.b.x) / 2 * curva, my = (e.a.y + e.b.y) / 2 * curva;
     const pt = t => { const u = 1 - t; return tela(u * u * e.a.x + 2 * u * t * mx + t * t * e.b.x, u * u * e.a.y + 2 * u * t * my + t * t * e.b.y); };
@@ -300,12 +301,14 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       if (n.tipo === 'agente') { g.shadowColor = cor; g.shadowBlur = 26 + (vivo ? Math.sin(ms / 900) * 8 : 0); forma(n, x, y, r); g.fillStyle = P.surface; g.fill(); g.strokeStyle = cor; g.lineWidth = 2.2; g.stroke(); g.shadowBlur = 0; }
       else if (n.tipo === 'cron') { forma(n, x, y, r); g.strokeStyle = cor; g.lineWidth = 1.4; g.stroke(); g.beginPath(); g.arc(x, y, r * .42, 0, TAU); g.fillStyle = cor; g.fill(); }
       else if (n.tipo === 'fonte') {
-        // hexagon with the mark inside; a black mark asks light background, unconfigured loses saturation
-        const m = n.desenho, lado = r * (m.clara ? .95 : 1.08), e = lado / Math.max(m.vw, m.vh);
-        forma(n, x, y, r); g.fillStyle = m.clara ? '#FAFAFA' : P.surface; g.fill(); g.strokeStyle = cor; g.lineWidth = 1.5; if (ausente(n)) g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]);
+        // hexagon with the mark inside; a logo and a black mark are on white in both themes, unconfigured loses saturation
+        const m = n.desenho, img = m.formas[0]?.img, seen = img?.naturalWidth > 0, lado = r * (m.clara ? .95 : 1.08), e = lado / Math.max(m.vw, m.vh);
+        forma(n, x, y, r); g.fillStyle = m.clara || seen ? '#fff' : P.surface; g.fill(); g.strokeStyle = cor; g.lineWidth = 1.5; if (ausente(n)) g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]);
         g.save(); if (ausente(n)) g.filter = 'saturate(.35)'; g.translate(x - m.vw * e / 2, y - m.vh * e / 2); g.scale(e, e); g.translate(-m.vx, -m.vy); g.lineCap = g.lineJoin = 'round';
-        for (const f of m.formas) { if (f.img) { if (f.img.complete && f.img.naturalWidth) { g.globalCompositeOperation = m.clara ? 'multiply' : 'source-over'; g.drawImage(f.img, f.x, f.y, f.w, f.h); g.globalCompositeOperation = 'source-over'; } continue; } if (f.fill) { g.fillStyle = f.fill; g.fill(f.p); } if (f.stroke) { g.strokeStyle = f.stroke; g.lineWidth = f.lw; g.stroke(f.p); } }
+        for (const f of m.formas) { if (f.img) continue; if (f.fill) { g.fillStyle = f.fill; g.fill(f.p); } if (f.stroke) { g.strokeStyle = f.stroke; g.lineWidth = f.lw; g.stroke(f.p); } }
         g.restore();
+        if (seen) { const fit = r * 1.05 / Math.max(img.naturalWidth, img.naturalHeight), w = img.naturalWidth * fit, h = img.naturalHeight * fit; g.drawImage(img, x - w / 2, y - h / 2, w, h); }
+        else if (img || !m.formas.length) letter(n, x, y, r * .75, P.text);   // no logo, or not here yet
       }
       else { if (n === foco) { g.shadowColor = cor; g.shadowBlur = 18; } forma(n, x, y, r); g.fillStyle = cor; g.fill(); g.shadowBlur = 0; }
       if (n.tipo === 'pessoa' && n.rosto?.complete && n.rosto.naturalWidth) {
@@ -313,7 +316,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
         if (document.documentElement.dataset.theme !== 'light') { const h = g.createRadialGradient(x, y, 0, x, y, r); h.addColorStop(0, P.text + '29'); h.addColorStop(1, P.text + '00'); g.fillStyle = h; g.fillRect(x - r, y - r, r * 2, r * 2); }   // dark theme halo, as on the card
         g.drawImage(n.rosto, x - r * 1.05, y - r * 1.05, r * 2.1, r * 2.1); g.restore();
       }
-      else if (n.tipo === 'pessoa') { g.fillStyle = P.bg; g.font = `750 ${r * 1.05}px Manrope,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.nome[0], x, y + r * .06); g.textBaseline = 'alphabetic'; }
+      else if (n.tipo === 'pessoa') letter(n, x, y, r * 1.05, P.bg);
       const apertado = n.tipo === 'pessoa' && n.rosto && pessoas.length > 1 && 2 * 125 * Math.sin(Math.PI / pessoas.length) * cam.z * base - 8 < 44;   // short strings: the name does not fit the ring
       // a routine only shows the name on its focus or with its agent selected (zoom moves routines apart): around a
       // face they are a few pixels apart, and on hover or agent focus long names fell over each

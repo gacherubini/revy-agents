@@ -1,5 +1,5 @@
 // Map with dashboard in English, on real Chrome: each connection and routine label comes out in English, and what is not
-// configured stays greyed (screen compares server value, which is in Portuguese).
+// connected keeps its grey dot (screen compares server value, which is in Portuguese).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -29,15 +29,15 @@ async function etiquetas(t, idioma, secao) {
   const p = await (await navegador.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
   await p.goto(url + '/entrar'); await p.fill('[name=usuario]', 'ana'); await p.fill('[name=senha]', 'senha-da-ana-123');
   await Promise.all([p.waitForURL(url + '/'), p.press('[name=senha]', 'Enter')]);
-  await p.goto(`${url}/mapa#${secao}`); await p.waitForSelector('.linha .tag');
-  return { tags: await p.locator('.linha .tag').allInnerTexts(), apagadas: await p.locator('.linha .off').count() };
+  await p.goto(`${url}/mapa#${secao}`); await p.waitForSelector('#corpo .linha small');
+  return { said: await p.locator('#corpo .linha small').allInnerTexts(), tags: await p.locator('.linha .tag').allInnerTexts(), off: await p.locator('.fonte[data-tone=off]').count() };
 }
 
 test('connections and routines: label comes in English, and in Portuguese is usual', { skip: !CHROME, timeout: 120_000 }, async (t) => {
   const en = await etiquetas(t, 'en', 'conexoes'), pt = await etiquetas(t, 'pt', 'conexoes');
-  assert.ok(en.tags.includes('not configured'), en.tags.join(', '));
-  for (const tag of en.tags) assert.doesNotMatch(tag, /não|configurado|sem |falha/);
-  assert.ok(pt.tags.includes('não configurado')); assert.equal(en.apagadas, pt.apagadas); assert.ok(en.apagadas > 0);
+  assert.ok(en.said.includes('Not connected'), en.said.join(', '));
+  for (const text of en.said) assert.doesNotMatch(text, /não|ligad|sem |falh/i);
+  assert.ok(pt.said.includes('Não está ligado')); assert.equal(en.off, pt.off); assert.ok(en.off > 0);
   assert.deepEqual((await etiquetas(t, 'en', 'rotinas')).tags, ['off']);
   assert.deepEqual((await etiquetas(t, 'pt', 'rotinas')).tags, ['desligada']);
 });

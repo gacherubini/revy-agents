@@ -356,7 +356,7 @@ test('map: app panel without "Ferramentas", no switch and no /api/fontes/ligar r
   const server = await readFile(new URL('./server.mjs', import.meta.url), 'utf8');
   const fontes = await readFile(new URL('./sources.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(app, /ferramentasDoApp|painelFerramentas/);
-  assert.doesNotMatch(app, /'Ferramentas/);
+  assert.deepEqual(app.match(/.{4}'Ferramentas.{23}/g), ["[tx('Ferramentas'),toolSummary(system)]"], 'only the count of a linked system, in its card');
   assert.doesNotMatch(app, /\/api\/fontes\/ligar/);
   assert.doesNotMatch(server, /\/api\/fontes\/ligar|fontes\.ligar/);
   assert.doesNotMatch(fontes, /async function ligar|gravarIntegracoes/);
