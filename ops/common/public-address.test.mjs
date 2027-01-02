@@ -86,3 +86,10 @@ test("buscaPublica: without `buscar`, name is resolved once only, at connection,
     assert.equal(recebidos.length, 2);
   } finally { s.closeAllConnections(); s.close(); }
 });
+
+test("buscaPublica: `allow` holds on the first address and on every redirect", async () => {
+  const asked = [], get = buscaPublica({ allow: (u) => u.hostname === "fora.com", buscar: async (u) => { asked.push(u); return new Response(null, { status: 302, headers: { location: u.endsWith("/a") ? "/b" : "https://outro.com/" } }); } });
+  await assert.rejects(get("https://fora.com/a"), { code: "ENDERECO_NAO_PUBLICO" });
+  await assert.rejects(get("https://outro.com/"), { code: "ENDERECO_NAO_PUBLICO" });
+  assert.deepEqual(asked, ["https://fora.com/a", "https://fora.com/b"]);
+});

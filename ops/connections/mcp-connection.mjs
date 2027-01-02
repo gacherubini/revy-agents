@@ -24,7 +24,8 @@ export function cabecalhoDaConexao({ raiz, nome, buscar, agora = Date.now }) {
   };
 }
 
-export function clienteMcp({ url, cabecalho = async () => ({}), renovar, buscar = fetch }) {
+// `onInitialize(result)`: what the server says about itself (`serverInfo`) when the session starts.
+export function clienteMcp({ url, cabecalho = async () => ({}), renovar, buscar = fetch, onInitialize = () => {} }) {
   let sessao, pronto = false, id = 0;
   async function enviar(corpo, tentou) {
     const r = await buscar(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18', ...await cabecalho(), ...(sessao ? { 'mcp-session-id': sessao } : {}) }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(45_000) });
@@ -36,7 +37,7 @@ export function clienteMcp({ url, cabecalho = async () => ({}), renovar, buscar 
   }
   async function rpc(method, params) {
     if (!pronto && method !== 'initialize') {
-      await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'brain-leitura', version: '1' } });
+      onInitialize(await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'brain-leitura', version: '1' } }));
       pronto = true;
       await enviar({ jsonrpc: '2.0', method: 'notifications/initialized' }).catch(() => {});
     }

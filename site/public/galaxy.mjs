@@ -49,7 +49,7 @@ export function iconeFonte(id) { return ICONES[id] || ICONES.skill; }
 // The "modelo" source uses the mark of who made the main model ("opencode-go/deepseek-v4.1-flash" is DeepSeek);
 // without a mark for the model, falls to the provider's.
 export function marcaFonte(id, modelo, imagem) {
-  if (typeof imagem === 'string' && /^\/marcas\/(composio\/[a-z0-9_]+\.svg|fontes\/[a-z][a-z0-9_]*\.(svg|png|ico))$/.test(imagem)) return { vb: '0 0 24 24', miolo: `<image href="${imagem}" x="1" y="1" width="22" height="22"/>` };
+  if (typeof imagem === 'string' && /^\/marcas\/(composio\/[a-z0-9_]+\.svg|fontes\/[a-z][a-z0-9_]*\.(svg|png|ico)(\?v=[a-z0-9]+)?)$/.test(imagem)) return { vb: '0 0 24 24', miolo: `<image href="${imagem}" x="1" y="1" width="22" height="22"/>` };
   const limpa = v => String(v || '').replace(/-go$/, '');
   if (id !== 'modelo') return Object.hasOwn(MARCAS, limpa(id)) ? MARCAS[limpa(id)] : null;
   const [provedor, ...resto] = String(modelo || '').split('/'), nome = resto.join('/');

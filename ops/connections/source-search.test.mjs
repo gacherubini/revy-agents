@@ -83,9 +83,9 @@ test('logo: uses registry icon, falls to own domain favicon and respects limit',
     const ok = url === 'https://linear.app/favicon.ico';
     return { ok, headers: new Headers({ 'content-type': ok ? 'image/x-icon' : 'text/html' }), text: async () => '', arrayBuffer: async () => Buffer.from('ico') };
   };
-  assert.equal(await baixarMarcaFonte({ raiz, id: 'linear', icone: 'https://linear.app/icon.svg', dominio: 'linear.app', buscar }), '/marcas/fontes/linear.ico');
+  assert.equal(await baixarMarcaFonte({ raiz, id: 'linear', icone: 'https://linear.app/icon.svg', dominio: 'linear.app', buscar }), marcaDaFonte(raiz, 'linear'));
   assert.ok(vistos.every(u => !u.includes('google.com')));
-  assert.equal(marcaDaFonte(raiz, 'linear'), '/marcas/fontes/linear.ico');
+  assert.match(marcaDaFonte(raiz, 'linear'), /^\/marcas\/fontes\/linear\.ico\?v=[a-z0-9]+$/);
   assert.equal(readFileSync(join(raiz, 'estado/marcas/fontes/linear.ico'), 'utf8'), 'ico');
   const grande = async () => ({ ok: true, headers: new Headers({ 'content-type': 'image/png' }), text: async () => '', arrayBuffer: async () => Buffer.alloc(300_000) });
   assert.equal(await baixarMarcaFonte({ raiz, id: 'outro', dominio: 'outro.com', buscar: grande }), undefined);
@@ -104,7 +104,7 @@ test('logo: icon pointing or redirecting into network not fetched', async () => 
   const raiz = mkdtempSync(join(tmpdir(), 'marca-')), vistos = [];
   const buscar = async (url, { redirect } = {}) => {
     vistos.push(url);
-    if (url === 'https://app.com/') return { ok: true, status: 200, headers: new Headers(), text: async () => '<link rel="icon" href="https://192.168.0.1/admin.png">' };
+    if (url === 'https://app.com/') return new Response('<link rel="icon" href="https://192.168.0.1/admin.png">');
     if (url === 'https://app.com/favicon.ico' && redirect === 'manual') return { ok: false, status: 302, headers: new Headers({ location: 'http://127.0.0.1:8787/x.png' }) };
     return { ok: true, status: 200, headers: new Headers({ 'content-type': 'image/png' }), arrayBuffer: async () => Buffer.from('segredo') };
   };

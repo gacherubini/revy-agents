@@ -12,10 +12,21 @@ export const SYSTEM_TOOLS = [
 ];
 export const SYSTEM_RELEASED = ['acao_add_hours', 'list_hours'];
 
-export function createFakeSystem({ redirectLimit = Infinity } = {}) {
+/** Images of the size asked, only as complete as what reads the size needs. `bytes`: the weight of the file. */
+export const fakePng = (width, bytes = 64) => { const b = Buffer.alloc(bytes); b.write('89504e470d0a1a0a0000000d49484452', 'hex'); b.writeUInt32BE(width, 16); b.writeUInt32BE(width, 20); return b; };
+export const fakeSvg = (fill = '#000') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="${fill}" d="M4 4h16v16H4z"/></svg>`;
+/** A page of the system's site, as `pages` takes it. */
+export const fakePage = (head) => [200, `<!doctype html><html><head>${head}</head><body></body></html>`, { 'content-type': 'text/html; charset=utf-8' }];
+export const fakeImage = (data) => [200, data, { 'content-type': typeof data === 'string' ? 'image/svg+xml' : 'image/png' }];
+
+/**
+ * `origin`: where the MCP is. `issuer`: who publishes the login's addresses, `login`: the page where the person signs in.
+ * `serverInfo`: what the system says about itself. `pages`: the sites around it, { address: [status, body, headers] or a function that gives it }.
+ */
+export function createFakeSystem({ redirectLimit = Infinity, origin = SYSTEM, issuer = origin, login = `${issuer}/authorize`, serverInfo, pages = {} } = {}) {
   const clients = new Map(), codes = new Map(), access = new Map(), refresh = new Map(), sessions = new Map();
-  // What the tests read (registrations, renewals, revoked, calls) and what they switch (refuseRenewal, down, beforeRenewal, beforeExchange, beforeTools).
-  const system = { registrations: [], renewals: 0, revoked: [], calls: [], refuseRenewal: false, down: false, beforeRenewal: async () => {}, beforeExchange: async () => {}, beforeTools: async () => {} };
+  // What the tests read (registrations, renewals, revoked, calls, asked) and what they switch (serverInfo, pages, refuseRenewal, down, beforeRenewal, beforeExchange, beforeTools).
+  const system = { registrations: [], renewals: 0, revoked: [], calls: [], asked: [], serverInfo, pages, refuseRenewal: false, down: false, beforeRenewal: async () => {}, beforeExchange: async () => {}, beforeTools: async () => {} };
   const issue = (account, clientId) => {
     const grant = { account, clientId, access: `access-${randomUUID()}`, refresh: `refresh-${randomUUID()}` };
     access.set(grant.access, grant); refresh.set(grant.refresh, grant);
@@ -44,9 +55,9 @@ export function createFakeSystem({ redirectLimit = Infinity } = {}) {
 
   async function mcp(headers, body) {
     const grant = access.get(String(headers.get('authorization') ?? '').replace(/^Bearer /, ''));
-    if (!grant) return [401, {}, { 'www-authenticate': `Bearer resource_metadata="${SYSTEM}/.well-known/oauth-protected-resource"` }];
+    if (!grant) return [401, {}, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"` }];
     const m = JSON.parse(body), session = headers.get('mcp-session-id');
-    if (m.method === 'initialize') { const id = randomUUID(); sessions.set(id, grant.account); return [200, { jsonrpc: '2.0', id: m.id, result: {} }, { 'mcp-session-id': id }]; }
+    if (m.method === 'initialize') { const id = randomUUID(); sessions.set(id, grant.account); return [200, { jsonrpc: '2.0', id: m.id, result: system.serverInfo ? { serverInfo: system.serverInfo } : {} }, { 'mcp-session-id': id }]; }
     if (sessions.get(session) !== grant.account) return [404, {}]; // a session never serves another account
     if (m.id === undefined) return [202, ''];
     if (m.method === 'tools/list') { await system.beforeTools(); return [200, { jsonrpc: '2.0', id: m.id, result: { tools: SYSTEM_TOOLS } }]; }
@@ -58,8 +69,8 @@ export function createFakeSystem({ redirectLimit = Infinity } = {}) {
     const { pathname, searchParams: q } = new URL(url, SYSTEM), form = new URLSearchParams(body);
     if (system.down) return [503, {}];
     if (pathname === '/mcp') return mcp(headers, body);
-    if (pathname === '/.well-known/oauth-protected-resource') return [200, { resource: SYSTEM_MCP, authorization_servers: [SYSTEM] }];
-    if (pathname === '/.well-known/oauth-authorization-server') return [200, { authorization_endpoint: `${SYSTEM}/authorize`, token_endpoint: `${SYSTEM}/token`, registration_endpoint: `${SYSTEM}/register`, revocation_endpoint: `${SYSTEM}/revoke` }];
+    if (pathname === '/.well-known/oauth-protected-resource') return [200, { resource: `${origin}/mcp`, authorization_servers: [issuer] }];
+    if (pathname === '/.well-known/oauth-authorization-server') return [200, { authorization_endpoint: login, token_endpoint: `${issuer}/token`, registration_endpoint: `${issuer}/register`, revocation_endpoint: `${issuer}/revoke` }];
     if (pathname === '/register' && method === 'POST') {
       const asked = JSON.parse(body);
       if (asked.redirect_uris.length > redirectLimit) return bad('invalid_redirect_uri');
@@ -67,7 +78,7 @@ export function createFakeSystem({ redirectLimit = Infinity } = {}) {
       clients.set(id, asked.redirect_uris); system.registrations.push(asked);
       return [201, { client_id: id }];
     }
-    if (pathname === '/authorize') return clients.get(q.get('client_id'))?.includes(q.get('redirect_uri')) ? [200, 'sign in here'] : bad('invalid_client');
+    if (pathname === new URL(login).pathname) return clients.get(q.get('client_id'))?.includes(q.get('redirect_uri')) ? [200, 'sign in here'] : bad('invalid_client');
     if (pathname === '/token') return token(form);
     if (pathname === '/revoke') {
       const grant = refresh.get(form.get('token')) ?? access.get(form.get('token'));
@@ -80,6 +91,12 @@ export function createFakeSystem({ redirectLimit = Infinity } = {}) {
 
   return Object.assign(system, {
     fetch: async (url, o = {}) => {
+      const address = String(url).split('?')[0];
+      system.asked.push(address);
+      if (Object.hasOwn(system.pages, address)) {
+        const page = system.pages[address], [code, content, type] = typeof page === 'function' ? await page(o) : page;
+        return new Response(content, { status: code, headers: type });
+      }
       const [status, body, headers] = await answer({ method: o.method ?? 'GET', url, headers: new Headers(o.headers), body: o.body === undefined ? '' : String(o.body) });
       return new Response(status === 202 ? null : text(body), { status, headers });
     },

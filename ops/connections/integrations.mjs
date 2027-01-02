@@ -44,9 +44,11 @@ export function validarIntegracoes(integracoes) {
     if (!NOME.test(nome) || /^(brain|timesheet|composio|whatsapp)_/.test(nome) || nome === "playwright" || nome === "whatsapp" || !objeto(i)) recusar();
     // Composio new format (without tool list): `modo` is filled in, it is what the rest of the engine uses to recognize it.
     if (nome === "composio" && i.modo === undefined && i.login === undefined && i.tools === undefined && i.toolkits === undefined) i = { ...i, modo: "leitura" };
-    if (Object.keys(i).some((k) => !["url", "headers", "tools", "toolkits", "contas", "ativa", "modo", "login", "nome", "equipe", "definitions"].includes(k))) recusar();
+    if (Object.keys(i).some((k) => !["url", "headers", "tools", "toolkits", "contas", "ativa", "modo", "login", "nome", "namedByOwner", "equipe", "definitions"].includes(k))) recusar();
     if (i.login !== undefined && (i.login !== "oauth" || i.modo !== undefined || i.headers !== undefined || nome === "composio")) recusar();
     if (i.nome !== undefined && (i.login !== "oauth" || typeof i.nome !== "string" || !/^[^\n<>]{1,40}$/.test(i.nome))) recusar();
+    // The owner wrote this name: nothing automatic changes it.
+    if (i.namedByOwner !== undefined && (i.login !== "oauth" || typeof i.namedByOwner !== "boolean" || i.nome === undefined)) recusar();
     // `equipe`: the team uses this connection, each person with their own login (team-access.mjs). `definitions`: what the app says about the
     // released tools, kept so that whoever has not signed in yet still sees them.
     if (i.equipe !== undefined && (i.login !== "oauth" || typeof i.equipe !== "boolean")) recusar();

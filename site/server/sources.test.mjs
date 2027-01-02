@@ -48,7 +48,7 @@ test('sources: owner, CSRF, official search, OAuth login, summary and confirmati
   assert.equal((await fetch(url + '/api/fontes/retorno?code=x&state=y', { redirect: 'manual' })).status, 401);
 
   const achou = await (await post('/api/fontes/buscar', { nome: 'Linear' })).json();
-  assert.deepEqual([achou.achado, achou.tipo, achou.selo, achou.id, achou.marca], [true, 'mcp', 'oficial', 'linear', '/marcas/fontes/linear.ico']);
+  assert.deepEqual([achou.achado, achou.tipo, achou.selo, achou.id], [true, 'mcp', 'oficial', 'linear']); assert.match(achou.marca, /^\/marcas\/fontes\/linear\.ico\?v=/);
   const img = await fetch(url + achou.marca, { headers: h }); assert.equal(img.status, 200); assert.equal(img.headers.get('content-type'), 'image/x-icon');
   assert.equal((await fetch(url + achou.marca, { redirect: 'manual' })).status, 302);
   assert.deepEqual(await (await post('/api/fontes/buscar', { nome: 'nada' })).json(), { achado: false, mensagem: 'Ainda não dá para conectar este app pelo painel.' });
@@ -77,7 +77,7 @@ test('sources: owner, CSRF, official search, OAuth login, summary and confirmati
   const manifesto = JSON.parse(await readFile(arquivoIntegracoes(raiz), 'utf8'));
   assert.deepEqual(manifesto.linear, { ativa: true, login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['acao_save_issue', 'get_issue', 'list_issues'] });
   const estado = await (await fetch(url + '/api/estado', { headers: h })).json(), c = estado.conexoes.find(x => x.id === 'linear');
-  assert.deepEqual([c.nome, c.estado, c.marca], ['Linear', 'conectado', '/marcas/fontes/linear.ico']);
+  assert.deepEqual([c.nome, c.estado, c.marca], ['Linear', 'conectado', achou.marca]);
   assert.ok(!JSON.stringify(estado).includes('SEGREDO'));
 });
 

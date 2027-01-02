@@ -61,7 +61,8 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     palco.firstChild.append(...filhos.filter(Boolean));
   }
   const footer = (...botoes) => { const d = el('div', 'ligar-pe'); d.append(...botoes.filter(Boolean)); return d; };
-  const cancelButton = () => { const b = botao('text-button', tx('Cancelar')); b.addEventListener('click', limpar); return b; };
+  // `id`: the system whose login is given up half way. Its logo was already saved; one that is connected stays as it is (409).
+  const cancelButton = (id) => { const b = botao('text-button', tx('Cancelar')); b.addEventListener('click', () => { if (id) api('/api/fontes/descartar', { id }).catch(() => {}); limpar(); }); return b; };
   function guideLink() {
     const { guia } = context(); if (!guia) return null;
     const a = el('a', 'ligar-guia-equipe', tx('Como funciona o login da equipe')); a.href = guia; a.target = '_blank'; a.rel = 'noopener noreferrer';
@@ -106,7 +107,7 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     if (aba) aba.opener = null;
     try {
       const x = await api('/api/fontes/entrar', corpo);
-      if (x.id) r = { ...r, id: x.id, nome: x.nome ?? r.nome }; // the server may give another name, when this one is taken
+      if (x.id) r = { ...r, id: x.id, nome: x.nome ?? r.nome, marca: x.marca ?? r.marca }; // the name and the logo the system gives itself
       if (x.pedeToken) { aba?.close(); return token(r, corpo.equipe); }
       if (x.conectado) { aba?.close(); return confirmar(r); }
       if (aba) aba.location = x.url; else location.href = x.url;
@@ -155,16 +156,17 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
     erro.id = 'ligar-url-erro'; erro.setAttribute('role', 'alert'); erro.hidden = true;
     const ir = el('button', 'primary-button', tx('Entrar no sistema')); ir.type = 'submit';
     f.append(rotulo, url, erro, equipe, ...[guideLink()].filter(Boolean), footer(cancelButton(), ir));
-    f.addEventListener('submit', (e) => { e.preventDefault(); const endereco = url.value.trim(), id = nameFromAddress(endereco);
+    f.addEventListener('submit', (e) => { e.preventDefault(); const endereco = url.value.trim(), id = idFromAddress(endereco);
       erro.hidden = Boolean(id); erro.textContent = id ? '' : tx('O endereço começa com https://. Confira com quem cuida do sistema.');
       if (id) url.removeAttribute('aria-invalid'); else { url.setAttribute('aria-invalid', 'true'); url.setAttribute('aria-describedby', erro.id); url.focus(); return; }
-      const r = { id, nome: id.replace(/^./, (l) => l.toUpperCase()), tipo: 'mcp' };
-      seguro(ir, () => entrar(r, { id, nome: r.nome, url: endereco, equipe: equipe.isOn() }))();
+      // Until the system says its name, what is known is where it is.
+      const r = { id, nome: new URL(endereco).host, tipo: 'mcp' };
+      seguro(ir, () => entrar(r, { id, url: endereco, equipe: equipe.isOn() }))();
     });
     stepView(tx('Ligar pelo endereço'), f); url.focus();
   }
-  // The system's name, out of its address: "mcp.almoxa.example" is "almoxa". '' when it is not an https address.
-  function nameFromAddress(endereco) {
+  // The connection's id, out of its address: "mcp.almoxa.example" is "almoxa". '' when it is not an https address.
+  function idFromAddress(endereco) {
     try {
       const { protocol, hostname } = new URL(endereco), partes = hostname.split('.').filter((x) => !['www', 'mcp', 'api'].includes(x));
       return protocol === 'https:' ? (partes.at(-2) || partes[0] || '').replace(/[^a-z0-9]/g, '_') : '';
@@ -175,7 +177,7 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   function waitForSystem(r, corpo) {
     const waiting = el('div', 'ligar-esperando'); waiting.setAttribute('role', 'status'); waiting.innerHTML = anelHtml(28);
     waiting.append(el('p', null, tx('Entre com a sua conta na aba que abriu. Esta janela segue sozinha quando você terminar.')));
-    stepView(tx`Entre no ${r.nome}`, waiting, footer(cancelButton()));
+    stepView(tx`Entre no ${r.nome}`, waiting, footer(cancelButton(r.id)));
     const channel = new BroadcastChannel(TAB_CHANNEL); loginTab = { r, corpo, channel };
     channel.onmessage = ({ data }) => {
       if (data?.tipo !== 'voltou' || data.id !== r.id || !raiz.getClientRects().length) return; // a closed dialog does not go on
@@ -195,7 +197,7 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   function loginFailed(r, corpo) {
     const ir = botao('primary-button', tx('Tentar de novo'));
     ir.addEventListener('click', corpo ? seguro(ir, () => entrar(r, corpo)) : () => manual());
-    stepView(tx('O login não terminou'), el('p', null, corpo ? tx`O ${r.nome} não confirmou a sua entrada. Nada foi ligado, e o endereço e a escolha da equipe continuam guardados.` : tx`O ${r.nome} não confirmou a sua entrada. Nada foi ligado.`), footer(cancelButton(), ir));
+    stepView(tx('O login não terminou'), el('p', null, corpo ? tx`O ${r.nome} não confirmou a sua entrada. Nada foi ligado, e o endereço e a escolha da equipe continuam guardados.` : tx`O ${r.nome} não confirmou a sua entrada. Nada foi ligado.`), footer(cancelButton(r.id), ir));
     ir.focus();
   }
 
@@ -223,7 +225,7 @@ export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFec
   function token(r, equipe) {
     const f = el('form', 'ligar-form'), rotulo = el('label', null, tx`Seu token do ${r.nome}`), t = el('input');
     t.type = 'password'; t.required = true; t.autocomplete = 'off'; t.id = 'ligar-token'; rotulo.htmlFor = t.id;
-    const ir = el('button', 'primary-button', tx('Conferir e ligar')); ir.type = 'submit'; f.append(rotulo, t, footer(cancelButton(), ir));
+    const ir = el('button', 'primary-button', tx('Conferir e ligar')); ir.type = 'submit'; f.append(rotulo, t, footer(cancelButton(r.id), ir));
     f.addEventListener('submit', (e) => { e.preventDefault(); seguro(ir, async () => { await api('/api/fontes/token', { id: r.id, token: t.value.trim() }); await confirmar(r); })(); });
     stepView(tx`${r.nome} não tem login automático`, el('p', null, equipe ? tx`Gere um token na sua conta do ${r.nome} e cole aqui. O de cada pessoa você cola na ficha dela, em Pessoas.` : tx`Gere um token na sua conta do ${r.nome} e cole aqui.`), f);
     t.focus();

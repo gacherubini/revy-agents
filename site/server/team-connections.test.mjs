@@ -201,8 +201,9 @@ test('two systems of the same company do not take each other\'s place', async (t
   const { connect, saved } = await start(t);
   await connect({ equipe: true });
   const { begun } = await connect({ address: 'https://stock.system.test/mcp', id: 'hours' });
-  assert.deepEqual([begun.id, begun.nome], ['hours_2', 'Hours 2']);
+  assert.deepEqual([begun.id, begun.nome], ['hours_2', null]); // neither says its name, and the one from the address is not shown as if it did
   const all = await saved();
+  assert.deepEqual([all.hours.nome, all.hours_2.nome], ['Hours', 'Hours 2']);
   assert.deepEqual([all.hours.url, all.hours.equipe, all.hours_2.url, all.hours_2.equipe], [SYSTEM_MCP, true, 'https://stock.system.test/mcp', undefined]);
 });
 

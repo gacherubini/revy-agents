@@ -34,7 +34,8 @@ export function gravarConexao(raiz, nome, dados) {
  */
 export const buscaDoApp = ({ url, doCatalogo, buscar }) => buscaPublica({ digitado: doCatalogo ? undefined : url, buscar });
 
-// Without 401 there is no OAuth: either the server is open (`aberto`) or it asks for a pasted token.
+// Without 401 there is no OAuth: either the server is open (`aberto`) or it asks for a pasted token. `loginPage`: the page where the person signs in,
+// only when the system itself published it. From another address it may be an identity provider's, which says nothing about the system.
 export async function descobrir({ url, doCatalogo, buscar: pedir }) {
   if (!https(url)) throw falha('O endereço do MCP precisa começar com https://.');
   const buscar = buscaDoApp({ url, doCatalogo, buscar: pedir });
@@ -49,7 +50,7 @@ export async function descobrir({ url, doCatalogo, buscar: pedir }) {
   const meta = await lerJson(buscar, servidor + '/.well-known/oauth-authorization-server') ?? await lerJson(buscar, servidor + '/.well-known/openid-configuration');
   if (!meta || ![meta.authorization_endpoint, meta.token_endpoint].every(https)) return { oauth: false, aberto: false };
   if (!https(meta.registration_endpoint)) throw falha('Este app não aceita login automático. Cole um token.');
-  return { oauth: true, recurso: protegido?.resource ?? url, autorizacao: meta.authorization_endpoint, token: meta.token_endpoint, registro: meta.registration_endpoint, ...(https(meta.revocation_endpoint) && { revogacao: meta.revocation_endpoint }) };
+  return { oauth: true, recurso: protegido?.resource ?? url, autorizacao: meta.authorization_endpoint, token: meta.token_endpoint, registro: meta.registration_endpoint, ...(https(meta.revocation_endpoint) && { revogacao: meta.revocation_endpoint }), ...(new URL(servidor).origin === origem && { loginPage: meta.authorization_endpoint }) };
 }
 
 // Where the team's login comes back to, on the installation's own domain.
@@ -104,7 +105,7 @@ export async function iniciarLogin({ raiz, nome, url, doCatalogo, redirect, redi
     if (keeps) saveRegistrations(raiz, nome, [...readRegistrations(raiz, nome), client]);
   }
   const { clientId, clientSecret } = client;
-  return { oauth: true, url: authorizeUrl({ d, clientId, redirect, verifier, state }), pendente: { state, verifier, redirect, url, doCatalogo, clientId, clientSecret, token: d.token, recurso: d.recurso, revogacao: d.revogacao } };
+  return { oauth: true, url: authorizeUrl({ d, clientId, redirect, verifier, state }), loginPage: d.loginPage, pendente: { state, verifier, redirect, url, doCatalogo, clientId, clientSecret, token: d.token, recurso: d.recurso, revogacao: d.revogacao } };
 }
 
 async function pedirToken(conexao, corpo, buscar, agora) {
