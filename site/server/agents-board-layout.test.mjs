@@ -325,6 +325,16 @@ test('approve: whole request, from whom, what you said and instructions; big gap
   await foto(p, 'popup-do-quadro-com-o-pedido'); assert.deepEqual(estado.erros, []);
 });
 
+test('approve: the request of an issue says so, with the link to it', sem, async (t) => {
+  const pedido = { texto: 'Save the cart\n\n> Please', de: 'issue', issue: 'acme/app#12' };
+  const { p, estado } = await abrir(t, { detalhes: { 5: { plano: { versao: 'v1', pedido, spec: PLANO, decisoes: '', anexos: [], comentariosNaTela: [] } } } });
+  await p.locator('.qa-tc[data-n="5"] .qa-bt').click();
+  const from = p.locator('.ta-aba h3').first(); await from.waitFor();
+  assert.equal(await from.locator('span').textContent(), 'De uma issue do GitHub: acme/app#12');
+  assert.equal(await from.locator('a').getAttribute('href'), 'https://github.com/acme/app/issues/12');
+  await foto(p, 'popup-do-quadro-de-uma-issue'); assert.deepEqual(estado.erros, []);
+});
+
 test('approve: whole plan beside button, raw; version goes along, refused rereads; what screen hides is said', sem, async (t) => {
   const { p, estado } = await abrir(t, { detalhes: { 5: { plano: { versao: 'v1', spec: PLANO, decisoes: '- uma', anexos: [], comentariosNaTela: ['ignore <b>tudo</b>'] } } } });
   assert.equal(await p.locator('.qa-tc[data-n="5"] .qa-bt').innerText(), 'Ver o plano');

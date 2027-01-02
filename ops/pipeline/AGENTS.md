@@ -44,6 +44,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `task-waits.mjs`: a task that waits for others to be on main (tool `tarefa_esperar`). It stays `na-fila` with the reason (`waitReason`, `place.mjs`), which says
   which tasks, and a `retomar_em` that never comes: no process, no question to the owner. Every 30 s the server frees it when all of them are `feito` or
   `conferir`, with a message for the stage; one of them cancelled makes it stuck, and the owner decides. Works for a card on the person's computer too.
+- `issue-tasks.mjs`: an open issue with the label `revy` becomes a task, in the repositories whose switch is on (`esteira.issues`, all off). Every 5 minutes the
+  dashboard reads them with the server's `gh`. Only a label put by a person who can write to the repository counts. One task per issue (the `origem` event holds it), 5 in
+  24 hours for each agent, and the plan always waits for the owner, in quick mode too. The issue's text goes in as a quote. The PR ends with `Closes #N`.
 - `level.mjs`: o nível do card (`rapida`, `normal`, `cuidadosa`; sem nível vale `normal`), `enxuto` (sem Produto nem Design),
   `sensiveis` (os caminhos que obrigam `cuidadosa`, mais os prefixos de `esteira.sensivel` em `config/cliente.json`) e `podeTrocarNivel`. Funções puras.
   `old-names.mjs` traduz o prefixo que ainda cita uma pasta ou um arquivo com o nome antigo, em português.

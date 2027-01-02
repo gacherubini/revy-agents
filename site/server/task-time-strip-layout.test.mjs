@@ -92,6 +92,54 @@ test('choosing by pointer and keys, playing it again, and stopping it with a tou
   await calm.p.locator('.ts-track').press('ArrowRight'); assert.equal(await calm.p.locator('.ts-who.hop').count(), 0, 'reduced motion: no hop');
 });
 
+test('the replay pauses, goes on from the same piece and changes speed, on a computer and on a phone', sem, async (t) => {
+  for (const [width, height, idioma] of [[1440, 900, 'en'], [360, 780, 'pt']]) {
+    const { p, estado } = await open(t, { largura: width, altura: height, idioma }), where = `${width} ${idioma}`, en = idioma === 'en';
+    const track = p.locator('.ts-track'), now = async () => Number(await track.getAttribute('aria-valuenow')), ahead = () => p.locator('.ts-track > .ahead').count();
+    const replay = p.locator('.ts-replay'), pace = p.locator('.ts-pace'), on = (n) => p.waitForFunction((x) => Number(document.querySelector('.ts-track').getAttribute('aria-valuenow')) >= x, n);
+    const fits = async (state) => {
+      await measure(p, width, `${where} ${state}`);
+      const [a, b, sum, track] = await Promise.all(['.ts-pace', '.ts-replay', '.ts-sum', '.ts-track'].map((s) => box(p, s)));
+      assert.ok(a.x >= sum.r + 8 && b.x >= a.r + 4 && b.r <= track.r + 0.5 && a.h >= 38, `${where} ${state}: ${JSON.stringify([sum, a, b])}`);
+    };
+    assert.equal(await pace.isVisible(), width > 760, `${where}: speed before it plays`);
+    await replay.click();
+    assert.equal(await replay.innerText(), en ? 'Pause' : 'Pausar'); await fits('playing');
+    await on(3); await replay.click();
+    const held = await now(), left = await ahead();
+    assert.ok(held >= 3 && left === 17 - held, `${where}: what has not played stays dim: ${held} ${left}`);
+    assert.equal(await replay.innerText(), en ? 'Continue' : 'Continuar'); await fits('paused'); await foto(p, `faixa-pausa-${width}-${idioma}`);
+    // Longer than a piece, with the pointer crossing the strip.
+    const first = await box(p, '.ts-track > span:nth-child(14)'); await p.mouse.move(first.x + first.w / 2, first.y + first.h / 2);
+    await p.waitForTimeout(800); assert.equal(await now(), held, `${where}: it stays on the piece`);
+    await pace.click(); assert.equal(await pace.innerText(), '2×'); await p.waitForTimeout(700); assert.equal(await now(), held, `${where}: the speed does not start it`);
+    await pace.click(); assert.equal(await pace.innerText(), en ? '0.5×' : '0,5×'); assert.equal(await pace.getAttribute('aria-label'), en ? 'Speed: 0.5×' : 'Velocidade: 0,5×'); await fits('slow');
+    await replay.click(); assert.equal(await now(), held, `${where}: it goes on from the same piece`);
+    await on(held + 1); assert.equal(await now(), held + 1);
+    await pace.click(); await pace.click(); assert.equal(await pace.innerText(), '2×'); await on(17);
+    await p.waitForFunction(() => !document.querySelector('.ts-play.on')); assert.equal(await ahead(), 0);
+    assert.equal(await replay.innerText(), en ? 'Play it again' : 'Passar de novo');
+    // A key on the strip ends a paused replay too, and the next one begins at the first piece.
+    await replay.click(); await on(2); await replay.click(); await track.press('End');
+    assert.equal(await ahead(), 0); assert.equal(await replay.innerText(), en ? 'Play it again' : 'Passar de novo');
+    await replay.click(); assert.equal(await now(), 1); assert.equal(await pace.innerText(), '2×', `${where}: the speed stays`);
+    assert.deepEqual(estado.erros, []);
+  }
+});
+
+test('the speeds last as they say', sem, async (t) => {
+  const { p } = await open(t, { largura: 1440, altura: 900 });
+  await p.evaluate(() => {
+    // A re-read of the task writes the same piece again: only a new one counts.
+    const track = document.querySelector('.ts-track'); let last = '';
+    new MutationObserver(() => { const now = track.getAttribute('aria-valuenow'); if (now !== last) { last = now; window.steps.push(performance.now()); } }).observe(track, { attributeFilter: ['aria-valuenow'] });
+  });
+  const pace = p.locator('.ts-pace'), replay = p.locator('.ts-replay');
+  const each = async () => { await p.evaluate(() => { window.steps = []; }); await replay.click(); await p.waitForFunction(() => window.steps.length > 5); const s = await p.evaluate(() => window.steps.slice(1, 6)); await p.locator('.ts-track').press('End'); return (s.at(-1) - s[0]) / 4; };
+  const one = await each(); await pace.click(); const two = await each(); await pace.click(); const half = await each();
+  assert.ok(one > 540 && one < 900, `1x: ${one}`); assert.ok(two > 260 && two < 500, `2x: ${two}`); assert.ok(half > 1100 && half < 1700, `0.5x: ${half}`);
+});
+
 test('while the task runs the last piece grows on each re-read and the choice and the focus stay', sem, async (t) => {
   const { p, estado } = await open(t, { card: live(), detail: running('14:40:00'), largura: 1440, altura: 900 });
   assert.equal(await p.locator('.ts-replay').isVisible(), false);

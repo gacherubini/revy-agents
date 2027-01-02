@@ -84,7 +84,7 @@ const ABERTURA = Object.freeze({ grill: "grilling", produto: "to-spec", dev: "im
 export const ABERTURA_DO_QA = "/verification-before-completion";
 export const ABERTURA_DO_REVIEW = "/code-review";
 
-// Quick: no plan approval and no QA. Dev comes right after Grill (or after the stage with the owner where it became quick).
+// Quick: no plan approval (except a card that waits for it whatever the level, the one of an issue) and no QA. Dev comes right after Grill (or after the stage with the owner where it became quick).
 // After Dev comes the review (Review and Security, together), then QA and the PR. This is the order of a card that passes first time;
 // what decides what is left to check on a card that came back is oQueFalta (verification.mjs).
 export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
@@ -94,7 +94,8 @@ export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
   if (etapa === "dev") return DA_REVISAO.find((e) => precisa(card, e, ligadas)) ?? (precisa(card, "qa", ligadas) ? "qa" : "pr");
   if (DA_REVISAO.includes(etapa)) return precisa(card, "qa", ligadas) ? "qa" : "pr";
   if (etapa === "qa") return "pr";
-  if (etapa === "aprovacao" || rapida) return "dev";
+  if (etapa === "aprovacao" || (rapida && card.exigePlano !== true)) return "dev";
+  if (rapida) return "aprovacao";
   if (etapa === "grill" && !curto && on("produto")) return "produto";
   if ((etapa === "grill" || etapa === "produto") && !curto && card?.tela !== false && on("design")) return "design";
   return "aprovacao";

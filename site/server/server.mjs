@@ -62,7 +62,7 @@ import { criarLeitorDoDeploy } from '../../ops/operations/deploy-state.mjs';
 import { criarLeitorGitHub } from '../../ops/pipeline/watchdog.mjs';
 import { enviosDoMotor } from '../../ops/approval/engine-sends.mjs';
 import { ligarApps, teamLoginGuide } from './pipeline-apps.mjs';
-import { criarRotasEsteira, ligarEsteira, ROTAS_POST_ESTEIRA } from './pipeline.mjs';
+import { criarRotasEsteira, ligarEsteira, podeDespachar, ROTAS_POST_ESTEIRA } from './pipeline.mjs';
 import { CSP_DA_TELA } from '../../ops/pipeline/view-screen.mjs';
 import { criarTarefasDoChat } from './chat-tasks-api.mjs';
 import { fraseEm, tx } from '../../ops/common/text.mjs';
@@ -181,6 +181,7 @@ import { busyChat } from './busy-chat.mjs';
 import { criarEsperas, esperasNoBanco, MANDADA_DE_NOVO } from './chat-wait.mjs';
 import { createWakeUps } from '../../ops/pipeline/wake-up.mjs';
 import { freeTasks } from '../../ops/pipeline/task-waits.mjs';
+import { createIssueTasks, READ_EVERY_MS as ISSUES_EVERY_MS } from '../../ops/pipeline/issue-tasks.mjs';
 import { idiomaDaPessoa } from '../../ops/agent/language.mjs';
 import { comprimivel, criarCompressao, formaAceita } from './compression.mjs';
 
@@ -2542,6 +2543,7 @@ export function criarServidor({ raiz, senha, doRoot = { pasta: ROOT_FOLDER, uid:
   servidor.retomarChat = () => retomada.retomar();
   servidor.esperasDoChat = esperasDoChat;
   servidor.acordarDoChat = acordarDoChat;
+  servidor.issueTasks = esteira ? createIssueTasks({ raiz, banco: bancoEsteira, github: criarLeitorGitHub(), criarCard: esteira.criarCard }) : null;
   servidor.freeTasks = rotasEsteira ? () => freeTasks(bancoEsteira) : null;
   return servidor;
 }
@@ -2640,6 +2642,11 @@ function iniciar() {
       // Tasks waiting for others to be on main (ops/pipeline/task-waits.mjs): freed here, whatever computer they run on.
       if (servidor.freeTasks) {
         const relogio = setInterval(() => { servidor.freeTasks().catch((e) => console.error(`Painel: não conferi as tarefas que esperam outras: ${e?.message ?? e}`)); }, 30_000);
+        relogio.unref(); servidor.on('close', () => clearInterval(relogio));
+      }
+      // Issues with the label `revy` become tasks (ops/pipeline/issue-tasks.mjs), on whatever computer the agent works.
+      if (servidor.issueTasks) {
+        const relogio = setInterval(() => { if (podeDespachar(raizDoPainel)) servidor.issueTasks.look(); }, ISSUES_EVERY_MS);
         relogio.unref(); servidor.on('close', () => clearInterval(relogio));
       }
       // Claude Code conversation worktrees idle for 7 days leave (the branch stays).

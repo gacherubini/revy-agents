@@ -85,8 +85,10 @@ const LINHAS_DE_FALHA = [
   [/^● (.+ › .+)$/, (m) => ({ arquivo: null, nome: m[1] })], // jest
   [/^● Test suite failed to run$/, () => ({ inteiro: true })],
 ];
+// Vitest writes in color when CI is set, even into a file.
+export const withoutColors = (text) => String(text ?? "").replace(/\x1b\[[\d;]*m/g, "");
 export function falhaDaLinha(linha) {
-  const t = String(linha).trim();
+  const t = withoutColors(linha).trim();
   for (const [re, ler] of LINHAS_DE_FALHA) { const m = re.exec(t); if (m) return ler(m); }
   return null;
 }

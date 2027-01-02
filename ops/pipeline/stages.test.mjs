@@ -12,6 +12,11 @@ const todas = { grill: true, produto: true, design: true, dev: true, qa: true, r
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
 const marcador = (o) => `# Decisões\n\n<!-- esteira ${JSON.stringify({ tipo: "feature", tamanho: "medio", tela: true, checagem: "npm test", preparo: "", ...o })} -->\n`;
 
+test("seguinte: quick goes straight to Dev, except a card whose plan still waits for the owner", () => {
+  assert.equal(seguinte({ etapa: "grill", nivel: "rapida", exigePlano: false }, todas), "dev");
+  assert.equal(seguinte({ etapa: "grill", nivel: "rapida", exigePlano: true }, todas), "aprovacao");
+  assert.equal(seguinte({ etapa: "aprovacao", nivel: "rapida", exigePlano: true }, todas), "dev");
+});
 test("seguinte: pequeno and refactor skip produto and design", () => {
   assert.equal(seguinte({ etapa: "grill", tamanho: "pequeno" }, todas), "aprovacao");
   assert.equal(seguinte({ etapa: "grill", tipo: "refactor" }, todas), "aprovacao");

@@ -130,7 +130,10 @@ span.ta-pick .ta-dot{visibility:hidden}.ta-dot.on,.ta-seen input:checked{border-
 
 /* The time strip (task-time-strip.mjs): the total, the character above the chosen block, the strip and one item per role. */
 .ts{--you:var(--warn);padding-bottom:8px}[data-theme=light] .ts{--you:#c98a00}.ts-total{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:38px}.ts-sum{font:700 30px/1 var(--font-display);letter-spacing:-.035em;white-space:nowrap}
-.tarefa .ts-replay{flex:none;min-height:38px;white-space:nowrap}.tarefa .ts-replay svg{width:14px;height:14px;fill:currentColor}
+.ts-play{flex:none;display:flex;gap:8px}.tarefa .ts-replay{flex:none;min-height:38px;white-space:nowrap}.tarefa .ts-replay svg{width:14px;height:14px;fill:currentColor}
+.tarefa .ts-pace{min-width:56px;min-height:38px;padding-inline:8px;font-variant-numeric:tabular-nums}
+/* The buttons stay where they are when the words change. On a phone both fit only once it plays. */
+@media(min-width:761px){.tarefa .ts-replay{min-width:162px}}@media(max-width:760px){.ts-play:not(.on) .ts-pace{display:none}.tarefa .ts-play.on .ts-replay{padding-inline:12px;font-size:14px}.tarefa .ts-play.on .ts-pace{min-width:46px;padding-inline:4px;font-size:14px}}
 .ts-stage{position:relative;height:64px;margin-top:2px;--x:50%}
 .ts-who{position:absolute;bottom:-5px;left:var(--x);width:70px;height:70px;margin-left:-35px;pointer-events:none;transition:left .3s cubic-bezier(.3,.9,.3,1)}.ts-who img{display:block;width:100%;height:100%;object-fit:contain}
 .ts-who i{display:grid;place-items:center;width:50px;height:50px;margin:10px 10px 0;border-radius:50%;background:var(--you);color:#0a0a0a;font:700 14px/1 var(--font-display)}

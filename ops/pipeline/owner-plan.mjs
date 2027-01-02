@@ -33,6 +33,7 @@ export const ONDE_FICA = Object.freeze({
 // Whose request it is, from the event the chat card saves at birth. Without it, it was written on screen.
 function origemDoPedido(card, lidos) {
   const m = lidos.find((e) => e.tipo === "origem")?.dados;
+  if (typeof m?.issue === "string") return { de: "issue", issue: m.issue };
   if (m?.rotina != null) return { de: "rotina", rotina: typeof m.nomeDaRotina === "string" ? m.nomeDaRotina : null };
   return { de: m?.conversa || card.origem ? "chat" : m || card.exigePlano != null ? "telegram" : "tela" };
 }
@@ -52,7 +53,7 @@ const ler = (arquivo) => { try { return arquivo ? readFileSync(arquivo, "utf8") 
 const comoSeLe = (card) => (nasceuNoChat(card) ? (x) => (typeof x === "string" ? soVisivel(x) : x) : (x) => x);
 export const textoDaEtapa = (card, texto) => comoSeLe(card)(texto);
 
-/** { titulo, pedido: { texto, de, rotina? }, arquivos, anexos, instrucoes, falas, voltas }. `lidos`: the card events, all. Read only: does not create the folder. */
+/** { titulo, pedido: { texto, de, rotina?, issue? }, arquivos, anexos, instrucoes, falas, voltas }. `lidos`: the card events, all. Read only: does not create the folder. */
 export function planoDoDono({ raiz, card, lidos }) {
   const lido = comoSeLe(card);
   return {

@@ -338,7 +338,7 @@ function cru(texto) {
   return el('pre', { class: 'ta-cru' }, nos, vestir(texto.slice(i)));
 }
 const DE_QUEM = { chat: tx('De você, no chat'), telegram: tx('De você, pelo Telegram'), tela: tx('De você, no quadro') };
-const deQuem = (p) => (p.de === 'rotina' ? (p.rotina ? tx`Da rotina "${p.rotina}"` : tx('De uma rotina')) : DE_QUEM[p.de]);
+const deQuem = (p) => (p.de === 'issue' ? [tx('De uma issue do GitHub: '), link(p.issue, `https://github.com/${p.issue.replace('#', '/issues/')}`)] : p.de === 'rotina' ? (p.rotina ? tx`Da rotina "${p.rotina}"` : tx('De uma rotina')) : DE_QUEM[p.de]);
 // Waiting for your yes: all the Dev receives, as in the files, with Approve right below. The yes counts for this text's `versao`.
 function abaPlano(c) {
   if (c.plano) return [

@@ -296,6 +296,10 @@ test("github: what the owner chose per repository; an invalid entry is dropped a
   assert.deepEqual(validarEsteira({ github }).github, { "acme/app": { on: true }, "acme/site": { on: false, workflows: [".github/workflows/ci.yml"] }, "acme/y": { on: true } });
   for (const g of [undefined, null, [], "x", {}]) assert.equal("github" in validarEsteira({ github: g }), false);
 });
+test("issues: one switch per repository, without a choice none; an invalid entry is dropped", () => {
+  assert.deepEqual(validarEsteira({ issues: { "Acme/App": true, "acme/site": false, "no-slash": true, "acme/x": "yes", "acme/y": { on: true } } }).issues, { "acme/app": true, "acme/site": false });
+  for (const issues of [undefined, null, [], "x", {}]) assert.equal("issues" in validarEsteira({ issues }), false);
+});
 test("githubCheck: the owner's choice wins; without one, it is on for a public repository, and off for a private one or one GitHub did not tell about", () => {
   const block = validarEsteira({ github: { "acme/app": { on: true }, "acme/site": { on: false, workflows: [".github/workflows/ci.yml"] } } });
   assert.deepEqual(githubCheck(block, "ACME/App", { privado: true }), { on: true, chosen: true, workflows: null });

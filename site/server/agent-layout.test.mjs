@@ -232,6 +232,22 @@ test('Configure Developer: only the repository that changed is sent, a refused s
   assert.deepEqual([await checked('acme/a'), await checked('acme/b')], ['true', 'true']);
 });
 
+test('Configure Developer: the issues of each repository become tasks only where the switch is on, and a refused save turns it back', { skip: !CHROME, timeout: 60000 }, async t => {
+  const row = (repo, issues) => ({ repo, privado: false, on: false, chosen: false, tests: null, asked: false, workflows: [], issues });
+  const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor', rotas: ctx => ctx.route('**/api/esteira/github?*', r => r.fulfill({ json: { repos: [row('Acme/App', false), row('acme/site', true)] } })) });
+  await p.locator('#abre-esteira').click();
+  const toggle = (name) => p.locator('.es-issues li', { hasText: name }).locator('[role=switch]'), checked = (name) => toggle(name).getAttribute('aria-checked');
+  await toggle('Acme/App').waitFor();
+  assert.deepEqual([await checked('Acme/App'), await checked('acme/site'), await p.locator('.es-github').isVisible()], ['false', 'true', false]);
+  await toggle('Acme/App').click();
+  await aviso(p, 'Salvo');
+  assert.deepEqual(partes(posts).at(-1).esteira.issues, { 'acme/app': true });
+  await p.route((u) => /\/api\/agentes\//.test(u.pathname), (r) => r.fulfill({ status: 400, json: { erro: 'Não deu.' } }));
+  await toggle('acme/site').click();
+  await aviso(p, 'Não deu.');
+  assert.deepEqual([await checked('Acme/App'), await checked('acme/site')], ['true', 'true']);
+});
+
 test('Configure: Prospecting shows four lines and closed Advanced, only with module, and Developer keeps "Como ele trabalha"', { skip: !CHROME, timeout: 90000 }, async t => {
   const rotas = ctx => ctx.route('**/api/prospeccao/vendas/config', r => r.fulfill({ json: { nichos: [], listas: { franquias: [], regiao: [], cidades: [], ignorar: [], persona: null }, textos: [], csrf: 'x' } }));
   const { p, posts } = await subir(t, { caminho: '/agente?id=vendas', prospeccao: true, rotas });

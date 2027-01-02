@@ -51,8 +51,13 @@ export function validarEsteira(v) {
       freios[k] = n;
     }
   }
-  const github = githubChoices(v.github);
-  return { etapas, freios, ...(v.chat === true && { chat: true }), ...desligados(v), ...(["computer", "server"].includes(v.place) && { place: v.place }), ...(github && { github }) };
+  const github = githubChoices(v.github), issues = issueChoices(v.issues);
+  return { etapas, freios, ...(v.chat === true && { chat: true }), ...desligados(v), ...(["computer", "server"].includes(v.place) && { place: v.place }), ...(github && { github }), ...(issues && { issues }) };
+}
+// `issues`: the repositories whose issues with the label `revy` become tasks (issue-tasks.mjs): { "owner/name": true | false }. Without a choice it is off.
+function issueChoices(v) {
+  const chosen = Object.entries(objeto(v) ? v : {}).map(([repo, on]) => [repoValido(repo)?.toLowerCase(), on]).filter(([slug, on]) => slug && typeof on === "boolean");
+  return chosen.length ? Object.fromEntries(chosen) : null;
 }
 // `github`: where the last check of a card runs, by repository: { "owner/name": { on, workflows? } }. `workflows`: the test ones, when the owner had to say.
 // An invalid entry is dropped without an error, for the same reason as `chat`.

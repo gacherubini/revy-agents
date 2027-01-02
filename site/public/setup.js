@@ -354,6 +354,8 @@ function deHash() {
   ir(PASSOS.findIndex(([k]) => k === falta));
 }
 addEventListener('hashchange', deHash);
+// The skip link focuses the content without changing the hash, which would reopen a wizard step.
+document.querySelector('a.skip').addEventListener('click', (e) => { e.preventDefault(); $('conteudo').focus(); });
 
 try {
   const [cfg, perfil] = await Promise.all([ler('/api/configuracoes'), ler('/api/perfil').catch(() => null)]);

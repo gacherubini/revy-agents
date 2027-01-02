@@ -417,3 +417,77 @@ ok  \texample.com/app/queue\t0.002s
   assert.equal(passouNaRepeticao({ ...passed, ok: false }, ["TestRetry"], "go"), false);
   assert.equal(passouNaRepeticao({ ok: true, saida: "testing: warning: no tests to run\nPASS\nok  \texample.com/app/queue\t0.002s [no tests to run]\n" }, ["TestRetry"], "go"), false);
 });
+
+// What `vitest run` of Vitest 5.1 prints with CI set: the failures on stderr and the summary on stdout, in color.
+const vitestFailed = (saida, extra = {}) => ({ ok: false, codigo: 1, comando: "npx --no-install vitest run", saida, ...extra });
+const VITEST_ONE = `
+\x1b[31m⎯⎯⎯⎯⎯⎯⎯\x1b[39m\x1b[1m\x1b[41m Failed Tests 1 \x1b[49m\x1b[22m\x1b[31m⎯⎯⎯⎯⎯⎯⎯\x1b[39m
+
+\x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m src/queue.test.ts\x1b[2m > \x1b[22mqueue\x1b[2m > \x1b[22mretries one item (twice)
+\x1b[31m\x1b[1mAssertionError\x1b[22m: expected 1 to be 2 // Object.is equality\x1b[39m
+
+\x1b[36m \x1b[2m❯\x1b[22m src/queue.test.ts:\x1b[2m7:15\x1b[22m\x1b[39m
+
+\x1b[31m\x1b[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\x1b[22m\x1b[39m
+
+
+\x1b[2m Test Files \x1b[22m \x1b[1m\x1b[31m1 failed\x1b[39m\x1b[22m\x1b[2m | \x1b[22m\x1b[1m\x1b[32m1 passed\x1b[39m\x1b[22m\x1b[90m (2)\x1b[39m
+\x1b[2m      Tests \x1b[22m \x1b[1m\x1b[31m1 failed\x1b[39m\x1b[22m\x1b[2m | \x1b[22m\x1b[1m\x1b[32m3 passed\x1b[39m\x1b[22m\x1b[90m (4)\x1b[39m
+`;
+const VITEST_PLAIN = VITEST_ONE.replace(/\x1b\[[\d;]*m/g, "");
+const vitestFailures = (...names) => VITEST_PLAIN.replace("Failed Tests 1", `Failed Tests ${names.length}`).replace("1 failed | 3 passed (4)", `${names.length} failed | 3 passed (${names.length + 3})`)
+  .replace(/ FAIL [\s\S]*\[1\/1\]⎯\n/, names.map((name, i) => ` FAIL  ${name}\nError: boom\n\n⎯⎯⎯⎯⎯⎯⎯[${i + 1}/${names.length}]⎯\n`).join("\n"));
+
+test("Vitest retry: run only the failed tests of the one file that failed", () => {
+  const retry = comandoParaRepetir(vitestFailed(VITEST_ONE));
+  assert.deepEqual(retry, { comando: 'npx --no-install vitest run --reporter=verbose --hideSkippedTests -t "^queue (> )?retries one item .twice.$" "src/queue.test.ts"', nomes: ["src/queue.test.ts > queue > retries one item (twice)"], runner: "vitest" });
+  const filter = new RegExp(/-t "(.+?)"/.exec(retry.comando)[1]);
+  assert.match("queue retries one item (twice)", filter, "the full name in Vitest 3 and 4");
+  assert.match("queue > retries one item (twice)", filter, "the full name in Vitest 5");
+  assert.doesNotMatch("queue retries one item (twice) again", filter);
+  assert.deepEqual(comandoParaRepetir(vitestFailed(VITEST_PLAIN)), retry, "without color");
+  const three = comandoParaRepetir(vitestFailed(vitestFailures("a.test.js > one", "a.test.js > two", "a.test.js > g > $(id) `x` \"y\""), { comando: "pnpm exec vitest run" }));
+  assert.equal(three.comando, 'pnpm exec vitest run --reporter=verbose --hideSkippedTests -t "^one$|^two$|^g (> )?..id. .x. .y.$" "a.test.js"');
+  assert.equal(three.nomes.length, 3);
+});
+
+test("Vitest retry: many failures, tests that never ran, an error outside the tests or cut output are not repeated", () => {
+  const no = (saida, why, extra) => assert.equal(comandoParaRepetir(vitestFailed(saida, extra)), null, why);
+  no(vitestFailures("a.test.js > 1", "a.test.js > 2", "a.test.js > 3", "a.test.js > 4"), "four failures");
+  no(vitestFailures("a.test.js > one", "b.test.js > one"), "two files");
+  no(VITEST_PLAIN.replace("1 failed | 1 passed (2)", "2 failed (2)"), "another file failed");
+  no(VITEST_PLAIN.replace("1 failed | 3 passed (4)", "1 failed (4)"), "bail: the other tests of the file never ran");
+  no(VITEST_PLAIN.replace("1 failed | 1 passed (2)", "1 failed (2)"), "bail: the other file never ran");
+  no(VITEST_PLAIN.replace("1 failed | 3 passed (4)", "1 failed | 2 passed | 6 skipped (9)"), "bail: the rest of a file that ran at the same time counts as skipped");
+  no(VITEST_PLAIN.replace("[1/1]", "[2/2]"), "a hook failed before it, and its header was cut");
+  no(`${VITEST_PLAIN}     Errors  1 error\n`, "an unhandled error");
+  no(`${VITEST_PLAIN}Type Errors  1 error\n`, "a type error");
+  no(VITEST_PLAIN.slice(VITEST_PLAIN.indexOf(" FAIL ")), "cut before the count");
+  no(VITEST_PLAIN.slice(0, VITEST_PLAIN.indexOf(" Test Files")), "cut before the summary");
+  no(VITEST_PLAIN.replace("      Tests  1 failed", "      Tests  2 failed").replace("(4)", "(5)"), "one failure is not in the list");
+  no(VITEST_PLAIN.replace("src/queue", "src/$(id)"), "not a plain path");
+  no(VITEST_PLAIN.replace("src/queue", "../queue"), "outside the folder");
+  no(VITEST_PLAIN.replace(/src\/queue\.test\.ts(?= >)/, "--config.ts"), "an option");
+  no(VITEST_PLAIN, "another exit code", { codigo: 130 });
+  for (const comando of ["npx --no-install vitest run && echo ok", "vitest run --bail 1", "vitest", "npm test"]) no(VITEST_PLAIN, comando, { comando });
+});
+
+test("Vitest retry: it counts only when each failed test shows as passed", () => {
+  const names = ["src/queue.test.ts > queue > waits 5ms", "src/queue.test.ts > at the top"];
+  const line = (name, end = "\x1b[32m 47\x1b[2mms\x1b[22m\x1b[39m") => ` \x1b[32m✓\x1b[39m ${name.replaceAll(" > ", "\x1b[2m > \x1b[22m")}${end}`;
+  const passed = (...lines) => passouNaRepeticao({ ok: true, saida: [" RUN  v5.1.2 /x", "", ...lines, "", "      Tests  2 passed | 2 skipped (4)", ""].join("\n") }, names, "vitest");
+  assert.equal(passed(line(names[0]), line(names[1])), true);
+  assert.equal(passed(line(names[0]), line(names[1], " 3ms (retry x1)")), true, "Vitest's own retry");
+  assert.equal(passed(line(names[0])), false, "one did not run");
+  assert.equal(passed(line(names[0]), ` ↓ ${names[1]}`), false, "skipped");
+  assert.equal(passed(line(names[0]), line(`${names[1]} too`)), false, "another test");
+  assert.equal(passed("      Tests  4 skipped (4)"), false, "the filter found no test, which is green");
+  assert.equal(passouNaRepeticao({ ok: false, saida: names.map((name) => line(name)).join("\n") }, names, "vitest"), false);
+});
+
+test("Vitest: with the start of the failures cut, the base excuses nothing", () => {
+  const both = vitestFailures("a.test.js > new", "a.test.js > old"), old = vitestFailures("a.test.js > old");
+  assert.equal(falhaSoDaBase(vitestFailed(old), vitestFailed(old)), true);
+  assert.deepEqual(newFailures(vitestFailed(both), vitestFailed(old)), ["new"]);
+  assert.equal(newFailures(vitestFailed(both.slice(both.lastIndexOf(" FAIL "))), vitestFailed(old)), null);
+});

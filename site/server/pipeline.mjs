@@ -136,7 +136,7 @@ export function etapasDoCard(card, esteira, gastos = [], respondendo = false, to
     else if (etapa !== "seguranca" && !SEMPRE.has(etapa) && ligadas[etapa] !== true) estado = "pulada";
     // The stage the card is in appears even if the level switched mid-stage skips it.
     else if (i !== atual && curto && (etapa === "produto" || etapa === "design")) estado = "pulada";
-    else if (i !== atual && rapida && (etapa === "aprovacao" || etapa === "qa")) estado = "pulada";
+    else if (i !== atual && rapida && ((etapa === "aprovacao" && card.exigePlano !== true) || etapa === "qa")) estado = "pulada";
     else if (etapa === "design" && card.tela === false) estado = "pulada";
     else if (terminou) estado = "feita";
     else if (naRevisao && DA_REVISAO.includes(etapa)) estado = passouAgora(etapa) ? "feita" : "agora";
@@ -191,7 +191,7 @@ export function semAcesso(raiz, env = process.env) {
 export const SEM_ACESSO = "O Desenvolvedor precisa do Acesso completo: ele roda comandos, testes e git neste computador. Para ligar, clique no ícone do Revy Agents perto do relógio e escolha \"Acesso completo…\".";
 const comAcesso = (raiz) => lerCliente(raiz).terminal === true;
 
-const podeDespachar = (raiz) => moduloLigado("desenvolvedor", raiz) && comAcesso(raiz);
+export const podeDespachar = (raiz) => moduloLigado("desenvolvedor", raiz) && comAcesso(raiz);
 export function tiqueSeLigado(esteira, raiz) {
   if (!esteira || !podeDespachar(raiz)) return null;
   return esteira.tique();

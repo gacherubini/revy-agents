@@ -327,11 +327,17 @@ function primeiroParagrafo(texto) {
   return String(texto ?? "").replace(/\r\n/g, "\n").split(/\n\s*\n/).map((p) => p.trim()).find((p) => p && !p.startsWith("#")) ?? "";
 }
 
+// The issue the card was born from (issue-tasks.mjs): { key: "owner/name#12", number }, or null.
+const issueOf = (lidos) => {
+  const key = lidos.find((e) => e.tipo === "origem")?.dados?.issue, number = Number(/#(\d+)$/.exec(key ?? "")?.[1]);
+  return number ? { key, number } : null;
+};
+
 // Card PR body, in English and without attribution. `qa` and `review`: the text of qa.md and review.md, or null when the stage
 // did not run. `seguranca`: that of seguranca.md, or null; the PR only says how many findings remain, without their text: a public PR cannot
 // teach where the code is weak. `relidos`: its findings as the review reread them later (relidosDaSeguranca), which replace that report's. `decisoes`: the findings the owner discarded ({ achado, texto }). `link`: the card's (without it, built from the domain).
 const daSeguranca = (x) => /^S\d/i.test(String(x?.achado ?? ""));
-export function corpoDaPR(card, { spec = "", qa = null, review = null, seguranca = null, relidos = null, decisoes = [], checagem = null, testing = false, link = "", dominio = "", privado = false } = {}) {
+export function corpoDaPR(card, { spec = "", qa = null, review = null, seguranca = null, relidos = null, decisoes = [], checagem = null, testing = false, link = "", dominio = "", privado = false, issue = null } = {}) {
   const d = String(dominio ?? "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
   const lidoQa = typeof qa === "string" ? lerQa(qa) : null;
   const resumo = lidoQa?.resumo.trim() || primeiroParagrafo(spec) || String(card?.pedido ?? card?.titulo ?? "").trim();
@@ -372,6 +378,7 @@ export function corpoDaPR(card, { spec = "", qa = null, review = null, seguranca
   }
   const doCard = String(link ?? "").trim() || (d && card?.conversa ? `https://${d}/conversa?abrir=${encodeURIComponent(card.conversa)}` : "");
   if (doCard) partes.push("", `Card: ${doCard}`);
+  if (issue) partes.push("", `Closes #${issue.number}`);
   return partes.join("\n") + "\n";
 }
 
@@ -2155,6 +2162,7 @@ export function criarEsteira({
       dominio: painel ? env?.PAINEL_DOMINIO : "",
       privado: painel === true,
       link: painel ? (linkDoCard(card.conversa, env) ?? "") : "",
+      issue: issueOf(lidos),
     }), segredosPadrao());
     return { titulo: mensagemDeCommit(...prTitles({ card, spec: ler("spec.md") ?? "", decisions: ler("decisoes.md") ?? "" })), corpo };
   }
@@ -2826,7 +2834,7 @@ export function criarEsteira({
   // the workflows that test a pull request (the owner's, when they said which), or null when the files could not be read; `workflows`: every file, to choose from.
   async function githubRepos(agente) {
     const block = lerAgentes(raiz)[agente]?.esteira, used = await reposUsados(banco, { agente }), seen = new Set(), list = [];
-    for (const repo of [...used, ...Object.keys(block?.github ?? {})]) {
+    for (const repo of [...used, ...Object.keys(block?.github ?? {}), ...Object.keys(block?.issues ?? {})]) {
       if (seen.has(repo.toLowerCase()) || ehOBrain(repo)) continue;
       seen.add(repo.toLowerCase());
       list.push(repo);
@@ -2837,7 +2845,7 @@ export function criarEsteira({
       const files = last ? await Promise.resolve(ciclo.workflowFiles?.({ conversa: last.conversa })).catch(() => null) : null;
       const choice = githubCheck(block, repo, { privado }), found = files?.length ? testWorkflows(files) : null;
       const tests = choice.workflows ?? found?.map((w) => w.path) ?? null;
-      return { repo, privado, resting: choice.on && (await rests(repo)), on: choice.on, chosen: choice.chosen, tests, asked: Boolean(choice.workflows), workflows: (files ?? []).map((f) => f.path) };
+      return { repo, privado, resting: choice.on && (await rests(repo)), on: choice.on, chosen: choice.chosen, tests, asked: Boolean(choice.workflows), workflows: (files ?? []).map((f) => f.path), issues: block?.issues?.[repo.toLowerCase()] === true };
     }));
   }
 
@@ -3407,7 +3415,7 @@ export function criarEsteira({
   // The card repo: that of the body; otherwise, the only one the request names or the only one that exists (single-repo.mjs); otherwise none, and the card is born with the repo question
   // in the log, without a slot and without grill. `conta`, `modelo` and `esforco` stay on the card to the end; DeepSeek uses no account.
   // `origem`: the chat conversation that asked for the task (tasks.mjs). Several requests in one message become several cards: without the slot with the owner,
-  // the card is born anyway and its Grill starts when it frees up. `nivel`: the mode the owner asked; Grill does not change it.
+  // the card is born anyway and its Grill starts when it frees up; the same for the card of an issue (`marca.issue`, issue-tasks.mjs). `nivel`: the mode the owner asked; Grill does not change it.
   // `falaDoDono`: in a chat request, the part the owner wrote. The rest is the model's: a repo named only there, or in `repoSugerido`, is an option
   // of the question and never the choice (a request that cites another repo as context would start in it).
   // `at`: { computer, ciclo }, the card is of the person's computer (link/router.mjs): born here, but nothing of it runs here, and GitHub is looked at by the login of
@@ -3453,7 +3461,7 @@ export function criarEsteira({
     let chave = slug && !at ? Symbol("reserva") : null;
     if (chave) {
       try { conferirVaga(chave, true); }
-      catch (e) { if (!origem || e?.status !== 409 || !ESPERA_A_VAGA.includes(e.message)) throw e; chave = null; }
+      catch (e) { if (!(origem || marca?.issue) || e?.status !== 409 || !ESPERA_A_VAGA.includes(e.message)) throw e; chave = null; }
     }
     if (chave) {
       vivas.set(chave, { numero: chave, comDono: true, reserva: true });
@@ -3979,7 +3987,8 @@ export function criarEsteira({
         throw erro(409, NIVEL_SENSIVEL(assuntoDe((await eventos(banco, numero)).find((e) => e.tipo === "nivel" && e.dados?.por === "sensivel")?.dados.arquivos)));
       }
       // The owner chose quick mode on screen: the chat card no longer waits for approval. If they go back, it waits.
-      const exigePlano = card.exigePlano == null || (nivel !== "rapida" && nivelDo(card) !== "rapida") ? card.exigePlano : nivel !== "rapida";
+      // The card of an issue always waits: its request was written by a stranger.
+      const exigePlano = card.exigePlano == null || issueOf(await eventos(banco, numero)) || (nivel !== "rapida" && nivelDo(card) !== "rapida") ? card.exigePlano : nivel !== "rapida";
       if (card.nivel === nivel && card.exigePlano === exigePlano) return card;
       const c = await mudar(banco, numero, { nivel, ...(card.exigePlano !== exigePlano && { exigePlano }) }, { de: ESTADOS_COM_TROCA, nivelDe: card });
       if (!c) continue; // the state or level changed after the read: check everything again

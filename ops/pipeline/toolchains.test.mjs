@@ -28,6 +28,7 @@ test("failure base already had also recognized in pytest, go, cargo, vitest and 
     ["--- FAIL: TestSoma (0.00s)", "text with no line break--- FAIL: TestOutra (0.01s)", "FAIL\texemplo/b [setup failed]"],
     ["test tests::soma ... FAILED", "test tests::outra ... FAILED", "error: could not compile `x` (lib test) due to 1 previous error"],
     [" FAIL  src/a.test.ts > soma > 1", " FAIL  src/a.test.ts > outra", " FAIL  src/b.test.ts [ src/b.test.ts ]"],
+    ["\x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m src/a.test.ts\x1b[2m > \x1b[22msoma", "\x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m src/a.test.ts\x1b[2m > \x1b[22moutra", "\x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m src/b.test.ts\x1b[2m [ src/b.test.ts ]\x1b[22m"],
     ["  ● soma › dá dois", "  ● soma › outra", "  ● Test suite failed to run"],
   ]) {
     assert.equal(falhaSoDaBase(f(velha), f(`${velha}\n${nova}`)), true, velha);

@@ -3,10 +3,11 @@
 // The name says who made it: revy-<pid of the dashboard>-<6 characters>. It is the only name `varrerTemporarias` touches, and it is short on
 // purpose: Unix sockets (Postgres, Chrome, tsx) are created below it, and their whole path fits in 104 bytes on macOS and 108 on Linux.
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
-import { chmod, lstat, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { realFs } from "./real-fs.mjs";
 
+const { chmod, lstat, readdir, rm } = realFs.promises;
 const NOME = /^revy-(\d+)-\w{6}$/;
 // Any path below one of those folders, inside a text: the name changes at every run, so whoever compares two outputs takes it out.
 export const CAMINHO_TEMPORARIO = /[^\s'"]*\brevy-\d+-\w{6}\b[^\s'"]*/g;

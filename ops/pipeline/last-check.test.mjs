@@ -8,9 +8,9 @@ import { criarVezPesada } from "./heavy-turn.mjs";
 import { NADA, SPEC, achado, ate, comBanco, fala, montar, portao } from "../tests/pipeline-fixture.mjs";
 
 const CI = { path: ".github/workflows/ci.yml", text: "on: pull_request\njobs:\n  unit:\n    steps:\n      - run: npm test\n" }, LINT = { path: ".github/workflows/lint.yml", text: "on: pull_request\njobs:\n  lint:\n    steps:\n      - run: npx eslint .\n" };
-const choose = (raiz, github) => {
+const choose = (raiz, github, issues) => {
   const file = arquivoAgentes(raiz), all = JSON.parse(readFileSync(file, "utf8"));
-  all.agentes.dev.esteira.github = github;
+  Object.assign(all.agentes.dev.esteira, { github, ...(issues && { issues }) });
   writeFileSync(file, JSON.stringify(all));
 };
 
@@ -18,11 +18,11 @@ comBanco("the settings list each repository once, with what tests it and what th
   const files = { "acme/app": [CI, LINT], "acme/bare": [LINT], "acme/gone": null };
   const byTalk = new Map(), m = montar(t, banco, { ciclo: { alcancaRepo: async (r) => ({ ok: true, privado: r !== "acme/app", permissao: "WRITE" }), workflowFiles: async ({ conversa }) => files[byTalk.get(conversa)] } });
   for (const repo of ["acme/app", "acme/app", "acme/bare", "acme/gone"]) { const c = await m.card({ repo }); byTalk.set(c.conversa, repo); }
-  choose(m.raiz, { "acme/bare": { on: true, workflows: [LINT.path] }, "acme/old": { on: false } });
+  choose(m.raiz, { "acme/bare": { on: true, workflows: [LINT.path] }, "acme/old": { on: false } }, { "acme/bare": true, "acme/new": true });
   const list = Object.fromEntries((await m.esteira.githubRepos("dev")).map((r) => [r.repo, r]));
-  assert.deepEqual(Object.keys(list).sort(), ["acme/app", "acme/bare", "acme/gone", "acme/old"]);
-  assert.deepEqual(list["acme/app"], { repo: "acme/app", privado: false, resting: false, on: true, chosen: false, tests: [CI.path], asked: false, workflows: [CI.path, LINT.path] });
-  assert.deepEqual(list["acme/bare"], { repo: "acme/bare", privado: true, resting: false, on: true, chosen: true, tests: [LINT.path], asked: true, workflows: [LINT.path] });
+  assert.deepEqual(Object.keys(list).sort(), ["acme/app", "acme/bare", "acme/gone", "acme/new", "acme/old"]);
+  assert.deepEqual(list["acme/app"], { repo: "acme/app", privado: false, resting: false, on: true, chosen: false, tests: [CI.path], asked: false, workflows: [CI.path, LINT.path], issues: false });
+  assert.deepEqual(list["acme/bare"], { repo: "acme/bare", privado: true, resting: false, on: true, chosen: true, tests: [LINT.path], asked: true, workflows: [LINT.path], issues: true });
   assert.deepEqual([list["acme/gone"].tests, list["acme/old"].tests, list["acme/old"].chosen], [null, null, true]);
 });
 

@@ -2,13 +2,15 @@
 // that role's character on it. The pieces come ready from the server (ops/pipeline/time-strip.mjs). One strip lives as long as
 // the popup shows its task: every re-read updates it in place, so focus, the chosen block and the replay survive.
 import { tx } from './language.mjs';
+import { decimal } from './numbers.mjs';
 import { tempoEmPalavras } from './steps-rail.mjs';
 import { el, icone, rosto } from './task-actions.mjs';
 import { nomeDoPapel } from './task-shape.mjs';
 import { TIME, classeDoPapel } from './dev-team.mjs';
 
 const ROLES = ['pm', 'designer', 'you', 'dev', 'reviewer', 'qa'];
-const STEP = 600; // ms on each piece while playing it again
+const STEP = 600; // ms on each piece while playing it again, at 1×
+const SPEEDS = [1, 2, 0.5];
 const roleOf = (papel) => (papel === 'seguranca' ? 'reviewer' : papel);
 const roleName = (role) => (role === 'you' ? tx('Você') : nomeDoPapel(role));
 const colour = (role) => (role === 'you' || role === 'idle' ? `ts-${role}` : classeDoPapel(role));
@@ -40,12 +42,12 @@ function split(p) {
 }
 
 export function createTimeStrip() {
-  const total = el('b', { class: 'ts-sum' }), replay = el('button', { class: 'ta-bt cheio ts-replay', on: { click: play } }, icone('passar'), tx('Passar de novo'));
+  const total = el('b', { class: 'ts-sum' }), replay = el('button', { class: 'ta-bt cheio ts-replay', on: { click: press } }), pace = el('button', { class: 'ta-bt ts-pace', on: { click: nextSpeed } }), controls = el('div', { class: 'ts-play' }, pace, replay);
   const who = el('div', { class: 'ts-who', 'aria-hidden': 'true' }), say = el('div', { class: 'ts-say' }), stage = el('div', { class: 'ts-stage' }, who, say);
   const track = el('div', { class: 'ts-track', role: 'slider', tabindex: '0', 'aria-label': tx('Para onde foi o tempo'), 'aria-valuemin': '1' });
   const roles = el('ul', { class: 'ts-roles' });
-  const node = el('section', { class: 'ts', 'aria-label': tx('Etapas') }, el('div', { class: 'ts-total' }, total, replay), stage, track, roles);
-  let c = null, data = null, chosen = null, timer = 0, shown = '', drawn = '';
+  const node = el('section', { class: 'ts', 'aria-label': tx('Etapas') }, el('div', { class: 'ts-total' }, total, controls), stage, track, roles);
+  let c = null, data = null, chosen = null, timer = 0, paused = false, speed = 1, shown = '', drawn = '';
 
   // The chosen piece is kept by when it began: it holds while the task runs and new pieces arrive.
   function index() {
@@ -75,7 +77,7 @@ export function createTimeStrip() {
       who.replaceChildren(...(working ? [el('img', { alt: '', src: `/characters/${TIME[p.role].personagem}.png` })] : p.role === 'you' ? [me(() => el('i', {}, roleName('you')))] : []));
     }
     if (hop && !matchMedia('(prefers-reduced-motion:reduce)').matches) { who.classList.remove('hop'); void who.offsetWidth; who.classList.add('hop'); }
-    [...track.children].forEach((b, k) => { b.classList.toggle('chosen', k === i); b.classList.toggle('ahead', Boolean(timer) && k > i); });
+    [...track.children].forEach((b, k) => { b.classList.toggle('chosen', k === i); b.classList.toggle('ahead', (timer || paused) && k > i); });
     place();
   }
   // Puts the character on the chosen block and the text on the side with room. Without a character (`so`), the text starts at the block's edge.
@@ -89,17 +91,34 @@ export function createTimeStrip() {
   }
   new ResizeObserver(place).observe(track);
 
+  function buttons() {
+    const [sign, text] = timer ? ['pausa', tx('Pausar')] : paused ? ['passar', tx('Continuar')] : ['passar', tx('Passar de novo')];
+    if (replay.textContent !== text) replay.replaceChildren(icone(sign), text);
+    controls.classList.toggle('on', Boolean(timer) || paused);
+    const times = `${decimal(speed)}×`;
+    pace.textContent = times; pace.setAttribute('aria-label', tx`Velocidade: ${times}`);
+  }
   function stop() {
-    if (!timer) return;
-    clearInterval(timer); timer = 0;
-    paint();
+    if (!timer && !paused) return;
+    clearInterval(timer); timer = 0; paused = false;
+    buttons(); paint();
   }
-  function play() {
-    stop();
-    let i = 0;
-    timer = setInterval(() => { if (!node.isConnected || ++i >= data.pieces.length) return stop(); choose(i, true); }, STEP);
-    choose(0, true);
+  function run() {
+    clearInterval(timer); paused = false;
+    timer = setInterval(() => { const i = index() + 1; if (!node.isConnected || i >= data.pieces.length) return stop(); choose(i, true); }, STEP / speed);
+    buttons();
   }
+  function press() {
+    if (timer) { clearInterval(timer); timer = 0; paused = true; return buttons(); }
+    const again = !paused;
+    run();
+    if (again) choose(0, true);
+  }
+  function nextSpeed() {
+    speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+    if (timer) run(); else buttons();
+  }
+  buttons();
   const nearest = (x) => {
     let best = 0, far = Infinity;
     [...track.children].forEach((b, i) => { const r = b.getBoundingClientRect(), d = Math.max(0, r.left - x, x - r.right); if (d < far) { far = d; best = i; } });
@@ -107,7 +126,7 @@ export function createTimeStrip() {
   };
   track.addEventListener('pointerdown', (e) => { stop(); choose(nearest(e.clientX), true); });
   track.addEventListener('pointermove', (e) => {
-    if (timer || (e.pointerType !== 'mouse' && !e.buttons)) return;
+    if (timer || paused || (e.pointerType !== 'mouse' && !e.buttons)) return;
     const i = nearest(e.clientX);
     if (i !== index()) choose(i);
   });
@@ -144,7 +163,7 @@ export function createTimeStrip() {
       c = card; data = card.timeStrip;
       const sum = tempoEmPalavras(data.total);
       if (total.textContent !== sum) total.textContent = sum;
-      replay.hidden = data.running || data.pieces.length < 3;
+      replay.hidden = pace.hidden = data.running || data.pieces.length < 3;
       if (replay.hidden) stop();
       // Blocks are reused: the last one only grows.
       while (track.children.length > data.pieces.length) track.lastChild.remove();

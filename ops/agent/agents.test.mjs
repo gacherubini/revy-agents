@@ -131,6 +131,12 @@ test("esteira: saving without brakes (dashboard does not edit them) keeps stored
   // One repository changes, and the others stay.
   salvarAgente(r, id, { ...dev, esteira: { github: { "acme/site": { on: true } } } });
   assert.deepEqual(lerAgentes(r)[id].esteira.github, { "acme/app": { on: false }, "acme/site": { on: true } });
+  // The same for the issues that become tasks.
+  salvarAgente(r, id, { ...dev, esteira: { issues: { "acme/app": true } } });
+  salvarAgente(r, id, { ...dev, esteira: { issues: { "acme/site": true } } });
+  salvarAgente(r, id, { ...dev, esteira: { issues: { "acme/app": false } } });
+  salvarAgente(r, id, { ...dev, esteira: {} });
+  assert.deepEqual(lerAgentes(r)[id].esteira.issues, { "acme/app": false, "acme/site": true });
   salvarAgente(r, id, { ...dev, esteira: { freios: { voltas: 4 } } });
   assert.equal(lerAgentes(r)[id].esteira.freios.voltas, 4);
   const { id: outro } = criarAgente(r, { ...dev, nome: "Outro", esteira: {} });

@@ -220,8 +220,10 @@ export function salvarAgente(raiz, id, dados) {
     if (dados?.esteira !== undefined && dados.esteira[k] === undefined && salvo !== undefined) novo.esteira = { ...novo.esteira, [k]: salvo };
   }
   // The choices about GitHub are one per repository: the ones that came change, and the others stay.
-  const chosen = gravado[id]?.esteira === undefined ? null : esteiraLida(id, gravado[id].esteira).github;
-  if (chosen && novo.esteira) novo.esteira = { ...novo.esteira, github: { ...chosen, ...novo.esteira.github } };
+  for (const k of ["github", "issues"]) {
+    const chosen = gravado[id]?.esteira === undefined ? null : esteiraLida(id, gravado[id].esteira)[k];
+    if (chosen && novo.esteira) novo.esteira = { ...novo.esteira, [k]: { ...chosen, ...novo.esteira[k] } };
+  }
   // Same for `prospeccao`: saving without the block does not erase it.
   if (dados?.prospeccao === undefined && gravado[id]?.prospeccao !== undefined) novo.prospeccao = prospeccaoLida(id, gravado[id].prospeccao);
   else conferirContaDaProspeccao(raiz, novo.prospeccao, gravado[id]?.prospeccao !== undefined ? prospeccaoLida(id, gravado[id].prospeccao) : null);

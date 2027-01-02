@@ -4,6 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { realFs } from "./real-fs.mjs";
 import { CAMINHO_TEMPORARIO, basesDasTemporarias, criarTemporaria, varrerTemporarias } from "./temporary.mjs";
 
 const MODULO = new URL("./temporary.mjs", import.meta.url).href;
@@ -91,6 +92,18 @@ test("a folder without write permission goes too, and the link inside it keeps t
   chmodSync(fora, 0o755); chmodSync(join(presa, "dentro"), 0o500); chmodSync(presa, 0o500);
   assert.equal(await a.apagar(), true); assert.equal(existsSync(a.pasta), false);
   assert.equal(statSync(fora).mode & 0o777, 0o755);
+});
+
+// Only the desktop app's Node can fail here (it is Electron): a card's test left a copy of Electron behind and the card never got out of QA.
+test("a copy of Electron inside goes too: its .asar is a file, not a folder", async (t) => {
+  const temporaria = criarTemporaria({ bases: [base(t)] }), folder = join(temporaria.pasta, "Electron.app", "Resources");
+  const header = Buffer.from(JSON.stringify({ files: { "main.js": { size: 2, offset: "0" } } }).padEnd(64)), sizes = Buffer.alloc(16);
+  [4, header.length + 8, header.length + 4, header.length].forEach((n, i) => sizes.writeUInt32LE(n, i * 4));
+  mkdirSync(folder, { recursive: true }); realFs.writeFileSync(join(folder, "default_app.asar"), Buffer.concat([sizes, header, Buffer.from("42")]));
+  if (process.versions.electron) assert.equal(statSync(join(folder, "default_app.asar")).isDirectory(), true, "what Electron says of it");
+  const late = new Promise((ok) => setTimeout(ok, 10_000, "still deleting").unref());
+  assert.equal(await Promise.race([temporaria.apagar(), late]), true);
+  assert.equal(existsSync(temporaria.pasta), false);
 });
 
 test("the dashboard died in the middle: the next start deletes its folder, and none while it lived", async (t) => {

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { criarTemporaria } from "../common/temporary.mjs";
-import { falhaDaLinha, pytestFailureSummary } from "./toolchains.mjs";
+import { falhaDaLinha, pytestFailureSummary, withoutColors } from "./toolchains.mjs";
 
 const git = promisify(execFile);
 const cache = new Map();
@@ -65,8 +65,10 @@ export function testesQueFalharam(saida) {
   return [...new Set(falhasDaSaida(saida).map((i) => i.nome))];
 }
 
+// How many failures the output itself says there are: node's summary, or the `[1/3]` after each failure of Vitest.
 const resumoDeFalhas = (saida) => {
-  const m = /^(?:#|ℹ) fail (\d+)\s*$/m.exec(String(saida ?? ""));
+  const texto = withoutColors(saida);
+  const m = /^(?:#|ℹ) fail (\d+)\s*$/m.exec(texto) ?? /^⎯+\[\d+\/(\d+)\]⎯+\s*$/m.exec(texto);
   return m ? Number(m[1]) : null;
 };
 
@@ -154,12 +156,41 @@ function goRetry(r) {
   // Without -count=1 a pass from Go's cache would count.
   return { comando: `go test -v -count=1 -run "^(${tests.join("|")})$" ${name}`, nomes: names, runner: "go" };
 }
+// Vitest writes the failures to stderr, so use the combined tail, as for Jest.
+const VITEST_COMMAND = /^(?:(?:npx --no-install|pnpm exec|yarn run|bunx --no-install) )?vitest run$/;
+function vitestRetry(r) {
+  if (r.codigo != null && r.codigo !== 1) return null;
+  const lines = withoutColors(r.saida).split(/\r?\n/).map((line) => line.trim());
+  const found = (pattern) => lines.map((line) => pattern.exec(line)).filter(Boolean);
+  // The total in the summary. A run that stops at the first failure (`bail`) counts tests and files there that never ran, and the
+  // rest of a file that ran at the same time as skipped. A test skipped on purpose looks the same, so that run is not repeated either.
+  const total = (label) => {
+    const rows = found(new RegExp(`^${label}\\s+(\\d+) failed(.*) \\((\\d+)\\)$`));
+    const [, failed, others, all] = rows.length === 1 ? rows[0] : [];
+    if (/ skipped/.test(others)) return null;
+    return Number(failed) + [...String(others).matchAll(/\d+/g)].reduce((sum, n) => sum + Number(n), 0) === Number(all) ? Number(failed) : null;
+  };
+  const count = total("Tests"), header = found(/^⎯+ Failed Tests (\d+) ⎯+$/), dividers = found(/^⎯+\[\d+\/(\d+)\]⎯+$/);
+  if (!count || count > MAX_PARA_REPETIR || total("Test Files") !== 1 || header.length !== 1 || Number(header[0][1]) !== count) return null;
+  // A hook or a file that failed is in the same numbering. An error outside the tests has a row of its own in the summary.
+  if (!dividers.length || dividers.some((m) => Number(m[1]) !== count) || found(/^(?:Type )?Errors\s+\d+ error/).length) return null;
+  const failures = lines.filter((line) => /^FAIL\s/.test(line)).map(falhaDaLinha);
+  const file = failures[0]?.arquivo;
+  if (failures.length !== count || failures.some((f) => !f?.nome || f.arquivo !== file)) return null;
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(file) || file.split("/").includes("..")) return null;
+  const names = [...new Set(failures.map((f) => f.nome))];
+  if (names.length !== count) return null;
+  // Vitest 5 joins the titles with ` > ` for the filter, the versions before it with a space.
+  const pattern = names.map((name) => `^${name.split(" > ").map((title) => title.replace(/[^\p{L}\p{N} ]/gu, ".")).join(" (> )?")}$`).join("|");
+  return { comando: `${r.comando.trim()} --reporter=verbose --hideSkippedTests -t "${pattern}" "${file}"`, nomes: names.map((name) => `${file} > ${name}`), runner: "vitest" };
+}
 export function comandoParaRepetir(r) {
   if (r?.ok !== false || r.fase === "preparo" || r.interrompida || naoTerminou(r)) return null;
   const texto = r.linhasDeFalha ?? r.saida;
   if (PYTEST_COMMAND.test(String(r.comando ?? "").trim())) return pytestRetry(r, texto);
   if (JEST_COMMAND.test(String(r.comando ?? "").trim())) return jestRetry(r);
   if (GO_COMMAND.test(String(r.comando ?? "").trim())) return goRetry(r);
+  if (VITEST_COMMAND.test(String(r.comando ?? "").trim())) return vitestRetry(r);
   const falhas = falhasDaSaida(texto);
   if (!falhas.length || falhas.length > MAX_PARA_REPETIR || falhas.some((f) => !f.arquivo || ARQUIVO_DE_TESTE.test(f.nome))) return null;
   const n = resumoDeFalhas(texto);
@@ -191,6 +222,13 @@ export function passouNaRepeticao(r, nomes, runner) {
   if (runner === "pytest") {
     for (const line of String(r.saida ?? "").split(/\r?\n/)) {
       const match = /^(.+?) PASSED(?:\s+\[\s*\d+%\])?\s*$/.exec(line.trim());
+      if (match) passaram.add(match[1]);
+    }
+    return nomes.every((name) => passaram.has(name));
+  }
+  if (runner === "vitest") {
+    for (const line of withoutColors(r.saida).split(/\r?\n/)) {
+      const match = /^✓ (.+?)(?: \d+ms)?(?: \(retry x\d+\))?$/.exec(line.trim());
       if (match) passaram.add(match[1]);
     }
     return nomes.every((name) => passaram.has(name));

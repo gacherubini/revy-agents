@@ -1,4 +1,4 @@
-// GitHub reading by the PR watcher, by a card's last check and by the main watch, with the server gh. It writes only two things: `gh run rerun --failed` and `gh run cancel`.
+// GitHub reading by the PR watcher, by a card's last check, by the main watch and by the issues that become tasks, with the server gh. It writes only two things: `gh run rerun --failed` and `gh run cancel`.
 // Every failure becomes null (or { erro }): the watcher tries again on the next pass, nothing here throws.
 import { executar as executarPadrao } from "../claude-code/proc.mjs";
 import { ambienteGit } from "../claude-code/safe-git.mjs";
@@ -222,5 +222,22 @@ export function criarLeitorGitHub({ executar = executarPadrao, agora = Date.now 
     for (const { run } of (await runsAt({ slug, sha, workflows })) ?? []) if (run.status !== "completed") await gh(["run", "cancel", String(run.id), "--repo", slug]);
   }
 
-  return { neverStarted, testJobs, mainJobs, cancelRuns, quemSouEu, lerPR, runsDoCommit, checksDoCommit, paiDoCommit, temTestes, temWorkflows, rodarDeNovo, logDaFalha, jobLog, comentarios };
+  // --- The issues that become tasks (issue-tasks.mjs). Every reading is whole or null.
+  // Open issues with the label, oldest first, without the pull requests GitHub lists among them. The text is cut here, so a hundred long ones fit.
+  const labelledIssues = async ({ slug, label }) => whole(await itens(`repos/${slug}/issues?labels=${encodeURIComponent(label)}&state=open&sort=created&direction=asc&per_page=100`,
+    '.[] | select(.pull_request | not) | {number,title,body:((.body // "")[0:20000]),updated:.updated_at} | tojson'));
+  // Who put the label that is on the issue now: { login, type }, both null when the account is gone. null: could not know.
+  async function whoLabelled({ slug, number, label }) {
+    const all = whole(await itens(`repos/${slug}/issues/${number}/events?per_page=100`, '.[] | select(.event == "labeled") | {label:.label.name,login:.actor.login,type:.actor.type} | tojson'));
+    const last = all?.findLast((e) => String(e.label).toLowerCase() === label.toLowerCase());
+    return last ? { login: last.login ?? null, type: last.type ?? null } : null;
+  }
+  // `permission` says admin, write, read or none: maintain comes as write, triage as read. null: could not read it.
+  async function canWrite({ slug, login }) {
+    const r = await gh(["api", `repos/${slug}/collaborators/${encodeURIComponent(login)}/permission`, "--jq", ".permission"]);
+    const p = r?.stdout.trim();
+    return p ? ["admin", "write"].includes(p) : null;
+  }
+
+  return { labelledIssues, whoLabelled, canWrite, neverStarted, testJobs, mainJobs, cancelRuns, quemSouEu, lerPR, runsDoCommit, checksDoCommit, paiDoCommit, temTestes, temWorkflows, rodarDeNovo, logDaFalha, jobLog, comentarios };
 }
