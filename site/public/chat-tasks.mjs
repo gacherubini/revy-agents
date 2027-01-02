@@ -32,7 +32,7 @@ export function quemEsta(t) {
 
 // Such a confirmation is already the answer to what the task asks, or falls with it: the server drops a confirmation once the task's state or
 // question changes (marcaDe, confirmations.mjs), so answering one of the two always kills the other.
-const DECIDE_A_TAREFA = ['aprovar', 'cancelar', 'responder', 'criar-repo', 'desfazer', 'mudar', 'retomar'];
+const DECIDE_A_TAREFA = ['aprovar', 'cancelar', 'responder', 'criar-repo', 'desfazer', 'mudar', 'retomar', 'trocar-repo'];
 // Desfazer and Corrigir of a main break are asked and answered inside its card (cartaoDaQuebra).
 export const DA_QUEBRA = ['reverter-main', 'corrigir-main'];
 /** What waits for the owner, in order: confirmations, what blocks a task, what is ready for them to see. One entry per subject. */

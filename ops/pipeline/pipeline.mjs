@@ -41,11 +41,11 @@ import { opcaoDoPedido, pedeRepoNovo, tratarRepoNovo } from "./new-repo.mjs";
 import { ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, githubCheck, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, CONFERENCIAS, DA_REVISAO, EM_SEGUNDO_PLANO, EMBUTIDAS, NOME_DA_CONFERENCIA, SKILLS_DA_ETAPA, ehFecho, juntouComAMain, ligada, precisa, relatorioDaFala, semRelatorio, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linguaDe, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerSegurancaDoReview, comSecaoDaSeguranca, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa, pedidoDeRevisarTela,
-  falasDoDono, pedeDesfazer, pendentes, pronta, respondidasEm, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, prTitles, tituloDoPedido, ultimoRetorno, voltaDoReview,
+  SWAPPED, falasDoDono, pedeDesfazer, swapNotice, swapOf, pendentes, pronta, respondidasEm, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, prTitles, tituloDoPedido, ultimoRetorno, voltaDoReview,
 } from "./stages.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./brakes.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./level.mjs";
-import { MAX_TEST_MINUTES, TEST_MINUTES, anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, projetosComRepos, publicar, testMinutes } from "./folder.mjs";
+import { MAX_TEST_MINUTES, TEST_MINUTES, anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, projetosComRepos, publicar, removePlan, testMinutes } from "./folder.mjs";
 import { guardarReceita, pedidoDoRepo } from "./app-recipe.mjs";
 import { caminhosDoPlano, limparPlano, versaoDoPlano } from "./plan.mjs";
 import { copiarFontes, verTela } from "./view-screen.mjs";
@@ -186,6 +186,16 @@ const NIVEL_FECHADO = "A mudança já está pronta. O nível não muda mais.";
 export const ESTADOS_COM_ESFORCO = Object.freeze(["grill", "spec-para-aprovar", "na-fila", "fazendo", "travou", "pr-pronta"]);
 const ESFORCO_FECHADO = "Este card já terminou. O esforço não muda mais.";
 const CONTA_FECHADA = "Este card já terminou. A conta não muda mais.";
+// swapRepo: the states a card without code may be in, and why each of the others is refused.
+const SWAP_STATES = ["grill", "spec-para-aprovar", "na-fila", "travou"];
+const CARD_OVER = "Este card já terminou.";
+const CODE_STARTED = "O código desta tarefa já começou, e o repo não muda mais. Cancele a tarefa e crie outra no repo certo.";
+const REPO_STILL_ASKED = "Esta tarefa ainda espera você dizer o repo. Responda a dúvida dela.";
+const REPO_OF_ISSUE = "Esta tarefa nasceu de uma issue do GitHub e fica no repo dela.";
+const SAME_REPO = (slug) => `Esta tarefa já está no repo ${slug}.`;
+const SWAP_SAID = ({ from, to }) => `O repo desta tarefa mudou de ${from} para ${to}. O plano vai ser refeito no repo novo.`;
+// How long a cut stage has to close before the change gives up.
+const CLOSING_MS = 30_000;
 const SEM_CONTA = "Esta tarefa não usa conta do Claude.";
 const CONTA_SUMIU = "Essa conta não existe.";
 
@@ -1407,8 +1417,11 @@ export function criarEsteira({
         ticket: doLote[0], tickets: doLote, ate: lote.fim, testes, estado, idioma: idiomaDe(gravado) }) : inicial);
       if (texto && mensagens.length) pedido += `\n\n${bloco}\n\n${blocoDeMensagens(etapa, mensagens, estado, idiomaDe(card))}`;
       const comRecados = (x) => [x, recados, respondidas].filter(Boolean).join("\n\n");
+      const primeira = !(retomar && card.sessao), swap = etapa === "grill" ? swapOf(lidos) : null;
+      const notice = swap ? `${swapNotice(swap, falasDoDono(lidos, { all: true }).filter((f) => !mensagens.includes(f.replace(/^\[[^\]]*\] /, ""))))}\n\n` : "";
       const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
-      rodada(gravado, etapa, entrada, { texto: comRecados(pedido), sessao, primeira: !(retomar && card.sessao), pasta, recomeco: comRecados(recomeco) });
+      // `done`: the whole run, with what concluir writes after the process closed.
+      entrada.done = rodada(gravado, etapa, entrada, { texto: `${primeira ? notice : ""}${comRecados(pedido)}`, sessao, primeira, pasta, recomeco: `${notice}${comRecados(recomeco)}` });
       return gravado;
     } catch (e) {
       soltar(entrada);
@@ -1443,7 +1456,7 @@ export function criarEsteira({
     const lidos = await eventos(banco, numero);
     let desde = -1;
     lidos.forEach((e, i) => {
-      if ((e.tipo === "etapa" && e.dados?.etapa === etapa && e.dados?.nova) || (etapa === "dev" && (e.tipo === "checagem" || e.tipo === "subcard"))) desde = i;
+      if (e.tipo === SWAPPED || (e.tipo === "etapa" && e.dados?.etapa === etapa && e.dados?.nova) || (etapa === "dev" && (e.tipo === "checagem" || e.tipo === "subcard"))) desde = i;
     });
     return lidos.slice(desde + 1).filter((e) => e.tipo === "incompleta" && e.dados?.etapa === etapa).length > 1;
   }
@@ -1511,7 +1524,8 @@ export function criarEsteira({
     if (m?.porque && !gravado.antes.nivel) await anotar(numero, "nivel", { de: null, para: doGrill(gravado.antes), por: "grill", motivo: mascarar(m.porque, segredos()) });
     if (prox === "dev") await painelDiz(atual, comecoDaRapida(atual.titulo));
     await publicarNoBrain(atual);
-    await anotar(numero, "concluida", { etapa });
+    // `nivel`: the mode Grill chose, also when it did not say why. A change of repository chooses it again (modeAfterSwap).
+    await anotar(numero, "concluida", { etapa, ...(m && !gravado.antes.nivel && { nivel: atual.nivel }) });
     if (prox === "dev") return atual;
     if (prox === "aprovacao") return mudar(banco, numero, { estado: "spec-para-aprovar", etapa: "aprovacao" }, { despacho });
     if (COM_O_DONO.includes(prox)) {
@@ -1556,10 +1570,10 @@ export function criarEsteira({
   }
 
   // Writes based on the card level. If another write changed the level after the read, reads again and redoes the math.
-  // `{ antes, depois }`, or null if the run stopped owning the card.
-  async function sobreONivel(card, despacho, campos) {
+  // `{ antes, depois }`, or null if the run stopped owning the card. `opcoes`: the other options of mudar.
+  async function sobreONivel(card, despacho, campos, opcoes = {}) {
     for (let antes = card; antes; antes = await aindaDono(card.numero, despacho)) {
-      const depois = await mudar(banco, card.numero, campos(antes), { despacho, nivelDe: antes });
+      const depois = await mudar(banco, card.numero, campos(antes), { ...opcoes, despacho, nivelDe: antes });
       if (depois) return { antes, depois };
     }
     return null;
@@ -2592,7 +2606,7 @@ export function criarEsteira({
   async function situacao(numero, despacho) {
     const lidos = await eventos(banco, numero);
     let desde = -1, comecou = false;
-    lidos.forEach((e, i) => { if (e.tipo === "etapa") { desde = i; comecou = e.dados?.despacho === despacho; } });
+    lidos.forEach((e, i) => { if (e.tipo === "etapa") { desde = i; comecou = e.dados?.despacho === despacho; } else if (e.tipo === SWAPPED) desde = i; });
     const respondidas = new Set(lidos.filter((e) => e.tipo === "resposta").map((e) => e.dados?.id));
     const pergunta = lidos.slice(desde + 1).some((e) => e.tipo === "pergunta" && !respondidas.has(e.dados?.id));
     const dev = lidos.some((e) => e.tipo === "etapa" && e.dados?.etapa === "dev");
@@ -3416,11 +3430,13 @@ export function criarEsteira({
   // in the log, without a slot and without grill. `conta`, `modelo` and `esforco` stay on the card to the end; DeepSeek uses no account.
   // `origem`: the chat conversation that asked for the task (tasks.mjs). Several requests in one message become several cards: without the slot with the owner,
   // the card is born anyway and its Grill starts when it frees up; the same for the card of an issue (`marca.issue`, issue-tasks.mjs). `nivel`: the mode the owner asked; Grill does not change it.
-  // `falaDoDono`: in a chat request, the part the owner wrote. The rest is the model's: a repo named only there, or in `repoSugerido`, is an option
-  // of the question and never the choice (a request that cites another repo as context would start in it).
+  // `falaDoDono`: in a chat request, the part the owner wrote. The rest is the model's: a repo named only there, or in `repoSugerido` (one, or a list in order), is an
+  // option of the question and never the choice (a request that cites another repo as context would start in it).
+  // `ask`: what the owner said is in doubt (repo-choice.mjs), so the question comes even if one could be picked here. `tentative`: `repo` was picked by those rules, and
+  // one GitHub refuses becomes the question instead of an error.
   // `at`: { computer, ciclo }, the card is of the person's computer (link/router.mjs): born here, but nothing of it runs here, and GitHub is looked at by the login of
   // that computer (`ciclo` null: it is off).
-  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null, exigePlano = null, marca = null, repoSugerido = null, falaDoDono = null, at = null }) {
+  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [], origem = null, nivel = null, exigePlano = null, marca = null, repoSugerido = null, falaDoDono = null, ask = false, tentative = false, at = null }) {
     const olhos = at ? (at.ciclo ?? {}) : ciclo;
     if (typeof pessoa !== "string" || !pessoa) throw erro(400, "Pessoa inválida.");
     const esteira = typeof agente === "string" ? esteiraDe(agente) : null;
@@ -3431,6 +3447,12 @@ export function criarEsteira({
     if (nivel !== null && !NIVEIS.includes(nivel)) throw erro(400, "Nível inválido.");
     escolhaDoCard({ modelo, esforco }, env);
     let slug = null, opcoes = [], sozinho = false;
+    if (tentative && repo) {
+      try {
+        if (at && ehOBrain(repo) && lerCliente(raiz).terminal !== true) throw erro(409, BRAIN_NEEDS_ACCESS);
+        repo = await conferirRepo(repoValido(repo), olhos);
+      } catch { repo = null; ask = true; }
+    }
     if (repo !== null && repo !== undefined && !(typeof repo === "string" && !repo.trim())) {
       slug = repoValido(repo);
       if (!slug) throw erro(400, REPO_INVALIDO);
@@ -3438,20 +3460,20 @@ export function criarEsteira({
       // a loose owner/name only counts with a known owner: that of the repos already used or one of donosMain.
       const usados = await reposUsados(banco, { agente });
       const conhecidos = [...usados.map((r) => r.split("/")[0]), ...(lerCliente(raiz).esteira?.donosMain ?? [])];
-      const candidatos = reposDoPedido(falaDoDono ?? pedido, { conhecidos }), sugerido = repoSugerido === null ? null : repoValido(repoSugerido);
-      const doModelo = [...(sugerido ? [sugerido] : []), ...(falaDoDono === null ? [] : reposDoPedido(pedido, { conhecidos }))];
+      const candidatos = reposDoPedido(falaDoDono ?? pedido, { conhecidos }), sugeridos = [].concat(repoSugerido ?? []).map(repoValido).filter(Boolean);
+      const doModelo = [...sugeridos, ...(falaDoDono === null ? [] : reposDoPedido(pedido, { conhecidos }))];
       // New project: the first option is to create the repo, with the name in view. "New project like x/y" does not end up in x/y.
       const criar = await opcaoDoPedido(pedido, olhos);
-      if (candidatos.length === 1 && !(criar.length && pedeRepoNovo(pedido))) slug = candidatos[0];
+      if (!ask && candidatos.length === 1 && !(criar.length && pedeRepoNovo(pedido))) slug = candidatos[0];
       else {
         const recentes = await reposRecentes(olhos);
-        opcoes = [...criar, ...(sugerido ? [sugerido] : []), ...usados, ...candidatos, ...doModelo, ...recentes.slice(0, MAX_REPOS_NA_PERGUNTA)];
+        opcoes = [...criar, ...sugeridos, ...usados, ...candidatos, ...doModelo, ...recentes.slice(0, MAX_REPOS_NA_PERGUNTA)];
         // Only one possible repo: starts in it and says which. A gh that does not reach it goes back to the question.
-        const unico = criar.length ? null : repoUnico({ pedido, usados, candidatos: [...candidatos, ...doModelo], recentes, projetos: projetosComRepos(raiz) });
+        const unico = ask || criar.length ? null : repoUnico({ pedido, usados, candidatos: [...candidatos, ...doModelo], recentes, projetos: projetosComRepos(raiz) });
         if (unico) try { slug = await conferirRepo(unico, olhos); sozinho = true; } catch { /* the question shows the options */ }
       }
     }
-    if (slug && !sozinho) slug = await conferirRepo(slug, olhos);
+    if (slug && !sozinho && !tentative) slug = await conferirRepo(slug, olhos);
     // It runs on the server, whose Full access counts again.
     if (at && slug && ehOBrain(slug)) { if (lerCliente(raiz).terminal !== true) throw erro(409, BRAIN_NEEDS_ACCESS); at = null; }
     // At home it is the Claude login of that computer, not an account or a model key kept here.
@@ -3502,6 +3524,7 @@ export function criarEsteira({
   }
 
   const reposRecentes = async (olhos = ciclo) => { try { return (await olhos.reposRecentes?.()) ?? []; } catch { return []; } };
+  const allRepos = async () => (await ciclo.allRepos?.()) ?? null;
   // "meu-app" → "dono/meu-app": the name, case-insensitive, in the repos already used and those gh reaches. A single one counts.
   async function repoPeloNome(card, escrito) {
     const nome = typeof escrito === "string" ? escrito.trim().toLowerCase() : "";
@@ -3684,7 +3707,7 @@ export function criarEsteira({
   // stage (null when only the repo one waited).
   async function respostasQueEsperam(numero) {
     const lidos = await eventos(banco, numero);
-    const rodada = lidos.slice(lidos.findLastIndex((e) => e.tipo === "etapa") + 1);
+    const rodada = lidos.slice(lidos.findLastIndex((e) => e.tipo === "etapa" || e.tipo === SWAPPED) + 1);
     const ids = new Set(rodada.filter((e) => e.tipo === "resposta-guardada" && e.dados?.vaga).map((e) => e.dados.id));
     if (!ids.size) return null;
     const respostas = rodada.filter((e) => e.tipo === "resposta" && ids.has(e.dados?.id) && !String(e.dados.id).startsWith(PREFIXO_DO_REPO))
@@ -3974,6 +3997,91 @@ export function criarEsteira({
       return c;
     }
     throw erro(409, MUDOU);
+  }
+  // May this card change to `slug`? The card and its events, or the refusal.
+  async function toSwap(numero, slug, pessoa) {
+    const card = await lerCard(banco, numero), lidos = card ? await eventos(banco, numero) : [];
+    if (!card || (pessoa !== undefined && card.pessoa !== pessoa)) throw erro(404, "Card não encontrado.");
+    if (card.estado === "feito" || card.estado === "cancelado") throw erro(409, CARD_OVER);
+    if (!SWAP_STATES.includes(card.estado) || lidos.some((e) => e.tipo === "etapa" && e.dados?.etapa === "dev")) throw erro(409, CODE_STARTED);
+    if (card.repo == null) throw erro(409, REPO_STILL_ASKED);
+    if (issueOf(lidos)) throw erro(409, REPO_OF_ISSUE);
+    if (card.repo.toLowerCase() === slug.toLowerCase()) throw erro(409, SAME_REPO(card.repo));
+    return { card, lidos };
+  }
+
+  // The refusals that do not need GitHub, before the owner is asked to confirm the change.
+  async function checkSwap({ numero, repo, pessoa }) {
+    const slug = repoValido(repo);
+    if (!slug) throw erro(400, REPO_INVALIDO);
+    return (await toSwap(numeroDoCard(numero), slug, pessoa)).card;
+  }
+
+  // The mode after the change: the owner's stays and the team's is chosen again. The plan asks for a new yes, except on a card the owner put in quick mode on screen,
+  // which has none. `c`: the card being written; `card` and `lidos`: as read before.
+  function modeAfterSwap(c, card, lidos) {
+    const since = lidos.slice(lidos.findLastIndex((e) => e.tipo === SWAPPED) + 1);
+    const last = since.findLast((e) => e.tipo === "nivel" || (e.tipo === "concluida" && e.dados?.nivel));
+    const nivel = !last || last.dados.por === "dono" || c.nivel !== card.nivel ? c.nivel : null;
+    if (c.exigePlano == null) return { nivel };
+    const approved = since.slice(since.findLastIndex((e) => e.tipo === "nivel" && e.dados?.por === "dono") + 1).some((e) => e.tipo === "aprovado");
+    return { nivel, exigePlano: !(c.exigePlano === false && nivel === "rapida" && !approved) };
+  }
+
+  // The task changes repository while its code never started: same number, request, conversation and attachments, and it starts over in the new one. In this order:
+  // GitHub is asked; the card gets a new dispatch, so nothing the running stage ends with counts; the stage is cut and its end is waited for, because it writes in
+  // the card's folder; the worktree goes; and a single write changes the card, only if nobody took it meanwhile (Approve, Stop, Cancel: one of them wins). Before
+  // that write the old plan is whole. `pessoa`: who asks.
+  async function swapRepo({ numero, repo, pessoa } = {}) {
+    const n = numeroDoCard(numero), asked = repoValido(repo);
+    if (!asked) throw erro(400, REPO_INVALIDO);
+    await toSwap(n, asked, pessoa);
+    const slug = await conferirRepo(asked);
+    const { card, lidos } = await toSwap(n, slug, pessoa); // again: it may have moved while GitHub answered
+    const { comecou } = await situacao(n, card.despacho), mine = randomUUID();
+    const taken = await mudar(banco, n, { despacho: mine, ...(card.estado === "grill" && { retomar: comecou || card.retomar === true }) }, { despacho: card.despacho ?? undefined, de: [card.estado] });
+    if (!taken) throw erro(409, MUDOU);
+    // No await from here to the reservation, which keeps the dispatcher and the recovery away.
+    const live = vivas.get(n), hold = { numero: n, etapa: "grill", comDono: true, parar: new AbortController(), controle: null, despacho: null, encerrada: null, reserva: true };
+    if (live) encerrar(live, "trocou de repo");
+    vivas.set(n, hold);
+    pararRespostas(n);
+    let now = null;
+    try {
+      let ended = !live?.done;
+      live?.done?.finally(() => { ended = true; });
+      const busy = () => !ended || fechando(n) || respostasVivas.get(n)?.size > 0;
+      for (const until = Date.now() + CLOSING_MS; busy();) { if (Date.now() > until) throw erro(409, FECHANDO); await sleep(50); }
+      await ciclo.releaseRepo?.({ conversa: card.conversa });
+      const { projeto, outros } = projetoDoRepo(raiz, slug), change = { from: card.repo, to: slug };
+      // Paused by the owner, waiting for other tasks, or for the account: it goes on like that, and starts in the new repository later.
+      const waits = (card.estado === "travou" && card.motivo === PARADO_PELO_DONO)
+        || (card.estado === "na-fila" && ((card.retomarEm && new Date(card.retomarEm).getTime() > agora()) || contaParada(card) !== null));
+      now = (await sobreONivel(taken, mine, (c) => ({
+        ...ZERADOS, ...modeAfterSwap(c, card, lidos), repo: slug, projeto, etapa: "grill", tipo: null, tamanho: null, tela: null, branch: null, nivelMinimo: null, subcard: 0,
+        sessao: null, pid: null, retomar: false, despacho: randomUUID(), ...(!waits && { estado: "grill", motivo: null, retomarEm: null }),
+      }), { calado: true, event: [SWAPPED, change] }))?.depois ?? null;
+      if (!now) throw erro(409, MUDOU);
+      await forgetOldPlan(now, lidos);
+      await avisosDoRepo(now, outros);
+      await painelDiz(now, SWAP_SAID(change));
+      return now;
+    } finally {
+      // In grill, the first stage opens as soon as there is a slot; refused after the cut, the stage that ran opens again.
+      if ((now ?? card).estado === "grill") presos.add(n);
+      soltar(hold);
+    }
+  }
+
+  // The plan of the old repository and the questions it left open. The card already changed: what fails here becomes a notice, never an error.
+  async function forgetOldPlan(card, lidos) {
+    try {
+      const gone = removePlan(raiz, card.numero);
+      if (gone.length) await sincronizar({ raiz, mensagem: `Remove the old plan of card ${card.numero}`, apenas: gone });
+    } catch (e) { await anotar(card.numero, "aviso", { texto: `Não apaguei tudo do plano antigo: ${e?.message ?? e}`, interno: true }); }
+    // An answer without text closes the question on every screen, and a late tap on it is refused.
+    const answered = new Set(lidos.filter((e) => e.tipo === "resposta").map((e) => e.dados?.id));
+    for (const e of lidos) if (e.tipo === "pergunta" && e.dados?.id && !answered.has(e.dados.id)) await anotar(card.numero, "resposta", { id: e.dados.id, respostas: {}, swapped: true });
   }
   const trocadaJa = (conta) => `Conta trocada para ${conta}; sigo agora.`;
 
@@ -4307,6 +4415,6 @@ export function criarEsteira({
 
   return {
     githubRepos, criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, reordenar, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, reverterMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados, fileChange, adotar, retrato,
+    mandarNaMain, reverterMain, arrumarSobras, conferido, trocarNivel, trocarEsforco, trocarConta, swapRepo, checkSwap, allRepos, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, podeParar, perguntaAberta, naHora, arquivosMudados, fileChange, adotar, retrato,
   };
 }

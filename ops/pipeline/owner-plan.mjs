@@ -8,7 +8,7 @@ import { pastaEsteira } from "../common/paths.mjs";
 import { soVisivel } from "../common/invisible.mjs";
 import { gravarAtomico } from "../common/util.mjs";
 import { nasceuNoChat } from "./cards.mjs";
-import { CONFERENCIAS, falasDoDono, pendentes, textoDaVolta, ultimoRetorno } from "./stages.mjs";
+import { CONFERENCIAS, SWAPPED, falasDoDono, pendentes, textoDaVolta, ultimoRetorno } from "./stages.mjs";
 import { instrucoesDoProjeto, pastaDeTrabalho } from "./folder.mjs";
 import { lerPlano, versaoDoPlano } from "./plan.mjs";
 
@@ -65,9 +65,11 @@ export function planoDoDono({ raiz, card, lidos }) {
 // The project instructions may change after the yes, and the chat task holds by what the owner read: Approve saves their text in the
 // `aprovado` event, and Dev, the checkers and the check read a copy in the card folder. It is remade from the event on every read: a stage that touches
 // it does not change what the next one receives. A card not born in chat, a quick-mode one (no plan) and the plan stages read the project's.
+// A yes from before a change of repository was about the other project, and does not count.
 const COPIA = "instrucoes-aprovadas.md";
 export function instrucoesDaEtapa({ raiz, card, lidos, etapa }) {
-  const aprovadas = nasceuNoChat(card) && card.exigePlano !== true && ["dev", ...CONFERENCIAS].includes(etapa) ? lidos.findLast((e) => e.tipo === "aprovado")?.dados?.instrucoes : undefined;
+  const since = lidos.slice(lidos.findLastIndex((e) => e.tipo === SWAPPED) + 1);
+  const aprovadas = nasceuNoChat(card) && card.exigePlano !== true && ["dev", ...CONFERENCIAS].includes(etapa) ? since.findLast((e) => e.tipo === "aprovado")?.dados?.instrucoes : undefined;
   if (aprovadas === undefined) return instrucoesDoProjeto(raiz, card.projeto);
   if (aprovadas === null) return null;
   const arquivo = join(pastaDeTrabalho(raiz, card.numero), COPIA);

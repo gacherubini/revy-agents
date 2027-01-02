@@ -732,6 +732,15 @@ test('reposRecentes: only ones accepting push and not archived, in GitHub order;
   for (const r of [{ status: 1, stdout: '', stderr: 'x' }, { status: 0, stdout: 'não é json', stderr: '' }, { status: 0, stdout: '{}', stderr: '' }]) assert.deepEqual(await com(r).reposRecentes(), []);
 });
 
+test('allRepos: reads every page; a failing gh is null, never an empty list', async (t) => {
+  const c = tudo(t), asked = [];
+  const com = (r) => criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async (cmd, args) => { asked.push(args); if (r instanceof Error) throw r; return r; } });
+  const many = Array.from({ length: 130 }, (_, i) => `acme/r${i}`);
+  assert.deepEqual(await com({ status: 0, stdout: `${many.join('\n')}\n`, stderr: '' }).allRepos(), many);
+  assert.ok(asked[0].includes('--paginate'));
+  for (const r of [{ status: 1, stdout: 'acme/a\n', stderr: 'rate limit' }, new Error('timeout')]) assert.equal(await com(r).allRepos(), null);
+});
+
 test('alcancaRepo: hostile slug does not reach gh; missing or bad nameWithOwner becomes error', async (t) => {
   const c = tudo(t);
   let chamou = 0;
@@ -1443,4 +1452,42 @@ test('conversation state: atomic write, by file swap, without truncating in-use 
   assert.notEqual(statSync(arquivo, { bigint: true }).ino, antes, 'o arquivo novo entrou no lugar do antigo, inteiro');
   assert.equal(JSON.parse(readFileSync(arquivo, 'utf8')).etapa, 'dev');
   assert.deepEqual(readdirSync(pasta).filter((n) => /tmp/.test(n)), []);
+});
+
+// The repository of a task may change before its code starts (swapRepo, ops/pipeline): the next stage gets a copy of the new one.
+test('releaseRepo: the next copy is of the new repository, and what was loose stays on the old branch', async (t) => {
+  const { cl, c } = entrega(t), loja = join(c.reposDir, 'loja');
+  repo(loja); writeFileSync(join(loja, 'loja.txt'), 'loja\n'); git(loja, 'add', '-A'); git(loja, 'commit', '-q', '-m', 'loja');
+  const crm = { nome: 'crm', slug: 'gustavocardoso/crm' }, nova = { nome: 'loja', slug: 'gustavocardoso/loja' }, origemDe = (e) => [e.nome, e.slug, e.principal.split('/').at(-1)];
+  const go = (o) => cl.preparar({ conversa: CONVERSA, titulo: 'card', card: 7, etapa: 'grill', ...o });
+  const p = await go({ repo: crm, nomeBranch: 'old-plan-name' });
+  writeFileSync(join(p.cwd, 'rascunho.txt'), 'solto\n');
+  await cl.releaseRepo({ conversa: CONVERSA });
+  assert.ok(!existsSync(p.cwd));
+  assert.match(git(join(c.reposDir, 'crm'), 'show', `${p.branch}:rascunho.txt`), /solto/);
+  assert.equal(git(join(c.reposDir, 'crm'), 'worktree', 'list').split('\n').length, 1);
+
+  const q = await go({ repo: nova });
+  assert.deepEqual(origemDe(q.estado), ['loja', 'gustavocardoso/loja', 'loja']);
+  assert.deepEqual([existsSync(join(q.cwd, 'loja.txt')), existsSync(join(q.cwd, 'rascunho.txt')), q.estado.nomeBranch], [true, false, undefined]);
+
+  // To the brain and back. Back to the first one too: its old branch has the old draft, which must not come along.
+  await cl.releaseRepo({ conversa: CONVERSA });
+  const b = await go({ slug: 'gustavocardoso/brain' });
+  assert.deepEqual([b.estado.nome, b.estado.slug, existsSync(join(b.cwd, 'config', 'cliente.json'))], [null, 'gustavocardoso/brain', true]);
+  await cl.releaseRepo({ conversa: CONVERSA });
+  assert.ok(!existsSync(b.cwd));
+  const r = await go({ repo: crm });
+  assert.deepEqual(origemDe(r.estado), ['crm', 'gustavocardoso/crm', 'crm']);
+  assert.notEqual(r.branch, p.branch);
+  assert.ok(!existsSync(join(r.cwd, 'rascunho.txt')));
+});
+
+test('releaseRepo: nothing prepared yet is fine; work that could not be kept holds the copy', async (t) => {
+  const { cl, c } = entrega(t);
+  await cl.releaseRepo({ conversa: CONVERSA });
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gustavocardoso/crm' }, titulo: 'card', card: 7, etapa: 'grill' });
+  writeFileSync(join(p.cwd, 'rascunho.txt'), 'solto\n'); rmSync(join(c.raiz, 'config', 'identidade-git.json'));
+  await assert.rejects(cl.releaseRepo({ conversa: CONVERSA }));
+  assert.deepEqual([existsSync(join(p.cwd, 'rascunho.txt')), cl.estadoDe(CONVERSA).worktree], [true, p.cwd]);
 });

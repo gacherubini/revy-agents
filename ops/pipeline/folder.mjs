@@ -181,24 +181,37 @@ async function apagarVideosVencidos(base, banco, agora) {
   }
 }
 
-// The card's folder and its published copy. `removidos`: the workspace paths to commit; `alvos`: the names of the published folders.
-export function apagarPastas(raiz, card) {
-  const base = real(pastaEsteira(raiz)), removidos = [], semProjeto = card.projeto == null;
-  if (!semProjeto) exigirProjeto(card.projeto);
-  const numero = exigirNumero(card.numero);
-  const baseBrain = semProjeto ? null : real(join(raiz, "Projects", card.projeto, "esteira"));
-  const trabalho = join(base, String(numero));
-  // Only deletes inside Projects/<project>/esteira/ and estado/esteira/ (real paths).
-  const alvos = [];
+// The published copy of a card in one project: { removidos, alvos }, as in apagarPastas.
+function removePublished(raiz, projeto, numero) {
+  const baseBrain = real(join(raiz, "Projects", exigirProjeto(projeto), "esteira")), removidos = [], alvos = [];
   let nomes = [];
-  try { if (baseBrain) nomes = readdirSync(baseBrain); } catch { /* without folder */ }
+  try { nomes = readdirSync(baseBrain); } catch { /* without folder */ }
   for (const n of nomes) if (n.startsWith(`${numero}-`) && dentro(baseBrain, join(baseBrain, n))) alvos.push(n);
-  if (!dentro(base, trabalho)) throw new Error("pasta de trabalho fora de estado/esteira");
   for (const n of alvos) {
     rmSync(join(baseBrain, n), { recursive: true, force: true });
-    const rel = `Projects/${card.projeto}/esteira/${n}`, indice = tirarDoIndice(raiz, rel);
+    const rel = `Projects/${projeto}/esteira/${n}`, indice = tirarDoIndice(raiz, rel);
     removidos.push(`${rel}/`, ...(indice && !removidos.includes(indice) ? [indice] : []));
   }
+  return { removidos, alvos };
+}
+
+// The card changed repository (swapRepo, pipeline.mjs): everything the stages wrote goes, and its published copy, whatever project it was in. The owner's attachments
+// stay. Returns the workspace paths to commit.
+export function removePlan(raiz, numero) {
+  const n = exigirNumero(numero), base = real(pastaEsteira(raiz)), folder = join(base, String(n));
+  if (!dentro(base, folder)) throw new Error("pasta de trabalho fora de estado/esteira");
+  if (existsSync(folder)) for (const name of readdirSync(folder)) if (name !== PASTA_DOS_ANEXOS) rmSync(join(folder, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  return nomesDosProjetos(raiz).flatMap((p) => removePublished(raiz, p, n).removidos);
+}
+
+// The card's folder and its published copy. `removidos`: the workspace paths to commit; `alvos`: the names of the published folders.
+export function apagarPastas(raiz, card) {
+  const base = real(pastaEsteira(raiz));
+  if (card.projeto != null) exigirProjeto(card.projeto);
+  const numero = exigirNumero(card.numero), trabalho = join(base, String(numero));
+  // Only deletes inside Projects/<project>/esteira/ and estado/esteira/ (real paths).
+  if (!dentro(base, trabalho)) throw new Error("pasta de trabalho fora de estado/esteira");
+  const { removidos, alvos } = card.projeto == null ? { removidos: [], alvos: [] } : removePublished(raiz, card.projeto, numero);
   if (existsSync(trabalho)) apagarMenosVideos(raiz, numero, trabalho);
   return { removidos, alvos };
 }

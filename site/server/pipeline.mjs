@@ -8,6 +8,7 @@ import { lerCliente, moduloLigado } from "../../ops/common/client.mjs";
 import { pastaEsteira } from "../../ops/common/paths.mjs";
 import { segredosPadrao, mascarar } from "../../ops/common/mask.mjs";
 import { erro } from "../../ops/common/util.mjs";
+import { projetosComRepos } from "../../ops/pipeline/folder.mjs";
 import { cardDaConversa, cardsDaOrigem, cardsTerminados, evento, eventos, eventosDosCards, lerCard, listarCards, lugarNaFila, nasceuNoChat } from "../../ops/pipeline/cards.mjs";
 import { ESTEIRA_PADRAO, TICKETS_JUNTOS, esforcosDoCard, podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/pipeline/config.mjs";
 import { CLAUDE_CODE, ehClaudeCodeOpencode } from "../../ops/agent/model.mjs";
@@ -45,7 +46,7 @@ import { timeStrip } from "../../ops/pipeline/time-strip.mjs";
 import { teamKey, teamVersion } from '../public/team-dismiss.mjs';
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
-  "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
+  "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar", "/api/esteira/trocar-repo",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/arrumar", "/api/esteira/decidir", "/api/esteira/retomar",
   "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco", "/api/esteira/conta", "/api/esteira/ordem", "/api/esteira/confirmacao", "/api/esteira/plano-visto", "/api/esteira/main-quebrou", "/api/esteira/chat/cuidando/parar",
   "/api/esteira/computador/pedir", "/api/esteira/computador/remover",
@@ -628,6 +629,17 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
     confirmacoes, grants,
     /** What the apps the owner requested have to say to the Developer (pipeline-apps.mjs, paraANota). */
     notaDosApps: (cards) => apps?.paraANota(cards) ?? [],
+    /**
+     * The repositories this person has with this agent: of their tasks, those the GitHub account may push to, and the projects'. `complete`: false when GitHub did not say
+     * them all. `computer`: of the card, when it is about one (null: this server).
+     */
+    async reposOf({ pessoa, agente, computer }) {
+      const cards = (await listarCards(banco, { agente })).filter((c) => c.pessoa === pessoa && c.repo).map((c) => c.repo);
+      const github = await esteira.allRepos({ agente, computer }).catch(() => null);
+      return { complete: Boolean(github?.length), repos: [...new Map([...cards, ...(github ?? []), ...projetosComRepos(raiz).flatMap((p) => p.repos)].map((r) => [r.toLowerCase(), r])).values()] };
+    },
+    /** The refusals of a change of repository, before the owner is asked to confirm it. */
+    checkSwap: (o) => esteira.checkSwap(o),
     /** The last plan version the popup showed this person, if it is the current one; otherwise null. */
     async planoVisto({ pessoa, numero }) {
       const c = await lerCard(banco, numero);
@@ -731,7 +743,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
       if (!comAcesso(raiz) && !longe && caminho !== "/api/esteira/app/parar" && caminho !== "/api/esteira/chat/cuidando/parar") throw erro(409, semAcesso(raiz, env));
       if (ROTAS_POST_DO_APP.includes(caminho)) return pedinte ? apps?.escrever(caminho, d, { dono, pedinte }) : undefined;
       switch (caminho) {
-        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { exigePlano: true, origem: doChat.origem ?? null, nivel: doChat.nivel ?? null, repoSugerido: doChat.repoSugerido ?? null, falaDoDono: doChat.falaDoDono ?? null, marca: doChat.marca ?? null }), ...comAnexos(dono, d.anexos) }) };
+        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...(doChat && { exigePlano: true, origem: doChat.origem ?? null, nivel: doChat.nivel ?? null, repoSugerido: doChat.repoSugerido ?? null, ask: doChat.ask === true, tentative: doChat.tentative === true, falaDoDono: doChat.falaDoDono ?? null, marca: doChat.marca ?? null }), ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": {
           const r = await esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
           if (r?.reaberta) tiqueSeLigado(esteira, raiz); // a reply that arrived after the deadline and became a message
@@ -767,6 +779,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, atHome = null, claudeC
           if (etapa !== "produto" && etapa !== "design") throw erro(400, "Etapa inválida.");
           return { card: await esteira.pedirMudanca(d.numero, d.texto, { etapa }) };
         }
+        // Asked in the chat (chat-tasks-api.mjs); no screen has this button.
+        case "/api/esteira/trocar-repo": return { card: await esteira.swapRepo({ numero: d.numero, repo: d.repo, pessoa: dono }) };
         case "/api/esteira/cancelar": return { card: await esteira.cancelar(d.numero) };
         // The Desfazer or Corrigir button of a main break: only saves the confirmation, which the owner then decides (confirmations.mjs).
         case "/api/esteira/main-quebrou": {

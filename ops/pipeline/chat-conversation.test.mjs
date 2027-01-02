@@ -50,6 +50,11 @@ test("notices: question remade after restart is same doubt, with new id; another
   assert.equal(avisosDoCard(card(), [ev(1, "pergunta", Q("q1")), ev(2, "resposta", { id: "q1", respostas: { a: "b" } }), ev(3, "pergunta", Q("q2"))]).filter((a) => a.tipo === "duvida").length, 2, "já respondida: perguntar de novo é outra dúvida");
 });
 
+test("notices: a question closed by a change of repository is not an answer of the owner", () => {
+  const [, q] = avisosDoCard(card(), [ev(1, "pergunta", Q("q1")), ev(2, "resposta", { id: "q1", respostas: {}, swapped: true })]);
+  assert.deepEqual([q.tipo, q.aberto, q.respostas, q.fechado], ["duvida", false, undefined, undefined]);
+});
+
 test("notices: blocked carries clean reason and who had it; unblocked, closes", () => {
   const eventos = [ev(1, "etapa", { etapa: "qa" }), ev(2, "fato", { estado: "travou", motivo: "token abc" })];
   const [, t] = avisosDoCard(card({ estado: "travou", etapa: "qa" }), eventos, { limpar: (x) => x.replace("abc", "•••") });

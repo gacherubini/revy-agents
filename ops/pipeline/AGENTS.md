@@ -262,9 +262,18 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Com o card indo para a main (`mandando`), nenhum vigia mexe nele. PR fechada sem merge só cancela o card se o código não estiver na branch
   padrão (`ciclo.entrouNaPadrao`): o painel pode ter caído entre o push e a gravação.
 - Toda escrita no fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (ver o cabeçalho de `pipeline.mjs`).
-- In a chat request, only the owner's words choose the repo (`falaDoDono`), or else the conversation's. One that only the model wrote, in the call
-  (`repoSugerido`) or in the text, is an option of the repo question, and the reply of `tarefa_criar` says in which repo the task is.
-- A conta e o modelo do card são gravados na criação; o repo e o projeto, quando o card ganha o repo (no pedido ou na pergunta do repo). Nenhum muda depois.
+- In a chat request, `repo-choice.mjs` chooses the repo, from what the owner wrote (never the model's text, a file or a page), the repos they have (`reposOf`, `site/server/pipeline.mjs`) and the one the
+  agent indicated. An answer from the question card brings the question quoted above it: only the answer is the owner's (`ownWords`), so a bare "yes" picks no repo. For a new project the question counts too, unless the answer says no (`asksNewRepo`). The indicated one counts when the owner spoke of it (the whole name, or a word only that name has) or a task of this conversation already used it. What the owner named wins
+  over it, and the newest message that settles it wins (one that may be about the indicated one is not answered by an older one about another); in doubt, or for a new project, where only what was
+  said since the project was asked for counts, the task asks, with `repoSugerido` as the first options, and with `ask` nothing else may pick one. Without the whole GitHub list (`allRepos`), a piece of a
+  name is not enough. A repo chosen by these rules that GitHub refuses becomes the question (`tentative`), except the one the owner named by its whole name: that is an error. A repo named by a common word (`tasks`, `ai`) counts only next to "repo" or "project" (also in quotes or other marks, or after a colon: `repo: tasks please`), or as owner/name. After `project:` with more words behind it on the line, whatever the punctuation (`project: tasks, filters and search`, `project: tasks - filters`, `project: tasks, please fix the filters`), it may be only the subject: the task asks. The reply of `tarefa_criar` says in which repo the task is.
+- `tarefa_trocar_repo` is the owner's way to `swapRepo`: straight when their message of now speaks of the new repo, and of no third one nor another task (`asksSwap`); otherwise the `trocar-repo`
+  confirmation. A routine, a wake-up and a read-only conversation are refused, and the owner's grant does not include it.
+- A conta e o modelo do card são gravados na criação; o repo e o projeto, quando o card ganha o repo (no pedido ou na pergunta do repo). O repo só muda por `swapRepo`.
+- `swapRepo` changes the repo of a card whose code never started (no Dev `etapa` event): same number, request, conversation and attachments. It cuts the running stage and waits for
+  its end, releases the worktree (`ciclo.releaseRepo`), and changes the card in one write with the `repo-swapped` event. Then `removePlan` deletes the old plan and its published copy, and
+  the Grill starts over, told of the change (`swapNotice`). What came before that event no longer counts: approval, answers, brakes of the stage. Refused for a card of an issue. On the
+  person's computer it happens there, and only now (`NOW`, `link/router.mjs`); the server deletes its copy of the plan when that write arrives (`written`, `link/developer.mjs`).
 - Push da branch do card: o `gh` do servidor tem `ADMIN`, `MAINTAIN` ou `WRITE` no repo e ele não está arquivado (`repoRecebePush`).
   `donosMain` e `orgsBarradas` (`config/cliente.json`) valem só para "Mandar na main".
 - Todo repo de card roda os próprios scripts e o `.claude/` dele (hooks, permissões, skills), de qualquer conta (decisão do dono, 24 dez 2026): só entra em card

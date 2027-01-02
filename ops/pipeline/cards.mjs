@@ -124,7 +124,8 @@ export const mudar = far("mudar", async (banco, numero, campos, opcoes = {}) => 
 // `fatos`: the card born in a chat conversation that entered a state waiting for the owner (plan, PR ready, stuck) gets, in the same
 // statement, the `fato` event that becomes the notice there (tasks.mjs). Together with the state, it is never missing nor sent twice, even crashing midway.
 export const VIRA_FATO = Object.freeze(["spec-para-aprovar", "pr-pronta", "travou"]);
-export const mudarComAntes = far("mudarComAntes", async (banco, numero, campos, { despacho, de, nivelDe, fatos = false } = {}) => {
+// `event`: [type, data], written in the same statement, and only if the card was.
+export const mudarComAntes = far("mudarComAntes", async (banco, numero, campos, { despacho, de, nivelDe, fatos = false, event = null } = {}) => {
   const sets = [];
   const valores = [numero];
   for (const [k, v] of Object.entries(campos ?? {})) {
@@ -145,10 +146,14 @@ export const mudarComAntes = far("mudarComAntes", async (banco, numero, campos, 
   const troca = `update esteira_cards set ${sets.join(", ")} from velho where ${onde} returning esteira_cards.*, velho.estado as estado_antes`;
   const velho = "with velho as (select estado from esteira_cards where numero = $1 for update)";
   const comFato = fatos && VIRA_FATO.includes(campos?.estado);
-  const { rows } = await banco.consultar(!comFato ? `${velho} ${troca}` : `${velho}, novo as (${troca}),
-     fato as (insert into esteira_eventos (card, tipo, dados) select numero, 'fato', jsonb_build_object('estado', estado, 'motivo', motivo, 'pr', pr)
-              from novo where origem is not null and estado <> estado_antes)
-     select * from novo`, valores);
+  const also = [];
+  if (comFato) also.push(`fato as (insert into esteira_eventos (card, tipo, dados) select numero, 'fato', jsonb_build_object('estado', estado, 'motivo', motivo, 'pr', pr)
+              from novo where origem is not null and estado <> estado_antes)`);
+  if (event) {
+    valores.push(event[0], JSON.stringify(event[1]));
+    also.push(`told as (insert into esteira_eventos (card, tipo, dados) select numero, $${valores.length - 1}::text, $${valores.length}::jsonb from novo)`);
+  }
+  const { rows } = await banco.consultar(also.length ? `${velho}, novo as (${troca}), ${also.join(", ")} select * from novo` : `${velho} ${troca}`, valores);
   if (!rows[0]) return null;
   return { antes: rows[0].estado_antes, depois: card(rows[0]) };
 });

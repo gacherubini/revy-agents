@@ -57,7 +57,8 @@ export function avisosDoCard(card, eventos, { pergunta = null, limpar = (t) => t
   const avisos = [{ ...base, id: `criada-${card.numero}`, tipo: "criada", quando: card.criado ?? null, aberto: false }];
   let etapa = null, naMain = null;
   const ultimoFato = eventos.findLast((e) => e.tipo === "fato");
-  const respostas = new Map(eventos.filter((e) => e.tipo === "resposta").map((e) => [e.dados?.id, { ...e.dados, quando: e.quando }]));
+  // `swapped`: a change of repository closed the question, nobody answered it.
+  const respostas = new Map(eventos.filter((e) => e.tipo === "resposta" && !e.dados?.swapped).map((e) => [e.dados?.id, { ...e.dados, quando: e.quando }]));
   for (const e of eventos) {
     if (e.tipo === "etapa") etapa = e.dados?.etapa ?? etapa;
     if (e.tipo === "pergunta" && e.dados?.perguntas?.length) {

@@ -1,27 +1,30 @@
 // Developer chat tools, with real pipeline, routes and database (only claude, git and check fake).
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cardsDaOrigem, criarCard, evento, eventos, mudar, proximoNaFila } from "../../ops/pipeline/cards.mjs";
 import { pastaDeTrabalho } from "../../ops/pipeline/folder.mjs";
 import { PARADO_PELO_DONO } from "../../ops/pipeline/pipeline.mjs";
+import { REGRA_DO_CHAT, REGRA_DO_CHAT_COM_TERMINAL, TOOLS_DE_TAREFA } from "../../ops/pipeline/tasks-tools.mjs";
 import { freeTasks } from "../../ops/pipeline/task-waits.mjs";
-import { S, SPEC, ate, comBanco, montar, nunca } from "../../ops/tests/pipeline-fixture.mjs";
+import { S, SPEC, ate, comBanco, fala, montar, nunca } from "../../ops/tests/pipeline-fixture.mjs";
 import { criarRotasEsteira } from "./pipeline.mjs";
 import { criarTarefasDoChat } from "./chat-tasks-api.mjs";
 
 const PESSOA = "ana", CHAT = S(1);
-function chat(t, banco, extra = {}) {
+function chat(t, banco, { ciclo = {}, rodar = {}, ...extra } = {}) {
   const criados = [];
-  const m = montar(t, banco, { chat: true, rodar: { grill: nunca, produto: nunca, dev: nunca }, ciclo: {
-    alcancaRepo: async (slug) => ({ ok: true, slug, permissao: "WRITE", arquivado: false }), contaDoGitHub: async () => "acme", criarRepo: async (o) => { criados.push(o); return { ok: true, slug: `${o.conta}/${o.nome}` }; } }, ...extra });
+  const m = montar(t, banco, { chat: true, rodar: { grill: nunca, produto: nunca, dev: nunca, ...rodar }, ciclo: {
+    alcancaRepo: async (slug) => ({ ok: true, slug, permissao: "WRITE", arquivado: false }), contaDoGitHub: async () => "acme", criarRepo: async (o) => { criados.push(o); return { ok: true, slug: `${o.conta}/${o.nome}` }; }, ...ciclo }, ...extra });
   mkdirSync(join(m.raiz, "Projects", "x"), { recursive: true });
   writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: acme/x\nChecagem: `npm test`\nPreparo: ``\n");
   const rotas = criarRotasEsteira({ raiz: m.raiz, banco, esteira: m.esteira, claudeCode: {} });
   const historia = [];
   const noTelegram = [];
-  const tarefas = criarTarefasDoChat({ raiz: m.raiz, banco, rotas, historico: async () => historia, mandarNoTelegram: async (...a) => { noTelegram.push(a); return true; } });
+  // The test database may be in a container with its clock some ms ahead: what the owner writes now is after what is already saved. A test about the order says `desde`.
+  const tarefas = criarTarefasDoChat({ raiz: m.raiz, banco, rotas, agora: () => Date.now() + 1000, historico: async () => historia, mandarNoTelegram: async (...a) => { noTelegram.push(a); return true; } });
   // An owner message: `chamar` uses tool as model would in that turn.
   const disse = (texto, { conversa = CHAT, repo = () => "acme/x", ...mais } = {}) => {
     const falas = [].concat(texto), turno = tarefas.abrirTurno({ pessoa: PESSOA, agente: "dev", conversa, falas: () => falas, repo, ...mais });
@@ -510,4 +513,312 @@ comBanco("wait: refuses itself, a circle, what is not there, a ready PR, a plan 
   await pedir(a.numero, [b.numero]);
   await assert.rejects(pedir(b.numero, [a.numero]), recusa(409, /uma pela outra/));
   assert.equal((await m.ler(b)).estado, "travou");
+});
+
+// Which repository a task goes to. `github`: the whole list of the account, or null when it did not answer; `denied`: the ones it refuses. In `create`, the owner says
+// `said` and the agent indicates `repo`; it returns where the task is, or what its question offers.
+const LOJA = "acme/minha-loja", PAINEL = "acme/painel";
+function picking(t, banco, { github = [LOJA, PAINEL], denied = [], projects = {}, ...extra } = {}) {
+  const seen = { github, denied }, m = chat(t, banco, { ...extra, ciclo: { allRepos: async () => seen.github, alcancaRepo: async (slug) => (seen.denied.includes(slug) ? { erro: "HTTP 404" } : { ok: true, slug, permissao: "WRITE", arquivado: false }) } });
+  for (const [name, repo] of Object.entries(projects)) { mkdirSync(join(m.raiz, "Projects", name), { recursive: true }); writeFileSync(join(m.raiz, "Projects", name, "INSTRUCOES.md"), `# ${name}\n\nRepo: ${repo}\n`); }
+  const task = (repo, { origem = null, pessoa = PESSOA, ...fields } = {}) => criarCard(banco, { agente: "dev", pessoa, repo, projeto: null, titulo: "Antiga", pedido: "Antiga", conversa: randomUUID(), origem }).then((c) => mudar(banco, c.numero, { titulo: "Antiga", ...fields }));
+  const offers = async (c) => (await eventos(banco, c.numero)).findLast((e) => e.tipo === "pergunta")?.dados.perguntas[0].options.map((o) => o.label) ?? null;
+  let n = 0;
+  const create = async (said, repo, { own = null, pedido = `Pedido ${++n}`, before = [], conversa = S(5) } = {}) => {
+    m.historia.splice(0, Infinity, ...before.map((x) => (typeof x === "string" ? { papel: "user", texto: x } : x)));
+    const { texto } = await m.disse(said, { conversa, repo: () => own })("criar", { pedido, repo }), c = (await cardsDaOrigem(banco, conversa)).at(-1);
+    return { c, texto, repo: c.repo, offers: c.repo ? null : await offers(c) };
+  };
+  const goes = async (to, ...a) => { const r = await create(...a); assert.deepEqual([r.repo, r.offers], [to, null], String(a[0])); return r; };
+  const asks = async (first, ...a) => { const r = await create(...a); assert.deepEqual([r.repo, r.offers?.slice(0, first.length)], [null, first], String(a[0])); return r; };
+  return Object.assign(m, { seen, task, create, goes, asks, offers });
+}
+
+comBanco("repo: one a task of this conversation already used counts without a word; not of a cancelled task, another conversation or another person", async (t, banco) => {
+  const m = picking(t, banco);
+  await m.task(LOJA, { origem: S(5) });
+  await m.goes(LOJA, "arruma o rodapé também", LOJA);
+  await m.task(LOJA, { origem: S(6), estado: "cancelado" }); await m.task(LOJA, { origem: S(7), pessoa: "bia" });
+  for (const n of [6, 7, 8]) await m.asks([LOJA], "arruma o rodapé também", LOJA, { conversa: S(n) });
+});
+
+comBanco("repo: a piece of the name only one of the owner's repos has is enough, whether it comes from tasks, GitHub or projects", async (t, banco) => {
+  for (const from of ["tasks", "github", "projects"]) {
+    const m = picking(t, banco, { github: from === "github" ? [LOJA, PAINEL] : [PAINEL], projects: from === "projects" ? { loja: LOJA } : {} });
+    if (from === "tasks") await m.task(LOJA);
+    await m.goes(LOJA, "arruma o rodapé da loja", LOJA);
+    await banco.consultar("truncate esteira_cards cascade");
+  }
+});
+
+comBanco("repo: a piece several repos have asks, with the indicated one first, also when the other is far down the GitHub list", async (t, banco) => {
+  const m = picking(t, banco, { github: ["acme/app-web", "acme/app-celular"] });
+  await m.asks(["acme/app-celular", "acme/app-web"], "arruma o app", "acme/app-celular");
+  await m.asks(["acme/app-celular", "acme/app-web"], "arruma o app", "acme/app-celular", { own: "acme/x" });
+  m.seen.github = [LOJA, ...Array.from({ length: 130 }, (_, i) => `acme/r${i}`), "beta/loja-antiga"];
+  await m.asks([LOJA, "beta/loja-antiga"], "arruma a loja", LOJA);
+});
+
+comBanco("repo: only whole words count, and never a linking word, a loose letter or a number", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, "acme/casa-de-cha", "acme/ui", "acme/b-2026", "acme/to-do", "acme/x"] });
+  for (const [said, repo] of [["avisa o lojista", LOJA], ["arruma a minha página", LOJA], ["a cor de fundo", "acme/casa-de-cha"], ["arruma aquilo", "acme/ui"], ["plano b para 2026", "acme/b-2026"], ["o que falta to do?", "acme/to-do"],
+    ["veja loja.example.com", LOJA], ["muda src/loja/topo.js", LOJA], ["abre https://gitlab.com/acme/loja", LOJA]]) await m.asks([repo], said, repo);
+  await m.goes("acme/casa-de-cha", "arruma o CHÁ", "acme/casa-de-cha");
+  await m.goes("acme/ui", "arruma a ui", "acme/ui");
+});
+
+comBanco("repo: a new project still asks and offers to create one, whatever the conversation used or a piece of a name says", async (t, banco) => {
+  const m = picking(t, banco), pedido = "Projeto novo chamado notas"; await m.task(LOJA, { origem: S(5) });
+  await m.asks(["Criar o repo privado acme/notas", LOJA], "faz um projeto novo chamado notas", LOJA, { pedido, own: PAINEL });
+  await m.asks(["Criar o repo privado acme/notas", LOJA], "faz um projeto novo chamado notas, parecido com a loja", LOJA, { pedido, conversa: S(6) });
+  await m.asks(["Criar o repo privado acme/notas", LOJA, PAINEL], "faz um projeto novo chamado notas, como o acme/painel", LOJA, { pedido, conversa: S(7) });
+});
+
+comBanco("repo: a repo named before a new project was asked for does not count; named since then, it does", async (t, banco) => {
+  const m = picking(t, banco), pedido = "Projeto novo chamado notas";
+  await m.asks(["Criar o repo privado acme/notas", LOJA], "faz um projeto novo chamado notas", LOJA, { pedido, before: ["arruma o rodapé na minha loja"] });
+  await m.goes(LOJA, "sim, cria", LOJA, { pedido, conversa: S(6), before: ["faz um projeto novo chamado notas dentro da minha loja"] });
+});
+
+comBanco("repo: what the owner said wins over the agent: by the whole name the task goes there, by a piece it asks with both", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, PAINEL, "acme/x"] }); await m.task(LOJA, { origem: S(5) });
+  for (const own of [null, LOJA]) {
+    const { texto } = await m.goes(PAINEL, "troca a cor no painel", LOJA, { own });
+    assert.match(texto, /no repo acme\/painel.*Não usei acme\/minha-loja, porque o dono falou de acme\/painel/);
+    await m.asks([PAINEL, LOJA], "arruma o rodapé da loja", PAINEL, { own });
+    await m.goes(PAINEL, "sim, cria", "acme/x", { own, before: ["muda a cor no acme/painel", { papel: "assistant", texto: "Crio a tarefa?" }] });
+  }
+  await m.goes(PAINEL, "sim, cria", LOJA, { before: ["muda a cor no acme/painel"] });
+  await m.asks(["acme/x", PAINEL, LOJA], "muda a cor no acme/painel e na minha loja", "acme/x");
+});
+
+comBanco("repo: when the message of now may be about the indicated one but cannot settle it, an earlier one about another repo does not win: it asks", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, PAINEL, "acme/app-web", "acme/app-celular"] }); await m.task(PAINEL);
+  await m.asks(["acme/app-celular", "acme/app-web"], "arruma o app", "acme/app-celular", { before: ["muda a cor no acme/painel"] });
+  m.seen.github = null;
+  await m.asks([LOJA], "agora arruma a loja", LOJA, { before: ["muda a cor no painel"] });
+});
+
+comBanco("repo: the message just before, about another repo only, wins over an older one about the indicated one", async (t, banco) => {
+  const m = picking(t, banco);
+  await m.goes(PAINEL, "sim, cria", LOJA, { before: ["arruma a loja", "muda a cor no acme/painel"] });
+  await m.goes(LOJA, "sim, cria", LOJA, { before: ["arruma a loja", "obrigado"] });
+});
+
+comBanco("repo: two in one message give one task in each, as each call indicates", async (t, banco) => {
+  const m = picking(t, banco), use = m.disse("muda a cor no acme/painel e o rodapé na minha loja", { conversa: S(5), repo: () => null });
+  await use("criar", { pedido: "Mudar a cor", repo: PAINEL }); await use("criar", { pedido: "Mudar o rodapé", repo: LOJA });
+  assert.deepEqual((await cardsDaOrigem(banco, S(5))).map((c) => c.repo), [PAINEL, LOJA]);
+});
+
+comBanco("repo: the whole name, with or without spaces; the longest wins; the same name in two accounts, or inside another, asks", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, "acme/minha-loja-web", "acme/blog", "beta/blog", "acme/loja"] });
+  for (const said of ["na minha loja", "na Minha-Loja.", "em https://github.com/acme/minha-loja/pull/3"]) await m.goes(LOJA, said, LOJA);
+  await m.goes("acme/minha-loja-web", "arruma a minha loja web", LOJA);
+  await m.asks(["acme/blog", "beta/blog"], "arruma o blog", "acme/blog");
+  await m.goes("acme/blog", "arruma o acme/blog", "acme/blog");
+  await m.goes("acme/blog", "sim, no blog", "acme/blog", { conversa: S(6), before: ["arruma o acme/blog"] });
+  await m.goes("beta/blog", "arruma o beta/blog", "acme/blog", { conversa: S(7) });
+  await m.goes("acme/loja", "arruma a loja", "acme/loja");
+  await m.asks([LOJA, "acme/loja"], "arruma a loja", LOJA);
+});
+
+comBanco("repo: a whole name that is a common word counts only when the owner calls it a repo or a project", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, "acme/tasks", "acme/ai"] });
+  for (const said of ["arruma isso ai", "cria duas tasks", "vê o projeto aí"]) await m.asks([LOJA], said, LOJA);
+  await m.goes("acme/tasks", "arruma no repo tasks", LOJA);
+  await m.goes("acme/tasks", "fix the tasks repo", LOJA);
+  await m.goes("acme/ai", "muda a cor no projeto ai", "acme/ai");
+});
+
+comBanco("repo: a name that is a common word counts also when the owner marks it, or puts it after a colon, next to \"repo\"", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, "acme/tasks", "acme/ai"] }); await m.task(LOJA, { origem: S(5) });
+  for (const [i, said] of ['arruma no repo "tasks"', "arruma no repo 'tasks'", "arruma no repo `tasks`, por favor", "arruma no repo **tasks**", "arruma no repo (tasks)", "arruma no repo “tasks”", "arruma no repo: tasks",
+    "Repo: tasks\nArruma o topo", "**Repo:** `tasks`", 'fix the "tasks" repo'].entries()) await m.goes("acme/tasks", said, LOJA, { own: i % 2 ? LOJA : null });
+  // Here the word is only part of what is said.
+  for (const said of ["melhora o projeto: tasks que somem da lista", 'vê no projeto "tasks atrasadas"', "ajusta o projeto (tasks somem)", 'cria duas "tasks"', "tira a lista de tasks: o projeto pede"]) await m.goes(LOJA, said, LOJA);
+});
+
+comBanco("repo: a name that is a common word, after \"repo:\", counts also with more words behind it; after \"project:\" those words leave a doubt, and it asks", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, "acme/tasks", "acme/tarefas"] }); await m.task(LOJA, { origem: S(5) });
+  for (const own of [null, LOJA]) for (const said of ["arruma no repo: tasks por favor", "arruma no repo: tasks e o topo também", "repo: tasks, arruma o topo", "fix it in the repo: tasks please", "**Repo:** tasks por favor", "arruma no **repo** tasks",
+    "fix the tasks **repo**", "arruma no repo _tasks_", "no projeto: tasks, por favor"]) await m.goes("acme/tasks", said, LOJA, { own });
+  for (const own of [null, LOJA]) for (const [said, repo] of [["no projeto: tarefas pra ontem", "acme/tarefas"], ["no projeto: tasks, filtros e busca precisam de ajuste", "acme/tasks"],
+    ...["no projeto: tasks - filtros e busca precisam de ajuste", "no projeto: tasks – filtros e busca", "no projeto: tasks; filtros e busca", "no projeto: tasks (filtros e busca)", "no projeto: tasks. Filtros e busca precisam de ajuste", "no projeto: tasks: filtros e busca",
+      "no projeto: tasks / filtros", "**no projeto: tasks** - filtros e busca", 'no projeto: "tasks - filtros e busca"', "no projeto:\ntasks - filtros e busca",
+      "no projeto: tasks, por favor arruma os filtros", "no projeto: tasks por favor arruma os filtros", "no projeto: tasks - por favor filtros e busca", "in the project: tasks - please, filters and search", "**no projeto:** tasks, por favor arruma os filtros"].map((said) => [said, "acme/tasks"])]) await m.asks([LOJA, repo], said, LOJA, { own });
+  // Nothing else on its line, or the name alone between marks: no doubt.
+  for (const said of ["arruma o topo no projeto: tasks.", "arruma o topo (projeto: tasks)", "no projeto: tasks - por favor", "no projeto: tasks, por favor!", "in the project: tasks, please\nfix the filters", "no projeto: tasks\narruma o topo", 'no projeto: "tasks" - arruma o topo', "no repo: tasks - arruma o topo", "no repo: tasks (o topo)"]) await m.goes("acme/tasks", said, LOJA);
+  await m.goes("acme/tarefas", "no projeto: tarefas pra ontem", "acme/tarefas");
+  // The word opens what is said about the tasks, or a list on the next line.
+  for (const said of ["melhora o meu repo: tasks que somem da lista", "arruma no meu repo:\ntasks atrasadas somem", 'vê no repo: "tasks atrasadas"']) await m.goes(LOJA, said, LOJA);
+  const use = m.disse("muda a cor no repo: tasks e o rodapé na minha loja", { conversa: S(6), repo: () => null });
+  await use("criar", { pedido: "Mudar a cor", repo: "acme/tasks" }); await use("criar", { pedido: "Mudar o rodapé", repo: LOJA });
+  assert.deepEqual((await cardsDaOrigem(banco, S(6))).map((c) => c.repo), ["acme/tasks", LOJA]);
+});
+
+comBanco("repo: one GitHub refuses becomes the question; without its list a piece of a name asks; the agent's own text is never the owner's", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, PAINEL, "acme/x"], denied: [LOJA] }); await m.task(LOJA, { origem: S(5) });
+  for (const said of ["arruma o rodapé", "arruma o rodapé da loja"]) assert.match((await m.asks([LOJA], said, LOJA)).texto, /em qual repo.*O GitHub não deixou usar acme\/minha-loja/);
+  await assert.rejects(m.create("arruma a minha loja", LOJA), recusa(400, /não alcança acme\/minha-loja/));
+  m.seen.denied = [PAINEL];
+  await assert.rejects(m.create("arruma o painel", LOJA), recusa(400, /não alcança acme\/painel/));
+  m.seen.denied = [];
+  for (const list of [null, []]) { m.seen.github = list; await m.asks([LOJA], "arruma o rodapé da loja", LOJA, { conversa: S(6), own: "acme/x" }); }
+  m.seen.github = [LOJA, PAINEL];
+  await m.asks([LOJA], "arruma isso", LOJA, { conversa: S(7), pedido: "Arrumar a minha loja\nNo acme/minha-loja" });
+  await m.asks([LOJA], "sim, cria", LOJA, { conversa: S(8), before: [{ papel: "assistant", texto: "Crio no acme/minha-loja?" }] });
+});
+
+comBanco("repo: in an answer from the question card only the answer is the owner's speech, not the question the agent asked", async (t, banco) => {
+  const m = picking(t, banco), card = (q, a) => `> ${q}\n\n${a}`, mine = card(`Crio a tarefa no ${LOJA}?`, "Não, em outro");
+  await m.asks([LOJA], mine, LOJA);
+  await m.asks([LOJA], card("O README cita a minha loja. Sigo?", "sim"), LOJA, { conversa: S(6) });
+  await m.asks([LOJA], "sim, cria", LOJA, { before: [mine], conversa: S(7) });
+  await m.asks([LOJA], ["arruma o rodapé", mine], LOJA, { conversa: S(8) });
+  await m.goes(PAINEL, card(`Crio no ${LOJA}?`, "não"), LOJA, { own: PAINEL, conversa: S(9) });
+  await m.goes(LOJA, card("Em qual repo?", "na loja"), LOJA, { conversa: S(2) });
+});
+
+comBanco("repo: a \"no\" on the card to the agent asking about a new project is not a request for one; a \"yes\" is", async (t, banco) => {
+  const m = picking(t, banco), card = (a) => `> É um projeto novo?\n\n${a}`;
+  await m.goes(LOJA, card("Não, é na loja"), LOJA);
+  await m.goes(LOJA, "sim, cria", LOJA, { before: [card("Não, é na loja")], conversa: S(6) });
+  assert.equal((await m.create([card("sim"), "é na loja"], LOJA, { conversa: S(7) })).repo, null);
+});
+
+comBanco("repo: the answer says where the task is and that it can change; the list that waits keeps the repo or the options, also one written before", async (t, banco) => {
+  const m = picking(t, banco, { github: [LOJA, PAINEL, "acme/app-web", "acme/app-celular"] });
+  assert.match((await m.goes(LOJA, "arruma a loja", LOJA)).texto, /no repo acme\/minha-loja: .*trocar o repo antes de o código começar/);
+  const use = m.disse("faz a lista na loja", { repo: () => null });
+  for (let i = 1; i <= 6; i++) await use("criar", { pedido: `Item ${i}`, repo: LOJA });
+  await use("criar", { pedido: "Item 7", repo: "acme/app-web" });
+  const [x] = await m.abertas();
+  assert.deepEqual(x.tarefas.map((y) => [y.titulo, y.repo]), [["Item 6", LOJA], ["Item 7", null]]);
+  await m.clicar(x.id);
+  const [six, seven] = (await cardsDaOrigem(banco, CHAT)).slice(5);
+  assert.deepEqual([six.repo, seven.repo, (await m.offers(seven)).slice(0, 2)], [LOJA, null, ["acme/app-web", LOJA]]);
+
+  const old = { titulo: "Velha", resumo: "Velha", pedido: "Velha", repo: null, repoSugerido: PAINEL, falaDoDono: "faz isso", nivel: null, escolha: {} };
+  await m.clicar((await m.rotas.confirmacoes.propor({ pessoa: PESSOA, agente: "dev", conversa: CHAT, acao: "criar", dados: { tarefas: [old] } })).id);
+  const c = (await cardsDaOrigem(banco, CHAT)).at(-1);
+  assert.deepEqual([c.titulo, c.repo, (await m.offers(c))[0]], ["Velha", null, PAINEL]);
+});
+
+// A Grill that plans by the card's repository.
+const planner = (o) => { const d = o.extraDirs[0]; writeFileSync(join(d, "decisoes.md"), `# ${o.card.repo}\n\n<!-- esteira {"tipo":"feature","tamanho":"medio","tela":false,"nivel":"normal"} -->\n`); writeFileSync(join(d, "spec.md"), `${SPEC}\n${o.card.repo}\n`); return fala("ok"); };
+const swapping = (t, banco, extra = {}) => picking(t, banco, { projects: { loja: LOJA }, etapas: { produto: false, design: false }, ...extra });
+const swapTo = (m, said, c, repo = LOJA, more) => m.disse(said, more)("trocar_repo", { numero: c.numero, repo });
+
+comBanco("change of repo: the same task starts over there, nothing of the old plan counts, and the Dev waits for a new yes", async (t, banco) => {
+  const m = swapping(t, banco, { rodar: { grill: planner } });
+  for (const approved of [false, true]) {
+    const c = await m.comPlano(), from = m.chamadas.length, d = pastaDeTrabalho(m.raiz, c.numero);
+    mkdirSync(join(d, "anexos")); writeFileSync(join(d, "anexos", "a.png"), "x"); writeFileSync(join(d, "design.html"), "old");
+    await evento(banco, c.numero, "mensagem", { texto: "sem mexer no cabeçalho", lida: true });
+    await m.disse("e aí?")("pedir_mudanca", { numero: c.numero, texto: "Usar azul" });
+    const old = (await m.abertas()).find((x) => x.tipo === "mudar");
+    if (approved) { await evento(banco, c.numero, "aprovado", {}); await mudar(banco, c.numero, { estado: "na-fila", etapa: "dev" }); }
+    assert.match((await swapTo(m, `não, a #${c.numero} é na minha loja`, c)).texto, /era acme\/x, agora é acme\/minha-loja/);
+    await ate(async () => (await m.ler(c)).estado === "spec-para-aprovar"); await m.esteira.ocioso();
+    const now = await m.ler(c), [call] = m.chamadas.slice(from);
+    assert.deepEqual([now.repo, now.projeto, now.pedido, now.conversa, now.origem], [LOJA, "loja", c.pedido, c.conversa, CHAT]);
+    assert.deepEqual([call.etapa, call.card.repo], ["grill", LOJA]);
+    for (const x of ["acme/x", LOJA, "sem mexer no cabeçalho"]) assert.ok(call.texto.includes(x), x);
+    assert.deepEqual([existsSync(join(d, "design.html")), existsSync(join(d, "anexos", "a.png")), m.arquivo(c, "spec.md").includes(LOJA)], [false, true, true]);
+    assert.deepEqual(await m.tipos(c, "repo-swapped"), [{ from: "acme/x", to: LOJA }]);
+    await assert.rejects(m.clicar(old.id), recusa(409));
+    await m.rodada(); assert.equal(m.chamadas.slice(from).some((x) => x.etapa === "dev"), false);
+    await m.rotas.escrever("/api/esteira/aprovar", { numero: c.numero, versao: await m.verPlano(c) }, { dono: PESSOA });
+    await ate(() => m.chamadas.slice(from).some((x) => x.etapa === "dev" && x.card.repo === LOJA));
+    await m.esteira.cancelar(c.numero); await m.esteira.ocioso();
+  }
+});
+
+comBanco("change of repo: at once only if the message of now speaks of the new one, of no third and no other task; otherwise a button", async (t, banco) => {
+  const m = swapping(t, banco), c = await m.comPlano(), other = await m.comPlano({ titulo: "Outra" }), file = join(m.raiz, "config", "cliente.json");
+  const waits = async (said, more) => {
+    const before = await m.ler(c); m.historia.splice(0, Infinity, { papel: "user", texto: "é na minha loja" });
+    assert.match((await swapTo(m, said, c, LOJA, more)).texto, /Ainda não fiz/, said);
+    assert.deepEqual(await m.ler(c), before, said);
+    const [x, ...rest] = await m.abertas();
+    assert.deepEqual([x.tipo, x.numero, x.pergunta, x.sim, rest.length], ["trocar-repo", c.numero, `Trocar o repo da tarefa #${c.numero} para ${LOJA}? O plano vai ser refeito no repo novo.`, "Trocar o repo", 0]);
+  };
+  for (const [said, more] of [["troca o repo dela"], [`> Troco essa tarefa para o ${LOJA}?\n\nNão`], [`> Troco a #${other.numero}?\n\né na loja`], ["não é no painel, é na loja"], [`a #${other.numero} é na loja`], ["é na loja", { sobre: other.numero }], ["isso é do lojista"]]) await waits(said, more);
+  m.seen.github = null; await waits("é na loja"); m.seen.github = [LOJA, PAINEL];
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), idioma: "en" }));
+  const [en] = await m.abertas();
+  assert.deepEqual([en.pergunta, en.sim], [`Change the repo of task #${c.numero} to ${LOJA}? The plan will be made again in the new repo.`, "Change the repo"]);
+  assert.equal((await m.clicar(en.id)).texto, `Changed the repo of task #${c.numero} to ${LOJA}.`);
+  assert.equal((await m.ler(c)).repo, LOJA);
+  await assert.rejects(m.clicar(en.id), recusa(409));
+  // A repo named by a common word, marked or after a colon.
+  m.seen.github = [LOJA, PAINEL, "acme/tasks"];
+  for (const said of ['põe no repo "tasks"', "põe no repo `tasks`", "põe no repo: tasks", "põe no repo: tasks por favor"]) { const x = await m.comPlano(); await swapTo(m, said, x, "acme/tasks"); assert.equal((await m.ler(x)).repo, "acme/tasks", said); }
+  // The old one may be in the sentence too, and the message may be tied to this task.
+  await swapTo(m, "tira do acme/x e põe na loja", other, LOJA, { sobre: other.numero });
+  assert.equal((await m.ler(other)).repo, LOJA);
+});
+
+comBanco("change of repo on Telegram: the question goes with the button, and the tap does it", async (t, banco) => {
+  const m = swapping(t, banco), c = await m.comPlano({ origem: null });
+  const swap = () => m.tarefas.peloGateway({ chave: "agent:ana--dev:telegram:direct:111", pessoa: PESSOA }, "tarefa_trocar_repo", { numero: c.numero, repo: LOJA });
+  await assert.rejects(swap(), recusa(403));
+  m.tarefas.falou({ entrada: "ana--dev", pessoa: PESSOA, agente: "dev", texto: "troca o repo dela" });
+  assert.match((await swap()).texto, /Já mandei a ele/);
+  const [, , parts, code, buttons] = m.noTelegram[0];
+  assert.match(parts[0], /Trocar o repo da tarefa.*acme\/minha-loja/); assert.deepEqual(buttons.map((b) => b.dado), [`rvc:${code}:sim`, `rvc:${code}:nao`]);
+  assert.equal((await m.ler(c)).repo, "acme/x");
+  assert.match(await m.tarefas.doTelegram({ pessoa: PESSOA, agente: "dev", texto: `callback_data: rvc:${code}:sim` }), /Troquei o repo/);
+  assert.equal((await m.ler(c)).repo, LOJA);
+});
+
+comBanco("change of repo: a routine, a wake-up and a read-only conversation never do it, also on a task the owner handed over", async (t, banco) => {
+  const m = swapping(t, banco), c = await m.comPlano(), args = { numero: c.numero, repo: LOJA };
+  writeFileSync(join(m.raiz, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true } }));
+  await m.disse(`cuida da #${c.numero} até o fim`)("cuidar", { numeros: [c.numero] });
+  const before = await m.ler(c);
+  await assert.rejects(m.disse("é na loja", { rotina: { id: "r1", pedido: "é na loja" } })("trocar_repo", args), recusa(403, /Numa rotina/));
+  await assert.rejects(m.disse([], { acordar: true })("trocar_repo", args), recusa(403, /Acordado/));
+  await assert.rejects(m.tarefas.peloGateway({ chave: "agent:ana--dev:main", pessoa: PESSOA }, "tarefa_trocar_repo", args), recusa(403));
+  assert.match((await m.disse("segue")("trocar_repo", args)).texto, /Ainda não fiz/, "in a normal message it is still the owner's button");
+  assert.deepEqual(await m.ler(c), before);
+});
+
+comBanco("change of repo: refused with the reason, and nothing to confirm, once the code started or where it makes no sense; the task stays the same", async (t, banco) => {
+  const m = swapping(t, banco, { denied: [LOJA] });
+  const refused = async (c, re, { status = 409, repo = LOJA, said = ["é na loja", "troca o repo"] } = {}) => { const before = await m.ler(c); for (const x of said) await assert.rejects(swapTo(m, x, c, repo), recusa(status, re)); assert.deepEqual([await m.ler(c), await m.abertas()], [before, []]); };
+  for (const fields of [{ estado: "fazendo", etapa: "dev" }, { estado: "travou", etapa: "dev", motivo: PARADO_PELO_DONO }, { estado: "pr-pronta", etapa: "fim", pr: "https://github.com/acme/x/pull/1" }]) {
+    const c = await m.comPlano(); await evento(banco, c.numero, "etapa", { etapa: "dev" }); await mudar(banco, c.numero, fields);
+    await refused(c, /já começou/);
+  }
+  const c = await m.comPlano();
+  await refused(c, /não alcança/, { status: 400, said: ["é na loja"] });
+  assert.equal(m.arquivo(c, "spec.md"), SPEC);
+  await refused(c, /já está no repo/, { repo: "acme/x" }); await refused(c, /dono\/nome/, { status: 400, repo: "loja" });
+  const issue = await m.comPlano(); await evento(banco, issue.numero, "origem", { issue: "acme/x#4" }); await refused(issue, /issue/);
+  await refused((await m.asks([LOJA], "arruma isso", LOJA, { conversa: CHAT })).c, /Responda a dúvida/);
+});
+
+comBanco("change of repo: approving at the same time, the Dev never starts with the old plan in the new repo; paused stays paused", async (t, banco) => {
+  const m = swapping(t, banco);
+  for (const first of ["swap", "approve"]) {
+    const c = await m.comPlano(), versao = await m.verPlano(c), from = m.chamadas.length;
+    const acts = { swap: () => swapTo(m, "é na loja", c), approve: () => m.rotas.escrever("/api/esteira/aprovar", { numero: c.numero, versao }, { dono: PESSOA }) };
+    // The approval may come in whole before the change: an approved task still in the queue changes too.
+    assert.ok((await Promise.allSettled([acts[first](), acts[first === "swap" ? "approve" : "swap"]()])).some((x) => x.status === "fulfilled"));
+    await ate(() => m.chamadas.length > from); await m.esteira.tique();
+    assert.equal(m.chamadas.slice(from).map((x) => `${x.etapa} ${x.card.repo}`).join(), (await m.ler(c)).repo === LOJA ? `grill ${LOJA}` : "dev acme/x");
+    await m.esteira.cancelar(c.numero); await m.esteira.ocioso();
+  }
+  const c = await m.comPlano(); await mudar(banco, c.numero, { estado: "travou", etapa: "grill", motivo: PARADO_PELO_DONO });
+  await swapTo(m, "é na loja", c);
+  const now = await m.ler(c); assert.deepEqual([now.repo, now.estado, now.motivo], [LOJA, "travou", PARADO_PELO_DONO]);
+});
+
+test("the chat rule and the tools tell the agent to indicate the repo, say which it was and change it when the owner asks", () => {
+  for (const rule of [REGRA_DO_CHAT, REGRA_DO_CHAT_COM_TERMINAL]) assert.match(rule, /Conte ao dono em qual repo[^\n]*tarefa_trocar_repo/);
+  const tool = (name) => TOOLS_DE_TAREFA.find((x) => x.name === name);
+  assert.match(tool("tarefa_criar").inputSchema.properties.repo.description, /O repo que o dono falou vence o seu/);
+  assert.deepEqual(tool("tarefa_trocar_repo").inputSchema.required, ["numero", "repo"]);
 });

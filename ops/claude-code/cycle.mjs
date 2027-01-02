@@ -430,7 +430,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (soPR) e.soPR = true;
     const principal = repo ? join(reposDir, repo.nome) : raiz;
     const wt = (repo ? join(reposDir, ".worktrees", repo.nome, id) : join(raiz, ".claude", "worktrees", id)).replace(/\\/g, "/");
-    const branch = e.branch ?? nomeDaBranch(e.titulo, conversa, lerCliente(raiz).prefixoBranch);
+    const name = nomeDaBranch(e.titulo, conversa, lerCliente(raiz).prefixoBranch);
+    let branch = e.branch ?? name;
+    if (!e.branch) for (let n = 2; e.released?.includes(branch); n++) branch = `${name}-${n}`;
     const nova = !existsSync(wt);
     if (nova) {
       mkdirSync(dirname(wt), { recursive: true });
@@ -1310,6 +1312,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch { return []; }
   }
 
+  // Every repo the account may push to, page after page: who decides by a name needs to know there is no other. null when GitHub did not say them all.
+  async function allRepos() {
+    try {
+      const g = await gh(["api", "--paginate", "user/repos?per_page=100", "--jq", ".[] | select(.permissions.push == true and .archived != true) | .full_name"], { cwd: raiz, ambiente: GH });
+      return g.status === 0 ? g.stdout.split(/\r?\n/).map((l) => repoValido(l.trim())).filter(Boolean) : null;
+    } catch { return null; }
+  }
+
   // New repo, always private and in the server gh account. Only the pipeline calls it, after the owner's yes with the name in view
   // (ops/pipeline/new-repo.mjs). { ok, slug }, { existe } or { erro }.
   const contaDoGitHub = () => contaDoGh().catch(() => "");
@@ -1381,6 +1391,32 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (e.card != null) e.guardado = true;
   }
 
+  // Takes the worktree off the disk; the branch stays, with what was loose saved in it. false: git did not remove it. Throws if it could not be saved. The
+  // caller saves the state.
+  async function removeWorktree(e) {
+    if (existsSync(e.worktree)) {
+      soltarLinks(e.worktree);
+      await guardarAntesDeTirar(e);
+      if (e.recorte) reporPonteiro(e, { recorte: null }); // without it git does not recognize the worktree
+      const r = await git(e.principal ?? raiz, ["worktree", "remove", "--force", e.worktree]);
+      if (r.status !== 0) { if (e.recorte) reporPonteiro(e); return false; }
+      delete e.recorte;
+    }
+    await git(e.principal ?? raiz, ["worktree", "prune"]);
+    e.worktree = null;
+    return true;
+  }
+
+  // The card changed repository before its code started (swapRepo, ops/pipeline/pipeline.mjs): lets go of the old one, and the next preparar starts in the new.
+  // `released`: the branches left behind. Coming back to a repository must not pick up the old one, with what was loose in it.
+  async function releaseRepo({ conversa }) {
+    const e = ler(conversa);
+    if (!e) return;
+    if (e.worktree && !(await removeWorktree(e))) throw new Error(`git não soltou a worktree ${e.worktree}`);
+    const { conversa: id, sessao, criada, titulo, ultima, released = [], branch } = e;
+    gravar({ conversa: id, sessao, iniciada: false, criada, titulo, ultima, released: [...released, ...(branch ? [branch] : [])] });
+  }
+
   // A conversation worktree without a message for 7 days goes; the branch stays, with what was loose saved in it.
   async function limparParadas() {
     const removidas = [];
@@ -1388,18 +1424,11 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     for (const n of nomes) {
       let e; try { e = JSON.parse(readFileSync(join(pastaEstado, n), "utf8")); } catch { continue; }
       if (!e.worktree || agora() - (e.ultima ?? 0) < DIAS_PARADA * DIA) continue;
-      if (existsSync(e.worktree)) {
-        soltarLinks(e.worktree);
-        try { await guardarAntesDeTirar(e); }
-        catch (x) { console.error(`Claude Code: a worktree ${e.worktree} fica, não guardei o que há nela: ${x?.message ?? x}`); continue; }
-        if (e.recorte) reporPonteiro(e, { recorte: null }); // without it git does not recognize the worktree
-        const r = await git(e.principal ?? raiz, ["worktree", "remove", "--force", e.worktree]);
-        if (r.status !== 0) { if (e.recorte) reporPonteiro(e); continue; }
-        delete e.recorte;
-      }
-      await git(e.principal ?? raiz, ["worktree", "prune"]);
-      removidas.push(e.worktree);
-      e.worktree = null; gravar(e);
+      const wt = e.worktree;
+      try { if (!(await removeWorktree(e))) continue; }
+      catch (x) { console.error(`Claude Code: a worktree ${wt} fica, não guardei o que há nela: ${x?.message ?? x}`); continue; }
+      removidas.push(wt);
+      gravar(e);
     }
     return removidas;
   }
@@ -1419,5 +1448,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turn stopped by the button: the flag stays in the state until the conversation's next message reads it (and erases it).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, bringBranch, conflitoComPadrao, joinedSince, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, fileChange, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, bringBranch, conflitoComPadrao, joinedSince, soOCommit, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, linhasMudadas, fileChange, arquivosEntre, diffDoCard, naBranch, entregarCard, markReady, closeDraft, workflowFiles, mandarNaPadrao, estadoDaPR, entrouNaPadrao, mergeDaPR, alcancaRepo, reposRecentes, allRepos, contaDoGitHub, criarRepo, parou, consumirParado, iniciou, limparParadas, releaseRepo, navegador, escolherNavegador, estadoDe: ler };
 }
