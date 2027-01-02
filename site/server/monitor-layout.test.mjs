@@ -3,7 +3,7 @@
 // FOTOS=<folder> keeps screenshots.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -261,6 +261,47 @@ test('See steps: each time, what failed, "Abrir conversa" only with conversation
   assert.equal(await p.locator('.mo-outras span').textContent(), '3 de 3');
   await p.click('#dlg-passos .mo-bt[data-fechar]');
   assert.deepEqual(p.outros.filter((x) => !/perfil|push|versao/.test(x)), [], 'só leituras');
+  assert.deepEqual(p.erros, []);
+});
+
+test('week card: the whole team in seven days whatever the filters, saved as a PNG in the colors of the theme; only counts and names', sem, async (t) => {
+  for (const [largura, idioma, tema] of [[1440, 'pt', 'light'], [390, 'en', 'dark']]) {
+    const withDeleted = (q) => { const d = monitor({ ...q, periodo: Number(q.periodo) }); if (!q.agente) d.agentes.push({ id: 'ja-apagado', n: 1, falhas: 0 }); return d; };
+    const p = await subir(t, { largura, altura: 844, idioma, tema, rota: '/monitor?periodo=30&agente=horta&dia=2026-12-22', mock: { '/api/monitor': withDeleted } }); await pronta(p);
+    await foto(p, `semana-botao-${largura}-${tema}`);
+    const button = p.locator('[data-foco="semana"]');
+    assert.ok(await sobra(p) <= 0);
+    await button.click(); await p.locator('#dlg-semana canvas').waitFor();
+    assert.equal(p.pedidos.at(-1), '/api/monitor?periodo=7');
+    const said = await p.locator('#dlg-semana canvas').getAttribute('aria-label');
+    assert.equal(said, idioma === 'pt' ? 'Minha equipe esta semana. 18/12 a 24/12. Respostas: 437, 5 agentes. Dia mais cheio: Terça-feira, 162 respostas. Fábrica de software: 3 h 10 min, 3 tarefas. Revy: 201. Desenvolvedor: 96. Divulgação: 74. Dona Horta: 66. ja-apagado: 1'
+      : 'My team this week. Dec 18 to Dec 24. Answers: 437, 5 agents. Busiest day: Tuesday, 162 answers. Software factory: 3 h 10 min, 3 tasks. Revy: 201. Developer: 96. Promotion: 74. Dona Horta: 66. ja-apagado: 1');
+    await foto(p, `semana-janela-${largura}-${tema}`);
+    const [download] = await Promise.all([p.waitForEvent('download'), p.locator('#dlg-semana .mo-bt.cheio').click()]);
+    assert.equal(download.suggestedFilename(), `${idioma === 'pt' ? 'Minha equipe esta semana' : 'My team this week'} 2026-12-24.png`);
+    const png = await readFile(await download.path());
+    if (process.env.FOTOS) await writeFile(join(process.env.FOTOS, `semana-${idioma}-${tema}.png`), png);
+    assert.deepEqual([png.toString('latin1', 1, 4), png.readUInt32BE(16)], ['PNG', 1080]);
+    // The background, and the middle of the first face: the character was drawn over its color.
+    const [corner, face] = await p.locator('#dlg-semana canvas').evaluate((c) => [[2, 2, 1, 1], [72, 496, 88, 88]].map((r) => [...new Uint32Array(c.getContext('2d').getImageData(...r).data.buffer)]));
+    assert.equal(corner[0], tema === 'light' ? 0xffffffff : 0xff000000);
+    assert.ok(new Set(face).size > 50, 'the first face is a drawing');
+    await p.keyboard.press('Escape'); await p.waitForFunction(() => !document.querySelector('#dlg-semana').open);
+    assert.equal(await p.evaluate(() => document.activeElement.dataset.foco), 'semana');
+    assert.deepEqual(p.outros.filter((x) => !/perfil|push|versao/.test(x)), [], 'nothing is uploaded');
+    assert.deepEqual(p.erros, []);
+  }
+});
+
+test('week card: a week without answers and a failed read say so, and there is no image to save', sem, async (t) => {
+  let answer = { ...VAZIO, inicio: '2026-11-29T12:00:00.000Z' };
+  const p = await subir(t, { rota: '/monitor?periodo=30', mock: { '/api/monitor': (q) => (q.periodo === '30' ? monitor({ periodo: 30 }) : answer) } }); await pronta(p);
+  await p.click('[data-foco="semana"]'); await p.getByText('Nenhuma resposta nos últimos 7 dias.').waitFor();
+  assert.equal(await p.locator('#dlg-semana :is(canvas, .cheio)').count(), 0);
+  await p.keyboard.press('Escape');
+  answer = { status: 500, json: { erro: 'O banco não respondeu.' } };
+  await p.click('[data-foco="semana"]'); await p.locator('#dlg-semana').getByText('O banco não respondeu.').waitFor();
+  assert.equal(await p.locator('#dlg-semana :is(canvas, .cheio)').count(), 0);
   assert.deepEqual(p.erros, []);
 });
 

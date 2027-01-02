@@ -32,7 +32,7 @@ export function monitor({ periodo = 7, agente = null, dia = null } = {}) {
     falhas: motivos,
     rotinas: [{ id: 'r1', nome: 'Resumo da manhã', agente: 'revy', dias: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'] }, { id: 'r2', nome: 'Conferir os posts', agente: 'divulgacao', dias: ['sem', 'sem', 'ok', 'ok', 'falhou', 'ok', 'ok'] },
       { id: 'r3', nome: 'Regar a horta e conferir a umidade de cada canteiro', agente: 'horta', dias: ['sem', 'sem', 'sem', 'sem', 'ok', 'sem', 'sem'] }, { id: 'r4', nome: 'Revisar PRs novas', agente: 'desenvolvedor', dias: ['ok', 'ok', 'ok', 'ok', 'falhou', 'ok', 'ok'] }].filter((r) => !agente || r.agente === agente),
-    fabrica: !agente || agente === 'desenvolvedor' ? { cards: 3, etapas: [['grill', 6], ['produto', 4], ['design', 9], ['dev', 31], ['review', 8], ['seguranca', 3], ['qa', 12]].map(([etapa, min]) => ({ etapa, ms: min * 60_000 })) } : null,
+    fabrica: !agente || agente === 'desenvolvedor' ? { cards: 3, ms: 190 * 60_000, etapas: [['grill', 6], ['produto', 4], ['design', 9], ['dev', 31], ['review', 8], ['seguranca', 3], ['qa', 12]].map(([etapa, min]) => ({ etapa, ms: min * 60_000 })) } : null,
   };
 }
 // New installation: the empty table.

@@ -189,7 +189,7 @@
   "site/server/memory-server.test.mjs": 2,
   "site/server/model-notice-layout.test.mjs": 20,
   "site/server/monitor-end-to-end.test.mjs": 3,
-  "site/server/monitor-layout.test.mjs": 65,
+  "site/server/monitor-layout.test.mjs": 75,
   "site/server/monitor.test.mjs": 7,
   "site/server/notices-layout.test.mjs": 25,
   "site/server/notifications-layout.test.mjs": 34,

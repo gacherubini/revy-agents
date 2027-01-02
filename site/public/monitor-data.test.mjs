@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { antesDoRegistro, apoioDoCartao, comoResolver, diaDe, dinheiro, fraseDoMotivo, linhaDoErro, medidasDe, medidaValida, porcento, seteDias, teto, tempo, veredito } from './monitor-data.mjs';
+import { antesDoRegistro, apoioDoCartao, comoResolver, diaDe, dinheiro, fraseDoMotivo, linhaDoErro, medidasDe, medidaValida, porcento, seteDias, teto, tempo, veredito, weekCard } from './monitor-data.mjs';
 
 const reto = (s) => s.replace(/\u00a0/g, ' ');
 
@@ -100,4 +100,17 @@ test('the top of the axis is never below the largest value, and half of the coun
     }
   }
   for (let maior = 1; maior <= 2000; maior++) assert.ok(Number.isInteger(teto(maior, 'n') / 2), `contagem ${maior}`);
+});
+
+test('week card: total, busiest day, factory and one line per agent that answered, the most active first', () => {
+  const days = [3, 0, 12, 12, 1, 0, 1].map((n, i) => ({ dia: `2026-12-${18 + i}`, n, falhas: 1 }));
+  const agentes = [{ id: 'horta', n: 9, falhas: 7 }, { id: 'revy', n: 1020 }, { id: 'parado', n: 0 }];
+  const card = weekCard({ total: { n: 1029, falhas: 7 }, serie: days, agentes, fabrica: { cards: 1, ms: 4_800_000 }, falhas: [{ ultimo: { titulo: 'Segredo' } }] }, (id) => id.toUpperCase());
+  assert.deepEqual(card, {
+    title: 'Minha equipe esta semana', range: '18/12 a 24/12',
+    facts: [{ label: 'Respostas', value: '1.029', note: '2 agentes' }, { label: 'Dia mais cheio', value: 'Domingo', note: '12 respostas' }, { label: 'Fábrica de software', value: '1 h 20 min', note: '1 tarefa' }],
+    agents: [{ id: 'revy', name: 'REVY', value: '1.020', part: 1 }, { id: 'horta', name: 'HORTA', value: '9', part: 9 / 1020 }],
+  });
+  const quiet = weekCard({ total: { n: 1 }, serie: days.map((d, i) => ({ ...d, n: Number(i === 6) })), agentes: [{ id: 'revy', n: 1 }], fabrica: null }, () => 'Revy');
+  assert.deepEqual(quiet.facts.map((f) => f.note), ['1 agente', '1 resposta'], 'no factory, no box for it');
 });

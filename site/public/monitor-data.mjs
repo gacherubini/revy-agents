@@ -86,6 +86,24 @@ export function apoioDoCartao(medida, { total, anterior, inicio, periodo, serie 
   return inicio && primeiro && diaDe(inicio) > primeiro ? tx`Desde ${diaCurto(diaDe(inicio))}` : '';
 }
 
+// ---- the week card ----
+// Everything the shared picture says, ready to draw: counts and agent names only, never a title, a failure or a person.
+export function weekCard({ total, serie, agentes, fabrica }, nameOf) {
+  const answers = (n) => (n === 1 ? tx('1 resposta') : tx`${numero(n)} respostas`);
+  const agents = agentes.filter((a) => a.n > 0).sort((a, b) => b.n - a.n);
+  const capital = (s) => s[0].toLocaleUpperCase(locale) + s.slice(1);
+  const busiest = serie.reduce((a, b) => (b.n > a.n ? b : a)), most = agents[0]?.n ?? 1;
+  return {
+    title: tx('Minha equipe esta semana'), range: tx`${diaCurto(serie[0].dia)} a ${diaCurto(serie.at(-1).dia)}`,
+    facts: [
+      { label: tx('Respostas'), value: numero(total.n), note: agents.length === 1 ? tx('1 agente') : tx`${numero(agents.length)} agentes` },
+      { label: tx('Dia mais cheio'), value: capital(doDia(busiest.dia, { weekday: 'long' })), note: answers(busiest.n) },
+      ...(fabrica?.ms > 0 ? [{ label: tx('Fábrica de software'), value: tempo(fabrica.ms), note: fabrica.cards === 1 ? tx('1 tarefa') : tx`${numero(fabrica.cards)} tarefas` }] : []),
+    ],
+    agents: agents.map((a) => ({ id: a.id, name: nameOf(a.id), value: numero(a.n), part: a.n / most })),
+  };
+}
+
 // ---- falhas ----
 const MOTIVOS = {
   limite: tx('O limite do plano acabou'), login: tx('A conta do modelo não está conectada'), modelo: tx('O modelo deu erro'),

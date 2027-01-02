@@ -11,7 +11,7 @@ import { caraDe, cartao, h, icone, linkQueResolve, rosto, s } from '/monitor-par
 const CABEM = 5; // lines of a list before "See all"
 const NA_TELA = 4; // what failed, on Overview; the rest is in Errors
 
-export function criarGeral(lugar, { mudar, abrirPassos, agenteDe }) {
+export function criarGeral(lugar, { mudar, abrirPassos, openWeekCard, agenteDe }) {
   let dados = null, S = null, grafico = null, medido = '';
   const abertas = new Set(); // lists with "See all" open
 
@@ -26,7 +26,8 @@ export function criarGeral(lugar, { mudar, abrirPassos, agenteDe }) {
   const frase = () => {
     const v = veredito(dados, S);
     return h('div', { class: `mo-frase ${v.tom}`, role: 'status' }, h('i', { 'aria-hidden': 'true' }, icone({ ok: 'certo', erro: 'alerta', nada: 'nada' }[v.tom])), h('p', null, v.texto),
-      S.dia && h('button', { type: 'button', class: 'mo-chip', 'data-foco': 'dia', 'aria-label': tx`Tirar o filtro de ${diaLongo(S.dia)}`, onclick: () => mudar({ dia: null }) }, diaCurto(S.dia), icone('x')));
+      S.dia && h('button', { type: 'button', class: 'mo-chip', 'data-foco': 'dia', 'aria-label': tx`Tirar o filtro de ${diaLongo(S.dia)}`, onclick: () => mudar({ dia: null }) }, diaCurto(S.dia), icone('x')),
+      h('button', { type: 'button', class: 'mo-bt mo-da-semana', 'data-foco': 'semana', 'aria-haspopup': 'dialog', onclick: openWeekCard }, tx('Cartão da semana')));
   };
   const cartoes = (medida) => h('div', { class: 'mo-quatro', role: 'group', 'aria-label': tx('O que o gráfico mostra') }, medidasDe(dados.total).map((m) => h('button', {
     type: 'button', class: 'mo-cx mo-tile', 'data-medida': m, 'data-foco': `medida:${m}`, 'aria-pressed': String(m === medida), onclick: () => mudar({ medida: m }),

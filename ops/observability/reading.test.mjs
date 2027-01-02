@@ -163,7 +163,7 @@ test("failures: by agent and reason, with last; conversation and title only of i
   assert.deepEqual([forBeto[1].ultimo.conversa, forBeto[1].ultimo.titulo, forBeto[0].ultimo.conversa], [betoConversation, "Segredo do Beto", null]);
 });
 
-test("factory: average per stage of cards that closed stage in period, in order, without owner answer wait", withDatabase, async (t) => {
+test("factory: average per stage of cards that closed stage in period, in order, without owner answer wait; and the total of all cards", withDatabase, async (t) => {
   useTimeZone(t, "America/Sao_Paulo");
   const database = await bancoDeTeste(t, { migrado: true }), MIN = 60_000, T = Date.parse("2026-12-20T12:00:00Z");
   const newCard = async (agent = "desenvolvedor") => Number((await database.consultar("insert into esteira_cards (agente, pessoa, repo, projeto, titulo, pedido, conversa) values ($1, 'ana', 'a/b', 'p', 't', 'p', $2) returning numero", [agent, randomUUID()])).rows[0].numero);
@@ -175,8 +175,8 @@ test("factory: average per stage of cards that closed stage in period, in order,
   await ev(old, -30 * 24 * 60, "gasto", { etapa: "qa", ms: MIN });
   await ev(other, 5, "gasto", { etapa: "qa", ms: 3 * MIN });
   const r = await summary(database, { agente: "desenvolvedor" });
-  assert.deepEqual(r.fabrica, { cards: 2, etapas: [{ etapa: "grill", ms: 6 * MIN }, { etapa: "dev", ms: 20 * MIN }] });
-  assert.deepEqual((await summary(database)).fabrica, { cards: 3, etapas: [{ etapa: "grill", ms: 6 * MIN }, { etapa: "dev", ms: 20 * MIN }, { etapa: "qa", ms: 3 * MIN }] });
+  assert.deepEqual(r.fabrica, { cards: 2, ms: 32 * MIN, etapas: [{ etapa: "grill", ms: 6 * MIN }, { etapa: "dev", ms: 20 * MIN }] });
+  assert.deepEqual((await summary(database)).fabrica, { cards: 3, ms: 35 * MIN, etapas: [{ etapa: "grill", ms: 6 * MIN }, { etapa: "dev", ms: 20 * MIN }, { etapa: "qa", ms: 3 * MIN }] });
   assert.equal((await summary(database, { agente: "revy" })).fabrica, null);
   assert.equal((await summary(database, { dia: "2026-12-18" })).fabrica, null);
 });

@@ -8,6 +8,7 @@ import { criarGeral } from '/monitor-overview.mjs';
 import { criarErros, FONTE_VALIDA } from '/monitor-errors.mjs';
 import { criarEstado } from '/monitor-state.mjs';
 import { criarPassos } from '/monitor-steps.mjs';
+import { createWeekCard } from '/monitor-week-card.mjs';
 import { esconderDica } from '/monitor-chart.mjs';
 import { h } from '/monitor-parts.mjs';
 
@@ -49,7 +50,7 @@ function pintarAgentes() {
 }
 
 const abrirPassos = criarPassos({ agenteDe });
-const partes = { geral: criarGeral($('mo-geral'), { mudar, abrirPassos, agenteDe }), erros: criarErros($('mo-erros'), { mudar, abrirPassos, agenteDe, tentar: () => carregar({ denovo: true }) }) };
+const partes = { geral: criarGeral($('mo-geral'), { mudar, abrirPassos, openWeekCard: createWeekCard({ agenteDe }), agenteDe }), erros: criarErros($('mo-erros'), { mudar, abrirPassos, agenteDe, tentar: () => carregar({ denovo: true }) }) };
 const estado = criarEstado($('mo-estado'), { lerAgentes: () => lendoAgentes });
 
 const mostrar = (id) => { for (const f of FOLHAS) $(f).hidden = f !== id; };

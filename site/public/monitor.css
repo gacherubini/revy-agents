@@ -36,6 +36,7 @@
 .mo .mo-chip{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:36px;margin-top:1px;padding:0 10px 0 14px;border:0;border-radius:99px;background:var(--hover);color:var(--text);font:650 .875rem Manrope,system-ui,sans-serif;white-space:nowrap}
 .mo .mo-chip:hover{background:color-mix(in srgb,var(--hover) 88%,var(--text))}
 .mo .mo-chip .mo-i{width:16px;height:16px}
+.mo .mo-da-semana{flex:none;margin:2px 0 0 auto}
 
 /* ---- cards ---- */
 .mo-cx{min-width:0;padding:14px var(--mo-p);border-radius:var(--mo-r);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
@@ -187,6 +188,9 @@ a.mo-nome:hover>span:last-child{text-decoration:underline;text-underline-offset:
 .mo .aj-linha>.aj-estado{flex-direction:row-reverse}
 .mo .aj-linha{gap:12px}.mo .aj-liberar{padding-left:52px}
 
+/* ---- the week card: the window shows the picture as it is saved ---- */
+.mo-semana{display:block;width:100%;max-width:460px;height:auto;margin:0 auto;border-radius:16px;box-shadow:0 0 0 1px var(--line)}
+
 /* ---- the steps window ---- */
 .cf-dlg.mo-janela{width:min(740px,calc(100vw - 24px));font-size:.9375rem}
 .mo-janela *{box-sizing:border-box}
@@ -262,8 +266,8 @@ a.mo-nome:hover>span:last-child{text-decoration:underline;text-underline-offset:
   .mo-filtros{width:100%}
   .mo .mo-periodo button{min-height:40px}
   .mo .mo-filtros .aj-escolha{flex:1;width:0;min-height:48px}
-  .mo-frase{flex-wrap:wrap}.mo-frase p{flex:1;min-width:0;padding:7px 0;font-size:1.125rem;line-height:24px}
-  .mo .mo-chip{margin-left:52px;min-height:40px}
+  .mo-frase{flex-wrap:wrap}.mo-frase p{flex:1 1 calc(100% - 52px);min-width:0;padding:7px 0;font-size:1.125rem;line-height:24px}
+  .mo .mo-chip{margin-left:52px;min-height:40px}.mo .mo-frase p+.mo-da-semana{margin-left:52px}
   /* The finger target grows without lowering the title line; the legend gets a line of its own. */
   .mo-cab{flex-wrap:wrap}.mo-cab h2{flex:1 1 0}.mo-lado{display:contents}.mo-legenda{order:1;flex:0 0 100%;padding-bottom:6px}
   .mo .mo-ver,:is(.mo,.mo-janela) .mo-bt{min-height:40px}.mo .mo-cab .mo-ver{margin-block:-4px}

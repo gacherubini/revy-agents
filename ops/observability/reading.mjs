@@ -101,7 +101,8 @@ async function factory(database, { de, ate }, agent) {
     for (const [stage, ms] of spent) byStage.set(stage, [...(byStage.get(stage) ?? []), ms]);
   }
   if (!count) return null;
-  return { cards: count, etapas: ETAPAS.filter((e) => byStage.has(e)).map((etapa) => ({ etapa, ms: Math.round(byStage.get(etapa).reduce((s, x) => s + x, 0) / byStage.get(etapa).length) })) };
+  const stages = ETAPAS.filter((e) => byStage.has(e)).map((etapa) => { const all = byStage.get(etapa), ms = all.reduce((s, x) => s + x, 0); return { etapa, ms, n: all.length }; });
+  return { cards: count, ms: Math.round(stages.reduce((s, x) => s + x.ms, 0)), etapas: stages.map(({ etapa, ms, n }) => ({ etapa, ms: Math.round(ms / n) })) };
 }
 
 /** Everything of GET /api/monitor that comes from the database. `eu`: who asks. */
